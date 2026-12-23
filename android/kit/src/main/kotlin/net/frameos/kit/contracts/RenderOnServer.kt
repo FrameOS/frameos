@@ -70,4 +70,8 @@ object RenderOnServer {
      */
     fun backendOffers(platform: String?): Boolean =
         backendPowerProfile(platform) == "esp32" && platform.orEmpty() !in backendThinPlatforms
+
+    /** A backend board that is a thin client: by its exact name, or a board with no runtime at all. */
+    internal fun isThinBackendPlatform(platform: String): Boolean =
+        platform in backendThinPlatforms || thinPlatformPrefixes.any(platform::startsWith)
 }

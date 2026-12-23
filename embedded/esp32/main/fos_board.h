@@ -37,6 +37,9 @@ int fos_board_buzzer_pin(const char *hardware_preset);
 /* The pitch that board's buzzer sounds best at, in Hz; 0 when the preset has
  * no buzzer (the caller keeps its default). Same table, same two users. */
 int fos_board_buzzer_tone_hz(const char *hardware_preset);
+/* The board's buzzer plays sounds as well as notes (docs/audio.md "Playing
+ * on a buzzer"): one that was listened to. Same table. */
+bool fos_board_buzzer_plays(const char *hardware_preset);
 
 /* The frame's event map a hardware preset ships with (docs/events.md, "Event
  * map"; docs/buttons.md): what the board's keys and glass do whatever scene
@@ -109,7 +112,10 @@ typedef struct {
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max);
 /* What a board has that no shared table says, NULL for a board with none of
  * it: the XTEINK X4 Pro's Home pad, gauge, charger line, frontlight and TF
- * slot's power, the ESP32-133C02's keys. One lookup for them all, where a
+ * slot's power, the ESP32-133C02's keys, the ESP-Mosaico's gauge profile
+ * (on the S31's image alone, the one chip it comes on), the PicPak's radio
+ * cap (on the C3's), the AMOLED 2.06's PWR key and vibration motor. One
+ * lookup for them all, where a
  * function each cost flash for one board. */
 typedef struct {
     /* A key the touch controller reports beside its glass (fos_buttons.c
@@ -121,6 +127,16 @@ typedef struct {
      * has one, and its numbers are this cell's alone. The X4 Pro's, as its
      * stock firmware loads it. */
     const uint8_t *cw2017_profile;
+    /* The battery profile a TI BQ27220 fuel gauge keeps in RAM and forgets
+     * whenever its cell runs flat, NULL for none: blocks of its data memory,
+     * each its address (low byte first), its length (13 at most) and that
+     * many bytes, ended by a length of 0, the block with Design Capacity
+     * last. fos_gauge_load_profile writes it at start when the gauge's
+     * DesignCapacity() is another. Without it the gauge counts the cell
+     * against TI's defaults, and a full charge of a small cell moves its
+     * percentage by two. The ESP-Mosaico's, as Espressif's firmware loads it
+     * (the Sticky's gauge was set up for good by Seeed: none). */
+    const uint8_t *bq27220_profile;
     /* The charger's status line, high while it charges, -1 for none: the X4
      * Pro's GPIO21, all its CW2017 cannot say. */
     int8_t charge_pin;
@@ -137,6 +153,25 @@ typedef struct {
      * line. Every key of the board: a deep sleep has one level to wake on
      * for them all. Every other board's keys connect to ground. */
     bool keys_high;
+    /* The most the radio may send at, in dBm, 0 for the chip's own: a board
+     * whose supply sags at the radio's peak and resets. The PicPak's at 15
+     * dBm as it joins (open-picpak's device.md, "Brownout at the TX peak"):
+     * 14. fos_wifi.c sets it before the first association, which is when it
+     * would. */
+    int8_t wifi_max_dbm;
+    /* One key of the board's own that reads HIGH while pressed, beside keys
+     * to ground (fos_buttons.c adds it as it adds an expander's): its GPIO
+     * and label, -1 / NULL for none. No setting names it and it wakes
+     * nothing (a deep sleep has one level to wake on, its keys' to ground).
+     * The Waveshare ESP32-S3-Touch-AMOLED-2.06's PWR: the AXP2101's power
+     * key through an inverter (T1) onto GPIO10, pulled up on the board. */
+    int8_t high_key_pin;
+    const char *high_key;
+    /* A vibration motor, on while its pin is high, -1 for none: it runs
+     * while a note of the buzzer's sounds (fos_buzzer.c), whatever the
+     * volume, so a tap, a key and a scene's tone are felt on the wrist. The
+     * AMOLED 2.06's coin motor behind a transistor (Q1) on GPIO18. */
+    int8_t motor_pin;
 } fos_board_extras_t;
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset);
 /* GPIOs the board drives at boot, before anything it powers is probed: its
@@ -156,6 +191,13 @@ typedef struct {
     /* An open-drain line: `level` 1 lets it go (the board pulls it up), 0
      * pulls it low. */
     bool open_drain;
+    /* Held at `level` through a deep sleep and a restart, not only driven
+     * while the chip runs: a pin let go there takes the board's power with
+     * it. The XTEINK X4 Pro's GPIO1, which the OEM drives high before
+     * anything else (FreeInk's `power.latch0`): with it let go, a locked X4
+     * Pro slept on its cell and came back only on USB, by a power-on reset
+     * (2026-12-20). */
+    bool keep;
 } fos_board_rail_t;
 const fos_board_rail_t *fos_board_rails(const char *hardware_preset);
 /* One-byte commands sent to I2C devices when the board's first bus comes up

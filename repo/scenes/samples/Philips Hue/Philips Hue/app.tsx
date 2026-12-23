@@ -279,7 +279,11 @@ export function get(app, context) {
   const fast = app.frame.fast !== false
   const now = Date.now()
   const t = themeOf(app)
-  const z = sizing(W, H)
+  // Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+  // corners"): each screen keeps its page 0.35 of their radius from the top
+  // and bottom edges and its header that far from the sides, and a row along
+  // the bottom pads its ends by 0.6 of it.
+  const z = sizing(W, H, context.cornerRadius || 0)
   const s = settingsOf(app)
   const asks = ((frameos.recall('ask') as any) || []) as Ask[]
   if (asks.length) frameos.remember('ask', null)
@@ -639,7 +643,7 @@ function BannerLine({ t, z, banner, lines }: { t: Theme; z: Sizing; banner: Bann
   )
 }
 function Floating({ W, H, z, children }: { W: number; H: number; z: Sizing; children: any }) {
-  return <div className={`absolute left-0 w-[${W}px] top-[${H - z.px(58)}px] flex justify-center px-[${z.px(16)}px]`}>{children}</div>
+  return <div className={`absolute left-0 w-[${W}px] top-[${H - z.px(58)}px] flex justify-center px-[${Math.max(z.px(16), Math.ceil(z.corners * 0.6))}px]`}>{children}</div>
 }
 
 // ---------------------------------------------------------------- home
@@ -722,9 +726,10 @@ function Home(v: { t: Theme; z: Sizing; W: number; H: number; round: boolean; fa
       </div>
     )
   const heading = (text: string) => <span className={`text-[${z.px(13)}px] uppercase font-semibold ${t.muted}`}>{text}</span>
+  const e = Math.max(m, Math.ceil(z.corners * 0.35))
   return (
-    <div className={`relative flex flex-col w-[${v.W}px] h-[${v.H}px] gap-[${z.px(12)}px] p-[${m}px] ${t.page}`}>
-      <div className={`flex items-center gap-[${z.px(12)}px] pr-[${bar}px]`}>
+    <div className={`relative flex flex-col w-[${v.W}px] h-[${v.H}px] gap-[${z.px(12)}px] px-[${m}px] py-[${e}px] ${t.page}`}>
+      <div className={`flex items-center gap-[${z.px(12)}px] ${e > m ? `pl-[${e - m}px] ` : ''}pr-[${bar + e - m}px]`}>
         <div className="flex flex-col flex-1 min-w-0">
           <span className={`text-[${z.px(28)}px] font-bold truncate leading-tight`}>{v.title}</span>
           <span className={`text-[${z.px(14)}px] truncate ${t.muted}`}>{`${subtitle} · Read ${clock(last.at)}`}</span>
@@ -828,13 +833,13 @@ function Level({ v, w, h, vertical }: { v: RoomProps; w: number; h: number; vert
   )
 }
 
-function Header({ v, h }: { v: RoomProps; h: number }) {
+function Header({ v, h, inset = 0 }: { v: RoomProps; h: number; inset?: number }) {
   const { t, z, look } = v
   const group = v.last.groups[v.g]
   const lit = v.pending ? v.pending.v > 0 : look.on > 0
   const sub = v.cycled ? `${countWords(look)} · Showing each room in turn` : `${group?.t === 'Zone' ? 'Zone · ' : ''}${countWords(look)}`
   return (
-    <div className={`flex items-center gap-[${z.px(10)}px] h-[${h}px]`}>
+    <div className={`flex items-center gap-[${z.px(10)}px] h-[${h}px]${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       {v.canBack ? (
         <div onClick={() => ask({ do: 'home' })} className={`flex items-center justify-center rounded-full w-[${z.px(40)}px] h-[${z.px(40)}px] ${t.button}`}>
           <Icon name="back" size={z.px(20)} />
@@ -973,13 +978,14 @@ function RoomView(v: RoomProps) {
   const head = z.px(50)
   // Room for the scroll bar beside what scrolls.
   const bar = z.px(12)
+  const e = Math.max(m, Math.ceil(z.corners * 0.35))
   if (W >= H * 1.15) {
     const barW = Math.max(z.px(96), Math.min(z.px(168), Math.round(W * 0.22)))
-    const barH = H - 2 * m - head - gap
+    const barH = H - 2 * e - head - gap
     const side = W - 2 * m - barW - gap
     return (
-      <div className={`relative flex flex-col w-[${W}px] h-[${H}px] gap-[${gap}px] p-[${m}px] ${t.page}`}>
-        <Header v={v} h={head} />
+      <div className={`relative flex flex-col w-[${W}px] h-[${H}px] gap-[${gap}px] px-[${m}px] py-[${e}px] ${t.page}`}>
+        <Header v={v} h={head} inset={e - m} />
         <div className={`flex gap-[${gap}px] h-[${barH}px]`}>
           <Level v={v} w={barW} h={barH} vertical />
           <div className={`flex flex-col gap-[${z.px(10)}px] w-[${side}px] h-[${barH}px]`}>
@@ -995,8 +1001,8 @@ function RoomView(v: RoomProps) {
   }
   const inner = W - 2 * m
   return (
-    <div className={`relative flex flex-col w-[${W}px] h-[${H}px] gap-[${gap}px] p-[${m}px] ${t.page}`}>
-      <Header v={v} h={head} />
+    <div className={`relative flex flex-col w-[${W}px] h-[${H}px] gap-[${gap}px] px-[${m}px] py-[${e}px] ${t.page}`}>
+      <Header v={v} h={head} inset={e - m} />
       <Level v={v} w={inner} h={z.px(H >= W * 1.3 ? 84 : 68)} vertical={false} />
       <BannerLine t={t} z={z} banner={v.banner} lines={2} />
       <div className="flex-1 min-h-0 overflow-y-auto">
@@ -1159,6 +1165,9 @@ function Setup(v: SetupProps) {
   const button = address
     ? { text: listening ? 'I pressed it' : 'Try now', icon: 'refresh', onClick: () => ask({ do: 'pair' }) }
     : { text: 'Look again', icon: 'search', onClick: () => ask({ do: 'find' }) }
+  // The buttons end the page: a row along its bottom edge, whose ends keep
+  // clear of the glass's rounded corners.
+  const ends = v.round ? 0 : Math.max(0, Math.ceil(z.corners * 0.6) - z.px(24))
   const extra = (
     <div className={`flex flex-col gap-[${z.px(10)}px]`}>
       {problemText ? (
@@ -1167,7 +1176,7 @@ function Setup(v: SetupProps) {
           <span className={`flex-1 text-[${z.px(13)}px] line-clamp-4`}>{problemText}</span>
         </div>
       ) : null}
-      <div className={`flex flex-wrap items-center gap-[${z.px(8)}px]`}>
+      <div className={`flex flex-wrap items-center gap-[${z.px(8)}px]${ends > 0 ? ` px-[${ends}px]` : ''}`}>
         <div onClick={button.onClick} className={`flex items-center gap-[${z.px(8)}px] rounded-full px-[${z.px(18)}px] py-[${z.px(9)}px] ${t.primary}`}>
           <Icon name={button.icon} size={z.px(17)} />
           <span className={`text-[${z.px(15)}px] font-semibold`}>{button.text}</span>

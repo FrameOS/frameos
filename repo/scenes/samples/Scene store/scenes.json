@@ -12,6 +12,16 @@
     },
     "fields": [
       {
+        "name": "open",
+        "label": "Scene to open",
+        "type": "string",
+        "value": "",
+        "placeholder": "A store scene's id",
+        "hint": "Opens the store on this scene's page, once: what the scene list's Show in store sends.",
+        "access": "public",
+        "persist": "memory"
+      },
+      {
         "name": "spot",
         "label": "Where it is",
         "type": "json",

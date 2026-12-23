@@ -547,17 +547,12 @@ totals; base 15e15db98):
 
 ## Still open
 
-- **A render that is already running is not stopped for a tap** (2026-11-24).
-  A timed render no longer starts under a finger (`fos_timed_render_waits_for_finger`),
-  but one under way when the finger lands runs to its end: there is no safe
-  checkpoint. The scene program runs its nodes in one go and a node's own
-  work has none (the Slideshow's 0.5-0.7 s is one JPEG decode); stopping
-  between nodes, or through QuickJS's interrupt handler, would leave a
-  `get()` half run (a slideshow's index moved on, its photo not drawn), the
-  e-paper canvas (the panel buffer itself) half drawn and the damage records
-  of `svg_frames.nim` describing a frame that is not there. It would need a
-  render to be a transaction it is not. The lit press (an LCD) and the ink
-  and LED (e-paper) are what shows meanwhile.
+- **A render that is already running is stopped for a tap** (done, greenfield
+  4.4, 2026-12-20): a UI's render is a transaction, dropped for a press before
+  it draws or given up mid-draw into a buffer nobody sees (`DrawDropped`, the
+  record's `dirty`), and the host's next pass answers the press. A node's own
+  work (a JPEG decode, a whole `get()`) still runs to its end: what is dropped
+  is the drawing.
 - **Closing the scene switcher on the E1003 renders the covered scene again**
   (Analog clock face 2.9 s and a GC16). Keeping its picture in the IT8951's
   memory (a second image buffer: `LISAR` on load, `DPY_BUF_AREA` to show it)
@@ -579,11 +574,10 @@ totals; base 15e15db98):
   `frame` / `context` are plain objects since greenfield step 2.1; the
   programs' kit (`__S`, `__C`) still uses Proxy, and the owner keeps the
   built-ins (docs/esp32-image-size.md "Kept: QuickJS's built-ins").
-- **Dirty flags and relayout boundaries** on the `UiNode` tree, an in-place
-  reconcile: what is left of layout and emit. With four answers kept, a
-  press of a 4x4 keypad still makes 55 layout calls: the pressed key's row,
-  the column and the root are built again, have no answers, and ask their
-  kept children again at each of their own calls.
+- **Dirty flags and relayout boundaries** (done, greenfield 4.3, #1413): a box
+  built again only because something in it changed takes the answers of the
+  node it replaced (`takesLastAnswers`): a keypad press lays out 17 nodes
+  where it made 55.
 - **The first two renders after a scene's first picture copy a whole frame**
   on an LCD: the other two buffers hold no record of the new scene, so each
   takes the newest frame in whole (`copy` 22 to 25 ms on the SenseCAP, the
@@ -604,8 +598,16 @@ totals; base 15e15db98):
   would take ~3.4 ms off the average wait for the next frame and its scan;
   not the default until a soak under Wi-Fi traffic says it holds.
 - **Refs with setters and a native `frameos.animate`** (a drag or an
-  animation without `get()`): new API, needs a design.
-- **A cheaper look at a scroll**: `scrollDamage` still tests every element
+  animation without `get()`): not built. The classes run motion without
+  `get()` (greenfield 4.6), a window's drag runs its own `Placed` alone on a
+  signal and moves its pixels (4.5, 2026-12-21: about 15 ms of JavaScript a
+  move on the Advance 7.0", against 55), and a drag the runtime followed
+  without JavaScript would take the desktops' snap outline and clamp with it:
+  a public API for what is left of a frame's time there.
+- **A cheaper look at a scroll** (done with the display list, 2026-12-20; an
+  item's bounds under a moved transform are its bounds moved, 2026-12-21:
+  `scrollMove` compares the box's items by identity, and a kept subtree's
+  are the same objects): `scrollDamage` tested every element
   of the box that scrolled (~11 ms of the switcher's ~460 on an
   ESP-Mosaico, 21 ms of the Browser's thousand glyphs). Elements parsed
   from the same nodes as last time (the layout's kept subtrees, a nested

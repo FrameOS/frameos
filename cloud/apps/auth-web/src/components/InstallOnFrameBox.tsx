@@ -44,10 +44,12 @@ export function InstallOnFrameBox({
     | { kind: "idle" }
     | { kind: "busy" }
     | { kind: "done"; connected: boolean; reDeployed: boolean }
+    // The frame holds scenes the cloud does not, and this would remove them.
+    | { kind: "replace"; count: number }
     | { kind: "error"; message: string }
   >({ kind: "idle" });
 
-  async function install() {
+  async function install(replaceOwnScenes = false) {
     if (!frameId) {
       return;
     }
@@ -60,6 +62,7 @@ export function InstallOnFrameBox({
           settings_groups: granted.filter((key) =>
             declaredSettingsGroups.some((group) => group.key === key),
           ),
+          ...(replaceOwnScenes ? { replace_own_scenes: true } : {}),
         }),
         headers: { "content-type": "application/json" },
         method: "POST",
@@ -67,9 +70,14 @@ export function InstallOnFrameBox({
       const payload = (await response.json().catch(() => ({}))) as {
         already_assigned?: boolean;
         connected?: boolean;
+        count?: number;
         error?: string;
         max?: number;
       };
+      if (payload.error === "frame_has_own_scenes") {
+        setState({ count: payload.count ?? 1, kind: "replace" });
+        return;
+      }
       if (!response.ok) {
         setState({ kind: "error", message: installError(payload.error, payload.max) });
         return;
@@ -180,6 +188,24 @@ export function InstallOnFrameBox({
                 : "The frame is offline; the deploy lands when it reconnects."}
             </p>
           ) : null}
+          {state.kind === "replace" ? (
+            <div className="notice-error" role="alert">
+              <p>
+                This frame has{" "}
+                {state.count === 1 ? "1 scene" : `${state.count} scenes`} of its own that FrameOS
+                Cloud does not hold. Installing would remove{" "}
+                {state.count === 1 ? "it" : "them"} from the frame, and there is no copy here to
+                bring back. To keep {state.count === 1 ? "it" : "them"}, import the frame&apos;s
+                scenes on <a href={`${framesUrl}${frameId}`}>its page</a> first.
+              </p>
+              <button className="button" onClick={() => setState({ kind: "idle" })} type="button">
+                Keep them
+              </button>{" "}
+              <button className="button" onClick={() => void install(true)} type="button">
+                Remove {state.count === 1 ? "1 scene" : `${state.count} scenes`} and install
+              </button>
+            </div>
+          ) : null}
           {state.kind === "error" ? (
             <p className="notice-error" role="alert">
               {state.message}
@@ -198,7 +224,7 @@ function installError(code: string | undefined, max: number | undefined) {
     case "frame_not_active":
       return "That frame is not active yet — confirm it under Frames first.";
     case "too_many_scenes":
-      return `A frame can hold at most ${max ?? 20} scenes. Remove one first.`;
+      return `A frame can hold at most ${max ?? 250} scenes. Remove one first.`;
     case "scene_not_allowed":
       return "This scene version runs shell commands, which the cloud never pushes. Install it from the frame itself.";
     case "scene_not_found":

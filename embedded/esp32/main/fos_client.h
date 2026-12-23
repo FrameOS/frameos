@@ -50,6 +50,10 @@ void fos_client_hearing_changed(void);
 bool fos_client_input_held(void);
 /* A tap or a key queued, or one in the last 250 ms (async JS answers wait). */
 bool fos_client_input_pending(void);
+/* A press, a release or a key queued now (a finger's move does not count):
+ * a render under way is dropped for it, the next one answers it
+ * (frameos_nim_render's code 2, docs/jsx-ui.md "A render dropped for a tap"). */
+bool fos_client_press_waiting(void);
 /* Render now because somebody asked (a render verb, the console, a button,
  * the schedule): unlike fos_client_render_now, the scenes inside a split all
  * run, also those whose own interval has not come round. */
@@ -246,6 +250,15 @@ void fos_client_set_display_power(int on);
 /* The glass's brightness the client last set, percent; -1 before the first
  * (or on a display that cannot dim). */
 int fos_client_brightness_now(void);
+/* Whether the screen is off (turnOff, toggleScreen, or dimmed to 0 where the
+ * scene runs here): nothing renders meanwhile. */
+bool fos_client_screen_dark(void);
+
+/* app.frame.dimmed (the runtime's, on the render task): 1 while the glass is
+ * at its dim level after idle (dim_after_seconds), 0 while not, -1 on a glass
+ * whose level this firmware does not set. A scene that read it once is drawn
+ * again whenever the dim comes or goes. */
+int fos_client_dimmed(void);
 /* The level the settings ask for now, to the glass if it changed (the frame
  * page's brightness, set as a finger drags it). The render task. */
 void fos_client_apply_brightness(void);

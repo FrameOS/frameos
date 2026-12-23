@@ -1,5 +1,5 @@
 import json
-from app.drivers.devices import WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE
+from app.drivers.devices import HDMI_PANELS, WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE
 from app.drivers.waveshare import get_variant_keys, convert_waveshare_source
 
 
@@ -15,6 +15,7 @@ def build_groups():
     generic_devices = [
         {"value": 'web_only', "label": 'Web only'},
         {"value": 'framebuffer', "label": 'HDMI / Framebuffer'},
+        *({"value": key, "label": panel["label"]} for key, panel in HDMI_PANELS.items()),
         {"value": 'http.upload', "label": 'HTTP upload'},
         {"value": 'android.frame', "label": 'Android frame (app)'},
         {"value": 'usb.disk', "label": 'USB disk for a display that shows a USB stick (ESP32-S3)'},
@@ -139,6 +140,10 @@ def build_groups():
             "label": 'CO5300 2.16" AMOLED 480x480 (ESP32 QSPI, Espressif ESP-Mosaico)',
         },
         {
+            "value": "amoled.co5300_410x502",
+            "label": 'CO5300 2.06" AMOLED 410x502 (ESP32 QSPI, Waveshare ESP32-S3-Touch-AMOLED-2.06)',
+        },
+        {
             "value": "lcd.gc9309_240x296",
             "label": 'GC9309 2.01" IPS LCD 240x296 (ESP32 SPI, Elecrow CrowPanel 2.01" watch)',
         },
@@ -192,13 +197,6 @@ def build_groups():
     ]
 
 
-# Panels the generic ESP32 firmware compiles in. Keep the filter in sync with
-# EMBEDDED_UNSUPPORTED_PANELS / EMBEDDED_PANEL_FORMATS in
-# app/tasks/embedded_firmware.py and generate_panel_table.py.
-ESP32_UNSUPPORTED = {
-    "EPD_12in48", "EPD_12in48b", "EPD_12in48b_V2",
-    "EPD_7in5_V2_gray", "EPD_4in2b_V2_old", "EPD_7in5b_V2_old",
-}
 # Panels outside the ePaper folder the firmware still drives: the 13.3E6's
 # own folder, and the IT8951's 10.3" (its driver is the firmware's own,
 # components/frameos_display/it8951.c).
@@ -208,17 +206,19 @@ ESP32_OTHER_FOLDER_PANELS = {"EPD_13in3e", "EPD_10in3"}
 # Panels that live in the Waveshare driver tree but are other vendors' glass.
 ESP32_PANEL_BRANDS = {
     "EPD_7in5yr": "TRMNL BWRY",       # Good Display GDEM075F52
+    "EPD_4in2yr": "PicPak",           # Good Display GDEY042F51 class
     "EPD_3in97": "Good Display",      # GDEM0397T81P (Seeed reTerminal Sticky)
 }
 
 
 def build_esp32_panels():
     from app.drivers.waveshare import get_variant_folder
+    from app.tasks.embedded_firmware import EMBEDDED_UNSUPPORTED_PANELS
     panels = []
     variants = [convert_waveshare_source(key) for key in get_variant_keys()]
     variants = sorted(variants, key=lambda x: (x.size, x.width, x.height, x.code))
     for v in variants:
-        if v.key in ESP32_UNSUPPORTED:
+        if v.key in EMBEDDED_UNSUPPORTED_PANELS:
             continue
         if not (get_variant_folder(v.key) == "ePaper" or v.key in ESP32_OTHER_FOLDER_PANELS):
             continue

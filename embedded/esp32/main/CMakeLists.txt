@@ -14,6 +14,8 @@ idf_component_register(
         "fos_buttons.c"
         "fos_button_timing.c"
         "fos_buzzer.c"
+        "fos_buzzer_pcm.c"
+        "fos_piezo.c"
         "fos_frontlight.c"
         "fos_tone.c"
         "fos_sound.c"
@@ -115,6 +117,8 @@ idf_component_register(
         "fos_assets_flash.c"
         "fos_spiffs_gc.c"
         "fos_spiffs_footprint.c"
+        "fos_state_fs.c"
+        "fos_state_usage.c"
         "fos_sd_probe.c"
         "fos_sd_diskio.c"
         "fos_sscanf.c"
@@ -152,6 +156,7 @@ idf_component_register(
         hal
         soc
         spiffs
+        joltwallet__littlefs
         vfs
         fatfs
         sdmmc
@@ -177,7 +182,7 @@ endif()
 if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
-    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_codec|fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
+    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_buzzer_pcm|fos_codec|fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
     set_source_files_properties(${fos_veneered_srcs} PROPERTIES
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h")
 endif()
@@ -204,6 +209,13 @@ set_source_files_properties(fos_spiffs_gc.c PROPERTIES
     INCLUDE_DIRECTORIES "${fos_idf_path}/components/spiffs/spiffs/src")
 # -u: the only reference is esp_spiffs.c's, which the archive scan can pass.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_gc" "-u __wrap_SPIFFS_gc")
+# LittleFS's erases are counted on their way to the flash, so /state's used
+# figure is not a walk of the file system each time (fos_state_fs.c).
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=littlefs_esp_part_erase"
+    "-u __wrap_littlefs_esp_part_erase")
+# And what a mount answered, so a passing failure writes over nothing.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lfs_mount" "-u __wrap_lfs_mount"
+    "-Wl,--wrap=SPIFFS_mount" "-u __wrap_SPIFFS_mount")
 
 # A deep sleep that keeps the touch controller's VDD_SPI reset pad powered
 # (the reTerminal E1003's GPIO48) goes through fos_touch.c's

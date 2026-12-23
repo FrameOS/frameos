@@ -656,6 +656,15 @@ static void focus_end(T *t, const R *r)
     focus_field(t, r, r->x + r->w - 1, r->y + r->h / 2, false);
 }
 
+bool fos_ui_focus(T *t, fos_int key)
+{
+    const fos_int i = fos_ui_region_of(t, key);
+    if (i < 0)
+        return false;
+    focus_end(t, rs(t) + i);
+    return true;
+}
+
 /* Nothing has the keyboard: it goes away. */
 static void blur_field(T *t)
 {

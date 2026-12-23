@@ -32,95 +32,6 @@ block: # Nodes draw what their markup draws
   doAssert same(newImage(parseSvg(markup, 80, 60)), newImage(parseSvg(nodes, 80, 60)))
   doAssert parseSvg(nodes, 40, 30).coversOpaque(40, 30)
 
-block: # A <path> can carry its outline instead of `d`
-  let outline = newPath()
-  outline.rect(2, 2, 6, 4)
-  let
-    node = el("path", {"fill": "#ff0000"})
-    root = el("svg", {"width": "10", "height": "10"}, node)
-  node.path = outline
-  let image = newImage(parseSvg(root, 10, 10))
-  doAssert image[4, 3] == rgbx(255, 0, 0, 255)
-  doAssert image[1, 1] == rgbx(0, 0, 0, 0)
-
-block: # A fill drawn around its place and not at it (`stamp`): a line around a shape
-  proc drawn(stamp: float32, ground: bool, at = vec2(0, 0)): Image =
-    let outline = newPath()
-    outline.rect(20, 20, 10, 6)
-    let
-      line = filledNode("path", outline, rgba(255, 0, 0, 255), stamp = stamp, offset = at)
-      shape = filledNode("path", outline, rgba(0, 0, 255, 255), offset = at)
-      root = el("svg", {"width": "50", "height": "46"})
-    if ground:
-      root.children.add el("rect", {"width": "50", "height": "46", "fill": "#ffffff"})
-    root.children.add line
-    root.children.add shape
-    newImage(parseSvg(root, 50, 46))
-
-  proc reach(image: Image): array[4, int] =
-    ## How far red goes past the shape, left, right, up and down.
-    let red = rgbx(255, 0, 0, 255)
-    for x in 0 ..< 50:
-      for y in 0 ..< 46:
-        if image[x, y] == red:
-          result[0] = max(result[0], 20 - x)
-          result[1] = max(result[1], x - 29)
-          result[2] = max(result[2], 20 - y)
-          result[3] = max(result[3], y - 25)
-
-  for width in [1, 2, 3, 4, 8]:
-    let image = drawn(width.float32, true)
-    doAssert image.reach == [width, width, width, width], $width
-    # The shape is whole over its line, and the line has no hole in it.
-    doAssert image[20, 20] == rgbx(0, 0, 255, 255) and image[29, 25] == rgbx(0, 0, 255, 255)
-    for x in 20 - width .. 29 + width:
-      for y in 20 - width .. 25 + width:
-        if abs(x - 24) + abs(y - 22) < width + 6: # not the rounded corners
-          doAssert image[x, y] != rgbx(255, 255, 255, 255), $width & " " & $x & " " & $y
-    doAssert image[20 - width - 1, 22] == rgbx(255, 255, 255, 255)
-    # A corner is rounded: the slanted copies go 0.7 as far.
-    if width >= 4:
-      doAssert image[20 - width, 20 - width] == rgbx(255, 255, 255, 255)
-
-  # First in a fresh picture, where the first fill overwrites: the copies
-  # that lie over each other still add up to one line.
-  let alone = drawn(4, false)
-  doAssert alone[17, 22] == rgbx(255, 0, 0, 255) and alone[24, 17] == rgbx(255, 0, 0, 255)
-  doAssert alone[10, 10] == rgbx(0, 0, 0, 0)
-
-  # No stamp, no line.
-  doAssert drawn(0, true).reach == [0, 0, 0, 0]
-
-  # Drawn at twice the size, the line is twice as wide and as whole: its
-  # rings are two of the target's pixels apart, not two of the drawing's.
-  block:
-    let outline = newPath()
-    outline.rect(20, 20, 10, 1) # a hairline: two pixels thick at 2x
-    let root = el("svg", {"width": "50", "height": "46", "viewBox": "0 0 50 46"},
-      el("rect", {"width": "50", "height": "46", "fill": "#ffffff"}))
-    root.children.add filledNode("path", outline, rgba(255, 0, 0, 255), stamp = 3)
-    root.children.add filledNode("path", outline, rgba(0, 0, 255, 255))
-    let image = newImage(parseSvg(root, 100, 92))
-    for y in 34 .. 47: # 6 px above the hairline's 40..41 and 6 below
-      doAssert image[50, y] == (if y in 40 .. 41: rgbx(0, 0, 255, 255) else: rgbx(255, 0, 0, 255)), $y
-    doAssert image[50, 33] == rgbx(255, 255, 255, 255) and image[50, 48] == rgbx(255, 255, 255, 255)
-    doAssert image[34, 40] == rgbx(255, 0, 0, 255) and image[33, 40] == rgbx(255, 255, 255, 255)
-
-  # A repaint of a window around the line draws what the whole picture drew:
-  # the line's bounds have its width in them.
-  block:
-    let outline = newPath()
-    outline.rect(20, 20, 10, 6)
-    proc tree(fill: ColorRGBA): SvgNode =
-      result = el("svg", {"width": "50", "height": "46"},
-        el("rect", {"width": "50", "height": "46", "fill": "#ffffff"}))
-      result.children.add filledNode("path", outline, fill, stamp = 4)
-    let
-      before = parseSvg(tree(rgba(255, 0, 0, 255)), 50, 46)
-      after = parseSvg(tree(rgba(0, 128, 0, 255)), 50, 46)
-      box = damage(before, after, 50, 46)
-    doAssert box.x <= 16 and box.y <= 16 and box.x + box.w >= 34 and box.y + box.h >= 30, $box
-
 proc picture(): Image =
   ## 4x2: red on the left half, blue on the right.
   result = newImage(4, 2)
@@ -248,35 +159,6 @@ block: # A 565 picture scaled onto a 565 target: its nearest pixels, wherever it
 echo "test_svg_nodes ok"
 
 block:
-  # reuse: the same child node handed over again comes back as the same
-  # elements, known to damageRects without a compare; a changed one is
-  # parsed again, and a parse under other properties does not take them.
-  let
-    keep = SvgNode(tag: "rect", attrs: @[("x", "2"), ("y", "2"), ("width", "8"), ("height", "8"), ("fill", "#f00")])
-    moving = proc(x: int): SvgNode = SvgNode(tag: "rect", attrs: @[("x", $x), ("y", "20"), ("width", "6"), ("height", "6"), ("fill", "#00f")])
-    a = SvgNode(tag: "svg", attrs: @[("width", "40"), ("height", "40")], children: @[keep, moving(2)])
-    b = SvgNode(tag: "svg", attrs: @[("width", "40"), ("height", "40")], children: @[keep, moving(20)])
-    first = parseSvg(a, 40, 40, reuse = true)
-    second = parseSvg(b, 40, 40, reuse = true)
-    found = damageRects(first, second, 40, 40)
-  doAssert not found.full and found.rects.len > 0
-  for r in found.rects:
-    doAssert r.y >= 17, $found.rects # where the moved rect was and is, not the kept one
-  # Drawn the same as a parse without reuse.
-  let
-    reused = newImage(40, 40)
-    plain = newImage(40, 40)
-  second.renderInto(reused)
-  parseSvg(b, 40, 40).renderInto(plain)
-  for y in 0 ..< 40:
-    for x in 0 ..< 40:
-      doAssert reused[x, y] == plain[x, y]
-  # Under another size (other inherited properties) the kept node is parsed again.
-  let other = parseSvg(b, 80, 80, reuse = true)
-  doAssert not damageRects(second, other, 80, 80).full
-  echo "svg node reuse ok"
-
-block:
   # pictures: the <image> elements an SVG draws, where, for a caller that
   # changes a picture's pixels in place; hidden ones are not listed.
   let picture = newImage(10, 5)
@@ -347,39 +229,6 @@ block: # A window repaint draws a clipped element as the whole render does
   doAssert whole[5, 3] == rgbx(0, 255, 0, 255) # y 5: green
   doAssert whole[5, 7] == rgbx(0, 0, 0, 0)     # below the viewport
 
-block: # A scrolled viewport's children, handed over again, keep their parse
-  # A UI's scrolled list: the same child nodes inside a new viewport whose
-  # viewBox alone moved. Drawn as a parse without reuse draws them, the
-  # unmoved ones the same elements (no damage); a child with a viewport of
-  # its own, whose clip a scroll changes, is parsed again.
-  let
-    rows = @[
-      el("rect", {"x": "0", "y": "0", "width": "10", "height": "5", "fill": "#ff0000"}),
-      el("rect", {"x": "0", "y": "5", "width": "10", "height": "5", "fill": "#00ff00"}),
-      el("svg", {"x": "2", "y": "10", "width": "6", "height": "4"},
-        el("rect", {"x": "0", "y": "0", "width": "20", "height": "20", "fill": "#0000ff"})),
-      el("g", {"transform": "translate(1 15)"},
-        el("rect", {"x": "0", "y": "0", "width": "8", "height": "3", "fill": "#ffff00"}))]
-    list = proc(top: int): SvgNode =
-      result = el("svg", {"x": "1", "y": "1", "width": "10", "height": "6", "viewBox": "0 " & $top & " 10 6"})
-      result.children = rows
-    doc = proc(top: int): SvgNode = el("svg", {"width": "12", "height": "8"}, list(top))
-  discard parseSvg(doc(0), 12, 8, reuse = true)
-  for top in [3, 3, 9, 12, 2]:
-    let
-      kept = parseSvg(doc(top), 12, 8, reuse = true)
-      reused = newImage(12, 8)
-      plain = newImage(12, 8)
-    kept.renderInto(reused)
-    parseSvg(doc(top), 12, 8).renderInto(plain)
-    doAssert same(reused, plain), $top
-  # Not moved: the very same elements, so no damage at all.
-  let
-    a = parseSvg(doc(4), 12, 8, reuse = true)
-    b = parseSvg(doc(4), 12, 8, reuse = true)
-  doAssert damageRects(a, b, 12, 8).rects.len == 0
-  echo "svg viewport reuse ok"
-
 block: # Long path data read when its element is drawn draws the same picture
   # A coastline: one subpath of relative lines, long past the path cache's
   # limit (a map's are 20-95 KB). With `lateData` its commands are made when
@@ -437,7 +286,40 @@ block: # Long path data read when its element is drawn draws the same picture
         "stroke-width": "2"}))
   doAssert same(newImage(parseSvg(shaded(), 200, 200)),
     newImage(parseSvg(shaded(), 200, 200, lateData = true)))
-  # A caller that keeps what it parsed (`reuse`) keeps its paths parsed.
-  let kept = drawing()
-  doAssert same(whole, newImage(parseSvg(kept, 200, 200, reuse = true, lateData = true)))
-  doAssert same(whole, newImage(parseSvg(kept, 200, 200, reuse = true, lateData = true)))
+
+block:
+  # Two opaque pictures stacked (a box that scrolls drawn as its ring's two
+  # pictures) hide what is under them in a window they cover together, so a
+  # repaint of it draws neither the page nor the box under them; one that
+  # reaches past them still does.
+  let
+    top = newImage565(100, 40)
+    bottom = newImage565(100, 60)
+  top.fill(rgba(0, 0, 255, 255))
+  bottom.fill(rgba(0, 255, 0, 255))
+  let root = SvgNode(tag: "svg", attrs: @[("width", "100"), ("height", "120"), ("viewBox", "0 0 100 120")],
+    children: @[
+      SvgNode(tag: "rect", attrs: @[("width", "100"), ("height", "120"), ("fill", "#ff0000")]),
+      SvgNode(tag: "rect", attrs: @[("y", "4"), ("width", "100"), ("height", "100"), ("fill", "#ffff00"), ("rx", "3")]),
+      SvgNode(tag: "image", attrs: @[("x", "0"), ("y", "0"), ("width", "100"), ("height", "40")], image: top),
+      SvgNode(tag: "image", attrs: @[("x", "0"), ("y", "40"), ("width", "100"), ("height", "60")], image: bottom)])
+  let svg = parseSvg(root, 100, 120)
+  proc fillsIn(y, h: int): int =
+    let target = newImage565(100, 120)
+    pathProbeOn = true
+    defer: pathProbeOn = false
+    for kind in PathProbeKind:
+      pathProbeCount[kind] = 0
+    svg.renderInto(target.view(0, y, 100, h), 0, y)
+    pathProbeCount[ppFill] + pathProbeCount[ppFillMask]
+  doAssert fillsIn(0, 100) == 0
+  doAssert fillsIn(10, 60) == 0
+  doAssert fillsIn(0, 110) > 0 # past the pictures: the page shows
+  # And what it draws is what a whole render draws there.
+  let whole = newImage565(100, 120)
+  svg.renderInto(whole)
+  let window = newImage565(100, 120)
+  svg.renderInto(window.view(0, 0, 100, 100), 0, 0)
+  for y in 0 ..< 100:
+    for x in 0 ..< 100:
+      doAssert window[x, y] == whole[x, y]

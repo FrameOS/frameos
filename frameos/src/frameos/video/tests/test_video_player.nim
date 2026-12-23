@@ -162,6 +162,55 @@ suite "video player":
       check player.image.red or player.image.blue
       player.close()
 
+  test "a camera whose frames come faster than the renders stays at now, and is asked for fewer":
+    check liveRate(6.4, 18.5, 30) == 10 # a doorbell on a Zero 2 W
+    check liveRate(6, 10, 10) == 10 # near enough: no new connection
+    check liveRate(1, 30, 30) == 5
+    check liveRate(15, 20, 30) == 14 # shown enough of, but not kept up with
+    if not haveFfmpeg:
+      skip()
+    else:
+      # A camera: 30 frames a second as they happen, each as bright as the
+      # seconds it has run (20 a second), whatever address it is given.
+      let fake = dir / "ffmpeg-camera"
+      let launches = dir / "camera-launches"
+      writeFile(fake, "#!/bin/sh\nfps=$(echo \"$*\" | sed -E 's/.*fps=([0-9]+).*/\\1/')\necho $fps >> " &
+        quoteShell(launches) & "\nexec " & quoteShell(findExe("ffmpeg")) & " -hide_banner -loglevel error -nostdin -re " &
+        "-f lavfi -i \"color=black:size=300x300:rate=$fps,format=gray,geq=lum='min(255,T*20)'\" " &
+        "-f rawvideo -pix_fmt rgba pipe:1\n")
+      let probe = dir / "ffprobe-camera"
+      writeFile(probe, "#!/bin/sh\necho '{\"streams\": [{\"codec_type\": \"video\", \"codec_name\": \"h264\", " &
+        "\"width\": 300, \"height\": 300, \"avg_frame_rate\": \"30/1\"}], \"format\": {}}'\n")
+      for script in [fake, probe]:
+        setFilePermissions(script, {fpUserRead, fpUserWrite, fpUserExec})
+      putEnv("FRAMEOS_FFMPEG", fake)
+      putEnv("FRAMEOS_FFPROBE", probe)
+      setDecodeCapsForTest(DecodeCaps())
+      defer:
+        delEnv("FRAMEOS_FFMPEG")
+        delEnv("FRAMEOS_FFPROBE")
+      proc launched(): seq[string] =
+        if fileExists(launches): readFile(launches).strip().splitLines() else: @[]
+      let player = newVideoPlayer(VideoSource(input: "rtsp://camera/one", scheme: "rtsp"), "rtsp://camera",
+        loop = true, maxFps = 30, startAt = 0)
+      # Renders twice a second: a full ring that made the camera wait would
+      # hold it to its few frames a render, further behind at each.
+      var first, behind = 0.0
+      let deadline = nowSeconds() + 30
+      # On a busy computer the source itself is slow, and is first opened again
+      # at the same rate with the fast decode flags: that one is not counted.
+      while nowSeconds() < deadline and (launched().len == 0 or launched()[^1] == "30"):
+        if player.take(300, 300, vfFill, nil) and launched().len == 1:
+          if first == 0: first = nowSeconds()
+          behind = max(behind, (nowSeconds() - first) - float(player.image[150, 150].rgba.r) / 20)
+        sleep(500)
+      check behind < 1
+      let rates = launched()
+      checkpoint "asked for " & rates.join(", ")
+      check rates[0] == "30" and parseInt(rates[^1]) in 5 .. 12
+      check rates.len <= 3
+      player.close()
+
   test "a file that is not a video fails with ffmpeg's reason":
     if not haveFfmpeg:
       skip()

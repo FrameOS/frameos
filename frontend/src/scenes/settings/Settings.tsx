@@ -69,13 +69,10 @@ const allSettingsNavSections: readonly SettingsNavSection[] = [
   {
     label: 'Services',
     items: [
-      ['FrameOS Gallery', '#settings-gallery'],
-      ['OpenAI', '#settings-openai'],
+      ['Service keys', '#settings-services'],
+      ['AI chat', '#settings-ai-chat'],
       ['PostHog', '#settings-posthog'],
-      ['Home Assistant', '#settings-home-assistant'],
-      ['GitHub', '#settings-github'],
-      ['Immich', '#settings-immich'],
-      ['Unsplash API', '#settings-unsplash'],
+      ['Home Assistant sync', '#settings-home-assistant'],
     ],
   },
   {
@@ -418,7 +415,7 @@ function AnchoredSettings(): JSX.Element {
     }
   }, [buildEnvironmentProvider, customFonts.length, openAiModelOverridesExpanded, savedSettingsLoading])
 
-  // A deep link (/settings#settings-unsplash): scroll there once the
+  // A deep link (/settings#settings-services): scroll there once the
   // sections have rendered. The browser's own hash jump never fires for the
   // cloud's element scroller, and the sections mount after the first paint.
   useEffect(() => {

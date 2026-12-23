@@ -30,24 +30,22 @@ as it resolves `sceneSwitcher`:
   ESP32 holds one scene: the one under the panel is let go while it shows,
   so the panel carries everything it needs.
 - While the panel shows, `sceneSettings` selects `state.from` again, nothing
-  saved. So the same swipe opens and closes it, and the panel's Cancel, a
-  key with the role `back` and its idle timeout (five minutes without a
-  touch or a key) dispatch it to go back.
+  saved, or, where it was opened from the scene list with no desktop around it
+  (`state.list`), the list (2026.12.8). So the same swipe opens and closes it, and the panel's Cancel
+  and a key with the role `back` dispatch it to go back. It never goes back by
+  itself.
 - The frame's `back` (a swipe in from the left edge on every touch preset,
   docs/events.md) is Cancel too, as a phone's back is: with a field's
   keyboard up it puts the keyboard away first (`ui/events.nim`
   `dismissKeyboard`; a held key's accents, if those are up, before that), and
   the next one closes the panel. `forward` does nothing here.
-- `sceneSwitcher` while the panel shows goes back the same way, and
-  `sceneSettings` while the switcher shows goes back to the scene: a swipe
-  from the other edge closes either built-in scene, so the frame never stacks
-  one over the other. `sceneSettings {page: "frame"}` while the switcher shows
+- `sceneSwitcher` while the panel shows opens the scene list over the same
+  scene, nothing saved: the swipe up is the list from anywhere (until 2026.12.8
+  it went back to the scene unless asked to `swap`). `sceneSettings` while the
+  switcher shows goes back to the scene. `sceneSettings {page: "frame"}` while the switcher shows
   (its gear, docs/scene-switcher.md, and the swipe down) opens the frame page
   over the scene the switcher was opened from instead, with that scene's
-  fields for its Current scene row, and Back there goes to that scene;
-  `sceneSwitcher {swap: true}` over a scene's settings (a taskbar's Start)
-  opens the list the same way, on every host (a Pi, whose settings are
-  `system/sceneSettings#<scene id>`, went back until 2026.11.14). On a desktop, where each opens in a window of its own and stays
+  fields for its Current scene row, and Back there is the switcher again. On a desktop, where each opens in a window of its own and stays
   open beside the others ("In a window"), the other one always opens: the
   swipe up over a scene's settings opens the list, the swipe down over the
   list the settings of the scene it was opened from.
@@ -76,8 +74,7 @@ frame page is one window, the plain `system/sceneSettings`: `sceneSettings
 {page: "frame"}` opens it over the scene in front, or over the scene whose
 settings are in front, and the gear in a scene's settings brings it forward
 instead of turning that window's page. Left for another window, a settings window
-stays open there as it was, its page and its edits kept, and its idle timeout
-waits until it has the focus again; opened from its scene again, it starts
+stays open there as it was, its page and its edits kept; opened from its scene again, it starts
 afresh, and brought forward by its id it is as it was left. Everywhere else (a
 frame without a desktop, an editor's preview) the settings are the one scene
 they always were. The scene switcher stays one window. In the Windows 98 sample a
@@ -115,7 +112,10 @@ the frame page and its Service keys are the frame's and have none. The swipe tha
 opened the panel closes it from any page. `sceneSettings {page: "frame"}` (a
 swipe down from the top in every touch preset, the tray of the Windows 98
 layout) opens straight on the frame page, and there Back from its list goes to
-the scene. Without it the panel opens on the scene's form, off Wi-Fi or on a
+the scene, or to the scene list where it was opened from that. `{page: "layout"}`
+(a tap on the title or the time of the Table of Contents layout) opens it straight on
+its Layout page, and there Back and Save go to where it was opened from, not to
+the page's list. Without it the panel opens on the scene's form, off Wi-Fi or on a
 scene without fields too, and on the frame page only when no scene is showing
 (an ESP32 with nothing installed opens it from its status screen, which has a
 Settings button, as a Pi's has beside one for the scene list).
@@ -141,7 +141,8 @@ section lets go of what was edited there and not saved, and a section opens at
 its top with nothing typed. Save is in the header only on a page with
 something to change (the sections with fields, the scene's form, the
 service keys), and a section stays up after its Save, so a join, a scan or a new
-scale shows where it was asked for. It was one page holding everything until
+scale shows where it was asked for; Layout alone, done with once saved, goes back
+to the list. It was one page holding everything until
 2026-11-29, which had grown longer than a small panel can show. Safe mode
 (`docs/scene-layouts.md` "Safe mode") opens straight on Layout, as a layout is
 what it is for. The host hears `open` when the frame page comes up and `close`
@@ -195,7 +196,7 @@ What the list holds, top to bottom:
 |---|---|---|
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth; a Linux frame with BlueZ, an adapter and the evdev driver) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
-| Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Rotation**, **Auto-rotate**, **Waveform**, **Scale** |
+| Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Scale**, **Rotation**, **Auto-rotate**, **Waveform** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
 | Sounds | the volume (or Muted), Silent or Normal, Recording or Microphone off | the bar **Volume**, **Mute**, **Playing now** (each source with its bar, Mute and Stop: docs/audio.md "The mixer"), **Tap and click sounds**, and on a Pi **Media plays on** and **Signals sound on**, then **Microphone** (on while it works), **Microphone gain** and **Records with** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
@@ -225,7 +226,7 @@ What the sections hold:
   480x480 on an ESP32, `packImageRgb565`); on e-paper the frame is packed
   anyway.
 - **Scale**: Automatic (with what that is on this panel), then every step of
-  `RENDER_SCALE_STEPS`, 0.25x to 4x, on any panel, as the control plane
+  `RENDER_SCALE_STEPS`, 0.25x to 3x, on any panel, as the control plane
   offers them. Below 1 everything is drawn smaller. The scale is the frame's: a
   scene with its own (`settings.renderScale`, a `renderScale` field) keeps
   it. The settings panel and the scene switcher follow it too (below).
@@ -369,8 +370,11 @@ as large again with less room, and the pointer is divided back. A bigger
 panel shows more of them at the same size; the scale makes them larger, and
 the automatic one picks it from the panel (2 on the reTerminal E1003's
 1872x1404, docs/jsx-ui.md "Scale"), as it does for every scene. They stop at
-0.75 and at a layout of 320 px, whatever the scale, so the page that sets it
-can always set it back. That is why the frame page's Scale offers every step
+0.75 and at a layout of 160 px (3x on a 480 px panel; 320 px until 2026-12-22,
+when 2x and up drew as 1.5x on a reTerminal Sticky), so the page that sets the
+scale can always set it back: where few letters fit across, its margins give
+way, a label is cut short and a row says its name alone (`L.tight`), and the
+scene list has no search. That is why the frame page's Scale offers every step
 whatever the panel (until 2026-11-28 it offered only those leaving a 320 px
 layout: 1.25x at most under 480 px), and names the automatic one for the
 panel.
@@ -583,12 +587,12 @@ refused: no scene takes a frame out of its owner's hands.
 **Service keys**, a row on the frame page's list, opens a page of its own (Back
 goes to the list, Save keeps what was edited and goes back there): the frame's
 service keys, the API keys and addresses the apps read with
-`frameos.getSetting`, one field each for every key a control plane may send
-(`CloudServiceSettingsFields` in `apps.nim`; `test_scene_settings.nim` holds the page
-to it): OpenAI, Unsplash, Home Assistant's URL and access token, Immich's
-server URL and API key, GitHub, the FrameOS Gallery. A stopgap for today's
-frame-wide keys, kept small (2026-11-25): the rework of service keys
-replaces it.
+`frameos.getSetting` or a field's `settingsKey`. It has one field for every key
+of the services FrameOS knows (`docs/services.json`, written into the scene by
+`generate_services.py`), one for each key of another service the frame holds,
+and at the end **Another service** and **Its key**, a name (`todoist.token`,
+docs/service-keys.md) and its value. A name that cannot be one is said on the
+page, and nothing is saved.
 
 - **Typed here, a key is the frame's own.** It stays on the frame, never told
   to a plane (as the Wi-Fi network), and through pushes, deploys, reboots, an
@@ -779,7 +783,7 @@ back when it goes. Until 2026-12-19 the form was of the scene it was opened
 over alone, and the way to another was the scene list.
 
 **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
-2.1" Round, the Waveshare ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
+2.1" Round, Waveshare's round HDMI LCDs, the ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
 its circle, `RoundInset` (12 px) in from the rim, as the switcher does: the
 scene's name in the top arc, Cancel and Save centred under it (the gear
 between them on a form that has one), and the list as wide as the circle is where the list

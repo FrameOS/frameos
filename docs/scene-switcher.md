@@ -13,7 +13,7 @@ one. A gear in its header opens the frame's own settings page.
 | The event that opens it, `sceneSwitcher` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
 | The scene, `system/sceneSwitcher` (the contract's `scenes.switcher`) | a system app ([system-apps.md](system-apps.md)): `frameos/src/system/apps/sceneSwitcher/` (its scene.json, config.json and `app.tsx`), one app for every host |
 | What it lists, and the pictures | the host's: `frameos/scene_switcher_linux.nim`, `embedded/embedded_runtime.nim`, `wasm/wasm_main.nim` |
-| The default bindings | `frameos/device_event_map.nim` (every HyperPixel), the SenseCAP Indicator's, the Sunton S070's and the reTerminal E1003's presets (`fos_board.c` `TOUCH_EDGE_SWIPES` and `INDICATOR_EVENT_MAP`/`ONE_BUTTON_TOGGLE`, `EMBEDDED_HARDWARE_PRESETS`, the SPA's `NewFrame.tsx`) |
+| The default bindings | `frameos/device_event_map.nim` (every HyperPixel and HDMI screen), the SenseCAP Indicator's, the Sunton S070's and the reTerminal E1003's presets (`fos_board.c` `TOUCH_EDGE_SWIPES` and `INDICATOR_EVENT_MAP`/`ONE_BUTTON_TOGGLE`, `EMBEDDED_HARDWARE_PRESETS`, the SPA's `NewFrame.tsx`) |
 | "Button actions" | `frontend/src/utils/frameEventMap.ts` (the action "Scene switcher", and the edges of a touch screen as rows) |
 
 ## Opening and closing it
@@ -26,18 +26,18 @@ like `setCurrentScene {direction}`:
   its title.
 - While the switcher shows, it selects `state.from` again (the list's first
   scene when that one is gone). So the same swipe opens and closes it, and
-  the switcher's own Close, a key with the role `back`, and its idle timeout
-  all dispatch `sceneSwitcher` to go back. `sceneSettings` (a swipe down
+  the switcher's own Close, and a key with the role `back`
+  both dispatch `sceneSwitcher` to go back. `sceneSettings` (a swipe down
   from the top) goes back the same way, and `sceneSwitcher` over the scene
-  settings closes them unsaved ([scene-settings.md](scene-settings.md)), or,
-  with `{swap: true}` (a taskbar's Start), goes straight to the list, the
-  scene behind staying behind. On a desktop, where both stay open in windows
+  settings ([scene-settings.md](scene-settings.md)) closes them unsaved and is
+  the list, the scene behind staying behind (before 2026.12.8 only with `{swap:
+  true}`). On a desktop, where both stay open in windows
   of their own, the other one always opens: `sceneSwitcher` over a scene's
   settings opens the list, `sceneSettings` over the list the settings of the
   scene it was opened from.
 - `{stay: true}` is a Home key that never goes back (the XTEINK X4 Pro's touch
   pad, [buttons.md](buttons.md)): over a scene's settings or the frame page it
-  is the list, as with `swap`, and while the list shows it does nothing, not
+  is the list, and while the list shows it does nothing, not
   even draw it again.
 - **The gear** in the header always opens the frame's settings
   (`sceneSettings {page: "frame"}`,
@@ -54,8 +54,8 @@ like `setCurrentScene {direction}`:
 - **A scene picked on a desktop** (`builtInScenesStay`) opens beside the
   list, which stays open in its window as a launcher, as a window that lost
   the focus does (`app.frame.keptOpen`); brought forward again it is as it
-  was left, scrolled and highlighted. Only its Close, the same command again
-  or its timeout end it (2026-11-22; before, a pick closed it). Without a
+  was left, scrolled and highlighted. Only its Close or the same command again
+  ends it (2026-11-22; before, a pick closed it). Without a
   desktop a pick goes back as always.
 
 A `setCurrentScene {sceneId: "system/sceneSwitcher"}` opens it by name (the
@@ -106,8 +106,7 @@ first scene of the list (the Clock of a flasher's set), which nobody chose.
   binds keys alone, or a display the frame only hands pictures to, a USB
   disk's or an EMDX's, `panelHandedPictures`), which shows that first scene
   as before.
-- At home the switcher has nothing to go back to: no Close, no idle timeout
-  (it draws again hourly), and a `back` key, Escape, or `sceneSwitcher`
+- At home the switcher has nothing to go back to: no Close, and a `back` key, Escape, or `sceneSwitcher`
   again leave it where it is (`backFrom` in `event_loop.nim` answers the
   switcher itself). Its gear opens the frame page over it, and the frame
   page's way back is home again (the settings keep `home`). The Wi-Fi a
@@ -125,13 +124,15 @@ first scene of the list (the Clock of a flasher's set), which nobody chose.
 ## The scene
 
 The switcher is built into the runtime, not installed: it is in no scene
-list, the control planes never push it, and nothing persists it. A reboot,
-a restart or a deep sleep comes back on the scene it was opened from (the
+list, the control planes never push it, and nothing persists it. A reboot
+or a restart comes back on the scene it was opened from (the
 Linux runner does not write `scene.json` for a system scene; the ESP32
 writes neither `last_scene` nor `pending_scene` for it). Its state (`from`,
 `highlight`, `touchedAt`) is in memory only, and so is how far its list is
 scrolled, which is kept with its UI's input like any scrolling box's
-(docs/jsx-ui.md "Scrolling and clipping").
+(docs/jsx-ui.md "Scrolling and clipping"). An ESP32 that deep-sleeps
+with the switcher on its panel wakes on it (`s_switcher_shown` in
+`fos_scenes.c`, RTC memory, scrolled to the scene behind it).
 
 It is a system app (2026-12-04, [system-apps.md](system-apps.md)): a scene
 that is one app ([scene-apps.md](scene-apps.md), so no graph interpreter
@@ -266,8 +267,12 @@ before, the keys and a finger reach every tile, and a tile keeps its key
 the list scrolls, so a pressed tile stays pressed and the layout's memo
 keeps its answers. Every scroll is a render that builds the pieces again
 around where the list is (a drag, the wheel, the keys' `reveal`, a
-screenful, the round panel's lens); the place is the one the layout will
-keep, so a scroll asked past the end builds the end. The Code editor's
+screenful); the place is the one the layout will
+keep, so a scroll asked past the end builds the end. The pieces are a
+component of their own (`Pieces`): a finger's scroll into another piece sets a signal that runs it alone,
+no `get()`, the scroll and its time kept out of the state while the finger
+moves and written there at the next `get()` (a whole `get()` of the list was
+about 50 ms of an ESP32-S3's frame, 2026-12-21). The Code editor's
 file view and the Browser sample draw only what shows the same way. With
 256 scenes in eight categories a 480x480 LCD builds 48 tiles and 349 nodes,
 where every tile was 1,687 (`system/apps/tests/test_scene_switcher.nim`
@@ -303,15 +308,14 @@ the control plane") brings it back with the page.
   the list is drawn once, where it let go (ui/events.nim keeps quiet until
   then).
 - **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
-  2.1" Round, whose 480x480 shows and takes touches only inside its circle)
+  2.1" Round and Waveshare's round HDMI LCDs, whose square shows and takes touches only inside its circle)
   keeps everything `ROUND_INSET` (12 px, panel_shape's `RoundInset`) in from the rim, where the bezel
   covers the glass: the list is the square inscribed in that circle and
   scrolls inside it, the arc above holds the title (12 o'clock) and the one
-  below Close and the gear (6), each box cut to the chord it sits on. The
-  list is a lens, as a watch's is: a tile is full size at the circle's middle
-  and smaller towards its rim (`lens`, 1 − 0.65 × (dy / radius)², about two
-  thirds at the list's top and bottom edges), its cell and what a tap there
-  does unchanged; every scroll is a render, so the lens follows the finger.
+  below Close and the gear (6), each box cut to the chord it sits on. Every
+  tile is one size wherever it is. (Until 2026-12-22 the list was a lens, its
+  tiles smaller towards the rim: it looked odd on a large panel, and every
+  step of a scroll set every name in type again and repainted every tile.)
   Its scroll bar is an arc along the rim (docs/jsx-ui.md "Scrolling and
   clipping"). The bottom swipe opens it from the rim there
   (`fos_input_state.c` `edge_at`).
@@ -408,9 +412,69 @@ The preview lists names only.
   one focus: the JSX keys' ring (docs/jsx-ui.md "Keys") is not drawn here,
   and Tab rings neither a tile's icon and name apart nor the layout around
   it.
-- **Nobody there:** it goes back by itself after a minute on a fast panel and
-  five on e-paper, counted from the last tap or key. An ESP32 that deep-sleeps
-  stays awake that long when the switcher opens, so its keys are heard.
+- **Nobody there:** it stays until somebody picks a scene or closes it
+  (2026-12-22; before, it went back by itself after a minute on a fast panel
+  and five on e-paper, which nobody expected). An ESP32 that deep-sleeps stays
+  awake five minutes when the switcher opens, so its keys are heard.
+
+## A tile's menu
+
+*Written 2026-12-20.*
+
+Hold a tile (a long press, the dispatcher's `longPress`: half a second on a
+touch screen; the menu key on a keyboard, `ContextMenu`) and a small menu
+opens under it, or over it, or beside it, wherever the list has the room:
+
+- **Open**, as a tap.
+- **Add to favourites** / **Remove from favourites** (below).
+- **Update**, where the frame's control plane lists a newer version of a
+  scene that came from the store (`frameos.store().updates`, a row the frame
+  may take: not one only the owner may): the store's `update`, the same as
+  the Scene store's Update. The menu stays open and says how it goes
+  (Updating…, Updated., the host's refusal in words).
+- **Show in store**, for a scene that came from the store, where the frame
+  has the Scene store (docs/scene-store.md "Opened on a scene"): the store
+  opens on that scene's page.
+- **Edit code**, where the frame has the Code editor: it opens on the scene
+  (its public field `open`, docs/code-editor.md).
+- **Remove from frame**, tapped twice (the second tap says so first): the
+  store's `remove`, for a scene that came from the store, or any scene on a
+  frame no plane holds (`removeAny`). A removal that went closes the menu, and
+  the scene leaves the favourites.
+
+The store's items are there only where the frame has a store host and its
+settings on the screen are on (`frameos.store()` is not null): never in the
+browser preview, on a board its plane renders, or where the owner turned the
+settings off. Its config.json asks for `frame` and `store` (docs/system-apps.md),
+as the scene settings' does.
+
+A tap outside the menu, Back, the list scrolled under it, or the switcher
+opened again closes it. While it is open the keys walk it, not the tiles: a
+frame's `next` / `down` and `prev` / `up` (a keyboard's arrows and Tab) light
+an item, `primary` picks it, `back` and `menu` close it. On e-paper a hold on a
+tile is its menu too (an element with an `onLongPress` keeps its long press,
+docs/jsx-ui.md), and a board of keys alone (`takesNoTaps`) has none.
+
+### Favourites
+
+A favourite is in a group of its own at the top of the list, **Favourites**,
+in the order the scenes were made favourites, and stays in its own group too:
+the list's other groups and colors are as they were (a favourite's icon keeps
+its own group's color). A search lists each scene once. Where no scene has a
+category, the rest go under **All scenes** while there are favourites.
+
+The list is the frame's own, like its layout choice and its Wi-Fi network: no
+plane is told, and a push of scenes leaves it as it is. It is kept as the
+state of `frame-favourites` (`{"ids": [...]}`, at most 256), where the hosts
+keep the frame's layout choice (`frame-layout`, layout_choice.nim): the Pi's
+`state/scene-frame-favourites.json`, an ESP32's scene state store. The
+switcher reads and writes it through `frameos.frame("favourites", ids)`
+(`frame_page.nim`: a list given is kept, the list kept is the answer), an
+operation of the system apps' door, not a native of its own. A layout reads and
+writes the same list with `frameos.favourites(ids)` (2026.12.8), which needs no
+permission and is null for any app that is no layout. A favourite the
+frame no longer has is left out of the list and kept: a scene that comes back
+is a favourite again.
 
 ### Why not "press the key N times for the Nth scene"
 

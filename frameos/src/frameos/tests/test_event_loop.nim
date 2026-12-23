@@ -188,6 +188,10 @@ block dispatcher:
     discard host.loop.drain() # what `init` dispatched is not this case's subject
     for index, step in c["steps"].getElems():
       let where = name & ", step " & $(index + 1)
+      if c{"desktop"}.getBool():
+        # The scene in front wears a desktop with a window open.
+        host.sceneInstance(host.current).wornLayout = InterpretedFrameScene(id: "layouts/desktop".SceneId,
+          state: %*{"openScenes": [host.current.string]})
       host.trace.setLen(0)
       host.pinned.setLen(0)
       if step.hasKey("trace"):
@@ -195,6 +199,9 @@ block dispatcher:
           if line.getStr().startsWith("run ") and line.getStr().count(' ') > 2:
             host.pinned.add(line.getStr())
 
+      # The host dimmed the glass (an ESP32's dim after idle) before this step.
+      if step.hasKey("dimmed"):
+        host.loop.dimmed = step["dimmed"].getBool()
       var handled = 0
       if step{"renderPass"}.getBool():
         let scene = host.sceneInstance(host.current)

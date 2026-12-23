@@ -20,6 +20,7 @@
 #include "esp_wifi.h"
 #include "lwip/sockets.h"
 
+#include "fos_board.h"
 #include "fos_config.h"
 #include "fos_mem.h"
 #include "fos_rtc.h"
@@ -29,7 +30,9 @@ static const char *TAG = "fos_wifi";
 
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAILED_BIT BIT1
+#define WIFI_LEFT_BIT BIT2 /* the station is off its network (fos_wifi_leave) */
 #define WIFI_MAX_RETRIES 12
+#define WIFI_LEAVE_WAIT_MS 200
 #define WIFI_RETRY_LOG_INTERVAL 10
 
 static EventGroupHandle_t s_events;
@@ -95,6 +98,8 @@ RTC_DATA_ATTR static last_ap_t s_last_ap;
 /* The station's configuration names s_last_ap (station_begin): undone at the
  * first disconnect. */
 static bool s_fast_join = false;
+/* That access point refused the first try and is asked once more. */
+static bool s_fast_join_again = false;
 
 static uint32_t ssid_hash(const char *ssid)
 {
@@ -107,6 +112,7 @@ static uint32_t ssid_hash(const char *ssid)
 }
 
 static void station_config(wifi_config_t *wifi_config);
+static void station_config_last_ap(wifi_config_t *wifi_config);
 
 
 static void sta_retry_timer_cb(void *arg)
@@ -164,6 +170,17 @@ static const char *disconnect_reason_name(uint8_t reason)
         default:
             return "unknown";
     }
+}
+
+/* The board's cap on what the radio sends at (fos_board_extras_t's
+ * wifi_max_dbm), set once the radio is started and before it associates:
+ * a cap set after the connect lets the association go out at full power. */
+static void cap_tx_power(void)
+{
+    const fos_board_extras_t *extras = fos_board_extras(fos_config()->hardware_preset);
+    if (!extras || extras->wifi_max_dbm <= 0) return;
+    esp_err_t err = esp_wifi_set_max_tx_power((int8_t)(extras->wifi_max_dbm * 4)); /* quarter dBm */
+    if (err != ESP_OK) ESP_LOGW(TAG, "wifi tx power cap %d dBm: %s", extras->wifi_max_dbm, esp_err_to_name(err));
 }
 
 static void configure_wifi_country(void)
@@ -282,6 +299,7 @@ static void online_task(void *arg)
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        cap_tx_power();
         if (!s_scan_only) {
             esp_wifi_connect();
         }
@@ -295,7 +313,19 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *event = (wifi_event_sta_disconnected_t *)data;
         uint8_t reason = event ? event->reason : 0;
-        if (s_fast_join) {
+        xEventGroupSetBits(s_events, WIFI_LEFT_BIT);
+        if (s_fast_join && s_state == FOS_WIFI_CONNECTING && !s_fast_join_again &&
+            fos_wake_same_ap_again(reason)) {
+            /* It refused, as one does that still holds this frame's link from
+             * before the sleep (fos_wifi_leave did not reach it). It is asked
+             * once more before the scan of every channel, which is 2 s.
+             * Setting the configuration takes it off the driver's list of
+             * access points that failed. */
+            s_fast_join_again = true;
+            wifi_config_t same;
+            station_config_last_ap(&same);
+            esp_wifi_set_config(WIFI_IF_STA, &same);
+        } else if (s_fast_join) {
             /* The last access point did not answer, or the link it gave went
              * down: every retry from here scans for the strongest node. */
             s_fast_join = false;
@@ -430,6 +460,32 @@ static void station_config(wifi_config_t *wifi_config)
     wifi_config->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 }
 
+/* The same, for the access point joined last alone. */
+static void station_config_last_ap(wifi_config_t *wifi_config)
+{
+    station_config(wifi_config);
+    wifi_config->sta.scan_method = WIFI_FAST_SCAN;
+    wifi_config->sta.channel = s_last_ap.channel;
+    wifi_config->sta.bssid_set = true;
+    memcpy(wifi_config->sta.bssid, s_last_ap.bssid, sizeof(wifi_config->sta.bssid));
+}
+
+void fos_wifi_leave(void)
+{
+    if (!s_sta_started) return;
+    /* No state the disconnect's event would retry from, and s_last_ap stays
+     * for the wake: it is this frame that leaves. */
+    bool joined = s_state == FOS_WIFI_CONNECTED;
+    s_fast_join = false;
+    s_state = FOS_WIFI_OFFLINE;
+    if (s_sta_retry_timer) esp_timer_stop(s_sta_retry_timer);
+    xEventGroupClearBits(s_events, WIFI_LEFT_BIT);
+    if (joined && esp_wifi_disconnect() == ESP_OK) {
+        xEventGroupWaitBits(s_events, WIFI_LEFT_BIT, pdFALSE, pdFALSE, pdMS_TO_TICKS(WIFI_LEAVE_WAIT_MS));
+    }
+    esp_wifi_stop();
+}
+
 static void ensure_sta_netif(void)
 {
     if (!s_sta_netif) {
@@ -451,12 +507,8 @@ static esp_err_t station_begin(void)
     station_config(&wifi_config);
     s_fast_join = !s_sta_started && esp_reset_reason() == ESP_RST_DEEPSLEEP && s_last_ap.channel != 0 &&
                   s_last_ap.ssid_hash == ssid_hash(config->wifi_ssid);
-    if (s_fast_join) {
-        wifi_config.sta.scan_method = WIFI_FAST_SCAN;
-        wifi_config.sta.channel = s_last_ap.channel;
-        wifi_config.sta.bssid_set = true;
-        memcpy(wifi_config.sta.bssid, s_last_ap.bssid, sizeof(wifi_config.sta.bssid));
-    }
+    s_fast_join_again = false;
+    if (s_fast_join) station_config_last_ap(&wifi_config);
     if (s_sta_retry_timer) esp_timer_stop(s_sta_retry_timer);
     s_state = FOS_WIFI_CONNECTING;
     s_retries = 0;
@@ -794,6 +846,7 @@ esp_err_t fos_wifi_start_portal(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_config));
     if (keep_sta_retrying) apply_station_bandwidth();
     ESP_ERROR_CHECK(esp_wifi_start());
+    cap_tx_power();
     disable_power_save();
     s_portal_active = true;
     s_portal_sta_retry = keep_sta_retrying;

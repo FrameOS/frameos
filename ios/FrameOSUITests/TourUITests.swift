@@ -70,6 +70,47 @@ final class TourUITests: XCTestCase {
         snapshot(app, "u13 frame, update waiting")
     }
 
+    /// The battery sheet of a board on its cell ("Porch" on ios/bin/test-backend:
+    /// two weeks of readings). A backend's row carries no metrics: the charge
+    /// comes with the frame's newest readings.
+    @MainActor
+    func testBackendBattery() throws {
+        let backend = value("FRAMEOS_UITEST_BACKEND")
+        try XCTSkipIf(backend.isEmpty, "FRAMEOS_UITEST_BACKEND is not set (ios/bin/ui-test with ios/bin/test-backend)")
+        let app = signIn(to: backend)
+        XCTAssertTrue(app.navigationBars["Frames"].waitForExistence(timeout: 30), "the frames list did not open")
+        let porch = button(app, containing: "Porch, ")
+        while !onScreen(app, porch) { app.swipeUp() }
+        sleep(1)
+        porch.tap()
+        let battery = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Battery '")).firstMatch
+        XCTAssertTrue(battery.waitForExistence(timeout: 30), "no battery on the frame's page")
+        battery.tap()
+        XCTAssertTrue(app.navigationBars["Battery"].waitForExistence(timeout: 10), "the battery sheet did not open")
+        // The history is in when the facts are.
+        waitForText(app, "Since last charge", timeout: 30)
+        sleep(2)
+        snapshot(app, "v11 battery")
+        // The sheet pulled up by its bar (the chart), down to the forecast,
+        // then the wake interval moved to its end.
+        app.navigationBars["Battery"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+        sleep(2)
+        snapshot(app, "v11b battery, whole")
+        let slider = app.sliders.firstMatch
+        var swipes = 0
+        while !onScreen(app, slider) && swipes < 6 { app.swipeUp(); swipes += 1 }
+        XCTAssertTrue(slider.exists, "no wake interval to try")
+        sleep(1)
+        snapshot(app, "v12 battery, forecast")
+        slider.adjust(toNormalizedSliderPosition: 1)
+        sleep(1)
+        snapshot(app, "v13 battery, another interval")
+        app.swipeUp()
+        sleep(1)
+        snapshot(app, "v14 battery, lower")
+    }
+
     @MainActor
     func testCloudTour() throws {
         let cloud = value("FRAMEOS_UITEST_CLOUD")
@@ -288,6 +329,10 @@ final class TourUITests: XCTestCase {
         while !onScreen(app, topBar) && swipes < 12 { app.swipeUp(); swipes += 1 }
         sleep(1)
         topBar.tap()
+        let add = button(app, containing: "Add 1 layout")
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "ticking a layout offers no Add")
+        snapshot(app, "\(prefix)27a new layout ticked")
+        add.tap()
         // "On the scene" on a frame with one, "On every scene" on one with more.
         let layoutRow = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "On the scene", "On every scene")).firstMatch

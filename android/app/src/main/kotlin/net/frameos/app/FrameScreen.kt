@@ -150,7 +150,7 @@ fun FrameScreen(
                 val twoColumns = maxWidth >= 840.dp && maxWidth > maxHeight
                 val pictureMax = if (twoColumns) maxOf(120.dp, min(maxHeight * 0.62f, maxHeight - 250.dp)) else maxHeight * 0.55f
                 val leftWidth = min(maxWidth * 0.48f, 680.dp)
-                val top: @Composable () -> Unit = { Top(app, model, frame, plane, pictureMax) { asking = it } }
+                val top: @Composable () -> Unit = { Top(app, model, frame, plane, pictureMax, open) { asking = it } }
                 if (twoColumns) {
                     Row(Modifier.fillMaxSize()) {
                         Column(
@@ -182,7 +182,7 @@ fun FrameScreen(
 
 /** The picture, what the frame is doing, and the buttons: the top of the page, or its left column. */
 @Composable
-private fun Top(app: AppModel, model: FrameModel, frame: Frame, plane: PlaneKind, pictureMax: Dp, ask: (String) -> Unit) {
+private fun Top(app: AppModel, model: FrameModel, frame: Frame, plane: PlaneKind, pictureMax: Dp, open: (Screen) -> Unit, ask: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         FramePicture(
             app, frame,
@@ -190,7 +190,7 @@ private fun Top(app: AppModel, model: FrameModel, frame: Frame, plane: PlaneKind
             fresh = model.freshPictures,
             maxHeight = pictureMax,
         )
-        FrameStatusLine(frame, plane)
+        FrameStatusLine(app, frame, plane, open, model.scenes.map { it.scene }, model.states.activeSceneId)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val tile = Modifier.weight(1f)
             ActionTile("Render", R.drawable.ic_refresh, tile) {

@@ -56,3 +56,8 @@ CONFIG_PM_ENABLE=n
 # alone (sdkconfig.defaults).
 # CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set
 # CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set
+
+# The Wi-Fi hot paths stay in IRAM and the system tasks keep ESP-IDF's
+# stacks: on this chip IRAM freed is heap only for 32-bit allocations, never
+# for a malloc or TLS (docs/esp32-memory.md "IRAM is not DRAM on a classic
+# ESP32").

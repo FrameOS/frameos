@@ -10,26 +10,33 @@
 #include <unistd.h>
 
 #include "esp_log.h"
-#include "esp_spiffs.h"
 #include "esp_vfs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 
+#include "fos_state_fs.h"
+
 /* Assets on the state partition, for a board with no SD card wired.
  *
  * A small VFS at the assets path (`/srv/assets`) forwards to `/state/a` on
- * the SPIFFS partition the scene store lives on, so the asset API
+ * the partition the scene store lives on, so the asset API
  * (fos_assets.c, local and cloud), the Nim apps (a scene's `/srv/assets/…`
- * paths) and the JS asset calls work unchanged. SPIFFS has no directories
- * and short names, so:
+ * paths) and the JS asset calls work unchanged. The partition is LittleFS or
+ * SPIFFS (fos_state_fs.h). On LittleFS a folder is a folder, made by its own
+ * mkdir or by the first file written below it. SPIFFS has no directories
+ * and short names, so there:
  *
  *   - a folder is a name prefix; mkdir leaves a hidden `.k` marker in it, so
  *     an empty folder still lists, and readdir reports each first path
  *     segment below the listed folder once, as a directory;
  *   - an asset path may be FLASH_PATH_MAX bytes at most (`photos/kitchen.jpg`
  *     fits, a camera's `DCIM/100MEDIA/IMG_20261025_101112.jpg` does not):
- *     longer is ENAMETOOLONG, never a truncated name;
+ *     longer is ENAMETOOLONG, never a truncated name (LittleFS keeps the
+ *     same limit: what a frame takes does not depend on when it was flashed);
+ *
+ * and on both:
+ *
  *   - every write leaves FLASH_RESERVE bytes of the partition free, so a
  *     full asset directory never costs the frame its scenes (ENOSPC).
  *
@@ -68,7 +75,7 @@ static volatile uint32_t s_changes = 0;
 static int64_t partition_free(void)
 {
     size_t total = 0, used = 0;
-    if (esp_spiffs_info("state", &total, &used) != ESP_OK) return -1;
+    if (fos_state_fs_info(&total, &used) != ESP_OK) return -1;
     return total > used ? (int64_t)(total - used) : 0;
 }
 
@@ -91,17 +98,37 @@ static int map_path(const char *norm, char *out, size_t cap)
     return 0;
 }
 
-/* Whether any file lives below `norm` (a folder exists while it holds one). */
+/* Whether the folder is there: on SPIFFS, whether any file lives below `norm`. */
 static bool dir_exists(const char *norm)
 {
     if (norm[0] == '\0') return true;
     char full[FLASH_FULL_MAX];
     if (map_path(norm, full, sizeof(full)) != 0) return false;
+    if (fos_state_fs_is_littlefs()) {
+        struct stat st;
+        return stat(full, &st) == 0 && S_ISDIR(st.st_mode);
+    }
     DIR *dir = opendir(full);
     if (!dir) return false;
     bool any = readdir(dir) != NULL;
     closedir(dir);
     return any;
+}
+
+/* LittleFS: the folders above `full`, made after a call failed for want of
+ * them, so a file can be written below a folder nobody made, as on SPIFFS.
+ * False when that was not what it failed for. */
+static bool made_parents(const char *full)
+{
+    if (errno != ENOENT || !fos_state_fs_is_littlefs()) return false;
+    char path[FLASH_FULL_MAX];
+    strlcpy(path, full, sizeof(path));
+    for (char *slash = strchr(path + sizeof(FLASH_ROOT) - 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+        *slash = '\0';
+        if (mkdir(path, 0775) != 0 && errno != EEXIST) return false;
+        *slash = '/';
+    }
+    return true;
 }
 
 static int fd_alloc(int global_fd)
@@ -133,12 +160,14 @@ static int fv_open(const char *path, int flags, int mode)
     char norm[FLASH_FULL_MAX], full[FLASH_FULL_MAX];
     normalize(path, norm, sizeof(norm));
     if (map_path(norm, full, sizeof(full)) != 0) return -1;
-    if ((flags & O_ACCMODE) != O_RDONLY && partition_free() < FLASH_RESERVE) {
+    if ((flags & O_ACCMODE) != O_RDONLY && !fos_state_fs_has_free(FLASH_RESERVE)) {
         errno = ENOSPC;
         return -1;
     }
     int global_fd = open(full, flags, mode);
+    if (global_fd < 0 && (flags & O_CREAT) && made_parents(full)) global_fd = open(full, flags, mode);
     if (global_fd < 0) return -1;
+    if (flags & O_TRUNC) fos_state_fs_freed();
     int local = fd_alloc(global_fd);
     if (local < 0) {
         close(global_fd);
@@ -160,14 +189,14 @@ static ssize_t fv_write(int fd, const void *data, size_t size)
 {
     int global_fd = fd_global(fd);
     if (global_fd < 0) return -1;
-    if (partition_free() < FLASH_RESERVE + (int64_t)size) {
+    if (!fos_state_fs_has_free(FLASH_RESERVE + size)) {
         errno = ENOSPC;
         return -1;
     }
     /* Room first, from the blocks holding only deleted pages
      * (fos_spiffs_gc.c): left to the write, SPIFFS collects the photos'
      * blocks, moving 14 pages for each one it frees. */
-    esp_spiffs_gc("state", size);
+    fos_state_fs_make_room(size);
     return write(global_fd, data, size);
 }
 
@@ -227,7 +256,10 @@ static int fv_unlink(const char *path)
     normalize(path, norm, sizeof(norm));
     if (map_path(norm, full, sizeof(full)) != 0) return -1;
     int result = unlink(full);
-    if (result == 0) s_changes++;
+    if (result == 0) {
+        s_changes++;
+        fos_state_fs_freed();
+    }
     return result;
 }
 
@@ -241,12 +273,18 @@ static int marker_path(const char *norm, char *out, size_t cap)
 
 static int fv_mkdir(const char *path, mode_t mode)
 {
-    (void)mode;
     char norm[FLASH_FULL_MAX], marker[FLASH_FULL_MAX];
     normalize(path, norm, sizeof(norm));
     if (norm[0] == '\0' || dir_exists(norm)) {
         errno = EEXIST;
         return -1;
+    }
+    if (fos_state_fs_is_littlefs()) {
+        if (map_path(norm, marker, sizeof(marker)) != 0) return -1;
+        int result = mkdir(marker, mode);
+        if (result != 0 && made_parents(marker)) result = mkdir(marker, mode);
+        if (result == 0) s_changes++;
+        return result;
     }
     if (marker_path(norm, marker, sizeof(marker)) != 0) return -1;
     int global_fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0664);
@@ -263,6 +301,12 @@ static int fv_rmdir(const char *path)
     if (norm[0] == '\0') {
         errno = EBUSY;
         return -1;
+    }
+    if (fos_state_fs_is_littlefs()) {
+        if (map_path(norm, marker, sizeof(marker)) != 0) return -1;
+        int result = rmdir(marker);
+        if (result == 0) s_changes++;
+        return result;
     }
     /* Anything besides its own marker keeps the folder, asked before the
      * marker goes: a refused rmdir (a JS app's deleteAsset of a folder) must
@@ -285,7 +329,7 @@ static int fv_rmdir(const char *path)
     return 0;
 }
 
-/* Renaming a folder renames every file below it. The names are collected
+/* SPIFFS: renaming a folder renames every file below it. The names are collected
  * first: SPIFFS walks its pages, and a rename moves the walk underneath. */
 static int rename_folder(const char *src_norm, const char *dst_norm)
 {
@@ -345,8 +389,9 @@ static int fv_rename(const char *src, const char *dst)
     }
     struct stat st;
     int result = -1;
-    if (stat(src_full, &st) == 0) {
+    if (stat(src_full, &st) == 0) { /* a file, or a folder on LittleFS */
         result = rename(src_full, dst_full);
+        if (result != 0 && made_parents(dst_full)) result = rename(src_full, dst_full);
     } else if (dir_exists(src_norm)) {
         result = rename_folder(src_norm, dst_norm);
     } else {
@@ -396,7 +441,7 @@ static struct dirent *fv_readdir(DIR *pdir)
         const char *slash = strchr(name, '/');
         if (!slash) {
             strlcpy(dir->entry.d_name, name, sizeof(dir->entry.d_name));
-            dir->entry.d_type = DT_REG;
+            dir->entry.d_type = inner->d_type; /* a folder is listed on LittleFS alone */
             return &dir->entry;
         }
         /* A file deeper down: its first segment is a folder here, once. */
@@ -444,6 +489,10 @@ esp_err_t fos_assets_flash_mount(const char *assets_path)
         s_lock = xSemaphoreCreateMutex();
         if (!s_lock) return ESP_ERR_NO_MEM;
         for (int i = 0; i < FLASH_MAX_FDS; i++) s_fds[i] = -1;
+    }
+    if (fos_state_fs_is_littlefs() && mkdir(FLASH_ROOT, 0775) != 0 && errno != EEXIST) {
+        ESP_LOGW(TAG, "could not make " FLASH_ROOT ": errno=%d", errno);
+        return ESP_FAIL;
     }
     esp_vfs_t vfs = {
         .flags = ESP_VFS_FLAG_DEFAULT,

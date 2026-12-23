@@ -29,7 +29,7 @@ import {
   readBlob,
   storeBlob,
 } from "./blobs";
-import { deviceDeliverableFields } from "./frame-service-settings";
+import { isDeliverableGroup } from "./frame-service-settings";
 import { frameLanAccess } from "./frame-lan-access";
 import { frameOwningBackend } from "./frame-backend-owner";
 import { readVoicePermissions } from "./voice-permissions";
@@ -37,13 +37,13 @@ import { commandTtlForFrame } from "./frame-sleep";
 import { deployProgressKindForCommand, startDeployProgress } from "./deploy-progress";
 import { requiredSettingsForScenes } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { scenesForFrame } from "./retired-apps";
-import { withStoreSceneOrigin } from "./scene-origin";
+import { withSceneSettingGrants, withStoreSceneOrigin } from "./scene-origin";
 import { sceneEventMapsOf, withSceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, versionIsLayout, withSceneLayouts } from "./scene-layouts";
 import { nimSceneNames } from "./store";
 import { maxSceneZipUncompressedBytes } from "./store";
 import { readSceneZipScenes } from "./scene-zip";
-import { sceneHashes } from "./scenes-patch";
+import { esp32TakesScenesInParts, sceneHashes } from "./scenes-patch";
 import { newestSceneVersionFor } from "./store-offered";
 import { frameosVersionSatisfies } from "./store-versions";
 import {
@@ -137,6 +137,32 @@ export const maxLogLineBytes = 8 * 1024;
 // envelope, checksum and framing overhead still fit. Assignment fails with
 // scenes_payload_too_large rather than queueing a push the device will drop.
 export const maxScenesPayloadBytes = 3 * 1024 * 1024;
+
+// The same cap for an ESP32 that takes its set in parts (scenes-patch.ts
+// nextScenesPart): no message carries the set whole, so what bounds it is
+// what the cloud builds, queues and hashes at once. Its room for scene files
+// is the board's to say.
+export const maxScenesPartsPayloadBytes = 12 * 1024 * 1024;
+
+/** The most bytes of scenes a push to this frame may carry. */
+export function maxScenesPayloadBytesFor(frame: {
+  frameosVersion: string | null;
+  hardware: unknown;
+  settings: unknown;
+}): number {
+  // A board the cloud renders for is sent none of them, and the renderer
+  // loads the whole set at every picture.
+  return frameHardwareIsEsp32(frame) &&
+    esp32TakesScenesInParts(frame.frameosVersion) &&
+    !frameIsCloudRendered(frame)
+    ? maxScenesPartsPayloadBytes
+    : maxScenesPayloadBytes;
+}
+
+// Scene files read from the object store at once while a push is built: a
+// set of 250 read one after another is many seconds, and a store zip may be
+// 8 MiB.
+const sceneFilesAtOnce = 8;
 
 // The declarative settings a set_settings push may carry, and their value
 // rules, come from the verb contract (docs/cloud-frames-contract.json →
@@ -365,6 +391,12 @@ export const APP_PERMISSIONS_FROM = "2026.10.16";
 // (frame-hub, the firmware-change resync) instead of leaving the Scene store
 // on the frame without the permission it now needs.
 export const STORE_PERMISSION_FROM = "2026.11.15";
+
+// The first FrameOS that holds a scene to the service keys it was granted
+// (`origin.settings`, scene-origin.ts `withSceneSettingGrants`). The lists are
+// written for it and newer alone, so the hub's firmware-change resync brings
+// them to a frame that updates.
+export const SCENE_KEY_GRANTS_FROM = "2026.12.8";
 
 /** The three-way answer above, for any floor. */
 export function frameSupportsSettingsFrom(
@@ -724,6 +756,14 @@ export const esp32AutoRotateFrameSettingKeys = new Set<string>(
 export const esp32UsbDiskFrameSettingsMinVersion = "2026.12.2";
 export const esp32UsbDiskFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("esp32", esp32UsbDiskFrameSettingsMinVersion)].filter((key) => key.startsWith("usb_")),
+);
+// 2026.12.8: `dim_render_seconds`, how often a dimmed glass is drawn (on the
+// clock's whole ones: 60 is on the minute). Live.
+export const esp32DimRenderFrameSettingsMinVersion = "2026.12.8";
+export const esp32DimRenderFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("esp32", esp32DimRenderFrameSettingsMinVersion)].filter(
+    (key) => key === "dim_render_seconds",
+  ),
 );
 // 2026.12.3: `sleep_mark`, the moon a deep-sleeping e-paper frame draws over
 // its picture. Live: switched off, the next wake renders over it.
@@ -1929,7 +1969,7 @@ export async function frameTakesServiceSettings(
 // "never computed" (a NULL column, or garbage from a hand-edited row) and,
 // on the frame row, tells the pull route to compute and backfill it; an
 // empty array means "computed, nothing" and is NOT recomputed. Screened
-// through deviceDeliverableFields so a group retired from the deliverable
+// through isDeliverableGroup so a group retired from the deliverable
 // list can never reappear from an old row, and de-duplicated.
 export function readServiceSettingGroups(
   value: unknown,
@@ -1941,7 +1981,7 @@ export function readServiceSettingGroups(
     ...new Set(
       value.filter(
         (entry): entry is string =>
-          typeof entry === "string" && deviceDeliverableFields.has(entry),
+          typeof entry === "string" && isDeliverableGroup(entry),
       ),
     ),
   ];
@@ -1955,7 +1995,7 @@ export function readServiceSettingGroups(
 export function declaredServiceSettingGroups(scenes: unknown[]): string[] {
   return requiredSettingsForScenes(scenes as Record<string, unknown>[])
     .map((group) => group.key)
-    .filter((key) => deviceDeliverableFields.has(key));
+    .filter(isDeliverableGroup);
 }
 
 // What ONE assignment's scene may actually receive: the owner's grant,
@@ -2214,6 +2254,7 @@ export async function buildScenesPayloadForFrame(
       assignedSceneState: frames.assignedSceneState,
       frameosVersion: frames.frameosVersion,
       hardware: frames.hardware,
+      settings: frames.settings,
     })
     .from(frames)
     .where(eq(frames.id, frameId))
@@ -2221,6 +2262,7 @@ export async function buildScenesPayloadForFrame(
   if (!frameRow) {
     return { error: "invalid_frame" };
   }
+  const maxBytes = maxScenesPayloadBytesFor(frameRow);
   const assignments = await db
     .select({
       eventMaps: frameSceneAssignments.eventMaps,
@@ -2245,7 +2287,9 @@ export async function buildScenesPayloadForFrame(
   const sceneStates: Record<string, SceneDeployState> = {};
   const assignmentGroups: AssignmentSettingsGroups[] = [];
   let rawBytes = 0;
-  for (const assignment of assignments) {
+  const targetVersion = runtimeVersion !== undefined ? runtimeVersion : frameRow.frameosVersion;
+  // The version an assignment is sent at, or why it cannot be.
+  const versionToSend = async (assignment: (typeof assignments)[number]) => {
     if (assignment.sceneStatus !== "active") {
       return { error: "scene_pulled" };
     }
@@ -2288,7 +2332,6 @@ export async function buildScenesPayloadForFrame(
     // holds what the frame was last sent; only a scene named in
     // latestSceneIds moves. A held version that was yanked since falls
     // through to the newest one.
-    const targetVersion = runtimeVersion !== undefined ? runtimeVersion : frameRow.frameosVersion;
     const newestRow = async () =>
       versionRowAt(await newestSceneVersionFor(db, assignment.sceneId, targetVersion));
     const wanted = assignmentVersionToSend(frameRow, assignment, latestSceneIds);
@@ -2306,7 +2349,32 @@ export async function buildScenesPayloadForFrame(
     if (versionRow.riskFlags?.includes("shell")) {
       return { error: "scene_not_allowed" };
     }
-    const versionContent = await readBlob(versionRow);
+    return { assignment, versionRow };
+  };
+  type Sent = Exclude<Awaited<ReturnType<typeof versionToSend>>, { error: string }>;
+  type Opened = { error: string } | (Sent & { error?: never; versionContent: Buffer | undefined });
+  const opened = async function* (): AsyncGenerator<Opened> {
+    for (let start = 0; start < assignments.length; start += sceneFilesAtOnce) {
+      const batch: Sent[] = [];
+      for (const assignment of assignments.slice(start, start + sceneFilesAtOnce)) {
+        const sent = await versionToSend(assignment);
+        if (sent.error !== undefined) {
+          yield { error: sent.error };
+          return;
+        }
+        batch.push(sent);
+      }
+      const contents = await Promise.all(batch.map(({ versionRow }) => readBlob(versionRow)));
+      for (const [index, sent] of batch.entries()) {
+        yield { ...sent, versionContent: contents[index] };
+      }
+    }
+  };
+  for await (const next of opened()) {
+    if (next.error !== undefined) {
+      return { error: next.error };
+    }
+    const { assignment, versionContent, versionRow } = next;
     if (!versionContent) {
       return { error: "scene_version_missing" };
     }
@@ -2324,11 +2392,11 @@ export async function buildScenesPayloadForFrame(
       });
       return { error: "scene_requires_compilation" };
     }
-    // Running bound on the raw scenes.json bytes, so 20 scenes at the store's
-    // 32 MiB per-zip ceiling can never all be held at once. The exact check on
+    // Running bound on the raw scenes.json bytes, so 250 scenes at the store's
+    // per-zip ceiling can never all be held at once. The exact check on
     // the serialized payload follows.
     rawBytes += extracted.bytes;
-    if (rawBytes > maxScenesPayloadBytes) {
+    if (rawBytes > maxBytes) {
       return { error: "scenes_payload_too_large" };
     }
     // Every pushed scene says where it came from (`origin`: store page,
@@ -2350,7 +2418,7 @@ export async function buildScenesPayloadForFrame(
     // assignment row across versions, never part of the published bytes.
     // ...and the layout that install wears, written on as `layout` the same
     // way (scene-layouts.ts).
-    const stamped = scenesForFrame(
+    const lowered = scenesForFrame(
       withSceneLayouts(
         withSceneEventMaps(
           withStoreSceneOrigin(
@@ -2371,10 +2439,21 @@ export async function buildScenesPayloadForFrame(
       ),
       targetVersion,
     );
+    // ...and with the service keys this install was granted.
+    const declaredSettingsGroups = declaredServiceSettingGroups(lowered);
+    const stamped = frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, targetVersion)
+      ? withSceneSettingGrants(
+          lowered,
+          grantedSettingsGroupsForAssignment({
+            declaredSettingsGroups,
+            grantedSettingsGroups: assignment.grantedSettingsGroups,
+          }),
+        )
+      : lowered;
     scenes.push(...stamped);
     sceneNames.push(assignment.sceneName);
     assignmentGroups.push({
-      declaredSettingsGroups: declaredServiceSettingGroups(stamped),
+      declaredSettingsGroups,
       grantedSettingsGroups: assignment.grantedSettingsGroups,
       id: assignment.id,
       isLayout: versionIsLayout(stamped),
@@ -2392,7 +2471,7 @@ export async function buildScenesPayloadForFrame(
   }
 
   const serialized = JSON.stringify(scenes);
-  if (Buffer.byteLength(serialized, "utf8") > maxScenesPayloadBytes) {
+  if (Buffer.byteLength(serialized, "utf8") > maxBytes) {
     return { error: "scenes_payload_too_large" };
   }
   const checksum = createHash("sha256").update(serialized).digest("hex");
@@ -2463,7 +2542,9 @@ export async function publicStoreSceneForFrame(
   if (extracted.bytes > maxScenesPayloadBytes) {
     return { error: "scenes_payload_too_large" };
   }
-  const scenes = scenesForFrame(
+  // Nobody has granted it a key yet: a preview from the frame's own screen
+  // reads none, whatever the frame's other scenes were given.
+  const lowered = scenesForFrame(
     withStoreSceneOrigin(
       extracted.scenes,
       { id: storeSceneId, slug: scene.slug, version: versionRow.version },
@@ -2473,6 +2554,9 @@ export async function publicStoreSceneForFrame(
       },
     ),
     frame.frameosVersion,
+  );
+  const scenes = (
+    frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, frame.frameosVersion) ? withSceneSettingGrants(lowered, []) : lowered
   ).filter(
     (entry): entry is Record<string, unknown> =>
       !!entry && typeof entry === "object" && !Array.isArray(entry) && typeof (entry as { id?: unknown }).id === "string",
@@ -3233,10 +3317,13 @@ export async function redeployAssignedScenesToFrame(
   {
     accountId,
     activeSceneId,
+    besideOwnScenes,
     frame,
     state,
   }: {
     accountId: string;
+    // Asked on the frame itself: as assignScenesToFrame's.
+    besideOwnScenes?: boolean | undefined;
     // A runtime id from the deployed scenes.json; omitted, the device
     // activates the first scene of the push (the hub's empty-store resync
     // has no better answer — the device remembers nothing).
@@ -3280,6 +3367,7 @@ export async function redeployAssignedScenesToFrame(
       scenes: built.scenes,
       ...(activeSceneId ? { scene_id: activeSceneId } : {}),
       ...(state ? { state } : {}),
+      ...(besideOwnScenes ? { beside: true } : {}),
     },
     type: "set_scenes",
   });

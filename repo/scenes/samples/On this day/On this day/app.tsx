@@ -189,12 +189,20 @@ function themeOf(app: FrameOSApp) {
   return { t: THEMES.color, name: 'color' }
 }
 
+// The smallest text is so many of the panel's own pixels.
+let panelScale = 1
+const leastText = (px: number) => Math.ceil(px / panelScale)
+
 // The size of everything: 1 on an 800x480 panel, less on a small one, by
 // halves more where a big panel is drawn at its own pixels.
-function unitOf(W: number, H: number) {
+// The frame's scale has divided W and H: shrunk by those, it took back the scale
+// its owner set. So it shrinks by the panel's own size, and grows with the
+// scale for as long as there is room.
+function unitOf(W: number, H: number, scale: number) {
   const short = Math.min(W, H)
   if (short >= 900) return Math.min(3, Math.floor((short / 480) * 2) / 2)
-  return Math.max(0.6, Math.min(1, short / 480))
+  const need = H > W ? [240, 400] : [480, 300]
+  return Math.max(0.6 / scale, Math.min(1, short / 480), Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
 }
 
 // A text in the largest of `sizes` that fits w x h; the smallest, cut to the
@@ -215,8 +223,8 @@ const ICON = 'M7,10H12V15H7M19,19H5V8H19M19,3H18V1H16V3H8V1H6V3H5C3.89,3 3,3.9 3
 
 function Empty({ W, H, u, t, title, error }: any) {
   const icon = Math.round(Math.max(40, Math.min(110, Math.min(W, H) * 0.18)))
-  const big = Math.max(18, Math.round(32 * u))
-  const line = Math.max(12, Math.round(17 * u))
+  const big = Math.max(leastText(18), Math.round(32 * u))
+  const line = Math.max(leastText(12), Math.round(17 * u))
   const room = Math.round(Math.min(W, H) <= 500 && Math.abs(W - H) < 8 ? Math.min(W, H) * 0.72 : Math.min(W - 48 * u, 560 * u))
   return (
     <div className={`flex flex-col items-center justify-center w-[${W}px] h-[${H}px] ${t.page}`}>
@@ -241,7 +249,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const words = wordsFor(lang)
   const interval = Number(app.state.refreshInterval) || 3600
   const { t, name } = themeOf(app)
-  const u = unitOf(W, H)
+  panelScale = app.frame.scale || 1
+  const u = unitOf(W, H, panelScale)
 
   const before = readDay(app.state.onThisDay)
   const day = update(before, lang, now, interval, app.frame.embedded === true)
@@ -261,10 +270,10 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
 
   const short = Math.min(W, H)
   const pad = Math.round(Math.max(12, 28 * u))
-  const head = Math.max(11, Math.round(15 * u))
+  const head = Math.max(leastText(11), Math.round(15 * u))
   const headLead = Math.round(head * 1.4)
   const yearSize = Math.max(34, Math.round(84 * u))
-  const agoSize = Math.max(13, Math.round(19 * u))
+  const agoSize = Math.max(leastText(13), Math.round(19 * u))
   const gap = Math.round(Math.max(8, 16 * u))
   const header = `${words.title} · ${dateWords(day.lang || lang, day.date || today)}`
   const counter = `${index + 1} / ${n}`
@@ -287,7 +296,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     const left = Math.round((W - side) / 2)
     const year = Math.round(Math.min(yearSize, side * 0.22))
     const room = side - Math.round(year * 1.05) - Math.round(agoSize * 1.4) - gap
-    const body = fitting(unpictured(e.text), side, room, [30, 28, 26, 24, 22, 20, 18, 17, 16, 15, 14].map((s) => Math.max(13, Math.round(s * u))), 'text-center')
+    const body = fitting(unpictured(e.text), side, room, [30, 28, 26, 24, 22, 20, 18, 17, 16, 15, 14].map((s) => Math.max(leastText(13), Math.round(s * u))), 'text-center')
     return (
       <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`} onClick={toNext} onSwipe={swiped}>
         <div className={`absolute left-0 top-[${Math.round(top * 0.45)}px] w-[${W}px] text-center text-[${head}px] leading-[${headLead}px] uppercase font-bold ${t.accent}`}>{header}</div>
@@ -303,9 +312,14 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
 
   // The rest: the header along the top, the picture beside the words (wide)
   // or above them (tall), the source along the bottom.
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header and the source's line
+  // sit in from their corners (their ends padded more would cut a watch's
+  // header short).
+  const edge = Math.max(pad, Math.ceil((context?.cornerRadius || 0) * 0.35))
   const innerW = W - pad * 2
-  const innerH = H - pad * 2
-  const foot = Math.max(11, Math.round(13 * u))
+  const innerH = H - edge * 2
+  const foot = Math.max(leastText(11), Math.round(13 * u))
   const footLead = Math.round(foot * 1.4)
   const noteLines = note ? 2 : 0
   const bodyH = innerH - headLead - gap - (foot ? footLead + gap : 0) - (noteLines ? noteLines * footLead + gap / 2 : 0)
@@ -325,11 +339,11 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const yearH = Math.round(year * 1.02)
   const agoH = Math.round(agoSize * 1.4)
   const room = textH - yearH - agoH - Math.round(gap * 0.75)
-  const sizes = [40, 36, 34, 32, 30, 28, 26, 24, 22, 20, 19, 18, 17, 16, 15, 14].map((s) => Math.max(13, Math.round(s * u)))
+  const sizes = [40, 36, 34, 32, 30, 28, 26, 24, 22, 20, 19, 18, 17, 16, 15, 14].map((s) => Math.max(leastText(13), Math.round(s * u)))
 
   // "A few": the next events under this one, a line or two each, as many as
   // leave this one in large type (at least 22 px at an 800x480 panel's size).
-  const rowSize = Math.max(13, Math.round(16 * u))
+  const rowSize = Math.max(leastText(13), Math.round(16 * u))
   const rowLead = Math.round(rowSize * 1.3)
   const rowYear = Math.round(rowSize * 4.2)
   const rows: { e: any; lines: number }[] = []
@@ -368,8 +382,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     </div>
   )
   return (
-    <div className={`flex flex-col w-[${W}px] h-[${H}px] p-[${pad}px] ${t.page}`} onClick={toNext} onSwipe={swiped}>
-      <div className={`flex items-center justify-between h-[${headLead}px] text-[${head}px] leading-[${headLead}px]`}>
+    <div className={`flex flex-col w-[${W}px] h-[${H}px] p-[${pad}px] pt-[${edge}px] pb-[${edge}px] ${t.page}`} onClick={toNext} onSwipe={swiped}>
+      <div className={`flex items-center justify-between h-[${headLead}px] px-[${edge - pad}px] text-[${head}px] leading-[${headLead}px]`}>
         <span className={`uppercase font-bold truncate ${t.accent}`}>{header}</span>
         <span className={`shrink-0 ml-[${gap}px] ${t.soft}`}>{counter}</span>
       </div>
@@ -378,7 +392,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
         {wide ? column : photo}
         {wide ? photo : column}
       </div>
-      <div className={`mt-[${gap}px] h-[${footLead}px] text-[${foot}px] leading-[${footLead}px] ${t.soft}`}>{`${day.lang || lang}.wikipedia.org`}</div>
+      <div className={`mt-[${gap}px] h-[${footLead}px] px-[${edge - pad}px] text-[${foot}px] leading-[${footLead}px] ${t.soft}`}>{`${day.lang || lang}.wikipedia.org`}</div>
     </div>
   )
 }

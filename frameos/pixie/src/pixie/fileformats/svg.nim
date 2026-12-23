@@ -15,27 +15,11 @@ type
     gradients: Table[string, SvgGradient]
     viewBoxWidth, viewBoxHeight: float32 # what percentage lengths refer to
     lateData: bool # long path data is read when its element is drawn (parseSvg)
-    reuse: bool # nodes handed over again keep their parse (parseSvg's `reuse`)
-    viewports: seq[SvgViewport] # the nested `<svg>`s, outer before inner (scrollDamage)
-
-  SvgViewport = object
-    ## A nested `<svg>` of a parse: its clip in the image's pixels, where its
-    ## user box lands (its transform's translation: a scroll moves it), and
-    ## its elements, `elements[first ..< last]`.
-    clip: Rect
-    tx, ty: float32
-    first, last: int32
-
-  SvgNodePaint = object
-    fill: ColorRGBA
-    opacity: float32
-
-  SvgNodeShared {.union.} = object
-    ## Room a node uses one way or the other, never both: a node one fills
-    ## by value (`filled`) has its colour and opacity there, any other its
-    ## caller's mark. Two words, so that a node is no larger for it.
-    paint: SvgNodePaint
-    mark: array[2, uint32]
+    spans: seq[SvgSpan]
+      ## What each node was parsed into, kept for the next parse of the same
+      ## drawing (parseSvg's `spans`, `previous`): a node seen again under
+      ## what it inherited then is its elements again, not parsed.
+    reuse: ptr SvgReuse ## while a parse that keeps spans runs: its scratch, on parseSvg's stack
 
   SvgNode* {.acyclic.} = ref object
     ## What `parseSvg` reads: an element (`tag`, `attrs`, `children`), a run
@@ -43,46 +27,41 @@ type
     ## keeps its spaces (`tag` "&"). Markup becomes a tree of these
     ## (`parseSvgNodes`); a caller that holds a drawing in some other form
     ## builds the tree itself and skips the markup — the larger half of an
-    ## animated document's parse. Such a caller can also hand over what markup
-    ## has no words for: the picture an `<image>` draws (`image`) and the
-    ## outline of a `<path>` (`path`, in place of its `d`).
+    ## animated document's parse. Such a caller can also hand over the picture
+    ## an `<image>` draws (`image`), which markup has no words for. (A UI's
+    ## layout emitted these, its numbers and colours as attribute text, until
+    ## it made display lists of its own: frameos/ui/display_list.nim.)
     tag*: string
     text*: string
     attrs*: seq[(string, string)]
     children*: seq[SvgNode]
     image*: Image
-    path*: Path
-    offset*: Vec2 ## a translation after `transform`: what a caller would
-                  ## otherwise write as a transform string for every glyph
-                  ## of a text run (frameos/ui/layout.nim emitText)
-    shared: SvgNodeShared ## with `filled` its fill and opacity, else the
-                          ## caller's mark (the accessors below)
-    stamp*: float32 ## the fill is drawn this far around the node's place
-                    ## (in its own units), and not at it: the line around a
-                    ## letter that another node fills over it
-                    ## (frameos/ui/layout.nim emitOutline). Rings of eight
-                    ## copies, two of the target's pixels apart, at whole
-                    ## pixels: nothing is stroked, and a glyph's copies are
-                    ## the one mask the glyph cache has of it.
-    filled*: bool ## `fill` and `opacity`, not attributes, say how the node
-                  ## is filled: a caller that has the colour as a value (a
-                  ## UI's every box and glyph) writes no "#rrggbb" for the
-                  ## parse to read back.
-    # What parseSvg made of this node as a child of the document, and under
-    # which inherited properties: a caller that hands the same node over
-    # again (a UI's unchanged card) gets the same elements back unparsed.
-    # A node is not changed once parsed, as a shared path is not. The
-    # properties are the document's, one object for every node parsed
-    # with them, not a copy in each.
-    parsed: seq[SvgElement]
-    parsedUnder: ref SvgProperties # nil: not parsed
+    markBits: uint64 ## the caller's own (`mark`)
+
+  SvgReuse = object
+    ## A parse that keeps spans, while it runs: what each level of it
+    ## inherits, hashed, the parse it takes nodes from (`previous`) and that
+    ## one's spans by node (an index + 1 a slot), and how many gradients it
+    ## parsed (a node with one under it is never taken again).
+    contexts: seq[(uint64, uint64)] ## what each level inherits, and the same but for its transforms
+    previous: Svg
+    lookup: seq[int32]
+    gradients: int32
+
+  SvgSpan = object
+    ## A node of a parse and the elements it became (`first` ..< `last`),
+    ## under what it inherited (`context`, 0: never taken again), and the
+    ## spans of the nodes under it (`inner`, after it). `moved`: the same
+    ## but for the transforms it inherited, so a shape a moved group holds is
+    ## its elements again, under the group's new transform.
+    node: SvgNode
+    context, moved: uint64
+    first, last, inner: int32
 
   SvgElement = ref object
-    ## One thing an SVG draws. Never changed once made, so the parses that
-    ## bring a node's elements back (`SvgNode.parsed`) and every frame a
-    ## caller keeps for its damage share it: a pointer per element, not a
-    ## copy of its properties each. The same element in two parses is one
-    ## object, which is how damageRects knows it without comparing.
+    ## One thing an SVG draws. Never changed once made, so every frame a
+    ## caller keeps for its damage shares it: a pointer per element, not a
+    ## copy of its properties each.
     path: Path
     late: SvgNode # the `<path>` whose data is read when it is drawn, `path`
                   # nil until then and after (parseSvg's `lateData`)
@@ -103,7 +82,6 @@ type
     # glyph and box was a parseHtmlColor per element per draw.
     fillColor: Color
     fillSolid: bool
-    stamp: float32 # SvgNode.stamp: the node's own, never inherited
     stroke: ColorRGBX
     strokeWidth: float32
     strokeLineCap: LineCap
@@ -129,6 +107,7 @@ type
     imageBox: Rect
     imageClip: bool
     imagePixelated: bool # image-rendering="pixelated"
+    imageOpaque: bool # a picture with no alpha
     # The viewport of a nested `<svg>` it is inside (and of every one around
     # that), in the parsed image's pixels: nothing is drawn outside it. An
     # axis-aligned box; w < 0: none. Inherited.
@@ -191,40 +170,14 @@ proc attrLen(node: SvgNode, name: string): int =
     if node.attrs[i][0] == name:
       return node.attrs[i][1].len
 
-proc fill*(node: SvgNode): ColorRGBA {.inline.} =
-  ## With `filled`: the colour, its alpha the fill-opacity.
-  node.shared.paint.fill
-
-proc `fill=`*(node: SvgNode, color: ColorRGBA) {.inline.} =
-  node.shared.paint.fill = color
-
-proc opacity*(node: SvgNode): float32 {.inline.} =
-  ## With `filled`: the node's opacity.
-  node.shared.paint.opacity
-
-proc `opacity=`*(node: SvgNode, opacity: float32) {.inline.} =
-  node.shared.paint.opacity = opacity
-
-proc filledNode*(tag: string, path: Path, fill: ColorRGBA, opacity = 1'f32, stamp = 0'f32,
-    offset = vec2(0, 0)): SvgNode =
-  ## A node filled by value (`filled`): its outline, colour and opacity.
-  result = SvgNode(tag: tag, path: path, filled: true, stamp: stamp, offset: offset)
-  result.fill = fill
-  result.opacity = opacity
-
-proc paintLike*(node, other: SvgNode) {.inline.} =
-  ## `node` filled as `other` is: by value where `other` is, else not.
-  node.filled = other.filled
-  node.shared = other.shared
-
 proc mark*(node: SvgNode): uint64 {.inline.} =
-  ## Without `filled`: the caller's own, never read here (what the element
-  ## the node was read from said, hashed: frameos's JSX reader knows an
-  ## element again by it); 0 for nothing.
-  node.shared.mark[0].uint64 or (node.shared.mark[1].uint64 shl 32)
+  ## The caller's own, never read here (what the element the node was read
+  ## from said, hashed: frameos's JSX reader knows an element again by it);
+  ## 0 for nothing.
+  node.markBits
 
 proc `mark=`*(node: SvgNode, mark: uint64) {.inline.} =
-  node.shared.mark = [uint32(mark and 0xffff_ffff'u64), uint32(mark shr 32)]
+  node.markBits = mark
 
 proc setAttr*(node: SvgNode, name, value: string) =
   for i in 0 ..< node.attrs.len:
@@ -496,6 +449,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
   result.image = nil
   result.imageClip = false
   result.imagePixelated = false
+  result.imageOpaque = false
 
   var a: array[SvgAttr, string]
   for k in SvgAttr:
@@ -580,21 +534,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
       PixieError, "Invalid fill-rule value " & fillRule
     )
 
-  if node.filled:
-    # The colour as a value (`filled`): the attributes are not read. The text
-    # only has to say "a colour" to everything that looks at it ("none",
-    # "url(" and empty are the others).
-    result.fill = "#"
-    result.fillColor = color(node.fill.r.float32 / 255, node.fill.g.float32 / 255,
-      node.fill.b.float32 / 255, 1)
-    result.fillSolid = true
-    # As the attributes were: an opaque colour or a whole opacity says
-    # nothing, and what is inherited stays.
-    if node.fill.a < 255:
-      result.fillOpacity = node.fill.a.float32 / 255
-    if node.opacity < 1:
-      result.opacity = max(node.opacity, 0)
-  elif fill == "" or fill == "currentColor":
+  if fill == "" or fill == "currentColor":
     result.fill = inherited.fill
     result.fillColor = inherited.fillColor
     result.fillSolid = inherited.fillSolid
@@ -712,9 +652,6 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
     discard # Inherit
   else:
     result.transform = result.transform * parseSvgTransform(transform)
-  if node.offset.x != 0 or node.offset.y != 0:
-    result.transform = result.transform * translate(node.offset)
-  result.stamp = node.stamp
 
 type
   SvgTextPosition = object
@@ -866,6 +803,7 @@ proc addColorGlyphs(
     p.image = image
     p.imageClip = false
     p.imagePixelated = false
+    p.imageOpaque = false
     p.imageBox = rect(round(at.x), round(at.y), image.width.float32, image.height.float32)
     let box = newPath()
     box.rect(p.imageBox) # its bounds (damage); never filled
@@ -1072,32 +1010,15 @@ proc parseSvgGradient(node: SvgNode, svg: Svg) =
 
   gradient.stops = node.parseSvgGradientStops()
   svg.gradients[id] = gradient
+  if not svg.reuse.isNil:
+    inc svg.reuse.gradients
 
-proc forgetParse*(node: SvgNode) =
-  ## The caller changed what the node draws (its picture): the next parse
-  ## reads it again instead of bringing its elements back.
-  node.parsed.setLen(0)
-  node.parsedUnder = nil
-
-proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
-  ## An `<image>` whose picture the caller decoded (`SvgNode.image`): drawn
-  ## into its x/y/width/height box (the picture's own size when absent), fitted
-  ## the way `preserveAspectRatio` says — `none` stretches, `meet` (the
-  ## default) fits inside and `slice` covers, clipped to the box, both aligned
-  ## by xMin/xMid/xMax and YMin/YMid/YMax.
-  let image = node.image
-  if image.isNil or image.width <= 0 or image.height <= 0:
-    raise newException(PixieError, "Unsupported SVG tag: image")
-  let
-    x = parseSvgCoordinate(node.attr("x"))
-    y = parseSvgCoordinate(node.attr("y"))
-    w = parseSvgCoordinate(node.attr("width"), image.width.float32)
-    h = parseSvgCoordinate(node.attr("height"), image.height.float32)
-    aspect = node.attr("preserveAspectRatio")
-  if w <= 0 or h <= 0:
-    return
-  var box = rect(x, y, w, h)
-  result[1] = props
+proc pictureBox*(image: Image, x, y, w, h: float32, aspect: string): tuple[box: Rect, clip: bool] =
+  ## Where an `<image>` draws its picture in its x/y/width/height box, fitted
+  ## the way `preserveAspectRatio` (`aspect`) says — `none` stretches, `meet`
+  ## (the default) fits inside and `slice` covers, clipped to the box (`clip`),
+  ## both aligned by xMin/xMid/xMax and YMin/YMid/YMax.
+  result.box = rect(x, y, w, h)
   if aspect != "none":
     let
       slice = aspect.endsWith("slice")
@@ -1108,10 +1029,29 @@ proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
       fh = image.height.float32 * s
       ax = if "xMin" in aspect: 0f32 elif "xMax" in aspect: 1f32 else: 0.5f32
       ay = if "YMin" in aspect: 0f32 elif "YMax" in aspect: 1f32 else: 0.5f32
-    box = rect(x + (w - fw) * ax, y + (h - fh) * ay, fw, fh)
-    result[1].imageClip = slice
+    result.box = rect(x + (w - fw) * ax, y + (h - fh) * ay, fw, fh)
+    result.clip = slice
+
+proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
+  ## An `<image>` whose picture the caller decoded (`SvgNode.image`): drawn
+  ## into its x/y/width/height box (the picture's own size when absent), fitted
+  ## as pictureBox says.
+  let image = node.image
+  if image.isNil or image.width <= 0 or image.height <= 0:
+    raise newException(PixieError, "Unsupported SVG tag: image")
+  let
+    x = parseSvgCoordinate(node.attr("x"))
+    y = parseSvgCoordinate(node.attr("y"))
+    w = parseSvgCoordinate(node.attr("width"), image.width.float32)
+    h = parseSvgCoordinate(node.attr("height"), image.height.float32)
+  if w <= 0 or h <= 0:
+    return
+  result[1] = props
+  let (box, clip) = pictureBox(image, x, y, w, h, node.attr("preserveAspectRatio"))
+  result[1].imageClip = clip
   result[1].image = image
   result[1].imagePixelated = node.attr("image-rendering") == "pixelated"
+  result[1].imageOpaque = image.format == pfRgb565
   result[1].imageBox = box
   result[1].rectX = x
   result[1].rectY = y
@@ -1204,87 +1144,142 @@ proc parseSvgElement(
   elements: var seq[SvgElement]
 )
 
-proc movedOnly(was, now: SvgProperties, d: var Vec2): bool =
-  ## Whether `now` is `was` moved: the same in everything but the
-  ## transform's translation, which moved by `d`.
-  var same = now
-  same.transform[2, 0] = was.transform[2, 0]
-  same.transform[2, 1] = was.transform[2, 1]
-  if same != was:
-    return false
-  d = vec2(now.transform[2, 0] - was.transform[2, 0], now.transform[2, 1] - was.transform[2, 1])
-  true
+proc contextOf(outer: (uint64, uint64), node: SvgNode): (uint64, uint64) =
+  ## What the children of `node` inherit, as a hash: `outer`, what `node`
+  ## inherited, with its tag and attributes (a group's or a nested `<svg>`'s
+  ## properties are those of the one around it read with its own attributes,
+  ## and the document's are its size's), so two nodes that are one node parse
+  ## into the same elements under the same context. Never 0. And the same
+  ## without the `transform`s: what they inherit but where they are.
+  var (h, m) = outer
+  template mix(x: var uint64, v: uint64) = x = (x xor v) * 1099511628211'u64
+  template mixS(t: string, moves: bool) =
+    mix(h, t.len.uint64)
+    for c in t: mix(h, c.uint64)
+    if not moves:
+      mix(m, t.len.uint64)
+      for c in t: mix(m, c.uint64)
+  mixS(node.tag, false)
+  for (name, value) in node.attrs:
+    let moves = name == "transform"
+    mixS(name, moves)
+    mixS(value, moves)
+  (h or 1, m or 1)
 
-proc movedBy(element: SvgElement, d: Vec2): SvgElement =
-  ## `element` drawn `d` further on (its transform's translation).
-  var props = element.props
-  props.transform[2, 0] += d.x
-  props.transform[2, 1] += d.y
-  SvgElement(path: element.path, props: props, bounds: rect(0, 0, -1, -1))
+const MovableShapes = ["path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image"]
+  ## A node that is its own elements, each under its own `transform` and
+  ## what it inherited: under a group that moved, the same elements with that
+  ## transform (parseSvgElement).
 
-when defined(testing):
-  var svgNodesParsedForTest* = 0 ## nodes parseSvgElement read (FrameOS's tests)
+proc slotOf(spans: seq[SvgSpan], lookup: var seq[int32], node: SvgNode): int =
+  ## The slot of `lookup` (spans by node, open addressing) that holds the
+  ## first span of `node`, or the empty one where it would go. The start is
+  ## masked before it is an int, which is 32 bits on an ESP32 and in wasm.
+  let mask = lookup.len - 1
+  result = int(((cast[uint](node).uint64 shr 3) * 0x9E3779B97F4A7C15'u64 shr 32) and mask.uint64)
+  while lookup[result] != 0 and spans[lookup[result] - 1].node != node:
+    result = (result + 1) and mask
 
-proc parseViewportChildren(
+proc spanLookup(svg: Svg): seq[int32] =
+  ## `svg`'s spans by node: open addressing over twice their count.
+  var size = 16
+  while size < svg.spans.len * 2:
+    size *= 2
+  result = newSeq[int32](size)
+  for k in 0 ..< svg.spans.len:
+    let at = svg.spans.slotOf(result, svg.spans[k].node)
+    if result[at] == 0:
+      result[at] = int32(k + 1)
+
+proc parseSvgNode(
   node: SvgNode, svg: Svg, propertiesStack: var seq[SvgProperties],
   elements: var seq[SvgElement]
-) =
-  ## A nested `<svg>`'s children with `reuse`: a viewport that only moved (a
-  ## UI's scrolled list, whose children the layout hands over again as the
-  ## same nodes and whose viewBox alone changed) brings each child's elements
-  ## back moved with it, without a parse; one that did not move, the very
-  ## same elements. Only a child drawn wholly in this viewport's clip is kept:
-  ## a viewport inside it cuts its own clip, which a move would change.
-  let props = propertiesStack[^1]
+)
+
+when defined(testing):
   var
-    under: ref SvgProperties # `props`, for the children parsed or moved here
-    was: ref SvgProperties   # the last `parsedUnder` looked at, and
-    moved = false            # whether `props` is it moved,
-    d: Vec2                  # by this much
-  for child in node.children:
-    if not child.parsedUnder.isNil:
-      if child.parsedUnder != was:
-        was = child.parsedUnder
-        moved = movedOnly(was[], props, d)
-      if moved:
-        if d.x == 0 and d.y == 0:
-          elements.add child.parsed
-        else:
-          if under.isNil:
-            under = new(SvgProperties)
-            under[] = props
-          for i in 0 ..< child.parsed.len:
-            child.parsed[i] = child.parsed[i].movedBy(d)
-          elements.add child.parsed
-          child.parsedUnder = under
-        continue
-    let
-      first = elements.len
-      gradients = svg.gradients.len
-    child.parseSvgElement(svg, propertiesStack, elements)
-    var keep = svg.gradients.len == gradients
-    for i in first ..< elements.len:
-      if elements[i].late != nil or elements[i].props.clip != props.clip:
-        keep = false
-        break
-    if keep:
-      if under.isNil:
-        under = new(SvgProperties)
-        under[] = props
-      child.parsed = elements[first .. ^1]
-      child.parsedUnder = under
-    else:
-      child.parsed = @[]
-      child.parsedUnder = nil
+    svgNodesTakenForTest* = 0  ## nodes a parse took from the parse before (`previous`)
+    svgNodesParsedForTest* = 0 ## nodes a parse that keeps spans parsed
+    svgNodesMovedForTest* = 0  ## shapes a parse took from the parse before under a new transform
 
 proc parseSvgElement(
   node: SvgNode, svg: Svg, propertiesStack: var seq[SvgProperties],
   elements: var seq[SvgElement]
 ) =
-  if node.isText:
+  ## A node parsed into `elements`, under what it inherits (the top of the
+  ## stack). In a parse that keeps spans, a node of the parse before
+  ## (`previous`) under the same context is its elements again, the very
+  ## same objects, and the spans under it come along; anything else is
+  ## parsed and its span kept. A node with a gradient under it (`<defs>`) is
+  ## parsed every time: the gradients are the document's, not an element's.
+  let reuse = svg.reuse
+  if reuse.isNil or node.isText:
+    node.parseSvgNode(svg, propertiesStack, elements)
     return
+  let
+    (context, unmoved) = reuse.contexts[^1]
+    before = reuse.previous
+  if not before.isNil:
+    let k = before.spans.slotOf(reuse.lookup, node)
+    if reuse.lookup[k] != 0 and before.spans[reuse.lookup[k] - 1].context == context:
+      let
+        k = reuse.lookup[k] - 1
+        span = before.spans[k]
+        shift = elements.len.int32 - span.first
+      for i in span.first ..< span.last:
+        elements.add before.elements[i]
+      for j in k .. k + span.inner.int:
+        # Moved, not copied: the parse before gives its spans up.
+        var moved = move(before.spans[j])
+        moved.first += shift
+        moved.last += shift
+        svg.spans.add moved
+      when defined(testing):
+        inc svgNodesTakenForTest
+      return
+    if reuse.lookup[k] != 0 and before.spans[reuse.lookup[k] - 1].moved == unmoved and
+        before.spans[reuse.lookup[k] - 1].moved != 0 and before.spans[reuse.lookup[k] - 1].inner == 0 and
+        node.tag in MovableShapes and node.children.len == 0 and node.attr("style").len == 0:
+      # A shape under a group that moved (the DVD logo's): what it inherited
+      # but the transforms is the same, so its elements are the ones before
+      # under the new transform, made as the parse makes it (what it inherits,
+      # times its own), not parsed again.
+      let
+        k = reuse.lookup[k] - 1
+        span = before.spans[k]
+        own = node.attr("transform")
+        inherited = propertiesStack[^1].transform
+        transform = if own.len == 0: inherited else: inherited * parseSvgTransform(own)
+        first = elements.len.int32
+      for i in span.first ..< span.last:
+        let was = before.elements[i]
+        var props = was.props
+        props.transform = transform
+        elements.add SvgElement(path: was.path, late: was.late, props: props, bounds: rect(0, 0, -1, -1))
+      svg.spans.add SvgSpan(node: node, context: context, moved: unmoved, first: first,
+        last: elements.len.int32)
+      when defined(testing):
+        inc svgNodesMovedForTest
+      return
   when defined(testing):
     inc svgNodesParsedForTest
+  let
+    at = svg.spans.len
+    defs = reuse.gradients
+  svg.spans.add SvgSpan(node: node, context: context, moved: unmoved, first: elements.len.int32)
+  node.parseSvgNode(svg, propertiesStack, elements)
+  svg.spans[at].last = elements.len.int32
+  svg.spans[at].inner = int32(svg.spans.len - at - 1)
+  if reuse.gradients != defs:
+    svg.spans[at].context = 0
+    svg.spans[at].moved = 0
+
+proc parseSvgNode(
+  node: SvgNode, svg: Svg, propertiesStack: var seq[SvgProperties],
+  elements: var seq[SvgElement]
+) =
+  if node.isText:
+    return
 
   case node.tag:
   of "title", "desc":
@@ -1302,18 +1297,14 @@ proc parseSvgElement(
     if node.tag == "svg" and not node.nestedViewport(props):
       return
     propertiesStack.add(props)
-    let at = svg.viewports.len
-    if node.tag == "svg":
-      svg.viewports.add SvgViewport(clip: props.clip, tx: props.transform[2, 0],
-        ty: props.transform[2, 1], first: elements.len.int32)
-    if node.tag == "svg" and svg.reuse:
-      node.parseViewportChildren(svg, propertiesStack, elements)
-    else:
-      for child in node.children:
-        child.parseSvgElement(svg, propertiesStack, elements)
-    if node.tag == "svg":
-      svg.viewports[at].last = elements.len.int32
+    let reuse = svg.reuse
+    if not reuse.isNil:
+      reuse.contexts.add contextOf(reuse.contexts[^1], node)
+    for child in node.children:
+      child.parseSvgElement(svg, propertiesStack, elements)
     discard propertiesStack.pop()
+    if not reuse.isNil:
+      discard reuse.contexts.pop()
 
   of "text":
     for element in node.parseSvgText(propertiesStack[^1]):
@@ -1326,7 +1317,7 @@ proc parseSvgElement(
 
   of "path":
     let props = node.parseSvgProperties(propertiesStack[^1])
-    if node.path.isNil and svg.lateData and node.attrLen("d") * 4 > PathCacheMaxChars:
+    if svg.lateData and node.attrLen("d") * 4 > PathCacheMaxChars:
       # Too long for the path cache, in a document drawn once: its commands
       # are made when it is drawn and go when it has been (pathOf), instead
       # of every such path's standing beside the others from the parse to
@@ -1334,8 +1325,7 @@ proc parseSvgElement(
       # twelve bytes a point, on a frame with 2 MB to draw it in.
       elements.add SvgElement(late: node, props: props, bounds: rect(0, 0, -1, -1))
     else:
-      let path = if node.path.isNil: parsePathCached(node.attr("d")) else: node.path
-      elements.add newSvgElement(path, props)
+      elements.add newSvgElement(parsePathCached(node.attr("d")), props)
 
   of "line":
     let
@@ -1466,21 +1456,23 @@ proc parseSvgElement(
     raise newException(PixieError, "Unsupported SVG tag: " & node.tag)
 
 proc parseSvg*(
-  root: SvgNode, width = 0, height = 0, reuse = false, lateData = false
+  root: SvgNode, width = 0, height = 0, lateData = false, spans = false, previous: Svg = nil
 ): Svg {.raises: [PixieError].} =
   ## Parse an SVG node tree. Defaults to the SVG's view box size.
-  ##
-  ## `reuse`: the caller hands over nodes it handed over before (a UI's
-  ## layout keeps what did not change): a child of the root parsed under the
-  ## same inherited properties brings its elements back without a parse,
-  ## and damageRects knows them for the same elements without comparing
-  ## them. Each child keeps what it made for that.
   ##
   ## `lateData`: for a document drawn once and let go. A `<path>` whose data
   ## is too long for the path cache keeps it as text in its node and reads
   ## it when the element is drawn, one path's commands at a time; the tree
-  ## must stay as it is until the Svg has been drawn. Not with `reuse`: a
-  ## frame kept for its damage would read the data again for every box.
+  ## must stay as it is until the Svg has been drawn.
+  ##
+  ## `spans` (not with `lateData`): what each node became is kept, for the
+  ## next parse of the drawing. `previous`, such a parse of the tree before
+  ## (a caller that makes the next tree with the nodes that did not change,
+  ## as frameos's JSX reader does): a node of it under the same context is
+  ## its elements again, the same objects, not parsed, and `damageRects`
+  ## knows them for unchanged by identity. Its spans move to the new parse
+  ## (`previous` keeps its elements, and no spans). The nodes must not be
+  ## changed after a parse that keeps spans.
   try:
     if root.tag != "svg":
       failInvalid()
@@ -1493,8 +1485,7 @@ proc parseSvg*(
     result = Svg(
       viewBoxWidth: box.width,
       viewBoxHeight: box.height,
-      lateData: lateData and not reuse,
-      reuse: reuse
+      lateData: lateData
     )
 
     if width == 0 and height == 0: # Default to the view box size
@@ -1520,38 +1511,39 @@ proc parseSvg*(
 
     var
       propertiesStack = @[rootProps]
-      under: ref SvgProperties # rootProps, for the nodes parsed here
+      reuse: SvgReuse
+    if spans and not lateData:
+      let size = uint64(result.width) shl 32 or uint64(result.height)
+      reuse.contexts.add contextOf((size, size), root)
+      if not previous.isNil and previous.spans.len > 0:
+        reuse.previous = previous
+        reuse.lookup = previous.spanLookup()
+      result.reuse = addr reuse
     for node in root.children:
-      if not reuse:
-        node.parseSvgElement(result, propertiesStack, result.elements)
-        continue
-      if not node.parsedUnder.isNil and
-          (node.parsedUnder == under or node.parsedUnder[] == rootProps):
-        under = node.parsedUnder
-        if node.tag == "svg":
-          # A viewport that did not move: on the record all the same, for the
-          # frame after it to find if that one scrolled it (scrollDamage).
-          var props = node.parseSvgProperties(rootProps)
-          if node.nestedViewport(props):
-            result.viewports.add SvgViewport(clip: props.clip, tx: props.transform[2, 0],
-              ty: props.transform[2, 1], first: result.elements.len.int32,
-              last: (result.elements.len + node.parsed.len).int32)
-        result.elements.add node.parsed
-        continue
-      let
-        first = result.elements.len
-        gradients = result.gradients.len
       node.parseSvgElement(result, propertiesStack, result.elements)
-      # Kept unless it defined gradients (the document's, not the node's).
-      if result.gradients.len == gradients:
-        if under.isNil:
-          under = new(SvgProperties)
-          under[] = rootProps
-        node.parsed = result.elements[first .. ^1]
-        node.parsedUnder = under
-      else:
-        node.parsed = @[]
-        node.parsedUnder = nil
+    result.reuse = nil
+    if not reuse.previous.isNil:
+      reuse.previous.spans = @[]
+  except PixieError as e:
+    raise e
+  except:
+    raise currentExceptionAsPixieError()
+
+proc parseSvgUnder*(
+  content: SvgNode, transform: Mat3, width, height: float32, lateData = false
+): Svg {.raises: [PixieError].} =
+  ## `content` (an element or a group) parsed as a child of a document of
+  ## `width` x `height` user units whose root is placed by `transform`: for a
+  ## drawing that is part of a bigger picture (frameos/ui's display list: an
+  ## `<svg>` in a UI), its elements where that picture has them. `lateData`:
+  ## drawn once and let go, as parseSvg's.
+  try:
+    var rootProps = initSvgProperties()
+    rootProps.transform = transform
+    result = Svg(viewBoxWidth: width, viewBoxHeight: height, width: int(width), height: int(height),
+      lateData: lateData)
+    var stack = @[rootProps]
+    content.parseSvgElement(result, stack, result.elements)
   except PixieError as e:
     raise e
   except:
@@ -2136,15 +2128,29 @@ proc drawNearest565(target, image: Image, transform: Mat3): bool {.raises: [].} 
       lastRow = row
     lastOut = at
 
+when defined(testing):
+  var svgCopiedForTest* = 0 ## pixels drawSvgImage copied row for row (FrameOS's tests)
+
+proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transform: Mat3,
+    opacity: float32, pixelated, opaque: bool) {.raises: [PixieError].}
+
 proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} =
   ## An `<image>` element: its picture stretched into `imageBox`, and with
   ## `imageClip` only where it falls inside the element's box, which an axis
   ## aligned transform keeps a rectangle of the target.
-  var image = props.image
+  target.drawPicture(props.image, props.imageBox,
+    (if props.imageClip: rect(props.rectX, props.rectY, props.rectW, props.rectH) else: rect(0, 0, -1, -1)),
+    props.transform, props.opacity * props.fillOpacity, props.imagePixelated, props.imageOpaque)
+
+proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transform: Mat3,
+    opacity: float32, pixelated, opaque: bool) {.raises: [PixieError].} =
+  ## A picture stretched into `box` under `transform` (what an `<image>`
+  ## element draws), and with a `clip` (w >= 0) only where it falls inside
+  ## that box, which an axis aligned transform keeps a rectangle of the
+  ## target. `opaque`: every pixel of it is (a 565 picture's are).
+  var image = picture
   let
-    box = props.imageBox
-    m = props.transform
-    opacity = props.opacity * props.fillOpacity
+    m = transform
     lo = m * vec2(box.x, box.y)
     hi = m * vec2(box.x + box.w, box.y + box.h)
     axisAligned = m[0, 1] == 0 and m[1, 0] == 0
@@ -2153,10 +2159,10 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
     # in the weights: no copy of the picture at any size. Through the general
     # draw it was 40 s of an ESP32-S3 for a 1848x1179 window (2026-11-10). At
     # its own size on whole pixels and opaque, the general draw is a row blend.
-    resampled = axisAligned and m[0, 0] > 0 and m[1, 1] > 0 and not props.imagePixelated and
+    resampled = axisAligned and m[0, 0] > 0 and m[1, 1] > 0 and not pixelated and
       not (opacity >= 1 and hi.x - lo.x == image.width.float32 and
         hi.y - lo.y == image.height.float32 and lo.x == round(lo.x) and lo.y == round(lo.y))
-    transform = m * translate(vec2(box.x, box.y)) *
+    full = m * translate(vec2(box.x, box.y)) *
       scale(vec2(box.w / image.width.float32, box.h / image.height.float32))
   if not resampled and opacity < 1:
     image = image.copy()
@@ -2164,10 +2170,10 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
   var
     area = target
     x0, y0 = 0
-  if props.imageClip and axisAligned:
+  if clip.w >= 0 and axisAligned:
     let
-      a = m * vec2(props.rectX, props.rectY)
-      b = m * vec2(props.rectX + props.rectW, props.rectY + props.rectH)
+      a = m * vec2(clip.x, clip.y)
+      b = m * vec2(clip.x + clip.w, clip.y + clip.h)
       x1 = clamp(round(max(a.x, b.x)).int, 0, target.width)
       y1 = clamp(round(max(a.y, b.y)).int, 0, target.height)
     x0 = clamp(round(min(a.x, b.x)).int, 0, target.width)
@@ -2175,12 +2181,29 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
     if x1 <= x0 or y1 <= y0:
       return
     area = target.view(x0, y0, x1 - x0, y1 - y0)
-  if resampled:
+  if not resampled and opacity >= 1 and opaque and image.format == target.format and axisAligned and
+      m[0, 0] == 1 and m[1, 1] == 1 and hi.x - lo.x == image.width.float32 and
+      hi.y - lo.y == image.height.float32 and lo.x == round(lo.x) and lo.y == round(lo.y):
+    # A picture in the target's own format at its own size on whole pixels,
+    # opaque: its rows copied, what it holds exactly (a scrolled box's layer,
+    # frameos/utils/scroll_layers.nim). Blended, a 565 picture's every pixel
+    # was widened and dithered again by its new place.
+    let
+      dx = lo.x.int - x0
+      dy = lo.y.int - y0
+      left = max(dx, 0)
+      right = min(dx + image.width, area.width)
+    if right > left:
+      let (top, bottom) = (max(dy, 0), min(dy + image.height, area.height))
+      when defined(testing):
+        svgCopiedForTest += (right - left) * (bottom - top)
+      area.copyPixelRows(left, top, image, left - dx, top - dy, right - left, bottom - top)
+  elif resampled:
     area.drawResampled(image, lo.x - x0.float32, lo.y - y0.float32, hi.x - lo.x, hi.y - lo.y, opacity)
   elif area != target:
-    area.draw(image, translate(vec2(-x0.float32, -y0.float32)) * transform)
-  elif not (props.imagePixelated and target.drawNearest565(image, transform)):
-    target.draw(image, transform)
+    area.draw(image, translate(vec2(-x0.float32, -y0.float32)) * full)
+  elif not (pixelated and target.drawNearest565(image, full)):
+    target.draw(image, full)
 
 let noPathData = ""
 
@@ -2213,7 +2236,7 @@ proc sameElement(a: Svg, i: int, b: Svg, j: int): bool =
       (x.late == y.late or x.late.attr("d") == y.late.attr("d"))
   sameCommands(x.path, y.path) and x.props == y.props
 
-proc transformedBounds(bounds: Rect, m: Mat3): Rect =
+proc transformedBounds*(bounds: Rect, m: Mat3): Rect =
   ## The box around a box's four corners under `m`: it holds whatever the box
   ## held, for any affine transform.
   let corners = [
@@ -2244,7 +2267,7 @@ proc paintBounds(path: Path, props: SvgProperties): Rect {.raises: [PixieError].
     scale = sqrt(max(m[0, 0] * m[0, 0] + m[0, 1] * m[0, 1],
       m[1, 0] * m[1, 0] + m[1, 1] * m[1, 1]))
   result = transformedBounds(localBounds(path), m)
-  var margin = 1.0'f32 + (0.5'f32 + props.stamp) * scale
+  var margin = 1.0'f32 + 0.5'f32 * scale
   if props.stroke.a > 0 and props.strokeWidth > 0:
     # How far the stroke reaches past the path, in half widths: a miter join
     # as far as the miter limit lets it, a square cap to its corners, and
@@ -2262,12 +2285,42 @@ proc paintBounds(path: Path, props: SvgProperties): Rect {.raises: [PixieError].
   result.w += margin * 2
   result.h += margin * 2
 
+proc fillBounds*(path: Path, transform: Mat3, stamp = 0'f32): Rect {.raises: [PixieError].} =
+  ## The pixels a fill of `path` under `transform` can touch, drawn `stamp`
+  ## around its place as well (a letter's outline, frameos/ui's display
+  ## list): the path's bounds under the transform and a pixel of
+  ## antialiasing, as paintBounds measures an element with no stroke.
+  let
+    m = transform
+    scale = sqrt(max(m[0, 0] * m[0, 0] + m[0, 1] * m[0, 1],
+      m[1, 0] * m[1, 0] + m[1, 1] * m[1, 1]))
+    margin = 1.0'f32 + (0.5'f32 + stamp) * scale
+  result = transformedBounds(localBounds(path), m)
+  result.x -= margin
+  result.y -= margin
+  result.w += margin * 2
+  result.h += margin * 2
+
 proc paintBounds(element: SvgElement): Rect {.raises: [PixieError].} =
   ## The element's paintBounds, measured once per element, whatever parses
   ## share it: a frame's repaint boxes each look at every element, and
   ## damageRects at the changed ones of the frame before as well.
   if element.bounds.w < 0:
-    element.bounds = paintBounds(element.pathOf(), element.props)
+    let
+      props = element.props
+      m = props.transform
+    if not props.image.isNil and props.stroke.a == 0 and m[0, 0] == 1 and m[1, 1] == 1 and
+        m[0, 1] == 0 and m[1, 0] == 0 and props.imageBox.w == props.image.width.float32 and
+        props.imageBox.h == props.image.height.float32 and
+        m[2, 0] + props.imageBox.x == round(m[2, 0] + props.imageBox.x) and
+        m[2, 1] + props.imageBox.y == round(m[2, 1] + props.imageBox.y):
+      # A picture at its own size on whole pixels touches its box and no
+      # pixel around it (no edge to blend): its box, so that a picture that
+      # covers its repaint box hides what is under it there (hidesWindow).
+      element.bounds = rect(m[2, 0] + props.imageBox.x, m[2, 1] + props.imageBox.y,
+        props.imageBox.w, props.imageBox.h)
+    else:
+      element.bounds = paintBounds(element.pathOf(), element.props)
     if element.props.clip.w >= 0:
       element.bounds = element.bounds.intersect(element.props.clip)
   element.bounds
@@ -2283,11 +2336,11 @@ proc meets(a, b: Rect): bool =
   ## nothing a second pass over the overlap would not.
   a.x <= b.x + b.w and b.x <= a.x + a.w and a.y <= b.y + b.h and b.y <= a.y + a.h
 
-proc hidesWindow(element: SvgElement, window: Rect): bool =
-  ## Whether the element paints every pixel of `window` opaquely, so nothing
-  ## drawn before it shows there: a solid square-cornered rect, or a 565
-  ## picture (which has no alpha), at full opacity, axis-aligned, around the
-  ## whole window. False whenever it cannot be sure.
+proc hiddenBand(element: SvgElement, window: Rect, top, bottom: var float32): bool =
+  ## Whether the element paints a band of `window` opaquely, the window's whole
+  ## width from `top` to `bottom`, so nothing drawn before it shows there: a
+  ## solid square-cornered rect, or an opaque picture (a 565 one has no
+  ## alpha), at full opacity, axis-aligned. False whenever it cannot be sure.
   # Read in place: a copy of the properties is two strings and a seq
   # allocated for every element looked at, at every render.
   template props: untyped = element.props
@@ -2296,15 +2349,11 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
   let m = props.transform
   if m[0, 1] != 0 or m[1, 0] != 0:
     return false
-  if props.clip.w >= 0 and (props.clip.x > window.x or props.clip.y > window.y or
-      props.clip.x + props.clip.w < window.x + window.w or
-      props.clip.y + props.clip.h < window.y + window.h):
-    return false
   var
     lo, hi: Vec2
     edge = 0'f32
   if not props.image.isNil:
-    if props.image.format != pfRgb565:
+    if not props.imageOpaque:
       return false
     let box = props.imageBox
     lo = vec2(box.x, box.y)
@@ -2312,7 +2361,14 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
     if props.imageClip:
       lo = vec2(max(lo.x, props.rectX), max(lo.y, props.rectY))
       hi = vec2(min(hi.x, props.rectX + props.rectW), min(hi.y, props.rectY + props.rectH))
-    edge = 1 # a scaled picture blends its edge pixels with nothing
+    # A scaled picture blends its edge pixels with nothing; one at its own
+    # size on whole pixels is copied (a scroll layer's), exactly its box.
+    let
+      a = m * vec2(box.x, box.y)
+      b = m * vec2(box.x + box.w, box.y + box.h)
+    if not (m[0, 0] == 1 and m[1, 1] == 1 and box.w == props.image.width.float32 and
+        box.h == props.image.height.float32 and a.x == round(a.x) and a.y == round(a.y)):
+      edge = 1
   elif props.isRect:
     lo = vec2(props.rectX, props.rectY)
     hi = vec2(props.rectX + props.rectW, props.rectY + props.rectH)
@@ -2321,9 +2377,21 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
   let
     a = m * lo
     b = m * hi
-  if min(a.x, b.x) + edge > window.x or min(a.y, b.y) + edge > window.y or
-      max(a.x, b.x) - edge < window.x + window.w or
-      max(a.y, b.y) - edge < window.y + window.h:
+  var
+    x0 = min(a.x, b.x) + edge
+    x1 = max(a.x, b.x) - edge
+    y0 = min(a.y, b.y) + edge
+    y1 = max(a.y, b.y) - edge
+  if props.clip.w >= 0:
+    x0 = max(x0, props.clip.x)
+    x1 = min(x1, props.clip.x + props.clip.w)
+    y0 = max(y0, props.clip.y)
+    y1 = min(y1, props.clip.y + props.clip.h)
+  if x0 > window.x or x1 < window.x + window.w:
+    return false
+  top = max(y0, window.y)
+  bottom = min(y1, window.y + window.h)
+  if bottom <= top:
     return false
   if not props.image.isNil:
     return true
@@ -2335,6 +2403,44 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
     parseHtmlColor(props.fill).a >= 1
   except:
     false
+
+proc hidesWindow(element: SvgElement, window: Rect): bool =
+  ## Whether the element paints every pixel of `window` opaquely (hiddenBand,
+  ## the window's whole height).
+  var top, bottom: float32
+  element.hiddenBand(window, top, bottom) and top <= window.y and bottom >= window.y + window.h
+
+proc hiddenUnder(svg: Svg, window: Rect): int =
+  ## The topmost element under which nothing shows in `window` (0: none): the
+  ## lowest of the elements whose opaque bands, together, cover it (one that
+  ## hides it alone, or a box that scrolls drawn as the two pictures of its
+  ## ring, utils/svg_frames.nim in FrameOS).
+  const MaxBands = 8
+  var
+    bands: array[MaxBands, tuple[top, bottom: float32]]
+    count = 0
+  for i in countdown(svg.elements.high, 0):
+    var top, bottom: float32
+    if not svg.elements[i].hiddenBand(window, top, bottom):
+      continue
+    if top <= window.y and bottom >= window.y + window.h:
+      return i
+    if count == MaxBands:
+      continue
+    bands[count] = (top, bottom)
+    inc count
+    # Covered when the bands, end to end from the window's top, reach its bottom.
+    var reach = window.y
+    var moved = true
+    while moved:
+      moved = false
+      for k in 0 ..< count:
+        if bands[k].top <= reach and bands[k].bottom > reach:
+          reach = bands[k].bottom
+          moved = true
+    if reach >= window.y + window.h:
+      return i
+  0
 
 proc renderSvg(
   svg: Svg, target: Image, firstBlendMode: BlendMode, offset = mat3(),
@@ -2352,10 +2458,7 @@ proc renderSvg(
       blendMode = firstBlendMode
       first = 0
     if window.w > 0:
-      for i in countdown(svg.elements.high, 0):
-        if svg.elements[i].hidesWindow(window):
-          first = i
-          break
+      first = svg.hiddenUnder(window)
     for i in first ..< svg.elements.len:
       let element = svg.elements[i]
       template elementProps: untyped = element.props
@@ -2438,22 +2541,7 @@ proc renderSvg(
           paint.opacity = props.fillOpacity * props.opacity
           paint.blendMode = blendMode
 
-          if props.stamp > 0:
-            # Around its place and not at it (SvgNode.stamp), in the target's
-            # pixels: rings of eight, two pixels apart out to the width, the
-            # slanted ones 0.7 as far for a round corner.
-            if late and path.isNil:
-              path = element.pathOf()
-            var reach = round(props.stamp * sqrt(transform[0, 0] * transform[0, 0] + transform[0, 1] * transform[0, 1]))
-            while reach >= 1:
-              let slant = max(1, round(reach * 0.7071'f32))
-              for step in [[1'i8, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]:
-                let by = if step[0] != 0 and step[1] != 0: slant else: reach
-                target.fillPath(path, paint,
-                  translate(vec2(step[0].float32 * by, step[1].float32 * by)) * transform, props.fillRule)
-                paint.blendMode = NormalBlend # the copies lie over each other
-              reach -= 2
-          elif late and paint.kind == SolidPaint:
+          if late and paint.kind == SolidPaint:
             target.fillPathText(element.lateData, paint, transform, props.fillRule)
           else:
             if late and path.isNil:
@@ -2515,13 +2603,16 @@ iterator pictures*(svg: Svg): SvgPicture {.raises: [].} =
           props.transform)
 
 proc coversOpaque*(svg: Svg, width, height: int): bool {.raises: [].} =
-  ## Whether the first thing `svg` paints is an opaque, solid, square-cornered
+  ## Whether the first thing `svg` paints is an opaque, square-cornered
   ## rectangle over all of a `width` x `height` target — a background rect —
   ## so that rendering it overwrites every pixel of the target whatever was
   ## there before. A caller that would clear the target first (FrameOS paints
   ## a scene's background colour before its first node draws) can skip that
-  ## pass. Conservative: false whenever it cannot be sure (a gradient, any
-  ## opacity, rounded corners, a rotation, an edge short of the target's).
+  ## pass. Its fill is a colour or a gradient whose every stop is opaque (a
+  ## sky, a dial's ground: what a gradient pads its ends with is a stop's
+  ## colour, so every pixel is one). Conservative: false whenever it cannot be
+  ## sure (any opacity, rounded corners, a rotation, an edge short of the
+  ## target's, a gradient with nowhere to go).
   if svg.isNil or svg.elements.len == 0 or width <= 0 or height <= 0:
     return false
   let first = svg.elements[0]
@@ -2530,18 +2621,31 @@ proc coversOpaque*(svg: Svg, width, height: int): bool {.raises: [].} =
     return false
   if props.opacity < 1 or props.fillOpacity < 1:
     return false
-  if props.fill.len == 0 or props.fill == "none" or props.fill.startsWith("url("):
+  if props.fill.len == 0 or props.fill == "none":
     return false
-  var color: Color
-  if props.fillSolid:
-    color = props.fillColor
-  else:
-    try:
-      color = parseHtmlColor(props.fill)
-    except:
+  if props.fill.startsWith("url("):
+    let close = props.fill.find(")", 5)
+    if close < 0:
       return false
-  if color.a < 1:
-    return false
+    # One not there has no stops.
+    let gradient = svg.gradients.getOrDefault(props.fill[5 ..< close])
+    if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
+        else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
+      return false
+    for stop in gradient.stops:
+      if stop.color.a < 1:
+        return false
+  else:
+    var color: Color
+    if props.fillSolid:
+      color = props.fillColor
+    else:
+      try:
+        color = parseHtmlColor(props.fill)
+      except:
+        return false
+    if color.a < 1:
+      return false
   let m = props.transform
   # Scale and translation only: a rotated or skewed box is not axis-aligned.
   if m[0, 1] != 0 or m[1, 0] != 0:
@@ -2577,6 +2681,39 @@ proc renderInto*(
   svg.renderSvg(target, NormalBlend,
     translate(vec2(-originX.float32, -originY.float32)),
     rect(originX.float32, originY.float32, target.width.float32, target.height.float32))
+
+proc renderOffset*(svg: Svg, target: Image, offset: Mat3, window = rect(0, 0, 0, 0)) {.raises: [PixieError].} =
+  ## renderInto with `offset` mapping the image the SVG was parsed for onto
+  ## `target` (a translation, for `window` to mean anything): only the
+  ## elements that can touch `window` (in the parsed image), when it has an
+  ## area. For a drawing that is part of a bigger picture (frameos/ui's
+  ## display list: an `<svg>` in a UI).
+  svg.renderSvg(target, NormalBlend, offset, window)
+
+proc paintedBounds*(svg: Svg): Rect {.raises: [].} =
+  ## The box around the pixels every element can touch, in the parsed image:
+  ## the whole image when one cannot be measured; w = 0 when nothing paints.
+  if svg.isNil:
+    return
+  var first = true
+  for element in svg.elements:
+    if not element.props.display or element.props.opacity <= 0:
+      continue
+    var b: Rect
+    try:
+      b = element.paintBounds()
+    except PixieError:
+      return rect(0, 0, svg.width.float32, svg.height.float32)
+    if b.w <= 0 or b.h <= 0:
+      continue
+    if first:
+      result = b
+      first = false
+    else:
+      let
+        x = min(result.x, b.x)
+        y = min(result.y, b.y)
+      result = rect(x, y, max(result.x + result.w, b.x + b.w) - x, max(result.y + result.h, b.y + b.h) - y)
 
 proc addBox(boxes: var seq[Rect], box: Rect) =
   ## `box` into `boxes`, joined with every box it meets (and those with the
@@ -2760,383 +2897,6 @@ proc damage*(
     return (false, 0, 0, 0, 0)
   let r = found.rects[0]
   (false, r.x, r.y, r.w, r.h)
-
-type ScrollDamage* = object
-  ## What `scrollDamage` found: a viewport whose content moved by whole pixels.
-  found*: bool
-  x*, y*, w*, h*: int ## the viewport's pixels, whose picture moves
-  dx*, dy*: int       ## by this much
-  rects*: seq[tuple[x, y, w, h: int]]
-    ## Then repainted: what scrolled in, and everything else that changed.
-  still*: seq[tuple[x, y, w, h: int]]
-    ## Without the move: the viewport and everything else that changed (no
-    ## damageRects needed). Empty when the content was not looked at.
-  leap*: bool
-    ## The viewport moved by `most` of its size or more (x .. dy say how):
-    ## nothing looked at, and `found` false.
-
-proc overlaps(a, b: Rect): bool =
-  ## The two share pixels (an area, not an edge).
-  a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
-
-proc onWholePixels(props: SvgProperties): bool =
-  ## A square-cornered rect whose edges land between pixels: every pixel it
-  ## touches wholly covered, the same wherever whole pixels move it.
-  let m = props.transform
-  if not props.isRect or m[0, 1] != 0 or m[1, 0] != 0:
-    return false
-  let
-    a = m * vec2(props.rectX, props.rectY)
-    b = m * vec2(props.rectX + props.rectW, props.rectY + props.rectH)
-  a.x == round(a.x) and a.y == round(a.y) and b.x == round(b.x) and b.y == round(b.y)
-
-proc movedAs(a, b: SvgElement, d: Vec2, clip: Rect, width, height: int): bool =
-  ## Whether `b` draws exactly what `a` drew `d` further on (whole pixels),
-  ## inside the viewport `clip`, which stayed, on a `width` x `height`
-  ## target: the same shape and paint, its translation `d` on, its clip the
-  ## viewport's or its own moved by `d`, and drawn from what pixie keeps (a
-  ## glyph from the glyph cache, a shape from kept coverage) both times. The
-  ## differences are exact (in float64, where two float32 differ exactly):
-  ## an element whose place picked up a rounding is drawn afresh. A picture
-  ## or a gradient never moves: a dithered canvas stores what they paint by
-  ## its place on the panel.
-  if not a.late.isNil or not b.late.isNil:
-    return false
-  template pa: untyped = a.props
-  template pb: untyped = b.props
-  if pb.transform[2, 0].float64 - pa.transform[2, 0].float64 != d.x.float64 or
-      pb.transform[2, 1].float64 - pa.transform[2, 1].float64 != d.y.float64:
-    return false
-  if not pa.image.isNil or pa.fill.startsWith("url(") or
-      (pa.strokeWidth > 0 and pa.stroke.a > 0) or pa.stamp > 0:
-    # A picture or a gradient: a dithered canvas stores them by their place.
-    # A stroke: its outline is made where it is drawn, its rounding with it.
-    # Copies around a place (`stamp`): not shown to move exactly yet.
-    return false
-  if a.path.isGlyph:
-    # The glyph cache blits a kept mask at a whole pixel: the same pixels
-    # wherever it goes, and the same mask if it lands on the same quarter.
-    # An outline filled where it lands rounds by where that is.
-    if not a.path.fromGlyphCache(pa.transform) or
-        glyphPlace(pb.transform[2, 0]) - glyphPlace(pa.transform[2, 0]) != 4 * d.x.int or
-        glyphPlace(pb.transform[2, 1]) - glyphPlace(pa.transform[2, 1]) != 4 * d.y.int:
-      return false
-  elif a.path.isMoving or b.path.isMoving:
-    # Snapped to quarter pixels or not by what the path went through since.
-    return false
-  elif not (pa.onWholePixels and pb.onWholePixels) and
-      not (a.path.fromCoverageCache(pa.transform, width, height) and
-        b.path.fromCoverageCache(pb.transform, width, height)):
-    # Filled afresh (too large for a mask, mostly off the target): its
-    # outline rounds by where it lands, and a dithered canvas stores its
-    # antialiased edge by its place.
-    return false
-  if pa.clip == clip:
-    if pb.clip != clip:
-      return false
-  elif pa.clip.w != pb.clip.w or pa.clip.h != pb.clip.h or
-      pb.clip.x.float64 - pa.clip.x.float64 != d.x.float64 or
-      pb.clip.y.float64 - pa.clip.y.float64 != d.y.float64 or
-      min(pa.clip.x, pb.clip.x) < 0 or min(pa.clip.y, pb.clip.y) < 0:
-    # A box that clips inside it, moved with what it holds; on the canvas,
-    # where its edge rounds to the same pixel either way.
-    return false
-  # Everything else the same, field by field: a copy of `a`'s properties with
-  # `b`'s place was 40% of a scroll's look, its strings copied for each.
-  if not sameCommands(a.path, b.path):
-    return false
-  for name, x, y in fieldPairs(pa, pb):
-    when name == "transform":
-      for i in 0 .. 2:
-        for j in 0 .. 2:
-          if (i != 2 or j == 2) and x[i, j] != y[i, j]: # [2, 0], [2, 1]: the place, above
-            return false
-    elif name != "clip": # above
-      if x != y:
-        return false
-  true
-
-proc align(
-  ia0, ia1, ib0, ib1: int, same: proc(i, j: int): bool {.raises: [].},
-  onlyA, onlyB: proc(i: int) {.raises: [PixieError].},
-  lost: proc(): bool {.raises: [].} = nil
-) {.raises: [PixieError].} =
-  ## Elements `ia0 ..< ia1` of one parse against `ib0 ..< ib1` of another,
-  ## matched in order (damageRects' way, `same` saying which agree); the
-  ## ones left over to `onlyA` and `onlyB`, until `lost` says the rest does
-  ## not matter. Where a pair does not agree, the nearest place the two agree
-  ## again: a few added or removed, or a run that differs where it is (a
-  ## row lit: its box and its words; a shape out of sight that is filled
-  ## afresh, so it never moves), then, a few times, a look both ways at once
-  ## for the nearer: the pieces of a long list built and let go as it
-  ## scrolls are hundreds of elements at a time.
-  ##
-  ## Every way of matching in order gives a right answer (what is left over
-  ## is drawn where it was and where it is); what the order of the looks
-  ## decides is the cost. A look to the end first, both ways in full, was
-  ## nine `same` in ten of an ESP-Mosaico scene switcher's look at a scroll
-  ## (6,800 for 457 elements, 21 ms) and two in three of the Browser's on a
-  ## long page: every element just out of sight took one.
-  const
-    Resync = 8
-    LongRun = 64 # a run that differs in place, looked along
-    LongLooks = 8
-  var
-    i = ia0
-    j = ib0
-    looks = 0
-  while i < ia1 or j < ib1:
-    if i < ia1 and j < ib1 and same(i, j):
-      inc i
-      inc j
-      continue
-    if not lost.isNil and lost():
-      return
-    var added, removed, replaced = 0
-    for k in 1 .. Resync:
-      if i < ia1 and j + k < ib1 and same(i, j + k):
-        added = k
-      elif j < ib1 and i + k < ia1 and same(i + k, j):
-        removed = k
-      elif i + k < ia1 and j + k < ib1 and same(i + k, j + k):
-        replaced = k
-      if added + removed + replaced > 0:
-        break
-    if added + removed + replaced == 0:
-      var k = Resync + 1
-      while k <= LongRun and i + k < ia1 and j + k < ib1:
-        if same(i + k, j + k):
-          replaced = k
-          break
-        inc k
-    if replaced == 0 and added + removed == 0 and i < ia1 and j < ib1 and looks < LongLooks:
-      inc looks
-      var
-        k = j + Resync + 1
-        l = i + Resync + 1
-      while k < ib1 or l < ia1:
-        if k < ib1:
-          if same(i, k):
-            added = k - j
-            break
-          inc k
-        if l < ia1:
-          if same(l, j):
-            removed = l - i
-            break
-          inc l
-    if replaced > 0:
-      for _ in 1 .. replaced:
-        onlyA(i)
-        inc i
-        onlyB(j)
-        inc j
-    elif added > 0:
-      for _ in 1 .. added:
-        onlyB(j)
-        inc j
-    elif removed > 0:
-      for _ in 1 .. removed:
-        onlyA(i)
-        inc i
-    else:
-      if i < ia1:
-        onlyA(i)
-        inc i
-      if j < ib1:
-        onlyB(j)
-        inc j
-
-when defined(testing):
-  var scrollLooksForTest*: tuple[calls, elements: int]
-    ## The last scrollDamage's looks at a pair of its content (`movedAs`),
-    ## and the content's elements in both parses (FrameOS's tests).
-
-proc scrollDamage*(
-  previous, next: Svg, width, height: int, maxRects = 4, most = 1'f32
-): ScrollDamage {.raises: [].} =
-  ## A box that scrolled, as a move: when a nested `<svg>` of `next` is one of
-  ## `previous` (the same clip) whose content moved by whole pixels, and
-  ## moving the pixels of a `width` x `height` target that holds exactly what
-  ## `previous` rendered, then repainting `rects`, leaves it exactly as a
-  ## whole render of `next` would (the boxes damageRects would give hold the
-  ## whole viewport). What must hold for that, else `found` is false:
-  ##
-  ## - Behind the content, inside the viewport, one flat color: the topmost
-  ##   element under it that covers the viewport is an opaque solid
-  ##   square-cornered fill, the same in both. Anything between that and the
-  ##   content (a rounded box, a gradient, a picture fixed behind it) is
-  ##   repainted where it is and where its pixels moved to, and so is
-  ##   anything drawn over the viewport (a scroll bar, an overlay).
-  ## - The content: matched in order with elements of `previous` that draw
-  ##   the same moved by the same whole pixels (`movedAs`): a glyph from the
-  ##   glyph cache, a shape from kept coverage or a square box on whole
-  ##   pixels. One that is new, gone, changed, a picture, a gradient, a
-  ##   stroke or a shape filled afresh (too large for a mask, mostly off the
-  ##   target) is repainted where it is in `next` and where `previous`'s
-  ##   moved to.
-  ## - Everything outside the viewport: matched as damageRects matches it.
-  ##
-  ## A move is no good on a canvas whose stores depend on the place (a
-  ## sixteen-grey one dithers by position): the caller decides by format,
-  ## and by what each costs: `still` is the damage if nothing moves. A step
-  ## of `most` of the viewport's size or more is a `leap`, the content not
-  ## looked at: what a move would save of it is less than the look costs.
-  ## What the cache's history decides is not asked: a shape's first fill,
-  ## before its coverage is kept, can differ in an edge pixel from the kept
-  ## coverage's blend, and a move carries that pixel along as the damage
-  ## repaint leaves it in place.
-  if previous.isNil or next.isNil or width <= 0 or height <= 0:
-    return
-  # The viewport: the first of `next` that one of `previous` with the same
-  # clip is the same as, moved by whole pixels.
-  var va, vb = -1
-  var d: Vec2
-  block finding:
-    for j in 0 ..< next.viewports.len:
-      template n: untyped = next.viewports[j]
-      if n.last <= n.first or n.clip.w <= 0 or n.clip.h <= 0 or
-          n.clip.x != round(n.clip.x) or n.clip.y != round(n.clip.y) or
-          n.clip.w != round(n.clip.w) or n.clip.h != round(n.clip.h):
-        continue # a box with no content, or edges a pixel shares
-      for i in 0 ..< previous.viewports.len:
-        template p: untyped = previous.viewports[i]
-        if p.clip != n.clip or p.last <= p.first:
-          continue
-        let
-          mx = n.tx.float64 - p.tx.float64
-          my = n.ty.float64 - p.ty.float64
-        # Any whole-pixel step (bounded for the conversion to pixels below):
-        # one of most of the box is a leap.
-        if (mx != 0 or my != 0) and mx == round(mx) and my == round(my) and
-            abs(mx) < 1e6 and abs(my) < 1e6:
-          (va, vb, d) = (i, j, vec2(mx.float32, my.float32))
-          break finding
-  if va < 0:
-    return
-  let
-    clip = next.viewports[vb].clip
-    (a0, a1) = (previous.viewports[va].first.int, previous.viewports[va].last.int)
-    (b0, b1) = (next.viewports[vb].first.int, next.viewports[vb].last.int)
-    x0 = clamp(round(clip.x).int, 0, width)
-    y0 = clamp(round(clip.y).int, 0, height)
-    x1 = clamp(round(clip.x + clip.w).int, 0, width)
-    y1 = clamp(round(clip.y + clip.h).int, 0, height)
-    (dx, dy) = (d.x.int, d.y.int)
-  (result.x, result.y, result.w, result.h, result.dx, result.dy) = (x0, y0, x1 - x0, y1 - y0, dx, dy)
-  if x1 - x0 <= 0 or y1 - y0 <= 0:
-    return
-  if abs(dx).float32 >= most * (x1 - x0).float32 or abs(dy).float32 >= most * (y1 - y0).float32 or
-      x1 - x0 <= abs(dx) or y1 - y0 <= abs(dy):
-    # Nothing, or too little, left in sight to move.
-    result.leap = true
-    return
-  let window = rect(x0.float32, y0.float32, (x1 - x0).float32, (y1 - y0).float32)
-  template a: untyped = previous.elements
-  template b: untyped = next.elements
-  var
-    boxes: seq[Rect]
-    misses = 0
-  const MaxMisses = 64
-    # Changes in sight past which it is not a scroll: the viewport is
-    # repainted, and their boxes (each joined with the rest) go unmade.
-  proc inWindow(box: Rect): Rect =
-    box.intersect(window)
-  proc moved(box: Rect): Rect =
-    rect(box.x + d.x, box.y + d.y, box.w, box.h).intersect(window)
-  proc addArea(boxes: var seq[Rect], box: Rect) =
-    if box.w > 0 and box.h > 0:
-      boxes.addBox(box)
-  proc visible(element: SvgElement): bool =
-    element.props.display and element.props.opacity > 0
-  try:
-    # Under the content: one flat color, the same in both.
-    proc under(svg: Svg, first: int, shift: bool, boxes: var seq[Rect]): int {.raises: [PixieError].} =
-      ## The topmost element under the content covering the viewport with one
-      ## color (-1: none), the ones above it that show in the viewport into
-      ## `boxes` (moved, for `previous`).
-      for k in countdown(first - 1, 0):
-        let element = svg.elements[k]
-        if not element.visible:
-          continue
-        let bounds = element.paintBounds()
-        if not bounds.overlaps(window):
-          continue
-        if element.props.image.isNil and element.hidesWindow(window):
-          return k
-        boxes.addArea(if shift: bounds.moved else: bounds.inWindow)
-      -1
-    let
-      hb = under(next, b0, false, boxes)
-      ha = under(previous, a0, true, boxes)
-    if hb < 0 or ha < 0:
-      return
-    template color(element: SvgElement): Color =
-      (if element.props.fillSolid: element.props.fillColor else: parseHtmlColor(element.props.fill))
-    if b[hb].color != a[ha].color:
-      return
-    # Over the viewport (its scroll bar, an overlay): repainted where it is,
-    # and where its pixels moved to.
-    for k in b1 ..< b.len:
-      if b[k].visible:
-        let bounds = b[k].paintBounds()
-        if bounds.overlaps(window):
-          boxes.addArea(bounds.inWindow)
-    for k in a1 ..< a.len:
-      if a[k].visible:
-        let bounds = a[k].paintBounds()
-        if bounds.overlaps(window):
-          boxes.addArea(bounds.moved)
-    # Outside the viewport, as damageRects matches.
-    let changed = changedGradients(previous, next)
-    proc sameOutside(i, j: int): bool {.raises: [].} =
-      sameElement(previous, i, next, j) and not a[i].paintChanged(changed)
-    proc onlyA(i: int) {.raises: [PixieError].} =
-      if a[i].visible:
-        boxes.addArea(a[i].paintBounds())
-    proc onlyB(j: int) {.raises: [PixieError].} =
-      if b[j].visible:
-        boxes.addArea(b[j].paintBounds())
-    align(0, a0, 0, b0, sameOutside, onlyA, onlyB)
-    align(a1, a.len, b1, b.len, sameOutside, onlyA, onlyB)
-    # The content: moved, or repainted.
-    when defined(testing):
-      scrollLooksForTest = (0, a1 - a0 + b1 - b0)
-    proc sameMoved(i, j: int): bool {.raises: [].} =
-      when defined(testing):
-        inc scrollLooksForTest.calls
-      movedAs(a[i], b[j], d, clip, width, height)
-    proc goneA(i: int) {.raises: [PixieError].} =
-      if misses <= MaxMisses and a[i].visible:
-        let box = a[i].paintBounds().moved
-        if box.w > 0 and box.h > 0:
-          inc misses
-          boxes.addBox(box)
-    proc newB(j: int) {.raises: [PixieError].} =
-      if misses <= MaxMisses and b[j].visible:
-        let box = b[j].paintBounds().inWindow
-        if box.w > 0 and box.h > 0:
-          inc misses
-          boxes.addBox(box)
-    proc lost(): bool {.raises: [].} =
-      misses > MaxMisses # not a scroll: the rest of it is not looked at
-    align(a0, a1, b0, b1, sameMoved, goneA, newB, lost)
-  except:
-    return
-  # Not moved: the viewport whole, with what changed outside it.
-  var still = @[window]
-  for box in boxes:
-    still.addBox(box)
-  result.still = still.pixelBoxes(maxRects, width, height)
-  if misses > MaxMisses:
-    return
-  result.found = true
-  result.rects = boxes.pixelBoxes(maxRects, width, height)
-  # What scrolled in: a band at the edge the content moved away from.
-  if dy > 0: result.rects.add((x0, y0, x1 - x0, dy))
-  elif dy < 0: result.rects.add((x0, y1 + dy, x1 - x0, -dy))
-  if dx > 0: result.rects.add((x0, y0, dx, y1 - y0))
-  elif dx < 0: result.rects.add((x1 + dx, y0, -dx, y1 - y0))
 
 proc newImage*(svg: Svg): Image {.raises: [PixieError].} =
   ## Render SVG and return the image.

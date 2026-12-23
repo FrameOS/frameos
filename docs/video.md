@@ -121,7 +121,18 @@ second after the last one that drew the video (a list over it, another
 scene) moves the clock on by the gap: the video waits, as for a pause, rather
 than skipping. Frames more than 1.5 s behind the clock (a source the Pi
 cannot decode in real time) move the clock to them, so the time shown stays
-true. A live source (no duration) shows the newest frame there is. The wait
+true. A live source (no duration) shows the newest frame there is, and a
+camera (`rtsp`, `rtsps`) is never made to wait: when the ring is full its
+oldest frame goes, because what is not read queues up in the connection and
+the picture is that much behind for good. One whose renders take under four
+tenths of its frames for 4 s, or whose decoder makes under 85 % of them, is
+opened again at a rate it keeps (`liveRate`: half more than are shown, 5 a
+second at the least). A 30 fps doorbell on a Zero 2 W (2026-12-22, in
+software, 1080x1080) was made at 18.5 frames a second and shown at 6: 20 s
+behind, all four cores busy, 70 C. At 10 a second nothing queued up, ffmpeg
+took 8 % and the board was at 54 C. A camera's next render is asked for when
+its next frame should be in (`cameraWait`), not a whole frame after the last
+render ended. For anything else the wait
 asked for is the next frame's time less how late renders have been coming
 (an average), so frames land on time. A frame not decoded yet (a decoder
 behind the clock) is waited for until the decoder's next one should be in
@@ -480,6 +491,11 @@ found on a Pi Zero W (2026-11-24):
 - Frames are NV12: the ISP rounds a YUV420 stride up (a 480 px wide video's
   frames would be too small for it) and takes NV12's as the decoder writes
   it. A stride they still disagree on leaves the video to ffmpeg.
+- A stream whose parameter set describes its colors (`video_signal_type`)
+  can get no frame at all: a UniFi doorbell's hung the decoder of a Zero 2 W
+  (firmware of April 2024, 2026-12-22), and played with those bits alone
+  gone. They are taken out before a unit is fed (`withoutColors` in
+  `video/annexb.nim`); no picture decodes differently for it.
 - A new frame size needs a new ISP: its buffer sizes stay with the open
   device.
 - The ISP's crop keeps a size and drops the corner: `cover` is the picture
@@ -644,6 +660,8 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   key, when and where at the start.
 - **Camera wall**: up to four live feeds, a tap for one on the whole screen.
 - **Video from URL**: one file, stream or camera on the whole screen, looped.
+  A tap pauses a file, with a large pause mark over it; what is `live` has no
+  pause.
 - **Archive films**: films from an Internet Archive collection, from its
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film

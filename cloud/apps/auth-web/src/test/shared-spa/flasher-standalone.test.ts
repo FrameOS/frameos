@@ -20,13 +20,15 @@ import {
 import { esp32SceneStoreScenes, esp32SceneStoreScenesFor } from "../../lib/scenes-patch";
 import {
   CUSTOM_BOARD,
+  LAYOUT_PLACES,
   STANDALONE_MAX_SCENES,
   STANDALONE_MAX_SCENES_BEFORE,
   STANDALONE_MAX_SCENES_SINCE,
   TOUCH_PRESETS,
   boardFromQuery,
+  boardLayoutPicks,
   boardLayouts,
-  defaultBoardLayout,
+  boardScenePresets,
   defaultScenePreset,
   flasherLayoutGroups,
   pickedSceneCount,
@@ -45,8 +47,10 @@ import {
   standaloneProvisioning,
   standaloneSceneRoom,
   starterSceneSet,
+  withLayoutsPicked,
   type StandaloneChoices,
 } from "../../../../../../cloud-frontend/src/flasher/standalone";
+import { BEST_FOR_BOARD, REAL_APPS } from "../../../../../../cloud-frontend/src/flasher/scenePicks";
 import { storeCoversFromListing } from "../../../../../../cloud-frontend/src/flasher/sampleList";
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from "../../../../../../frontend/src/utils/voiceChat";
 
@@ -91,7 +95,7 @@ describe("standalone boards", () => {
     expect(standaloneBoards.find((board) => board.key === "espressif_esp_mosaico")?.platform).toBe("esp32-s31");
     expect(standaloneBoards.find((board) => board.key === "seeed_reterminal_e1002")?.platform).toBe("esp32-s3");
     // A C3 or a Pico is a thin client.
-    for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "esp32_c3_042_oled"]) {
+    for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "picpak", "esp32_c3_042_oled"]) {
       expect(keys).not.toContain(thin);
     }
     expect(keys.some((key) => key.startsWith("pimoroni"))).toBe(false);
@@ -156,6 +160,21 @@ describe("standaloneProvisioning", () => {
     ]);
     // Every other board picks from every panel.
     expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee04")!.panelChoices).toEqual([]);
+  });
+
+  it("offers a 7.5\" V2 in 4 grays unless black and white is picked", () => {
+    for (const key of ["trmnl_og_diy_kit", "seeed_reterminal_e1001"]) {
+      const board = standaloneBoards.find((candidate) => candidate.key === key)!;
+      expect(board.panelSelectable).toBe(true);
+      expect(board.panelChoices.map((choice) => choice.key)).toEqual(["EPD_7in5_V2_gray", "EPD_7in5_V2"]);
+      const own = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2_gray" })).settings;
+      expect(own.map((setting) => setting.key)).not.toContain("panel");
+      const mono = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2" })).settings;
+      expect(mono.slice(0, 2)).toEqual([
+        { key: "hardware", value: key, secret: false },
+        { key: "panel", value: "EPD_7in5_V2", secret: false },
+      ]);
+    }
   });
 
   it("wires any other S3 by its panel, the XIAO's pins unless told", () => {
@@ -230,7 +249,7 @@ describe("starterSceneSet", () => {
 
   it("puts every scene in the layout picked, as a plane installs one, and sends it after the store", () => {
     const layout = { id: "layout-reterminal-sticky", settings: { isLayout: true }, default: true };
-    const scenes = starterSceneSet([clock, store], { touch: false }, layout);
+    const scenes = starterSceneSet([clock, store], { touch: false }, [layout], layout.id);
     expect(scenes.map((scene) => scene.id)).toEqual(["scene-store", "layout-reterminal-sticky", "clock"]);
     expect(scenes.map((scene) => scene.layout)).toEqual([
       { sceneId: "layout-reterminal-sticky" },
@@ -240,7 +259,7 @@ describe("starterSceneSet", () => {
     // A layout is never what a frame boots to.
     expect(scenes.filter((scene) => scene.default).map((scene) => scene.id)).toEqual(["clock"]);
     expect(clock[0]).toEqual({ id: "clock" });
-    expect(starterSceneSet([clock, store], { touch: false }, null).some((scene) => "layout" in scene)).toBe(false);
+    expect(starterSceneSet([clock, store], { touch: false }).some((scene) => "layout" in scene)).toBe(false);
   });
 });
 
@@ -284,31 +303,71 @@ describe("the layout picked for a board", () => {
     bytes: 20 * 1024,
     file: `${name}.json`,
     thumb: `${name}.jpg`,
+    since: null,
     ...extra,
   });
   const layouts = [
     layout("reTerminal", { devices: ["seeed_reterminal_e1001", "seeed_reterminal_e1002", "seeed_reterminal_e1004"] }),
-    layout("Pocket reader", { devices: ["seeed_reterminal_sticky", "xteink_x4_pro"] }),
+    layout("Table of Contents", { devices: ["seeed_reterminal_sticky", "xteink_x4_pro"], since: "2026.12.8" }),
+    layout("Pocket apps", { devices: ["seeed_reterminal_sticky", "xteink_x4_pro"] }),
     layout("Windows 98", { desktop: true }),
     layout("Top bar"),
   ];
 
-  it("starts a reTerminal on the layout made for it, and any other board on none", () => {
-    expect(defaultBoardLayout("seeed_reterminal_sticky", layouts)).toBe("Pocket reader");
-    expect(defaultBoardLayout("xteink_x4_pro", layouts)).toBe("Pocket reader");
-    expect(defaultBoardLayout("seeed_reterminal_e1002", layouts)).toBe("reTerminal");
-    expect(defaultBoardLayout("seeed_sensecap_indicator", layouts)).toBe("");
-    expect(defaultBoardLayout("", layouts)).toBe("");
+  it("starts a board with every layout made for it, the first the default, and any other board with none", () => {
+    const pocket = { picked: ["Table of Contents", "Pocket apps"], worn: "Table of Contents" };
+    expect(boardLayoutPicks("seeed_reterminal_sticky", layouts)).toEqual(pocket);
+    expect(boardLayoutPicks("xteink_x4_pro", layouts)).toEqual(pocket);
+    expect(boardLayoutPicks("seeed_reterminal_e1002", layouts)).toEqual({ picked: ["reTerminal"], worn: "reTerminal" });
+    expect(boardLayoutPicks("seeed_sensecap_indicator", layouts)).toEqual({ picked: [], worn: "" });
+    expect(boardLayoutPicks("", layouts)).toEqual({ picked: [], worn: "" });
+  });
+
+  it("starts no board on more layouts than a preset keeps places for", () => {
+    const { layouts: offered } = repoSampleIndex();
+    for (const { key } of standaloneBoards) {
+      expect(boardLayoutPicks(key, offered).picked.length, key).toBeLessThanOrEqual(LAYOUT_PLACES);
+    }
+  });
+
+  it("leaves out a layout the release written is too old for", () => {
+    expect(boardLayoutPicks("xteink_x4_pro", layouts, "v2026.12.7")).toEqual({ picked: ["Pocket apps"], worn: "Pocket apps" });
+    expect(boardLayoutPicks("xteink_x4_pro", layouts, "v2026.12.8").worn).toBe("Table of Contents");
+  });
+
+  it("keeps the default while it is ticked, and makes the first ticked one when it goes", () => {
+    const none = { picked: [], worn: "" };
+    expect(withLayoutsPicked(none, ["A"])).toEqual({ picked: ["A"], worn: "A" });
+    expect(withLayoutsPicked({ picked: ["A"], worn: "A" }, ["A", "B"]).worn).toBe("A");
+    expect(withLayoutsPicked({ picked: ["A", "B"], worn: "A" }, ["B"]).worn).toBe("B");
+    expect(withLayoutsPicked({ picked: ["B"], worn: "B" }, [])).toEqual(none);
+    // "No layout" chosen as the default stays chosen beside another tick.
+    expect(withLayoutsPicked({ picked: ["A"], worn: "" }, ["A", "B"]).worn).toBe("");
+  });
+
+  it("sends every layout ticked, and the scenes wear the default alone", () => {
+    const store = [{ id: "scene-store" }];
+    const clock = [{ id: "clock" }];
+    const two = [{ id: "contents", settings: { isLayout: true } }, { id: "pocket", settings: { isLayout: true } }];
+    const scenes = starterSceneSet([clock, store], { touch: true }, two, "contents");
+    expect(scenes.map((scene) => scene.id)).toEqual(["scene-store", "contents", "pocket", "clock"]);
+    expect(scenes.map((scene) => scene.layout)).toEqual([
+      { sceneId: "contents" }, undefined, undefined, { sceneId: "contents" },
+    ]);
+    const bare = starterSceneSet([clock, store], { touch: true }, two);
+    expect(bare).toHaveLength(4);
+    expect(bare.some((scene) => "layout" in scene)).toBe(false);
   });
 
   it("offers a board the layouts made for it and those made for any board, grouped", () => {
     expect(boardLayouts("seeed_reterminal_sticky", layouts).map((entry) => entry.name)).toEqual([
-      "Pocket reader",
+      "Table of Contents",
+      "Pocket apps",
       "Windows 98",
       "Top bar",
     ]);
     expect(flasherLayoutGroups("seeed_reterminal_sticky", layouts).map((group) => group.title)).toEqual([
-      "Made for this board",
+      "Premium layouts",
       "Desktops",
       "Full screen",
     ]);
@@ -319,7 +378,7 @@ describe("the layout picked for a board", () => {
     ]);
   });
 
-  it("counts the layout's bytes and its one scene", () => {
+  it("counts the layouts' bytes and a scene each", () => {
     const store: FlasherSample = {
       name: "Scene store",
       title: "Scene store",
@@ -333,7 +392,7 @@ describe("the layout picked for a board", () => {
       store: true,
     };
     const samples = [store];
-    const chosen = pickedScenes(samples, [], layouts[1]!);
+    const chosen = pickedScenes(samples, [], [layouts[1]!]);
     expect(chosen.bytes).toBe(80 * 1024);
     expect(chosen.scenes).toBe(1);
     expect(pickedSceneCount(chosen)).toBe(2);
@@ -413,6 +472,22 @@ describe("the boards' screens", () => {
     });
   });
 });
+
+/** The samples as cloud-frontend/build.mjs reads them. */
+function repoSampleIndex() {
+  const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
+  return flasherSampleIndex(
+    readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => ({
+        name: entry.name,
+        title: entry.name,
+        description: "",
+        hasImage: true,
+        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
+      })),
+  );
+}
 
 describe("the scenes to start with", () => {
   function sample(name: string, overrides: Partial<FlasherSample> = {}): FlasherSample {
@@ -525,7 +600,7 @@ describe("the scenes to start with", () => {
     expect(pickedScenesProblem(chosen, small, samples)).toBeNull();
   });
 
-  it("keeps a scene's place for the layout when a preset fills a set", () => {
+  it("keeps the places of the layouts when a preset fills a set", () => {
     const many = [
       sample("Scene store", { store: true }),
       ...Array.from({ length: 130 }, (_, index) => sample(`Scene ${index}`, { bytes: 1024 })),
@@ -533,13 +608,13 @@ describe("the scenes to start with", () => {
     // Until the release is known, what a set holds on the releases before
     // 2026.11.17.
     const { picked, noRoom } = presetPicks("everything", many, paper);
-    expect(picked).toHaveLength(127);
-    expect(noRoom).toEqual(["Scene 126", "Scene 127", "Scene 128", "Scene 129"]);
-    // The release that holds 256: all of them, and a place for the layout still.
+    expect(picked).toHaveLength(126);
+    expect(noRoom).toEqual(["Scene 125", "Scene 126", "Scene 127", "Scene 128", "Scene 129"]);
+    // The release that holds 256: all of them, and places for the layouts still.
     const lots = [...many, ...Array.from({ length: 130 }, (_, index) => sample(`More ${index}`, { bytes: 1024 }))];
     const roomy = presetPicks("everything", lots, paper, standaloneMaxScenes("v2026.11.17"));
-    expect(roomy.picked).toHaveLength(255);
-    expect(roomy.noRoom).toHaveLength(lots.length - 255);
+    expect(roomy.picked).toHaveLength(254);
+    expect(roomy.noRoom).toHaveLength(lots.length - 254);
     const layout: FlasherLayout = {
       name: "Top bar layout",
       title: "Top bar",
@@ -550,33 +625,68 @@ describe("the scenes to start with", () => {
       bytes: 2048,
       file: "top-bar-layout.json",
       thumb: null,
+      since: null,
     };
-    const chosen = pickedScenes(many, picked, layout);
+    const chosen = pickedScenes(many, picked, [layout, { ...layout, name: "Bottom bar layout" }]);
     expect(pickedSceneCount(chosen)).toBe(128);
     expect(pickedScenesProblem(chosen, paper, many)).toBeNull();
   });
 
   it("ticks of the repo's samples, for Everything, a set a board takes with a layout", () => {
-    // The samples as cloud-frontend/build.mjs reads them: more scenes than a set holds.
-    const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
-    const sources = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => ({
-        name: entry.name,
-        title: entry.name,
-        description: "",
-        hasImage: true,
-        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
-      }));
-    const index = flasherSampleIndex(sources);
+    // More scenes than a set holds.
+    const index = repoSampleIndex();
     const board = { touch: true, fast: true, microphone: true, flashSize: "32MB" };
     for (const most of [STANDALONE_MAX_SCENES_BEFORE, STANDALONE_MAX_SCENES]) {
       const { picked, noRoom } = presetPicks("everything", index.samples, board, most);
-      const everything = pickedScenes(index.samples, picked, index.layouts[0] ?? null);
+      const everything = pickedScenes(index.samples, picked, index.layouts.slice(0, LAYOUT_PLACES));
       expect(pickedSceneCount(everything)).toBeLessThanOrEqual(most);
       expect(pickedScenesProblem(everything, board, index.samples, most)).toBeNull();
       expect(picked.length + noRoom.length).toBe(index.samples.length);
     }
+  });
+
+  it("has a set of its own for the Sticky and the X4 Pro, first and picked to start with", () => {
+    const labels = (board: string) => boardScenePresets(board).map((preset) => preset.label);
+    expect(labels("seeed_reterminal_sticky").slice(0, 2)).toEqual(["Best for Sticky", "Real Applications"]);
+    expect(labels("xteink_x4_pro").slice(0, 2)).toEqual(["Best for X4 Pro", "Real Applications"]);
+    expect(labels("seeed_reterminal_e1002")[0]).toBe("Real Applications");
+    expect(defaultScenePreset("seeed_reterminal_sticky")).toBe("best");
+    expect(defaultScenePreset("xteink_x4_pro")).toBe("best");
+    expect(defaultScenePreset("seeed_reterminal_e1002")).toBe("starter");
+  });
+
+  it("ticks, for the hand-picked sets, samples the flasher offers, and all of them fit", () => {
+    const { samples: offered, layouts } = repoSampleIndex();
+    const names = offered.map((entry) => entry.name);
+    expect(REAL_APPS.filter((name) => !names.includes(name))).toEqual([]);
+    for (const [board, best] of Object.entries(BEST_FOR_BOARD)) {
+      const listed = [...REAL_APPS, ...best!.scenes];
+      expect(listed.filter((name) => !names.includes(name)), board).toEqual([]);
+      expect(new Set(listed).size, board).toBe(listed.length);
+      const kind = standaloneBoardKind(board);
+      const { picked, noRoom } = presetPicks("best", offered, kind, undefined, board);
+      expect(noRoom, board).toEqual([]);
+      // Every real app the board can run, then the rest.
+      expect(picked).toEqual(expect.arrayContaining(presetPicks("apps", offered, kind).picked));
+      const worn = layouts.filter((entry) => entry.devices.includes(board));
+      expect(worn.map((entry) => entry.title), board).toEqual(["Table of Contents", "Pocket apps"]);
+      expect(pickedScenesProblem(pickedScenes(offered, picked, worn), kind, offered), board).toBeNull();
+    }
+    // It has no microphone and no accelerometer.
+    const reader = presetPicks("best", offered, standaloneBoardKind("xteink_x4_pro"), undefined, "xteink_x4_pro").picked;
+    expect(reader).not.toContain("Voice memos");
+    expect(reader).not.toContain("Marble maze");
+  });
+
+  it("leaves an app that takes only taps out of the real applications on a board of keys", () => {
+    const apps = [
+      sample("Scene store", { store: true }),
+      sample("Browser", { needs: ["touch", "keys", "buttons"] }),
+      sample("Sketchbook", { needs: ["touch"] }),
+      sample("Weather"),
+    ];
+    expect(presetPicks("apps", apps, paper).picked).toEqual(["Scene store", "Browser", "Weather"]);
+    expect(presetPicks("apps", apps, stickyKind).picked).toEqual(["Scene store", "Browser", "Sketchbook", "Weather"]);
   });
 
   it("holds as many scenes as the firmware of the release it writes", () => {

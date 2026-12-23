@@ -1,5 +1,6 @@
 // A pocket reader's own layout (the reTerminal Sticky, the XTEINK X4 Pro: BOARDS
-// below): a thin bar along the top of every scene
+// below; any other board too, held any way up, its keys read off its event
+// map): a thin bar along the top of every scene
 // (the time, the date, the signal, the battery), and around the scene list a
 // home screen with the same, big, and how to get around: what each key does
 // and the swipes, read off the frame's event map (a tablet's, with no keys, has
@@ -12,11 +13,19 @@
 // if they were pulled down out of it. The other look: nothing, the scene on
 // the whole glass. What it shows, and what the Action key does for the
 // layout, are its settings.
-// White on black, or black on white (the "Colors" setting, put in place at
-// the start of each render).
-let INK = '#ffffff'
-let GREY = '#aaaaaa'
-let PAPER = '#000000'
+// Black on white, or white on black (the "Colors" setting, put in place at
+// the start of each render). Like the panel by default: black on white on
+// e-paper, which updates in part, and there a screen mostly black ghosts far
+// more; white on black on glass that lights (the Mosaico, an LCD), as the
+// scene list is there. The rules between the parts are 2 px of ink on paper,
+// which stays crisp in black and white, and on lit glass a thin grey, as the
+// list's own: a bright line there is harsh.
+let INK = '#000000'
+let GREY = '#555555'
+let PAPER = '#ffffff'
+let RULE = '#000000'
+let THICK = true
+const rule = (side) => `border-${side}${THICK ? '-2' : ''} border-[${RULE}]`
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -33,7 +42,7 @@ function settingsOf(state) {
     signal: on(state.signal),
     battery: on(state.battery),
     clock: state.clock === '12' || state.clock === 'off' ? state.clock : '24',
-    dark: state.colors !== 'light',
+    colors: state.colors === 'light' || state.colors === 'dark' ? state.colors : 'panel',
     scale: SIZES[state.size] || 1,
   }
 }
@@ -58,29 +67,48 @@ const STICKY_MAP = [
   { event: 'edgeSwipe', match: { edge: 'bottom' }, emit: 'sceneSwitcher', as: {} },
   { event: 'edgeSwipe', match: { edge: 'top' }, emit: 'sceneSettings', as: {} },
 ]
-// The boards it is made for, each a pocket e-paper held upright (its 800x480
-// panel turned 270): what their keys are called and where they point. `action`
-// is the key a hand finds, the contract's `primary`: pressed, go; held, what
-// the map says. The layout listens to it too: a press, where the map leaves
-// the press to the scene, draws the picture again. `points` is where an arrow
-// key points on the panel unturned (the preset's EMBEDDED_BOARD_KEYS), the one
-// that is `prev` as the board is held first; `menu` is a Home key, where there
-// is one, and `hidden` how many rows at the top to leave blank, held that way, for a
-// case that covers the first of them. Another board is another entry, and its id in
-// `settings.devices`.
+// The boards whose keys it knows: what their keys are called and where they
+// point (the presets' EMBEDDED_BOARD_KEYS). `keys` is every label the board
+// has. `action` is the key a hand finds, the contract's `primary`: pressed,
+// go; held, what the map says. The layout listens to it too: a press, where
+// the map leaves the press to the scene, draws the picture again. `points` is
+// where an arrow key points on the panel unturned, the one that is `prev` as
+// the board is held first; `menu` is a Home key, where there is one, and
+// `hidden` how many rows at the top to leave blank, held that way, for a case
+// that covers the first of them. The two pocket readers it is made for are in
+// `settings.devices` too; another board is another entry here, and in
+// `settings.devices` only when the layout is made for it.
 const BOARDS = [
-  // Seeed prints AI on the Action key, and AI stays its label in the event map.
-  { action: 'AI', actionName: 'Action', points: { UP: [-1, 0], DOWN: [1, 0] } },
+  // The Sticky, held upright (its 800x480 panel turned 270). Seeed prints AI on
+  // the Action key, and AI stays its label in the event map.
+  { keys: ['AI', 'UP', 'DOWN'], action: 'AI', actionName: 'Action', points: { UP: [-1, 0], DOWN: [1, 0] } },
   // The XTEINK X4 Pro: the page keys on its long sides, the Home pad under the glass.
-  { action: 'POWER', actionName: 'Power', points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME', hidden: 4 },
+  {
+    keys: ['POWER', 'LEFT', 'RIGHT', 'HOME'], action: 'POWER', actionName: 'Power',
+    points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME', hidden: 4,
+  },
+  // The ESP-Mosaico: AI, its Action key, and BOOT, its Screen key; no arrows,
+  // so the two together are Back.
+  { keys: ['AI', 'BOOT'], action: 'AI', actionName: 'Action', points: {} },
 ]
-// The board it runs on: the one whose keys the frame's event map names, else
-// the Sticky (a map that names none, the preview).
+// The labels the frame's event map names, each once, a pair's two included.
+const labelsOf = (map) => [...new Set(map.flatMap((rule) =>
+  rule.event === 'button' && rule.match && rule.match.label ? String(rule.match.label).split('+') : []))]
+// The board it runs on: the first that has every key the frame's event map
+// names; the Sticky where the map names none (the preview); else a board this
+// layout does not know, whose keys are the map's labels and nothing more: its
+// help says only what the map says of each (a rule by role, a key's role
+// unknown, is no key's).
 function boardOf(map) {
-  const labels = map.flatMap((rule) => (rule.match && rule.match.label ? String(rule.match.label).split('+') : []))
-  return BOARDS.find((board) => labels.some((l) => l === board.action || l === board.menu || board.points[l])) || BOARDS[0]
+  const labels = labelsOf(map)
+  if (!labels.length) return BOARDS[0]
+  return BOARDS.find((board) => labels.every((l) => board.keys.includes(l))) ||
+    { keys: labels, action: null, points: {}, unknown: true }
 }
-const keyName = (board, label) => (label === board.action ? board.actionName : label[0] + label.slice(1).toLowerCase())
+// What a key is called: the Action key by its role, a letter or a short name
+// as printed (A, AI, OK), any other as a word (Up, Boot, Home).
+const keyName = (board, label) =>
+  label === board.action ? board.actionName : /^([A-Z0-9]|AI|OK)$/.test(label) ? label : label[0] + label.slice(1).toLowerCase()
 // How long a key is held before it is a hold (buttons.longPressMs).
 const HOLD_MS = 1000
 
@@ -109,8 +137,9 @@ function said(rule) {
     case 'voiceChat': return 'Talk'
     case 'sceneSwitcher': return 'Scenes'
     case 'sceneSettings': return 'Settings'
-    case 'toggleScreen': return 'Screen'
+    case 'toggleScreen': return 'Screen off'
     case 'toggleLight': return 'Light'
+    case 'screenLock': return 'Lock'
     case 'render': return 'Refresh'
     case 'back': return 'Back'
     case 'forward': return 'Forward'
@@ -271,64 +300,89 @@ function actionSaid(rule, set) {
 function keyLines(map, set, rotate) {
   const board = boardOf(map)
   const lines = []
+  // A key's press and its hold, as the map has them: "press: x · hold: y".
+  const phrases = (label) => {
+    const out = []
+    for (const [verb, gesture] of [['press', 'press'], ['hold', 'longPress']]) {
+      const rule = keyRule(map, board, label, gesture, rotate)
+      if (rule) out.push(`${verb}: ${actionSaid(rule, set)}`)
+    }
+    return out
+  }
   // The Action key: pressed, the scene's (what is picked opens, and the
   // layout draws the picture again), unless the map binds it; held, the map's.
-  const action = []
-  const pressed = keyRule(map, board, board.action, 'press', rotate)
-  action.push(`press: ${pressed ? actionSaid(pressed, set) : 'go'}`)
-  const held = keyRule(map, board, board.action, 'longPress', rotate)
-  if (held) action.push(`hold: ${actionSaid(held, set)}`)
-  lines.push({ key: board.actionName, text: action.join(' · ') })
+  if (board.action) {
+    const action = []
+    const pressed = keyRule(map, board, board.action, 'press', rotate)
+    action.push(`press: ${pressed ? actionSaid(pressed, set) : 'go'}`)
+    const held = keyRule(map, board, board.action, 'longPress', rotate)
+    if (held) action.push(`hold: ${actionSaid(held, set)}`)
+    lines.push({ key: board.actionName, text: action.join(' · ') })
+  }
   // The arrows: here they move through the list, and held they move it a
   // page, whether the map makes the hold a scene back or on (the list takes a
   // scene direction as a screenful, scene.nim; in a scene that hold changes
   // the scene) or leaves it to the scene (the X4 Pro's page keys). Which way
   // is the arrow's, so it is not said, and each phrase fits the column beside
   // the list.
-  const arrows = ['press: move']
   const [first, second] = Object.keys(board.points)
-  const firstHeld = keyRule(map, board, first, 'longPress', rotate)
-  const secondHeld = keyRule(map, board, second, 'longPress', rotate)
-  const walks = (rule) => rule && rule.emit === 'setCurrentScene'
-  if (walks(firstHeld) && walks(secondHeld)) {
-    arrows.push('hold: page', 'in a scene, hold: change scene')
-  } else if (!firstHeld && !secondHeld) {
-    arrows.push('hold: page')
-  } else {
-    for (const [label, rule] of [[first, firstHeld], [second, secondHeld]]) {
-      if (rule) arrows.push(`hold ${label.toLowerCase()}: ${walks(rule) ? 'page' : said(rule).toLowerCase()}`)
+  if (second) {
+    const arrows = ['press: move']
+    const firstHeld = keyRule(map, board, first, 'longPress', rotate)
+    const secondHeld = keyRule(map, board, second, 'longPress', rotate)
+    const walks = (rule) => rule && rule.emit === 'setCurrentScene'
+    if (walks(firstHeld) && walks(secondHeld)) {
+      arrows.push('hold: page', 'in a scene, hold: change scene')
+    } else if (!firstHeld && !secondHeld) {
+      arrows.push('hold: page')
+    } else {
+      for (const [label, rule] of [[first, firstHeld], [second, secondHeld]]) {
+        if (rule) arrows.push(`hold ${label.toLowerCase()}: ${walks(rule) ? 'page' : said(rule).toLowerCase()}`)
+      }
+    }
+    lines.push({ key: `${keyName(board, first)}/${keyName(board, second)}`, text: arrows.join(' · ') })
+  }
+  // Every other key, a line each where the map gives it something to do: a
+  // Home key, the Mosaico's Boot, a key of a board this layout does not know.
+  for (const label of board.keys) {
+    if (label === board.action || board.points[label]) continue
+    const words = phrases(label)
+    if (words.length) lines.push({ key: keyName(board, label), text: words.join(' · ') })
+  }
+  // Two keys together, where the map makes them the Back key (a board this
+  // layout knows has no Back key of its own; of another it cannot tell), and
+  // only for what no other line teaches: on the Mosaico they are back, which
+  // the sideways swipe is, and held home, which Boot held is, so nothing.
+  const taught = new Set(lines.flatMap((line) => line.text.split(' · ').map((phrase) => phrase.replace(/^[^:]*: /, ''))))
+  if (swipeRule(map, 'left') || swipeRule(map, 'right')) taught.add('back')
+  const both = []
+  if (!board.unknown) {
+    const bothPressed = bothRule(map, 'press')
+    if (bothPressed && !taught.has(actionSaid(bothPressed, set))) both.push(`press: ${actionSaid(bothPressed, set)}`)
+    const bothHeld = bothRule(map, 'longPress')
+    if (bothHeld && !taught.has(actionSaid(bothHeld, set))) both.push(`hold: ${actionSaid(bothHeld, set)}`)
+  }
+  // The pairs the map names (docs/buttons.md), in the keys' order down the side
+  // (the map names a pair in byte order: "DOWN+UP"). The screen lock is one
+  // phrase, as the column has room for, among the two keys' others; pressed,
+  // the lock's pair is the light of a board that has one, and then a line of
+  // its own, as is any other pair.
+  const pairs = [...new Set(map.flatMap((rule) =>
+    rule.event === 'button' && rule.match && String(rule.match.label || '').includes('+') ? [String(rule.match.label)] : []))]
+  for (const pair of pairs) {
+    const named = pair.split('+').sort((a, b) => board.keys.indexOf(a) - board.keys.indexOf(b))
+      .map((label) => keyName(board, label)).join('+')
+    const pressed = ruleFor(map, { label: pair, action: 'press' })
+    const held = ruleFor(map, { label: pair, action: 'longPress' })
+    if (held && held.emit === 'screenLock' && !pressed) both.push(`${named}: lock`)
+    else {
+      const words = []
+      if (pressed) words.push(`press: ${pressed.emit === 'toggleLight' ? 'light' : actionSaid(pressed, set)}`)
+      if (held) words.push(`hold: ${held.emit === 'screenLock' ? 'lock' : actionSaid(held, set)}`)
+      if (words.length) lines.push({ key: named, text: words.join(' · ') })
     }
   }
-  lines.push({ key: `${keyName(board, first)}/${keyName(board, second)}`, text: arrows.join(' · ') })
-  // A Home key, where the board has one.
-  const menu = []
-  for (const [verb, gesture] of [['press', 'press'], ['hold', 'longPress']]) {
-    const rule = board.menu && keyRule(map, board, board.menu, gesture, rotate)
-    if (rule) menu.push(`${verb}: ${actionSaid(rule, set)}`)
-  }
-  if (menu.length) lines.push({ key: keyName(board, board.menu), text: menu.join(' · ') })
-  // Two keys together, where the map makes them the Back key.
-  const both = []
-  const bothPressed = bothRule(map, 'press')
-  if (bothPressed) both.push(`press: ${actionSaid(bothPressed, set)}`)
-  const bothHeld = bothRule(map, 'longPress')
-  if (bothHeld) both.push(`hold: ${actionSaid(bothHeld, set)}`)
-  // The screen lock (docs/buttons.md): the pair the map makes it, held; the
-  // same again unlocks. One phrase, as the column has room for. Pressed, that
-  // pair is the light of a board that has one, and then a line of its own.
-  const lock = map.find((rule) => rule.event === 'button' && rule.emit === 'screenLock' && rule.match &&
-    rule.match.action === 'longPress' && String(rule.match.label || '').includes('+'))
-  if (lock) {
-    // In the keys' order down the side (the map names a pair in byte order: "DOWN+UP").
-    const order = [board.action, first, second]
-    const pair = String(lock.match.label).split('+').sort((a, b) => order.indexOf(a) - order.indexOf(b))
-      .map((label) => keyName(board, label))
-    const light = map.find((rule) => rule.event === 'button' && rule.emit === 'toggleLight' && rule.match &&
-      rule.match.action === 'press' && rule.match.label === lock.match.label)
-    if (light) lines.push({ key: pair.join('+'), text: 'press: light · hold: lock' })
-    else both.push(`${pair.join('+')}: lock`)
-  }
-  if (both.length) lines.push({ key: 'Two keys', text: both.join(' · ') })
+  if (both.length) lines.push({ key: board.keys.length === 2 ? 'Both keys' : 'Two keys', text: both.join(' · ') })
   return lines
 }
 
@@ -336,40 +390,81 @@ function keyLines(map, set, rotate) {
 // the arrows, two keys together, the swipes. The home screen is where this is
 // told: nothing on a scene says it (a rail of tabs beside the keys did, and
 // was never used).
-function helpLines(map, set, rotate) {
+function helpLines(map, set, rotate, short = false) {
   const lines = map.some((rule) => rule.event === 'button') ? keyLines(map, set, rotate) : []
   const swipes = []
-  if (swipeRule(map, 'bottom')) swipes.push('up: this list')
+  if (swipeRule(map, 'bottom')) swipes.push(short ? 'up: list' : 'up: this list')
   if (swipeRule(map, 'top')) swipes.push('down: settings')
-  if (swipeRule(map, 'left') || swipeRule(map, 'right')) swipes.push('sideways: back / forward')
+  if (swipeRule(map, 'left') || swipeRule(map, 'right')) swipes.push(short ? 'sideways: back' : 'sideways: back / forward')
   if (swipes.length) lines.push({ key: 'Swipe', text: swipes.join(' · ') })
   return lines
 }
 
 // The scene list, as a home screen: the time and the date over it, the
-// battery and the signal, and under it how to get around. Held sideways
-// (landscape, a Sticky at 0 or 180) all of that is a column on the left and the
-// list has the whole height: stacked over and under it, they left the list a
-// single row of tiles of the glass's 480 px (the UX bench, 2026-11-27). The
-// column is narrow (31 units, 149 px), its help a phrase a line, so the list
-// beside it is seven tiles across, one short of the whole glass's eight: at 49
-// units the column was mostly empty and the list six across. In it the help
-// comes right under the date, in letters as big as the column lets it have,
-// and the battery and the signal at its foot (a band of nothing between the
-// date and the help, the UX bench again).
-function Home({ app, u, set, now, wide }) {
+// battery and the signal, and under it how to get around. Its `shape` is the
+// picture's, the way up it is held:
+// - `tall` (a pocket reader upright): the time big over the list, the help
+//   under it.
+// - `square`, or near it (the Mosaico's 480x480, a watch): the list is what
+//   such small glass is for, so over it is the bar every scene has (the time,
+//   the date, the battery and the signal in one thin row) and under it the
+//   help in a few short words that wrap, none at all on glass under 400 px (a
+//   watch). The list has 75 % of the Mosaico's height (51 % stacked as on a
+//   tall one, 58 % with the time one big row and the help a line a key).
+// - `wide` (landscape, a Sticky at 0 or 180): all of that a column on the left
+//   and the list the whole height: stacked over and under it, they left the
+//   list a single row of tiles of the glass's 480 px (the UX bench,
+//   2026-11-27). The column is narrow (31 units, 149 px), its help a phrase a
+//   line, so the list beside it is seven tiles across, one short of the whole
+//   glass's eight: at 49 units the column was mostly empty and the list six
+//   across. In it the help comes right under the date, in letters as big as
+//   the column lets it have, and the battery and the signal at its foot (a
+//   band of nothing between the date and the help, the UX bench again).
+// `inset` keeps the words out of the glass's rounded corners
+// (docs/scene-guide.md "Rounded corners"): what is at a corner sits that far
+// in from both edges, and on square glass it is 0 and nothing moves.
+function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
   const map = eventMap(app.frame)
+  const wide = shape === 'wide'
+  const square = shape === 'square'
   const time = clock(now, set.clock)
   // How to get around, unless the owner turned that help off; none while the
   // search has the keyboard up, which takes its room.
-  const help = set.swipes && !app.frame.typing ? helpLines(map, set, turnOf(app.frame)) : []
-  const pad = Math.round(u * (wide ? 2.5 : 4))
+  const help = set.swipes && !app.frame.typing && !(square && small) ? helpLines(map, set, turnOf(app.frame), square) : []
+  if (square) {
+    return (
+      <div className={`flex flex-col w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
+        <Strip app={app} u={u} set={set} now={now} ends={ends} lift={lift} home />
+        {/* A list that scrolls: half the corners' inset under it is enough. */}
+        <div className={`flex flex-col flex-1 min-h-0 pb-[${help.length ? 0 : Math.ceil(inset / 2)}px]`}>
+          <yield />
+        </div>
+        {help.length ? (
+          // A key's words after it, the lines wrapped together and centred,
+          // clear of the lower corners by the bar's own ends.
+          <div className={`flex flex-row flex-wrap justify-center gap-x-[${Math.round(u * 3)}px] gap-y-[${Math.round(u * 0.4)}px] px-[${Math.max(Math.round(u * 3), ends)}px] pt-[${Math.round(u * 1.2)}px] pb-[${Math.max(Math.round(u * 1.2), Math.ceil(inset / 2))}px] ${rule('t')} text-[${Math.round(u * 2.6)}px]`}>
+            {help.map((line) => (
+              <div className={`flex items-baseline gap-[${Math.round(u)}px] min-w-0`}>
+                <span className="shrink-0 font-bold whitespace-nowrap">{line.key}</span>
+                <span className={`min-w-0 text-[${GREY}] font-semibold`}>{line.text.replace(/press: /g, '')}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+  const pad = Math.max(Math.round(u * (wide ? 2.5 : 4)), inset)
+  const timeSize = Math.round(u * (wide ? 8.5 : 13))
+  const dateText = wide ? `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}`
+    : `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`
+  const dateSize = Math.round(u * (time ? (wide ? 3.3 : 3.6) : 6))
   const heading = (
     <div className="flex flex-col flex-1 min-w-0">
-      {time ? <span className={`text-[${Math.round(u * (wide ? 8.5 : 13))}px] font-bold leading-none`}>{time}</span> : null}
+      {time ? <span className={`text-[${timeSize}px] font-bold leading-none`}>{time}</span> : null}
       {set.date ? (
-        <span className={`text-[${Math.round(u * (time ? (wide ? 3.3 : 3.6) : 6))}px] ${time ? `text-[${GREY}]` : ''} font-semibold ${wide ? '' : 'truncate'} pt-[${Math.round(u)}px]`}>
-          {wide ? `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}` : `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`}
+        <span className={`text-[${dateSize}px] ${time ? `text-[${GREY}]` : ''} font-semibold ${wide ? '' : 'truncate'} pt-[${Math.round(u)}px]`}>
+          {dateText}
         </span>
       ) : null}
       {!time && !set.date ? <span className={`text-[${Math.round(u * 6)}px] font-bold leading-none`}>Scenes</span> : null}
@@ -377,17 +472,26 @@ function Home({ app, u, set, now, wide }) {
   )
   const shown = (set.battery && typeof app.frame.batteryPercent === 'number') ||
     (set.signal && app.frame.wifiRssi !== undefined)
+  // The signal and the battery side by side, as in the bar: at the foot of
+  // the wide column, and beside the date under a tall one's time.
   const status = shown ? (
-    <div className={`flex ${wide ? `flex-row items-center px-[${pad}px] py-[${Math.round(u * 2)}px]` : `flex-col items-end pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 1.5)}px]`}>
-      {set.battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
-      {set.signal ? <Signal rssi={app.frame.wifiRssi} u={u} color={INK} /> : null}
+    <div className={`flex flex-row items-center ${wide ? `px-[${pad}px] pt-[${Math.round(u * 2)}px] pb-[${Math.max(Math.round(u * 2), inset)}px]` : `pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 2.2)}px]`}>
+      {set.signal && app.frame.wifiRssi !== undefined ? (
+        <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
+          <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
+        </div>
+      ) : null}
+      {set.battery && typeof app.frame.batteryPercent === 'number' ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
     </div>
   ) : null
   // Beside the list a line's key goes over its words, a phrase a line in the
   // column's width ("press: go", "hold: talk"), close enough together that
-  // the lock's phrase leaves the battery its room at the foot.
+  // the lock's phrase leaves the battery its room at the foot. Under it, a key
+  // and its words a line, the keys' column as wide as the longest key needs.
+  const helpSize = Math.round(u * (wide ? 3 : 2.9))
+  const keyWidth = Math.round(Math.max(...help.map((line) => line.key.length)) * helpSize * 0.62)
   const helpBlock = help.length ? (
-    <div className={`flex flex-col gap-[${Math.round(u * (wide ? 1 : 0.8))}px] px-[${pad}px] py-[${Math.round(u * (wide ? 1.5 : 2))}px] border-t-2 border-[${INK}] text-[${Math.round(u * (wide ? 3 : 2.9))}px]`}>
+    <div className={`flex flex-col gap-[${Math.round(u * (wide ? 1 : 0.8))}px] px-[${pad}px] pt-[${Math.round(u * (wide ? 1.5 : 2))}px] pb-[${wide ? Math.round(u * 1.5) : Math.max(Math.round(u * 2), inset)}px] ${rule('t')} text-[${helpSize}px]`}>
       {help.map((line) => wide ? (
         <div className="flex flex-col min-w-0">
           <span className="font-bold whitespace-nowrap">{line.key}</span>
@@ -397,7 +501,7 @@ function Home({ app, u, set, now, wide }) {
         </div>
       ) : (
         <div className={`flex items-baseline gap-[${Math.round(u * 1.5)}px] min-w-0`}>
-          <span className={`shrink-0 w-[${Math.round(u * 16)}px] font-bold whitespace-nowrap`}>{line.key}</span>
+          <span className={`shrink-0 w-[${keyWidth}px] font-bold whitespace-nowrap`}>{line.key}</span>
           <span className={`flex-1 min-w-0 text-[${GREY}] font-semibold`}>{line.text}</span>
         </div>
       ))}
@@ -407,8 +511,8 @@ function Home({ app, u, set, now, wide }) {
   if (wide) {
     return (
       <div className={`flex flex-row w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
-        <div className={`flex flex-col shrink-0 w-[${Math.round(u * 31)}px] h-full min-h-0 border-r-2 border-[${INK}]`}>
-          <div className={`flex flex-col px-[${pad}px] pt-[${Math.round(u * 2.5)}px] pb-[${Math.round(u * 1.5)}px]`}>
+        <div className={`flex flex-col shrink-0 w-[${Math.round(u * 31)}px] h-full min-h-0 ${rule('r')}`}>
+          <div className={`flex flex-col px-[${pad}px] pt-[${Math.max(Math.round(u * 2.5), inset)}px] pb-[${Math.round(u * 1.5)}px]`}>
             {heading}
           </div>
           {helpBlock}
@@ -421,13 +525,15 @@ function Home({ app, u, set, now, wide }) {
       </div>
     )
   }
+  // With nothing under the list its last row keeps out of the corners too.
+  const foot = helpBlock ? 0 : inset
   return (
     <div className={`flex flex-col w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-end px-[${pad}px] pt-[${Math.round(u * 3) + hiddenTop(app.frame)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
+      <div className={`flex items-end px-[${pad}px] pt-[${Math.max(Math.round(u * 3), inset) + hiddenTop(app.frame)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
         {heading}
         {status}
       </div>
-      <div className={`flex flex-col flex-1 min-h-0 border-t-2 border-[${INK}]`}>
+      <div className={`flex flex-col flex-1 min-h-0 ${rule('t')} pb-[${foot}px]`}>
         <yield />
       </div>
       {helpBlock}
@@ -439,34 +545,45 @@ function Home({ app, u, set, now, wide }) {
 // time and the date (a tap: the scene list) on the left, the signal and the
 // battery (a tap: the frame's page) on the right, for a finger: the keys'
 // ring passes them by. One ink, a rule under it,
-// none over the settings (`ruled` false), which hang from it.
-function Bar({ app, u, set, now, ruled = true }) {
+// none over the settings (`ruled` false), which hang from it. Under rounded
+// corners its ends are padded by `ends` (docs/scene-guide.md "Rounded
+// corners": a bar along the top, its background to the edges), and its words
+// come down by `lift` from the top edge, where the corner cuts deepest.
+function Strip({ app, u, set, now, ends, lift, ruled = true, home = false }) {
   const time = clock(now, set.clock)
   const date = set.date ? `${DAYS[now.getDay()].slice(0, 3)} ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}` : null
   // The signal and the battery where the frame tells them (nothing on one that
   // cannot, and then no place to tap either).
   const signal = set.signal && app.frame.wifiRssi !== undefined
   const battery = set.battery && typeof app.frame.batteryPercent === 'number'
-  const top = hiddenTop(app.frame)
+  const top = hiddenTop(app.frame) + lift
+  return (
+    <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.max(Math.round(u * 3), ends)}px] gap-[${Math.round(u * 2)}px] ${ruled ? rule('b') : ''} text-[${Math.round(u * 3.4)}px]`}>
+      {/* Over the list itself (the square home) the time is no tap: the
+          command that opens the list goes back from it. */}
+      <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...(home ? {} : tap('time', () => frameos.dispatch('sceneSwitcher')))}>
+        {time ? <span className="font-bold whitespace-nowrap">{time}</span> : null}
+        {date ? <span className="font-semibold truncate">{date}</span> : null}
+      </div>
+      {signal || battery ? (
+        <div className={`flex items-center h-full gap-[${Math.round(u * 2.2)}px]`} {...tap('status', () => frameos.dispatch('sceneSettings', { page: 'frame' }))}>
+          {/* The fan fills its box from the top: down to the middle of the battery and the words. */}
+          {signal ? (
+            <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
+              <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
+            </div>
+          ) : null}
+          {battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function Bar({ app, u, set, now, ends, lift, ruled = true }) {
   return (
     <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.round(u * 3)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
-        <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...tap('time', () => frameos.dispatch('sceneSwitcher'))}>
-          {time ? <span className="font-bold whitespace-nowrap">{time}</span> : null}
-          {date ? <span className="font-semibold truncate">{date}</span> : null}
-        </div>
-        {signal || battery ? (
-          <div className={`flex items-center h-full gap-[${Math.round(u * 2.2)}px]`} {...tap('status', () => frameos.dispatch('sceneSettings', { page: 'frame' }))}>
-            {/* The fan fills its box from the top: down to the middle of the battery and the words. */}
-            {signal ? (
-              <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
-                <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
-              </div>
-            ) : null}
-            {battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
-          </div>
-        ) : null}
-      </div>
+      <Strip app={app} u={u} set={set} now={now} ends={ends} lift={lift} ruled={ruled} />
       <div className="flex flex-col flex-1 min-h-0">
         <yield />
       </div>
@@ -482,12 +599,27 @@ export function get(app, context) {
   const W = context.imageWidth ?? (turned ? frame.height : frame.width)
   const H = context.imageHeight ?? (turned ? frame.width : frame.height)
   const set = settingsOf(app.state)
-  INK = set.dark ? '#ffffff' : '#000000'
-  PAPER = set.dark ? '#000000' : '#ffffff'
-  GREY = set.dark ? '#aaaaaa' : '#555555'
+  const paper = !!frame.paper
+  const dark = set.colors === 'dark' || (set.colors === 'panel' && !paper)
+  INK = dark ? '#ffffff' : '#000000'
+  PAPER = dark ? '#000000' : '#ffffff'
+  GREY = dark ? '#aaaaaa' : '#555555'
+  RULE = paper ? INK : dark ? '#333333' : '#cccccc'
+  THICK = paper
   // One unit, a hundredth of the shorter edge (the same look either way
-  // round), times the "Text size".
-  const u = Math.min(W, H) / 100 * set.scale
+  // round), times the "Text size"; on a glass narrower than 320 (a watch) no
+  // less than 3.2 px, which keeps the smallest words at 9.
+  const u = Math.max(Math.min(W, H) / 100, 3.2) * set.scale
+  // The glass's rounded corners, where it has them (the Mosaico, a watch; 0 on
+  // square glass and in a window): a bar pads its ends by 0.6 of the radius,
+  // anything else at a corner sits 0.35 of it in from both edges.
+  const corner = context.cornerRadius || 0
+  const ends = Math.ceil(corner * 0.6)
+  const inset = Math.ceil(corner * 0.35)
+  const lift = Math.ceil(corner * 0.1)
+  // The home screen's shape, the way up the picture is held: a quarter longer
+  // one way than the other is wide or tall, else square.
+  const shape = W >= H * 1.25 ? 'wide' : H >= W * 1.25 ? 'tall' : 'square'
   const now = new Date()
   // A clock to the minute: the header is due again when the minute turns. On
   // e-paper that never wakes the panel (the scene's own interval stays the
@@ -498,7 +630,7 @@ export function get(app, context) {
   }
   if (listShows(frame) && set.home) {
     clocked()
-    return <Home app={app} u={u} set={set} now={now} wide={W > H} />
+    return <Home app={app} u={u} set={set} now={now} shape={shape} inset={inset} ends={ends} lift={lift} small={Math.min(W, H) < 400} />
   }
   // "Nothing" is the whole glass, and so is a look this layout no longer has
   // (the rail beside the keys, before 2026.11.15).
@@ -507,7 +639,7 @@ export function get(app, context) {
   // between the two. Their keyboard up, they get the whole glass.
   if (settingsShow(frame) && barred && !frame.typing) {
     clocked()
-    return <Bar app={app} u={u} set={set} now={now} ruled={false} />
+    return <Bar app={app} u={u} set={set} now={now} ends={ends} lift={lift} ruled={false} />
   }
   // The scene list with no home screen gets the whole glass, and so does a
   // scene while its keyboard is up, and one that asks for it (a reader, its
@@ -515,5 +647,5 @@ export function get(app, context) {
   if (frame.systemScene || frame.typing || frame.fullScreen) return <yield />
   if (!barred) return <yield />
   clocked()
-  return <Bar app={app} u={u} set={set} now={now} />
+  return <Bar app={app} u={u} set={set} now={now} ends={ends} lift={lift} />
 }

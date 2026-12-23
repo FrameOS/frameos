@@ -726,6 +726,45 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
     expect((await panel(frame.frame_id, frame.access_token, { action: "update", scene_id: radar.id })).status).toBe(404);
   });
 
+  it("installs, updates and removes beside scenes the frame has of its own", async () => {
+    // A Sticky with 133 scenes of its own: Install on its screen answered
+    // frame_has_own_scenes, with nobody there who could say more.
+    const frame = await activeFrame();
+    const has = (frameosVersion: string) =>
+      db
+        .update(frames)
+        .set({
+          frameosVersion,
+          hardware: { platform: "esp32-s3", storage: { sceneBytes: { mine: 512, other: 512 }, sceneCount: 2 } },
+          scenesChecksum: "local",
+        })
+        .where(eq(frames.id, frame.frame_id));
+    await has("2026.12.7");
+    const { accountId: publisherId } = await account("Publisher");
+    const radar = await storeScene(publisherId, "Rain radar", { runtimeIds: ["radar-rt"] });
+    const act = (action: string, scene_id = radar.id) => panel(frame.frame_id, frame.access_token, { action, scene_id });
+
+    expect((await act("install")).status).toBe(200);
+    const push = await newestPush(frame.frame_id);
+    expect(push).toMatchObject({ beside: true, scene_id: "radar-rt" });
+    expect(push?.scenes.map((scene) => scene.id)).toEqual(["radar-rt"]);
+
+    await addVersion(radar.id, 2, ["radar-rt"], "Rain radar");
+    expect((await act("update")).status).toBe(200);
+    expect(await newestPush(frame.frame_id)).toMatchObject({ beside: true });
+
+    // Firmware that cannot take a scene off beside others: refused, unchanged.
+    expect(await (await act("remove")).json()).toMatchObject({ count: 2, error: "frame_has_own_scenes", ok: false });
+    expect((await assignedIds(frame.frame_id)).map((row) => row.sceneId)).toEqual([radar.id]);
+
+    // The cloud's only scene goes too: the frame keeps its own.
+    await has("2026.12.8");
+    expect((await act("remove")).status).toBe(200);
+    expect(await assignedIds(frame.frame_id)).toEqual([]);
+    expect(await newestPush(frame.frame_id)).toMatchObject({ beside: true, scenes: [] });
+    expect((await act("discard", "mine")).status).toBe(200);
+  });
+
   it("previews a store scene beside the frame's list, then discards it", async () => {
     const frame = await activeFrame();
     const clock = await storeScene(frame.accountId, "Clock", { visibility: "private" });

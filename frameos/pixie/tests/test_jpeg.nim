@@ -483,3 +483,127 @@ block:
     decodeJpegScaledInto(data, target, fitStretch)
     doAssert target.pixelsEqual(whole), name & " softened under a budget of planes/4"
     setDecodeBudgetBytes(0)
+
+proc extendedSequentialTwin(data: string): string =
+  ## A baseline JPEG written again as the extended sequential (SOF1) JPEG
+  ## that says the same in every way SOF1 may say it differently: the frame
+  ## marker, Huffman tables 2 and 3 in place of 0 and 1, and its quantization
+  ## tables as 16-bit entries. The entropy-coded data is the same bytes.
+  doAssert data.len > 4 and data[0] == '\xFF' and data[1] == '\xD8'
+  result = data[0 .. 1]
+  var pos = 2
+  while true:
+    doAssert pos + 4 <= data.len and data[pos] == '\xFF', "marker at " & $pos
+    let
+      marker = data[pos + 1].uint8
+      len = (data[pos + 2].uint8.int shl 8) or data[pos + 3].uint8.int
+      body = data[pos + 4 ..< pos + 2 + len]
+    var segment = body
+    case marker
+    of 0xC0:
+      result.add "\xFF\xC1"
+    of 0xC4:
+      result.add "\xFF\xC4"
+      var i = 0
+      while i < segment.len:
+        segment[i] = char(segment[i].uint8 + 2) # table id + 2, same class
+        var count = 0
+        for k in 1 .. 16:
+          count += segment[i + k].uint8.int
+        i += 17 + count
+    of 0xDB:
+      result.add "\xFF\xDB"
+      segment = ""
+      var i = 0
+      while i < body.len:
+        doAssert body[i].uint8 shr 4 == 0, "already a 16-bit table"
+        segment.add char(body[i].uint8 or 0x10)
+        for k in 1 .. 64:
+          segment.add '\x00'
+          segment.add body[i + k]
+        i += 65
+    of 0xDA:
+      result.add "\xFF\xDA"
+      for c in 0 ..< segment[0].uint8.int:
+        # DC table in the high nibble, AC in the low: both + 2.
+        segment[2 + c * 2] = char(segment[2 + c * 2].uint8 + 0x22)
+    else:
+      result.add data[pos .. pos + 1]
+    let newLen = segment.len + 2
+    result.add char(newLen shr 8)
+    result.add char(newLen and 0xFF)
+    result.add segment
+    pos += 2 + len
+    if marker == 0xDA:
+      # A baseline JPEG is one scan: the rest is its data and EOI.
+      result.add data[pos .. ^1]
+      break
+
+proc extendedSequentialDecodesAsBaseline() =
+  # Extended sequential DCT (SOF1) at 8 bits is a baseline JPEG that may use
+  # Huffman tables 2 and 3 and 16-bit quantization tables: an encoder writes
+  # one when a table needs an entry over 255 (libjpeg does) or a scan uses
+  # Huffman tables 2 and 3 (Immich's previews, FrameOS #1448). A baseline JPEG and its SOF1 twin decode to the same
+  # pixels by every road in.
+  for name in ["cat_4_2_0", "cat_4_4_4", "cat_4_1_1", "mandrill",
+      "grayscale_test", "cat_restart_markers_5", "testorig", "f6-exif"]:
+    let
+      path = "tests/fileformats/jpeg/masters/" & name & ".jpg"
+      data = readFile(path)
+      twin = extendedSequentialTwin(data)
+    doAssert "\xFF\xC1" in twin and "\xFF\xC0" notin twin, path
+    let whole = decodeJpeg(data)
+    doAssert decodeJpeg(twin).pixelsEqual(whole), path
+    doAssert decodeJpegDimensions(twin) == decodeJpegDimensions(data), path
+    let info = decodeJpegInfo(twin)
+    doAssert not info.progressive and info.width == whole.width and
+      info.height == whole.height, path
+    let
+      w = max(1, whole.width * 5 div 6)
+      h = max(1, whole.height * 5 div 6)
+      scaled = decodeJpegScaled(data, w, h, fitCover)
+    doAssert decodeJpegScaled(twin, w, h, fitCover).pixelsEqual(scaled), path
+    let target = newImage(w, h)
+    decodeJpegScaledInto(twin, target, fitCover)
+    doAssert target.pixelsEqual(scaled), path
+    var pos = 0
+    let source = proc(dst: pointer, maxBytes: int): int {.gcsafe, raises: [].} =
+      let n = min(min(maxBytes, 977), twin.len - pos)
+      if n > 0:
+        copyMem(dst, twin[pos].unsafeAddr, n)
+        pos += n
+      n
+    doAssert decodeJpegStreamScaled(source, twin.len, w, h, fitCover)
+      .pixelsEqual(scaled), path
+
+extendedSequentialDecodesAsBaseline()
+
+block:
+  # A real SOF1 file, written by libjpeg through Pillow with quantization
+  # entries over 255 (the luminance DC's is 300), held to Pillow's own decode.
+  # An entry clamped to 255 shifts every block's mean by a sixth of its step
+  # and misses by far more than the IDCTs' rounding.
+  let
+    data = readFile("tests/fileformats/jpeg/masters/sof1_quant16.jpg")
+    master = readImage("tests/fileformats/jpeg/masters/sof1_quant16.png")
+    image = decodeJpeg(data)
+  doAssert "\xFF\xC1" in data
+  doAssert image.width == master.width and image.height == master.height
+  var maxDiff = 0
+  for y in 0 ..< image.height:
+    for x in 0 ..< image.width:
+      let
+        p = image.unsafe[x, y]
+        q = master.unsafe[x, y]
+      maxDiff = max(maxDiff, max(abs(p.r.int - q.r.int),
+        max(abs(p.g.int - q.g.int), abs(p.b.int - q.b.int))))
+  doAssert maxDiff <= 3, "sof1_quant16 maxDiff " & $maxDiff
+  # 12-bit samples stay refused, by name.
+  var twelve = data
+  let sof = twelve.find("\xFF\xC1")
+  twelve[sof + 4] = '\x0C'
+  try:
+    discard decodeJpeg(twelve)
+    doAssert false, "a 12-bit JPEG is not decoded"
+  except PixieError as e:
+    doAssert "bit depth" in e.msg, e.msg

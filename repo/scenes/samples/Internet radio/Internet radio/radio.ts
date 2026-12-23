@@ -83,13 +83,15 @@ export const sameStation = (a: Station | null | undefined, b: Station | null | u
 //   the frame's player does not follow from the network) and not a
 //   playlist file (.pls, .m3u, .m3u8, .asx, .xspf);
 // - its codec is MP3 or AAC (AAC+ is AAC with its high-efficiency parts),
-//   the two every player and every board's decoder knows;
+//   the two a Raspberry Pi's player knows; a small board plays MP3 alone;
 // - it sends at most `maxKbps` (maxKbpsOf): 320 on a Raspberry Pi, 128 on
 //   a small board, where every kilobit is memory and Wi-Fi time. A station
 //   whose rate the directory did not measure (0) passes;
 // - the directory's last check of it went through.
 export const CODECS = ['MP3', 'AAC', 'AAC+']
-export const maxKbpsOf = (frame: any) => (frame && frame.embedded ? 128 : 320)
+const BOARD_KBPS = 128
+export const maxKbpsOf = (frame: any) => (frame && frame.embedded ? BOARD_KBPS : 320)
+const codecsFor = (maxKbps: number) => (maxKbps === BOARD_KBPS ? ['MP3'] : CODECS)
 
 const pathOf = (url: string) => url.split(/[?#]/)[0].toLowerCase()
 export const isHls = (url: string) => pathOf(url).endsWith('.m3u8')
@@ -100,7 +102,7 @@ export function playable(raw: any, maxKbps: number): boolean {
   const url = text(raw.url_resolved) || text(raw.url)
   if (!/^https?:\/\//i.test(url)) return false
   if (Number(raw.hls) === 1 || isPlaylist(url)) return false
-  if (CODECS.indexOf(text(raw.codec).toUpperCase()) < 0) return false
+  if (codecsFor(maxKbps).indexOf(text(raw.codec).toUpperCase()) < 0) return false
   const kbps = Number(raw.bitrate) || 0
   if (kbps > maxKbps) return false
   return raw.lastcheckok === undefined || Number(raw.lastcheckok) === 1
@@ -270,8 +272,12 @@ const q = encodeURIComponent
 
 // A list of stations: what a shelf of the list view holds.
 export type Shelf = { kind: 'favorites' | 'votes' | 'clicks' | 'genre' | 'country' | 'search'; arg: string }
+// What every list asks: a small board for MP3 alone, or a third of the rows
+// would be left out.
+const tailOf = (maxKbps: number, rows: number) =>
+  `reverse=true&hidebroken=true&bitrateMax=${maxKbps}${maxKbps === BOARD_KBPS ? '&codec=MP3' : ''}&limit=${rows}`
 export function searchPath(shelf: Shelf, maxKbps: number, rows = ASK_ROWS): string {
-  const tail = `reverse=true&hidebroken=true&bitrateMax=${maxKbps}&limit=${rows}`
+  const tail = tailOf(maxKbps, rows)
   const arg = shelf.arg.trim()
   if (shelf.kind === 'votes') return `/json/stations/search?order=votes&${tail}`
   if (shelf.kind === 'genre') return `/json/stations/search?tag=${q(arg.toLowerCase())}&tagExact=true&order=clickcount&${tail}`
@@ -297,7 +303,7 @@ export function findStation(api: Api, name: string, maxKbps: number): { station?
   const wanted = name.trim()
   const path = UUID.test(wanted)
     ? `/json/stations/byuuid?uuids=${q(wanted)}`
-    : `/json/stations/search?name=${q(wanted)}&order=clickcount&reverse=true&hidebroken=true&bitrateMax=${maxKbps}&limit=${ASK_ROWS}`
+    : `/json/stations/search?name=${q(wanted)}&order=clickcount&${tailOf(maxKbps, ASK_ROWS)}`
   const reply = ask(api, path)
   if (reply.status !== 200 || !Array.isArray(reply.data)) return { problem: problemOf(reply) }
   const stations = stationsOf(reply.data, maxKbps, ASK_ROWS)
@@ -306,7 +312,7 @@ export function findStation(api: Api, name: string, maxKbps: number): { station?
   if (station) return { station }
   return {
     problem: reply.data.length
-      ? `"${wanted}" has no stream this frame can play (it plays MP3 and AAC streams).`
+      ? `"${wanted}" has no stream this frame can play (it plays ${maxKbps === BOARD_KBPS ? 'MP3' : 'MP3 and AAC'} streams).`
       : `No station called "${wanted}" in the directory.`,
   }
 }

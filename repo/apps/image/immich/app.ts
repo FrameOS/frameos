@@ -123,11 +123,12 @@ function album(server, key, albumId) {
 
 export function get(app) {
   const c = app.config
-  const server = String(frameos.getSetting('immich', 'url') ?? '')
+  // getSetting: a FrameOS before 2026.12.8 leaves a settingsKey field empty.
+  const server = String(app.config.url || frameos.getSetting('immich', 'url') || '')
     .trim()
     .replace(/\/+$/, '')
   if (!server) throw new Error('Please provide an Immich server URL in the settings.')
-  const key = String(frameos.getSetting('immich', 'apiKey') ?? '')
+  const key = String(app.config.apiKey || frameos.getSetting('immich', 'apiKey') || '')
   if (!key) throw new Error('Please provide an Immich API key in the settings.')
   const albumId = c.albumId.trim()
   if (c.mode === 'album' && !albumId) {

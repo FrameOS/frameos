@@ -28,7 +28,8 @@ export { maxSceneZipEntries, maxSceneZipUncompressedBytes } from "./zip-bounded"
 import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 export const maxPreviewImageBytes = 4 * 1024 * 1024;
 export const maxImagesPerScene = 10;
-export const maxScenesPerAccount = 200;
+// Four full frames of them (maxScenesPerFrame).
+export const maxScenesPerAccount = 1000;
 // The byte quota moved to src/lib/usage.ts (maxPrivateSceneBytesPerAccount,
 // 200 MiB, private scenes only — public scenes are free).
 // Versions are immutable, but they are Postgres blobs: keep the newest 20 per
@@ -45,9 +46,10 @@ export const maxPublishesPerHour = 60;
 export const maxSceneEditsPer15Minutes = 240;
 export const maxSceneEditsPerHour = 400;
 // New scenes an account may create in 24 hours (versions of a scene it
-// already has are not new). A superadmin has no such cap
+// already has are not new): a whole frame of them (maxScenesPerFrame) can be
+// imported in one go. A superadmin has no such cap
 // (newSceneDailyLimit in store-publish-limit.ts).
-export const maxNewScenesPerDay = 100;
+export const maxNewScenesPerDay = 250;
 export const maxReportsPerDay = 20;
 export const maxReportReasonLength = 1000;
 

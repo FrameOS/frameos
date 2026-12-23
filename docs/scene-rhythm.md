@@ -76,11 +76,13 @@ hourly one, the hourly one runs on the tick that lands on its hour.
 - **Somebody asking.** A `render` from outside the scene (the API, the cloud
   verb, a schedule, a button, the console, the preview) makes the next pass
   *fresh*: every embedded scene runs, due or not, and its schedule starts over
-  from that run. The scene's own requests and the runtime's (a link or access
-  code drawn over the picture) do not. On Linux and in the preview this is
+  from that run. The scene's own requests do not, and the runtime's (a link
+  or access code, a network joined, a store's answer) make the scene showing
+  due alone, inside a layout too. On Linux and in the preview this is
   `event_loop.nim`'s render rule; on the ESP32 a render never reaches Nim, so
   `fos_events.c` applies the same rule and `fos_client_render_fresh()` hands it
-  to the next pass (`frameos_nim_request_fresh_pass`). The service settings
+  to the next pass (`frameos_nim_request_fresh_pass`; the runtime's own ask is
+  `fos_client_render_now()`, `frameos_nim_request_scene_pass`). The service settings
   arriving on an ESP32 also renders fresh: panels drawn without the account's
   keys must run with them.
 - **A different top scene.** Switching scenes or a redeploy draws everything,

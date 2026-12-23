@@ -40,7 +40,8 @@ import { copySceneCoversIntoFrameCache } from "./scene-images";
 import { sceneEventMapsOf, type SceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, type SceneLayouts } from "./scene-layouts";
 import { reportError } from "./log";
-import { esp32PushedStateMinVersion } from "./scenes-patch";
+import { frameHasOwnScenes, ownScenesDetail, ownScenesRemovedBy } from "./own-scenes";
+import { esp32PushedStateMinVersion, esp32SceneStoreScenesFor } from "./scenes-patch";
 import { frameosVersionSatisfies } from "./store-versions";
 
 // A switch waits this long for its frame, as the event route's do.
@@ -59,7 +60,16 @@ function firstRuntimeSceneOf(scenes: readonly unknown[], storeSceneId: string): 
   return undefined;
 }
 
-export const maxScenesPerFrame = 20;
+// The most scenes any frame has here. Under the 256 an ESP32's scene store
+// holds (esp32SceneStoreScenes), so a preview always has a place beside them.
+export const maxScenesPerFrame = 250;
+
+/** The most scenes this frame has here: an ESP32 on older firmware holds fewer. */
+export function maxScenesForFrame(frame: { frameosVersion: string | null; hardware: unknown }): number {
+  return frameContractProfile(frame) === "esp32"
+    ? Math.min(maxScenesPerFrame, esp32SceneStoreScenesFor(frame.frameosVersion))
+    : maxScenesPerFrame;
+}
 
 type Database = ReturnType<typeof createDb>;
 type FrameRow = typeof frames.$inferSelect;
@@ -231,6 +241,13 @@ export function frameHoldsAssignedScenes(frame: {
     frame.assignedChecksum !== null &&
     frame.assignedChecksum === frame.scenesChecksum
   );
+}
+
+// The push would remove scenes the frame holds and the cloud does not.
+class OwnScenesError extends Error {
+  constructor(readonly count: number) {
+    super(frameHasOwnScenes);
+  }
 }
 
 // redeployAssignedScenesToFrame lives in frames.ts (Next-free) so the frame
@@ -447,6 +464,8 @@ export async function assignScenesToFrame(
     activateStoreSceneId,
     actor,
     frame,
+    replaceOwnScenes,
+    besideOwnScenes,
     requested,
     via,
   }: {
@@ -466,6 +485,12 @@ export async function assignScenesToFrame(
     activateStoreSceneId?: string | undefined;
     actor: unknown;
     frame: FrameRow;
+    // The owner said the scenes the frame holds and the cloud does not may go
+    // (own-scenes.ts). Without it a push that would remove any is refused.
+    replaceOwnScenes?: boolean | undefined;
+    // Asked on the frame itself: the push goes beside the frame's own scenes
+    // (scenes-patch.ts buildScenesBesideMessage) in place of being refused.
+    besideOwnScenes?: boolean | undefined;
     requested: RequestedScene[];
     // Recorded on the audit event so a scene set pushed by the chat agent is
     // distinguishable from one a human deployed.
@@ -477,6 +502,10 @@ export async function assignScenesToFrame(
   }
   if (requested.length > maxScenesPerFrame) {
     return { ok: false, failure: { code: "invalid_scenes", status: 400 } };
+  }
+  const max = maxScenesForFrame(frame);
+  if (requested.length > max) {
+    return { ok: false, failure: { code: "too_many_scenes", detail: { max }, status: 409 } };
   }
   const seen = new Set<string>();
   for (const entry of requested) {
@@ -559,6 +588,12 @@ export async function assignScenesToFrame(
       if ("error" in built) {
         throw new PayloadBuildError(built.error);
       }
+      if (!replaceOwnScenes && !besideOwnScenes) {
+        const removed = await ownScenesRemovedBy(tx, frame, built.scenes);
+        if (removed > 0) {
+          throw new OwnScenesError(removed);
+        }
+      }
       // Now that the versions are open and their declarations known, settle
       // each assignment's grant: the caller's list (∩ declared), else the
       // grant the scene already had here, else nothing.
@@ -599,6 +634,16 @@ export async function assignScenesToFrame(
       return built;
     });
   } catch (error) {
+    if (error instanceof OwnScenesError) {
+      return {
+        ok: false,
+        failure: {
+          code: frameHasOwnScenes,
+          detail: { count: error.count, detail: ownScenesDetail(error.count) },
+          status: 409,
+        },
+      };
+    }
     if (error instanceof PayloadBuildError) {
       return { ok: false, failure: { code: error.message, status: 400 } };
     }
@@ -661,6 +706,8 @@ export async function assignScenesToFrame(
       scenes: payload.scenes,
       ...(pushSceneId ? { scene_id: pushSceneId } : {}),
       ...(showSceneId && activeState ? { state: activeState } : {}),
+      ...(replaceOwnScenes ? { replace_own: true } : {}),
+      ...(besideOwnScenes ? { beside: true } : {}),
     },
     type: "set_scenes",
   });
@@ -697,6 +744,7 @@ export async function assignScenesToFrame(
       // Which keys each scene may now pull — names only. This is the consent
       // record the security review asked for.
       settingsGroups: grantedByScene,
+      ...(replaceOwnScenes ? { replacedOwnScenes: true } : {}),
       ...(via ? { via } : {}),
     },
     target: { commandId: command?.id, frameId: frame.id },
@@ -792,12 +840,15 @@ export async function updateAssignedScenesToLatest(
     accountId,
     activeSceneId,
     actor,
+    besideOwnScenes,
     frame,
     sceneIds,
   }: {
     accountId: string;
     activeSceneId?: string | undefined;
     actor: unknown;
+    // As assignScenesToFrame's.
+    besideOwnScenes?: boolean | undefined;
     frame: FrameRow;
     sceneIds: readonly string[];
   },
@@ -870,6 +921,7 @@ export async function updateAssignedScenesToLatest(
     accountId,
     ...(activeSceneId ? { activeSceneId } : {}),
     actor,
+    besideOwnScenes,
     frame,
     requested: existing.map((entry) => {
       const version = moves.get(entry.sceneId);

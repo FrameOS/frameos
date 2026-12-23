@@ -21,7 +21,17 @@ import { socketLogic } from '../../../socketLogic'
 import { apiFetch } from '../../../../utils/apiFetch'
 import { urls } from '../../../../urls'
 import { isCloudMode } from '../../../../utils/cloudMode'
-import { withoutBatteryMisreads, type BatteryCheckedMetrics } from '../../../../utils/batteryMisreads'
+import {
+  latestBatteryPercentFromMetrics,
+  withoutBatteryMisreads,
+  type BatteryCheckedMetrics,
+} from '../../../../utils/batteryMisreads'
+import { metricTimestamp, parseMetricTimestamp } from '../../../../utils/metricTimestamp'
+
+// Pure, and read by the phone apps' corpus (docs/battery-fixtures.json): they
+// live beside the misread filter and the parser, and are kept here by name.
+export { latestBatteryPercentFromMetrics, latestBatteryPercentWithFallback } from '../../../../utils/batteryMisreads'
+export { metricTimestamp } from '../../../../utils/metricTimestamp'
 import { prepareChartSeriesByCategory, type ChartSeries } from './chartData'
 import { brushChartPlotWidth, metricChartPlotWidth } from './chartLayout'
 
@@ -180,11 +190,6 @@ const RUNTIME_DIMENSION_COLORS: Record<string, string> = {
   height: 'var(--frameos-color-moss)',
 }
 
-function parseMetricTimestamp(timestamp: string): number {
-  const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp)
-  return Date.parse(hasTimeZone ? timestamp : `${timestamp}Z`)
-}
-
 function routeValue(params: Record<string, unknown>, key: string): string | null {
   const value = params[key]
   if (typeof value === 'string') {
@@ -265,10 +270,6 @@ function sortAndDedupeRebootMarkers(markers: RebootMarker[]): RebootMarker[] {
     markersByKey.set(marker.logId ?? marker.metricId ?? String(timestamp), marker)
   })
   return [...markersByKey.values()].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())
-}
-
-export function metricTimestamp(metric: MetricsType): number {
-  return parseMetricTimestamp(metric.timestamp)
 }
 
 function metricBootId(metricValues: unknown): string | null {
@@ -882,34 +883,6 @@ export function metricsByCategoryFromMetrics(metrics: MetricsType[]): Record<str
     }
   })
   return metricsByCategory
-}
-
-/** The newest finite battery charge (%) in the metrics, or null. */
-export function latestBatteryPercentFromMetrics(metrics: MetricsType[]): number | null {
-  for (let i = metrics.length - 1; i >= 0; i--) {
-    const percent = Number(metrics[i].metrics?.batteryPercent)
-    if (Number.isFinite(percent)) {
-      return Math.max(0, Math.min(100, Math.round(percent)))
-    }
-  }
-  return null
-}
-
-/**
- * The battery glyph's charge: the newest reading in the preview window, or
- * else the newest the frame ever sent. A deep-sleeping frame may wake hourly,
- * daily or weekly, so an empty window says nothing about its battery — only
- * that it has not checked in lately. `newest` is a handful of the newest
- * samples fetched without a time limit, oldest first; misreads are dropped
- * from it the same way the window drops them.
- */
-export function latestBatteryPercentWithFallback(recent: MetricsType[], newest: MetricsType[]): number | null {
-  return (
-    latestBatteryPercentFromMetrics(recent) ??
-    latestBatteryPercentFromMetrics(
-      withoutBatteryMisreads([...newest].sort((a, b) => metricTimestamp(a) - metricTimestamp(b))).metrics
-    )
-  )
 }
 
 export function latestMetricSummariesByCategoryFromMetrics(metrics: MetricsType[]): Record<string, string> {

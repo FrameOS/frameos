@@ -40,6 +40,7 @@ def test_the_backend_has_both_kinds():
     # Guards the two readings below against an empty set passing.
     assert "seeed_reterminal_e1001" in _backend_pdm()
     assert "waveshare_esp32_s3_touch_amoled_1_75" in _backend_codec()
+    assert "waveshare_esp32_s3_touch_amoled_2_06" in _backend_codec()
 
 
 def test_the_spa_lists_every_microphone():

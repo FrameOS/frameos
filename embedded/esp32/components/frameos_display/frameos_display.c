@@ -53,6 +53,18 @@ static const fos_panel_partial_t *s_partial = NULL;
  * (a scene below a second animates), and the pulses that settle a picture
  * run between renders (fos_display_pulse_step). */
 static bool s_pulses = false;
+/* The frame picked the grey partial (docs/epaper-waveforms.md "Grey
+ * partial") on a panel with partial updates: a scene below a second is paced
+ * by the glass (fos_display_animates). */
+static bool s_grey = false;
+/* ... on the Sticky's four greys (FOS_SSD2677_4G_PANEL): while pictures come
+ * quickly a change to a grey is drawn black or white (`grey_quick`,
+ * fos_ssd2677_halftone), and the glass copy holds what was drawn. The greys
+ * are then owed: drawn by the settle once the pictures stop
+ * (fos_display_settle_due), or by any update that is not quick. */
+static bool s_grey4 = false;
+static bool s_greys_owed = false;
+static bool s_moving = false; /* fos_display_set_moving */
 /* The waveforms the panel offers, a bit per code (fos_display_waveforms). */
 static unsigned s_waveforms = 1u << EPD_WAVEFORM_STOCK;
 static void partial_shutdown(void);
@@ -94,11 +106,26 @@ static int64_t s_last_drawn_us = 0;
  * (fos_client.c), and not 2.5 s after the last picture, the gap between two
  * taps of somebody reading (2026-11-24). */
 #define FOS_PANEL_SETTLE_US (4500 * 1000LL)
+/* The grey partial's settle is a pass of a tenth to a quarter of a second
+ * that flashes nothing: as soon as the pictures stand still
+ * (fos_grey_settles; the reTerminal Sticky, 2026-12-22). */
+#define FOS_PANEL_GREY_SETTLE_US (600 * 1000LL)
+/* ... and its register mode is left with the voltages off a second after the
+ * last update, the settle it owes first: with them up 10 s (its VCOM on the
+ * glass) darker stains crept into the white after grey updates, and none
+ * after a full refresh, which takes them down at once; down after a second,
+ * the glass looked good (the same Sticky, 2026-12-22). */
+#define FOS_PANEL_GREY_ANALOG_US (1000 * 1000LL)
 /* A partial update sends two whole frames: the SSD1677's rated write clock.
  * The Sticky's SSD2677 takes its 96 KB stream at ESPHome's 10 MHz (Seeed's
  * own code runs the bus at 2, SolarOS at 20: not tried on this wiring). */
 #define FOS_PARTIAL_SPI_HZ (20 * 1000 * 1000)
 #define FOS_SSD2677_SPI_HZ (10 * 1000 * 1000)
+/* The PicPak's four-color glass at the clock open-picpak drives it at (its
+ * own firmware runs 1 MHz; the default 8 has not been tried on it): 30 KB a
+ * picture is 60 ms of a 19 s refresh. */
+#define FOS_PICPAK_PANEL "EPD_4in2yr"
+#define FOS_PICPAK_SPI_HZ (4 * 1000 * 1000)
 
 /* The render's box for the next update (fos_display_hint_damage), and whether
  * the controller holds exactly what the canvas held after the last render's
@@ -244,7 +271,8 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
      * that offers it; any other runs its own. */
     s_waveforms = EPD_WaveformsForPanel(entry->name);
     int waveform = config->epaper_waveform;
-    if (waveform != EPD_WAVEFORM_STOCK && !(s_waveforms & (1u << waveform))) {
+    if (waveform == EPD_WAVEFORM_UNSET) waveform = EPD_WaveformDefaultForPanel(entry->name);
+    if (waveform != EPD_WAVEFORM_STOCK && (waveform >= EPD_WAVEFORM_COUNT || !(s_waveforms & (1u << waveform)))) {
         ESP_LOGW(TAG, "waveform %s is not one panel %s offers; stock",
                  EPD_WaveformId(waveform) ? EPD_WaveformId(waveform) : "?", entry->name);
         waveform = EPD_WAVEFORM_STOCK;
@@ -252,7 +280,9 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     EPD_SetWaveform(waveform);
     EPD_SetWaveformOptions(config->epaper_waveform_options);
     s_pulses = waveform == EPD_WAVEFORM_PULSE;
+    s_grey = waveform == EPD_WAVEFORM_GREY_PARTIAL;
     if (s_pulses) fos_ssd2677_pulse_profile_from_options();
+    if (waveform == EPD_WAVEFORM_GREY_PARTIAL) fos_ssd2677_grey_profile_from_options();
     if (waveform != EPD_WAVEFORM_STOCK) {
         ESP_LOGI(TAG, "waveform %s (experimental), options \"%s\"", EPD_WaveformId(waveform),
                  config->epaper_waveform_options ? config->epaper_waveform_options : "");
@@ -279,6 +309,11 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     for (size_t i = 0; i < FOS_PANEL_PARTIAL_COUNT; i++) {
         if (strcmp(fos_panel_partial_table[i].name, entry->name) == 0) s_partial = &fos_panel_partial_table[i];
     }
+    /* The Sticky's four greys have partial updates only on the grey partial
+     * waveform: the OTP's partial waveform is one bit a pixel. */
+    if (strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0 && waveform != EPD_WAVEFORM_GREY_PARTIAL) s_partial = NULL;
+    if (!s_partial) s_grey = false;
+    s_grey4 = s_grey && strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0;
     const int8_t panel_pins[] = {config->rst, config->dc, config->cs, config->cs2,
                                  config->busy, config->sck, config->mosi};
     memcpy(s_panel_pins, panel_pins, sizeof(s_panel_pins));
@@ -286,7 +321,9 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         DEV_SetReadPin(config->dc);
         DEV_SetSpiClock(FOS_IT8951_SPI_HZ);
     } else {
-        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0 ? FOS_SSD2677_SPI_HZ
+        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0 || strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0
+                            ? FOS_SSD2677_SPI_HZ
+                        : strcmp(entry->name, FOS_PICPAK_PANEL) == 0 ? FOS_PICPAK_SPI_HZ
                         : s_partial                                  ? FOS_PARTIAL_SPI_HZ
                                                                      : 0);
     }
@@ -388,6 +425,11 @@ bool fos_display_fast(void)
     return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0) || s_pulses;
 }
 
+bool fos_display_animates(void)
+{
+    return fos_display_fast() || (s_grey && fos_ssd2677_grey_quick());
+}
+
 /* The QSPI AMOLED's driver (lcd_qspi_amoled.c) rather than the RGB LCD's:
  * the same calls, a controller that keeps its own picture. */
 static bool is_qspi(void)
@@ -398,6 +440,11 @@ static bool is_qspi(void)
 bool fos_display_round(void)
 {
     return is_qspi() && fos_lcd_qspi_round();
+}
+
+int fos_display_corners(void)
+{
+    return is_qspi() ? fos_lcd_qspi_corners() : 0;
 }
 
 bool fos_display_paper(void)
@@ -680,6 +727,7 @@ static void note_full_refresh(const uint8_t *buf, size_t len)
         if (!s_glass) s_glass = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (s_glass && s_glass != buf) memcpy(s_glass, buf, len);
         s_glass_known = s_glass != NULL;
+        s_greys_owed = false;
         size_t row_bytes = len / (size_t)fos_display_height();
         if (!s_ghost_flips) {
             s_ghost_flips = heap_caps_malloc(fos_ghost_tiles(row_bytes, (size_t)fos_display_height()) * sizeof(uint16_t),
@@ -940,10 +988,13 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
  * black and white alone. A picture whose red plane is the one on the glass
  * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
  * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
- * ghosts), is a full refresh. The controller is reset and loaded for each
- * one, and is sent the black-and-white plane on the glass with the new one:
- * kept in PSRAM, or in /state on a board without (a classic ESP32, whose
- * internal RAM has no 48 KB to spare). Nothing of it outlives a deep sleep:
+ * ghosts), is a full refresh. A picture that changes nothing on the glass is
+ * no refresh at all and does not count. The controller is reset and loaded
+ * for each one, and is sent only the window that changed (the byte-aligned
+ * box around every pixel that differs) of the black-and-white plane on the
+ * glass and of the new one. The plane on the glass is kept in PSRAM, or in
+ * /state on a board without (a classic ESP32, whose internal RAM has no
+ * 48 KB to spare). Nothing of it outlives a deep sleep:
  * the first picture after a wake is a full refresh. Measured on an
  * ESP32-D0WD-V3 (#1217).
  *
@@ -1025,11 +1076,13 @@ static bool keep_plane_7in5b(const uint8_t *buf)
         memcpy(s_7in5b_plane, buf, GDEW075Z08_PLANE_BYTES);
         return true;
     }
+    unlink(GDEW075Z08_PLANE_PATH);
     int fd = open(GDEW075Z08_PLANE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
     size_t off = 0;
     while (off < GDEW075Z08_PLANE_BYTES) {
-        ssize_t n = write(fd, buf + off, GDEW075Z08_PLANE_BYTES - off);
+        size_t chunk = GDEW075Z08_PLANE_BYTES - off > 4096 ? 4096 : GDEW075Z08_PLANE_BYTES - off;
+        ssize_t n = write(fd, buf + off, chunk);
         if (n <= 0) {
             close(fd);
             return false;
@@ -1040,21 +1093,66 @@ static bool keep_plane_7in5b(const uint8_t *buf)
     return true;
 }
 
-/* Sends the kept plane as the data the open command takes. */
-static bool send_plane_7in5b(int fd)
+/* Finds the tight byte-aligned dirty bounding box between the kept B/W plane
+ * and `buf` (800x480 = 100 bytes/row). Returns false on short read. */
+static bool find_dirty_box_7in5b(int fd, const uint8_t *buf,
+                                 uint16_t *out_min_bx, uint16_t *out_max_bx,
+                                 uint16_t *out_min_y, uint16_t *out_max_y)
+{
+    uint16_t min_bx = 100, max_bx = 0;
+    uint16_t min_y = 480, max_y = 0;
+    uint8_t row[100];
+    for (uint16_t y = 0; y < 480; y++) {
+        const uint8_t *pr;
+        if (s_7in5b_plane) {
+            pr = s_7in5b_plane + (size_t)y * 100;
+        } else {
+            size_t got_tot = 0;
+            while (got_tot < 100) {
+                ssize_t g = read(fd, row + got_tot, 100 - got_tot);
+                if (g <= 0) break;
+                got_tot += (size_t)g;
+            }
+            if (got_tot != 100) return false;
+            pr = row;
+        }
+        const uint8_t *nr = buf + (size_t)y * 100;
+        for (uint16_t bx = 0; bx < 100; bx++) {
+            if (pr[bx] != nr[bx]) {
+                if (bx < min_bx) min_bx = bx;
+                if (bx > max_bx) max_bx = bx;
+                if (y < min_y) min_y = y;
+                if (y > max_y) max_y = y;
+            }
+        }
+    }
+    *out_min_bx = min_bx;
+    *out_max_bx = max_bx;
+    *out_min_y = min_y;
+    *out_max_y = max_y;
+    return true;
+}
+
+/* Sends only the dirty window of the kept plane to the open command. */
+static bool send_plane_box_7in5b(int fd, uint16_t min_bx, uint16_t row_bytes, uint16_t y1, uint16_t y2)
 {
     if (s_7in5b_plane) {
-        DEV_SPI_Write_nByte(s_7in5b_plane, GDEW075Z08_PLANE_BYTES);
+        for (uint16_t y = y1; y <= y2; y++) {
+            DEV_SPI_Write_nByte(s_7in5b_plane + (size_t)y * 100 + min_bx, row_bytes);
+        }
         return true;
     }
-    uint8_t chunk[512];
-    size_t sent = 0;
-    while (sent < GDEW075Z08_PLANE_BYTES) {
-        size_t want = GDEW075Z08_PLANE_BYTES - sent < sizeof(chunk) ? GDEW075Z08_PLANE_BYTES - sent : sizeof(chunk);
-        ssize_t got = read(fd, chunk, want);
-        if (got <= 0) return false;
-        DEV_SPI_Write_nByte(chunk, (uint32_t)got);
-        sent += (size_t)got;
+    if (lseek(fd, (off_t)y1 * 100, SEEK_SET) < 0) return false;
+    uint8_t row[100];
+    for (uint16_t y = y1; y <= y2; y++) {
+        size_t got_tot = 0;
+        while (got_tot < 100) {
+            ssize_t g = read(fd, row + got_tot, 100 - got_tot);
+            if (g <= 0) break;
+            got_tot += (size_t)g;
+        }
+        if (got_tot != 100) return false;
+        DEV_SPI_Write_nByte(row + min_bx, row_bytes);
     }
     return true;
 }
@@ -1094,7 +1192,7 @@ static const uint8_t k_lut_24_lutkk[] = {
 static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
 {
     if (!gdew075z08_picture(len)) return ESP_ERR_NOT_SUPPORTED;
-    if (!s_7in5b_has_base || s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) return ESP_ERR_NOT_SUPPORTED;
+    if (!s_7in5b_has_base) return ESP_ERR_NOT_SUPPORTED;
     if (hash_red_plane_7in5b(buf) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
 
     int prev_fd = -1;
@@ -1102,6 +1200,29 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
         prev_fd = open(GDEW075Z08_PLANE_PATH, O_RDONLY);
         if (prev_fd < 0) return ESP_ERR_NOT_SUPPORTED;
     }
+
+    uint16_t min_bx, max_bx, min_y, max_y;
+    if (!find_dirty_box_7in5b(prev_fd, buf, &min_bx, &max_bx, &min_y, &max_y)) {
+        if (prev_fd >= 0) close(prev_fd);
+        s_7in5b_has_base = false;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (min_bx > max_bx || min_y > max_y) {
+        if (prev_fd >= 0) close(prev_fd);
+        return ESP_OK;
+    }
+    /* After the unchanged picture's return, so a picture that changes
+     * nothing never counts toward the ghosts. */
+    if (s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) {
+        if (prev_fd >= 0) close(prev_fd);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint16_t x1 = min_bx * 8;
+    uint16_t x2 = max_bx * 8 + 7;
+    uint16_t y1 = min_y;
+    uint16_t y2 = max_y;
+    uint16_t row_bytes = (uint16_t)(max_bx - min_bx + 1);
+    uint16_t h = (uint16_t)(y2 - y1 + 1);
 
     esp_err_t err = ensure_module();
     if (err != ESP_OK) {
@@ -1160,26 +1281,25 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     EPD_7IN5B_V2_WaitUntilIdle();
 
     gdew_cmd(0x91); /* partial in */
-    gdew_cmd(0x90); /* partial window: 0..799, 0..479 */
-    gdew_data(0x00);
-    gdew_data(0x00);
-    gdew_data(0x03);
-    gdew_data(0x1F);
-    gdew_data(0x00);
-    gdew_data(0x00);
-    gdew_data(0x01);
-    gdew_data(0xDF);
-    gdew_data(0x01);
+    gdew_cmd(0x90); /* partial window: the box around what changed */
+    gdew_data((uint8_t)(x1 >> 8));
+    gdew_data((uint8_t)(x1 & 0xF8));
+    gdew_data((uint8_t)(x2 >> 8));
+    gdew_data((uint8_t)(x2 | 0x07));
+    gdew_data((uint8_t)(y1 >> 8));
+    gdew_data((uint8_t)(y1 & 0xFF));
+    gdew_data((uint8_t)(y2 >> 8));
+    gdew_data((uint8_t)(y2 & 0xFF));
+    gdew_data(0x01); /* PT_SCAN 1: the gates scan inside and outside it, as before */
 
-    /* The plane on the glass -> 0x13 */
+    /* The box of the plane on the glass -> 0x13 */
     gdew_cmd(0x13);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
-    bool sent_plane = send_plane_7in5b(prev_fd);
+    bool sent_plane = send_plane_box_7in5b(prev_fd, min_bx, row_bytes, y1, y2);
     DEV_Digital_Write(EPD_CS_PIN, 1);
     if (prev_fd >= 0) close(prev_fd);
     if (!sent_plane) {
-        /* A short file: the panel takes a full refresh instead. */
         gdew_cmd(0x92); /* partial out */
         EPD_7IN5B_V2_Sleep();
         DEV_SPI_Release();
@@ -1187,11 +1307,13 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    /* The new black-and-white plane -> 0x10 */
+    /* The box of the new black-and-white plane -> 0x10 */
     gdew_cmd(0x10);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
-    DEV_SPI_Write_nByte((uint8_t *)buf, GDEW075Z08_PLANE_BYTES);
+    for (uint16_t y = y1; y <= y2; y++) {
+        DEV_SPI_Write_nByte((uint8_t *)(buf + (size_t)y * 100 + min_bx), row_bytes);
+    }
     DEV_Digital_Write(EPD_CS_PIN, 1);
 
     gdew_cmd(0x12); /* DISPLAY REFRESH */
@@ -1205,8 +1327,10 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     /* Without the plane kept, the next one could not say what changed. */
     s_7in5b_has_base = keep_plane_7in5b(buf);
     s_7in5b_partials_since_full++;
-    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu took %lld ms",
+    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu box (%u,%u)-(%u,%u) %ux%u took %lld ms",
              (unsigned long)s_7in5b_partials_since_full,
+             (unsigned)x1, (unsigned)y1, (unsigned)x2, (unsigned)y2,
+             (unsigned)(row_bytes * 8), (unsigned)h,
              (long long)((esp_timer_get_time() - t0) / 1000));
     return ESP_OK;
 }
@@ -1262,10 +1386,29 @@ bool fos_display_keeps_picture(void)
 static void log_wear(const char *kind, size_t changed, const fos_ghost_wear_t *wear)
 {
     /* A pulse a frame: a line each would cost frames on the 115200 console. */
-    if (s_pulses && kind == k_refresh_kind[FOS_REFRESH_PARTIAL]) return;
+    if ((s_pulses || s_grey) && kind == k_refresh_kind[FOS_REFRESH_PARTIAL]) return;
     printf("display: %s, %u bytes changed, ghosts %lu.%lu deep, %lu of %lu tiles worn\n", kind, (unsigned)changed,
            (unsigned long)wear->deepest / 10, (unsigned long)wear->deepest % 10, (unsigned long)wear->worn,
            (unsigned long)wear->tiles);
+}
+
+/* The glass copy after a halftoned grey partial: each byte as it was drawn
+ * (fos_ssd2677_grey_drawn). True when a grey is owed somewhere. */
+static bool glass_take_drawn(const uint8_t *buf)
+{
+    bool owed = false;
+    size_t row_bytes = s_ghost.row_bytes;
+    for (size_t y = 0; y < s_ghost.rows; y++) {
+        uint8_t *g = s_glass + y * row_bytes;
+        const uint8_t *b = buf + y * row_bytes;
+        if (memcmp(g, b, row_bytes) == 0) continue;
+        for (size_t x = 0; x < row_bytes; x++) {
+            if (g[x] == b[x]) continue;
+            g[x] = fos_ssd2677_grey_drawn(g[x], b[x], x, y);
+            owed = owed || g[x] != b[x];
+        }
+    }
+    return owed;
 }
 
 esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bool input_recent,
@@ -1292,14 +1435,23 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
         fos_it8951_10in3_hint(hint_usable ? &hint_box : NULL);
     }
     long controller_changed = controller_keeps ? s_partial->changed(buf) : -1;
+    /* The grey partial on four greys while pictures come quickly: a change to
+     * a grey goes up black or white, one pass (the option `grey_quick`). A
+     * picture that stays gets its greys at once (fos_display_set_moving). */
+    bool halftone = s_grey4 && input_recent && s_moving && EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_QUICK) &&
+                    fos_ssd2677_grey_quick();
+    if (s_grey4) fos_ssd2677_grey_set_halftone(halftone);
     bool known = controller_keeps ? controller_changed >= 0 : s_glass_known;
     fos_ghost_wear_t wear = s_wear;
     size_t changed = len;
     if (known && controller_keeps) {
         changed = (size_t)controller_changed;
     } else if (known) {
-        /* Counted before it is decided: a full refresh clears the count. */
-        changed = fos_ghost_add(&s_ghost, s_glass, buf);
+        /* Counted before it is decided: a full refresh clears the count. A
+         * waveform's `wear` says how much wear it stands (1: the rule's). */
+        fos_ghost_set_tolerance(&s_ghost, EPD_WaveformOption(EPD_WAVEFORM_OPT_WEAR));
+        changed = halftone ? fos_ghost_add_drawn(&s_ghost, s_glass, buf, fos_ssd2677_grey_drawn)
+                           : fos_ghost_add(&s_ghost, s_glass, buf);
         fos_ghost_wear(&s_ghost, &wear);
     }
     fos_partial_refresh_input_t input = {
@@ -1318,6 +1470,7 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     };
     fos_refresh_kind_t kind = fos_partial_refresh_kind(&input);
     if (kind != FOS_REFRESH_PARTIAL) {
+        s_greys_owed = false;
         if (input.supported && !controller_keeps) log_wear(k_refresh_kind[kind], changed, &wear);
         esp_err_t blitted = fos_display_blit(buf, len);
         s_chain_ok = from_render && blitted == ESP_OK;
@@ -1336,7 +1489,12 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     s_panel_awake = true;
     s_panel_rested = false;
     if (!controller_keeps) {
-        memcpy(s_glass, buf, len);
+        if (halftone) {
+            s_greys_owed = glass_take_drawn(buf) || s_greys_owed;
+        } else {
+            memcpy(s_glass, buf, len);
+            s_greys_owed = false;
+        }
         s_wear = wear;
         log_wear(k_refresh_kind[FOS_REFRESH_PARTIAL], changed, &wear);
     }
@@ -1365,6 +1523,7 @@ esp_err_t fos_display_quick_update(const uint8_t *buf, const uint8_t *previous, 
         fos_it8951_10in3_set_interactive(true); /* DU */
         if (s_partial->changed(buf) < 0) return ESP_ERR_NOT_SUPPORTED;
     }
+    if (s_grey4) fos_ssd2677_grey_set_halftone(false);
     esp_err_t err = ensure_module();
     if (err != ESP_OK) return err;
     DEV_SPI_Acquire();
@@ -1415,13 +1574,28 @@ int64_t fos_display_glass_free_at(void)
     return fos_it8951_10in3_free_at();
 }
 
-bool fos_display_settle_due(int64_t now_us)
+void fos_display_set_moving(bool moving)
 {
-    if (!s_partial || !s_partial->owed || !s_partial->owed()) return false;
-    if (now_us - s_last_partial_us < FOS_PANEL_SETTLE_US) return false;
+    s_moving = moving;
+}
+
+bool fos_display_settle_due(int64_t now_us, bool still)
+{
+    bool owed = (s_greys_owed && s_glass_known) || (s_partial && s_partial->owed && s_partial->owed());
+    if (!owed || (s_grey4 && !still)) return false;
+    if (now_us - s_last_partial_us < (s_grey4 ? FOS_PANEL_GREY_SETTLE_US : FOS_PANEL_SETTLE_US)) return false;
     /* Whether or not it works out, not again for a while. */
     s_last_partial_us = now_us;
     return true;
+}
+
+uint32_t fos_display_grey_due_ms(int64_t now_us)
+{
+    if (!s_grey || !s_panel_awake || s_panel_rested) return UINT32_MAX;
+    bool owed = s_greys_owed && s_glass_known;
+    int64_t due = s_last_partial_us + (owed ? FOS_PANEL_GREY_SETTLE_US : FOS_PANEL_GREY_ANALOG_US);
+    /* Held off (a finger down, a press queued): not a spin. */
+    return due - now_us < 20000 ? 20 : (uint32_t)((due - now_us) / 1000);
 }
 
 bool fos_display_pulsing(void)
@@ -1549,7 +1723,8 @@ void fos_display_park_if_idle(int64_t now_us)
         return;
     } else if (idle_us >= FOS_PANEL_AWAKE_US && !stays_up) {
         fos_display_park();
-    } else if (idle_us >= FOS_PANEL_ANALOG_US && !s_panel_rested && !controller_keeps) {
+    } else if (idle_us >= (s_grey && !s_greys_owed ? FOS_PANEL_GREY_ANALOG_US : FOS_PANEL_ANALOG_US) &&
+               !s_panel_rested && !controller_keeps) {
         DEV_SPI_Acquire();
         s_partial->rest();
         DEV_SPI_Release();

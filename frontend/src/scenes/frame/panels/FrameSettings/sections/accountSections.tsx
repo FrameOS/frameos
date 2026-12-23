@@ -6,15 +6,13 @@ import { ArrowDownTrayIcon, ArrowPathIcon, InformationCircleIcon } from '@heroic
 import { Button } from '../../../../../components/Button'
 import { Field } from '../../../../../components/Field'
 import { H6 } from '../../../../../components/H6'
-import { Label } from '../../../../../components/Label'
-import { SecretField } from '../../../../../components/SecretField'
 import { Spinner } from '../../../../../components/Spinner'
 import { Switch } from '../../../../../components/Switch'
 import { Tag } from '../../../../../components/Tag'
-import { TextInput } from '../../../../../components/TextInput'
 import { Tooltip } from '../../../../../components/Tooltip'
 import { appsModel } from '../../../../../models/appsModel'
 import { framesModel } from '../../../../../models/framesModel'
+import { ServiceKeyCards } from '../../../../settings/ServiceKeyCards'
 import { settingsLogic } from '../../../../settings/settingsLogic'
 import {
   listCloudFrameScenes,
@@ -23,7 +21,12 @@ import {
   setCloudFrameTelemetryEnabled,
 } from '../../../../../utils/cloudFrameApi'
 import type { CloudFrameSceneRow } from '../../../../../utils/cloudFrameScenes'
-import { collectSecretSettingsFromScenes, getSettingsValue, settingsDetails } from '../../secretSettings'
+import {
+  collectSecretSettingsFromScenes,
+  getSettingsValue,
+  settingsDetails,
+  settingsDetailsFor,
+} from '../../secretSettings'
 import { frameLogic } from '../../../frameLogic'
 import { frameAdminUpgradeLogic } from '../frameAdminUpgradeLogic'
 import {
@@ -31,7 +34,6 @@ import {
   hasSettingsFieldValue,
   newestUpgradeReleaseUrl,
   newestUpgradeVersion,
-  settingsInputValue,
   upgradeBuildLabel,
   upgradeHostLabel,
   upgradeStatusColor,
@@ -48,11 +50,9 @@ import {
  * them needs the Settings context.
  */
 
-const FRAME_ADMIN_SERVICE_SETTING_KEYS = ['frameOS', 'openAI', 'homeAssistant', 'github', 'immich', 'unsplash'] as const
-
 export function FrameAdminServiceSecretsSection(): JSX.Element {
-  const { settings, savedSettings, settingsChanged, isSettingsSubmitting } = useValues(settingsLogic)
-  const { setSettingsValue, submitSettings } = useActions(settingsLogic)
+  const { settingsChanged, isSettingsSubmitting } = useValues(settingsLogic)
+  const { submitSettings } = useActions(settingsLogic)
 
   return (
     <>
@@ -61,58 +61,7 @@ export function FrameAdminServiceSecretsSection(): JSX.Element {
       </H6>
       <div className="pl-2 @md:pl-8 space-y-3">
         <div className="frameos-muted text-sm">Credentials stored on this frame and used by scene apps.</div>
-        <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-          {FRAME_ADMIN_SERVICE_SETTING_KEYS.map((settingsKey) => {
-            const details = settingsDetails[settingsKey]
-            const saved = details.fields.every((field) =>
-              hasSettingsFieldValue(getSettingsValue(savedSettings, field.path))
-            )
-
-            return (
-              // Collapsed by default: a dozen services' worth of key fields
-              // pushed every other setting off the page, and the summary row
-              // already says which ones are filled in. Native <details>, so no
-              // state to keep and the browser handles the toggle.
-              <details key={settingsKey} className="frameos-inset rounded-lg border px-3 py-3 text-sm">
-                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
-                  <div className="frameos-strong font-semibold">
-                    {details.title}
-                    {details.description ? <Tooltip title={details.description} /> : null}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Tag color={saved ? 'teal' : 'yellow'}>{saved ? 'Saved' : 'Missing'}</Tag>
-                    {details.fields.some((field) => field.secret) ? <Tag color="orange">Secret</Tag> : null}
-                  </div>
-                </summary>
-                <div className="mt-3 space-y-2">
-                  {details.fields.map((field) => {
-                    const value = settingsInputValue(getSettingsValue(settings, field.path))
-                    return (
-                      <div key={field.path.join('.')} className="space-y-1 @md:flex @md:gap-2">
-                        <Label className="@md:w-1/3">{field.label}</Label>
-                        <div className="w-full">
-                          {field.secret ? (
-                            <SecretField value={value}>
-                              <TextInput
-                                value={value}
-                                onChange={(nextValue) => setSettingsValue(field.path as any, nextValue)}
-                              />
-                            </SecretField>
-                          ) : (
-                            <TextInput
-                              value={value}
-                              onChange={(nextValue) => setSettingsValue(field.path as any, nextValue)}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </details>
-            )
-          })}
-        </div>
+        <ServiceKeyCards />
         <div className="flex justify-end">
           <Button
             size="small"
@@ -343,8 +292,8 @@ export function CloudServiceSettingsSection(): JSX.Element {
             ) : (
               <div className="flex flex-wrap gap-2">
                 {groups.map((group) => {
-                  const details = settingsDetails[group]
-                  const saved = details
+                  const details = settingsDetailsFor(group, [], savedSettings)
+                  const saved = details?.fields.length
                     ? details.fields.every((field) =>
                         hasSettingsFieldValue(getSettingsValue(savedSettings, field.path))
                       )

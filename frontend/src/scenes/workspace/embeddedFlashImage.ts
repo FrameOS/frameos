@@ -258,6 +258,24 @@ export function layoutPlatformForPartitions(
 }
 
 /**
+ * The flash size a board's layout is chosen for, from the size esptool read
+ * off it: the same, except that an ESP32-C3 uses 16 MB of a bigger chip. A C3
+ * reaches flash past 16 MB only through ESP-IDF's 4-byte commands, which it
+ * has for some chips alone, and the 32 MB layout puts `state` across the
+ * 16 MB line; a C3 is always a thin client, whose `state` holds next to
+ * nothing. The PicPak has 32 MB, of which its own firmware uses 16. What a
+ * flasher records on the frame is this size too, since the OTA offer reads
+ * it. Null for null.
+ */
+export function layoutFlashSize(chipPlatform: string, detectedFlashSize: string | null): string | null {
+  if (detectedFlashSize === null) {
+    return null
+  }
+  const size = detectedFlashSize.trim().toUpperCase()
+  return releaseChip(chipPlatform) === 'esp32-c3' && size === '32MB' ? '16MB' : detectedFlashSize
+}
+
+/**
  * The release image for a chip and the flash size esptool just read off the
  * board — the blank-board twin of layoutPlatformForPartitions, for the
  * enrollment and provisioning flashers that write the whole chip and so get
@@ -274,7 +292,7 @@ export function layoutMatchedPlatform(
   assets?: readonly { platform: string }[]
 ): string {
   const chip = releaseChip(chipPlatform)
-  const size = (detectedFlashSize ?? '').trim().toUpperCase()
+  const size = (layoutFlashSize(chipPlatform, detectedFlashSize) ?? '').trim().toUpperCase()
   if (!/^(4|8|16|32)MB$/.test(size)) {
     return chipPlatform
   }

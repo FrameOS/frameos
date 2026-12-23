@@ -636,6 +636,36 @@ function keepOpen(app, wins, current) {
   if (JSON.stringify(order) !== JSON.stringify(app.state.openScenes || [])) frameos.setState('openScenes', order)
 }
 
+// A window of the desktop where its state puts it, or where the drag of it under
+// way (`drag`, its press's time) has it now: a move sets the window's own signal
+// (`liveOf`), and only this runs again, not get(), the desktop's whole
+// JavaScript. The drag's end puts the box in the state, and a signal left from a
+// drag before is no box of this one's.
+const live = {}
+const liveOf = (id) => live[id] || (live[id] = signal(null))
+// The drag under way, a move or a size ({id, mode, t, x, y, from, own, docked,
+// at}): a signal, not the state, so a press runs no get() (a desktop's whole
+// JavaScript, 150 to 230 ms on an 800x480 ESP32-S3); the windows and the outline
+// read it. Let go, the window's place goes into the state.
+const dragging = signal(null)
+// What reads the drag under way, a component of its own: only it runs again.
+const Live = ({ draw }) => draw()
+// What a window holds, read again only when it changed: a move runs Placed
+// and nothing under it (on an ESP32-S3 the window's whole tree was read again
+// at every move).
+const Kept = memo(({ children }) => children)
+const Placed = ({ id, box, h = 0, className = '', handlers = {}, children }) => {
+  const d = dragging.value
+  const drag = d && d.mode === 'move' && d.id === id ? d.t || 0 : 0
+  const moved = liveOf(id).value
+  const at = drag && moved && moved.drag === drag ? moved.box : box
+  return (
+    <div className={`absolute left-[${at.x}px] top-[${at.y}px] w-[${at.w}px] h-[${h || at.h}px]${className}`} {...handlers}>
+      <Kept>{children}</Kept>
+    </div>
+  )
+}
+
 // A floating window's box: its own, the whole desktop, or a half of it.
 function boxOf(win, deskW, deskH) {
   const half = Math.round(deskW / 2)
@@ -1092,21 +1122,24 @@ function desktop(app, now, width, height) {
     const box = boxOf(win, deskW, usable(win.ws))
     const docked = !!(win.max || win.snap)
     if (docked && mode !== 'move') update(win.id, () => ({ ...box, snap: null }))
-    frameos.setState('drag', {
+    dragging.value = {
       id: win.id,
       mode,
+      t: Date.now(),
       x: e.x,
       y: e.y,
       from: box,
       own: { w: win.w, h: win.h },
       docked: docked && mode === 'move',
       at: null,
-    })
+    }
     if (win.id !== current) focus(win.id)
   }
   const dragTo = (e) => {
-    const drag = app.state.drag
-    if (!drag || !e.buttons) return
+    const drag = dragging.peek()
+    // No drag under way (a move before the press, as a touch panel's edge
+    // rules deliver one): nothing changed, nothing to draw.
+    if (!drag || !e.buttons) return false
     const dx = (e.x - drag.x) / scale
     const dy = (e.y - drag.y) / scale
     if (drag.mode === 'move') {
@@ -1117,36 +1150,40 @@ function desktop(app, now, width, height) {
         if (Math.abs(dx) + Math.abs(dy) < 8 * zoom) return
         const across = (drag.x / scale - drag.from.x) / drag.from.w
         const from = { x: drag.x / scale - across * drag.own.w, y: drag.from.y, w: drag.own.w, h: drag.own.h }
-        frameos.setState('drag', { ...drag, at, docked: false, from })
+        dragging.value = { ...drag, at, docked: false, from }
         update(drag.id, () => ({ ...clamp({ ...from, x: from.x + dx, y: from.y + dy }, deskW, deskH), max: false, snap: null }))
         return
       }
-      if (at !== drag.at) frameos.setState('drag', { ...drag, at })
+      // Into a side or out of it: its outline is drawn (Live), and the window
+      // follows at the next move.
+      if (at !== drag.at) return void (dragging.value = { ...drag, at })
+      // The window's own signal: it alone draws again (Placed).
+      const f = drag.from
+      liveOf(drag.id).value = { drag: drag.t, box: clamp({ ...f, x: f.x + dx, y: f.y + dy }, deskW, deskH) }
+      return
     }
     const f = drag.from
     update(drag.id, () => {
       const box = { ...f }
-      if (drag.mode === 'move') {
-        box.x = f.x + dx
-        box.y = f.y + dy
-      } else {
-        if (drag.mode.includes('l')) {
-          box.x = Math.min(f.x + dx, f.x + f.w - 80 * zoom)
-          box.w = f.w - (box.x - f.x)
-        }
-        if (drag.mode.includes('r')) box.w = f.w + dx
-        if (drag.mode.includes('t')) {
-          box.y = Math.max(0, Math.min(f.y + dy, f.y + f.h - 60 * zoom))
-          box.h = f.h - (box.y - f.y)
-        }
-        if (drag.mode.includes('b')) box.h = f.h + dy
+      if (drag.mode.includes('l')) {
+        box.x = Math.min(f.x + dx, f.x + f.w - 80 * zoom)
+        box.w = f.w - (box.x - f.x)
       }
+      if (drag.mode.includes('r')) box.w = f.w + dx
+      if (drag.mode.includes('t')) {
+        box.y = Math.max(0, Math.min(f.y + dy, f.y + f.h - 60 * zoom))
+        box.h = f.h - (box.y - f.y)
+      }
+      if (drag.mode.includes('b')) box.h = f.h + dy
       return clamp(box, deskW, deskH)
     })
   }
   const endDrag = () => {
-    const drag = app.state.drag
-    frameos.setState('drag', null)
+    const drag = dragging.peek()
+    dragging.value = null
+    // Where the drag left it, into the state: a whole get() (no signal set).
+    const moved = drag ? liveOf(drag.id).peek() : null
+    if (moved && moved.drag === drag.t) update(drag.id, () => ({ x: moved.box.x, y: moved.box.y }))
     if (drag && drag.mode === 'move' && drag.at && !drag.docked) {
       update(drag.id, () => (drag.at === 'max' ? { max: true, snap: null } : { max: false, snap: drag.at }))
     }
@@ -1184,11 +1221,11 @@ function desktop(app, now, width, height) {
       </div>
     )
     return (
-      <div
-        className={`absolute left-[${b.x}px] top-[${b.y}px] w-[${b.w}px] h-[${b.h}px] flex flex-col bg-[${t.bar}] border-[${border()}px] border-[${active ? t.accent : t.muted}]${win.max ? '' : ` cursor-resize-[${corner}px]`}`}
-        {...(win.max
-          ? {}
-          : { onPointerDown: (e) => startDrag(win, edgeOf(e))(e), onPointerMove: dragTo, onPointerUp: endDrag })}
+      <Placed
+        id={win.id}
+        box={b}
+        className={` flex flex-col bg-[${t.bar}] border-[${border()}px] border-[${active ? t.accent : t.muted}]${win.max ? '' : ` cursor-resize-[${corner}px]`}`}
+        handlers={win.max ? {} : { onPointerDown: (e) => startDrag(win, edgeOf(e))(e), onPointerMove: dragTo, onPointerUp: endDrag }}
       >
         <div
           className={`flex items-center shrink-0 h-[${titleH()}px] pl-[${px(8)}] text-[${ink}] text-[${px(13)}] bg-[${active ? t.bar : t.bg}]`}
@@ -1213,13 +1250,13 @@ function desktop(app, now, width, height) {
           {/* A press on a window behind brings it forward, and is only that. */}
           {active ? null : <div className="absolute inset-0" onPointerDown={() => focus(win.id)} />}
         </div>
-      </div>
+      </Placed>
     )
   }
 
   // Where a floating window let go now would go: its outline.
   const outline = () => {
-    const drag = app.state.drag
+    const drag = dragging.value
     if (!drag || drag.mode !== 'move' || !drag.at || drag.docked) return null
     const b = boxOf({ max: drag.at === 'max', snap: drag.at }, deskW, usable(ws))
     const w = Math.max(2, border())
@@ -1514,7 +1551,7 @@ function desktop(app, now, width, height) {
     <div className={`relative w-full h-full bg-gradient-to-br from-[${t.bg}] to-[${t.wall}] text-[${t.fg}] text-[${px(13)}]`}>
       <div className={`absolute left-0 top-[${deskTop}px] w-[${deskW}px] h-[${deskH}px]`}>
         {order.map(floating ? floatOf : tileOf)}
-        {floating ? outline() : null}
+        {floating ? <Live draw={outline} /> : null}
         {floating ? dock() : null}
       </div>
       {cover}

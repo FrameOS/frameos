@@ -12,7 +12,6 @@
 #include "esp_heap_caps.h"
 #include "esp_attr.h"
 #include "esp_log.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -35,7 +34,7 @@
 #include "fos_scene_store.h"
 #include "fos_store_scan.h"
 #include "fos_slot_cache.h"
-#include "fos_spiffs_footprint.h"
+#include "fos_state_fs.h"
 #include "fos_wifi.h"
 #include "frameos_display.h"
 #include "frameos_nim.h"
@@ -139,14 +138,19 @@ static volatile bool s_settings_shown = false;
  * fos_boot_scene_home): opened with nothing to go back to. */
 static volatile bool s_home_pending = false;
 /* How long a frame that deep-sleeps stays up with the switcher on its panel:
- * the switcher's own idle timeout on e-paper (system/sceneSwitcher), so the
- * keys that walk it are heard, and it goes back before the frame sleeps. */
+ * so the keys that walk it are heard. */
 #define BUILT_IN_SCENE_AWAKE_MS (5 * 60 * 1000)
+/* The switcher is on the panel, kept through a deep sleep (a restart clears
+ * it): the frame wakes on it and not on the scene behind it, which nobody
+ * picked (activate_from_index). */
+RTC_DATA_ATTR static bool s_switcher_shown = false;
+/* The switcher queued now is that one: no longer awake for it. */
+static bool s_switcher_restored = false;
 
 /* A scene the runtime draws itself (docs/events-contract.json
  * `scenes.switcher`, `scenes.settings`, and on a desktop a scene's own
  * settings, `scenes.settingsWindow`): no slot on flash, never the scene a
- * reboot or a deep sleep comes back to. */
+ * reboot comes back to (a deep sleep to the switcher alone, s_switcher_shown). */
 static bool is_built_in_scene(const char *scene_id)
 {
     return scene_id != NULL &&
@@ -259,7 +263,7 @@ static void state_usage(size_t *total, size_t *used)
     if (used) *used = 0;
     size_t local_total = 0;
     size_t local_used = 0;
-    if (esp_spiffs_info("state", &local_total, &local_used) == ESP_OK) {
+    if (fos_state_fs_info(&local_total, &local_used) == ESP_OK) {
         if (total) *total = local_total;
         if (used) *used = local_used;
     }
@@ -305,21 +309,14 @@ bool fos_scenes_state_mounted(void)
 static esp_err_t mount_state(void)
 {
     if (s_mounted) return ESP_OK;
-    esp_vfs_spiffs_conf_t conf = {
-        .base_path = "/state",
-        .partition_label = "state",
-        .max_files = 8,
-        .format_if_mount_failed = true,
-    };
-    esp_err_t err = esp_vfs_spiffs_register(&conf);
+    esp_err_t err = fos_state_fs_mount();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mounting state partition failed: %s", esp_err_to_name(err));
         set_scene_simple_error("mount /state failed", 0);
         return err;
     }
-    size_t total = 0, used = 0;
-    esp_spiffs_info("state", &total, &used);
-    ESP_LOGI(TAG, "/state mounted: %u/%u bytes used", (unsigned)used, (unsigned)total);
+    if (fos_state_fs_is_littlefs()) fos_scene_store_set_slots_dir(FOS_STATE_SLOTS_DIR);
+    ESP_LOGI(TAG, "/state mounted: %s", fos_state_fs_name());
     s_mounted = true;
     return ESP_OK;
 }
@@ -402,7 +399,7 @@ static char *read_slot_file(int slot, const char *path, size_t *out_len)
  * holding only deleted pages first; SPIFFS's own collection after it stops
  * after 10 blocks (SPIFFS_ERR_FULL when those were not enough), so it is
  * asked again, a few times. It returns at once when the room is already
- * there. */
+ * there, and on LittleFS, which collects nothing. */
 #define SCENES_WRITE_MARGIN 4096
 #define SCENES_GC_ROUNDS 4
 
@@ -410,7 +407,7 @@ static void make_room(size_t len)
 {
     esp_err_t err = ESP_OK;
     for (int round = 0; round < SCENES_GC_ROUNDS; round++) {
-        err = esp_spiffs_gc("state", len + SCENES_WRITE_MARGIN);
+        err = fos_state_fs_make_room(len + SCENES_WRITE_MARGIN);
         if (err == ESP_OK) return;
     }
     ESP_LOGW(TAG, "/state: no room for %u bytes after %d garbage collections (%s)",
@@ -428,9 +425,7 @@ static void make_room(size_t len)
 
 static bool store_has_room(size_t len)
 {
-    size_t total = 0, used = 0;
-    state_usage(&total, &used);
-    return total > used && total - used >= len + len / 8 + STORE_ROOM_SPARE;
+    return fos_state_fs_has_free(len + len / 8 + STORE_ROOM_SPARE);
 }
 
 /* The old file stays until the new one is whole: a write that finds no room
@@ -922,22 +917,7 @@ static void combined_set(bool stored)
 void fos_scenes_wipe_state(void)
 {
     slot_cache_clear();
-    /* SPIFFS has a flat namespace: readdir("/state") lists every file,
-     * whatever slashes its name carries. */
-    DIR *dir = opendir("/state");
-    if (dir == NULL) {
-        ESP_LOGW(TAG, "wipe: /state not mounted");
-        return;
-    }
-    int removed = 0;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        /* d_name is up to 255 bytes; sized so -Wformat-truncation is happy. */
-        char path[sizeof("/state/") + sizeof(entry->d_name)];
-        snprintf(path, sizeof(path), "/state/%s", entry->d_name);
-        if (unlink(path) == 0) removed++;
-    }
-    closedir(dir);
+    int removed = fos_state_fs_wipe();
     fos_scene_store_forget();
     s_combined = -1;
     s_combined_at_sleep = -1;
@@ -1019,6 +999,7 @@ static esp_err_t split_puts_locked(const fos_scene_store_put_t *puts, int count,
     /* Only now is the combined file redundant. */
     unlink(SCENES_PATH);
     combined_set(false);
+    fos_state_fs_freed();
     ESP_LOGI(TAG, "split %d scene(s) into per-scene files (%u bytes total)",
              count, (unsigned)len);
     return ESP_OK;
@@ -1206,7 +1187,8 @@ static bool activate_from_index(const char *origin)
     size_t id_len = sizeof(scene_id);
     /* A selection queued before a deep sleep names the scene to come up on;
      * loading the previous one first would only be replaced by the pass. */
-    if (!(read_pending_scene(scene_id, sizeof(scene_id)) && slot_for_scene(scene_id) >= 0)) {
+    bool selected = read_pending_scene(scene_id, sizeof(scene_id)) && slot_for_scene(scene_id) >= 0;
+    if (!selected) {
         nvs_handle_t nvs;
         scene_id[0] = '\0';
         if (nvs_open("frameos", NVS_READONLY, &nvs) == ESP_OK) {
@@ -1247,6 +1229,10 @@ static bool activate_from_index(const char *origin)
     bool loaded = load_scene_slot(s_slots[pick].slot, scene_id, origin);
     if (loaded && home) {
         s_home_pending = true;
+        fos_scenes_select(FOS_SCENE_SWITCHER_ID);
+    } else if (loaded && s_switcher_shown && !selected) {
+        /* Asleep on the scene list: awake on it. */
+        s_switcher_restored = true;
         fos_scenes_select(FOS_SCENE_SWITCHER_ID);
     }
     return loaded;
@@ -1503,6 +1489,7 @@ bool fos_scenes_apply_pending(void)
         } else {
             unlink(SCENES_PATH);
             combined_set(false);
+            fos_state_fs_freed();
             s_slot_count = slots_before;
             if (!activate_from_index("restored")) {
                 ESP_LOGW(TAG, "refused payload dropped; no earlier set to come back to");
@@ -1595,6 +1582,43 @@ char *fos_scenes_json_copy(size_t *out_len)
     return buf;
 }
 
+static void stream_file_lock(bool take)
+{
+    if (take) store_lock();
+    else store_unlock();
+}
+
+esp_err_t fos_scenes_json_stream(const fos_scenes_out_t *sink, void *ctx)
+{
+    esp_err_t err = mount_state();
+    if (err != ESP_OK) return err;
+    store_lock();
+    size_t combined_len = 0;
+    bool combined = combined_stored();
+    /* The one file a payload waits in to be split: held in memory whole
+     * before (SCENES_HELD_MAX_BYTES), so it is read whole. */
+    char *whole = combined ? read_file(SCENES_PATH, &combined_len) : NULL;
+    cJSON *index = combined ? NULL : fos_scene_store_read_index();
+    bool stored = fos_scenes_stored();
+    store_unlock();
+    if (combined) {
+        if (whole == NULL) return ESP_ERR_NO_MEM;
+        sink->begin(ctx, combined_len);
+        err = sink->write(ctx, whole, combined_len) ? ESP_OK : ESP_FAIL;
+        free(whole);
+        return err;
+    }
+    if (index == NULL && stored) return ESP_ERR_INVALID_STATE;
+    switch (fos_scene_store_stream(index, sink, ctx, stream_file_lock)) {
+    case FOS_SCENE_STORE_OK: err = ESP_OK; break;
+    case FOS_SCENE_STORE_ERR_NO_MEMORY: err = ESP_ERR_NO_MEM; break;
+    case FOS_SCENE_STORE_ERR_INVALID: err = ESP_FAIL; break;
+    default: err = ESP_ERR_INVALID_STATE; break;
+    }
+    cJSON_Delete(index);
+    return err;
+}
+
 esp_err_t fos_scenes_select(const char *scene_id)
 {
     if (scene_id == NULL || scene_id[0] == '\0') return ESP_ERR_INVALID_ARG;
@@ -1606,8 +1630,8 @@ esp_err_t fos_scenes_select(const char *scene_id)
     portEXIT_CRITICAL(&s_scene_select_lock);
     /* Outlive a deep sleep that cuts in before the render task gets to it
      * (PENDING_SCENE_NVS_KEY). Same value, no write: the cloud re-announces
-     * the current scene on every reconnect. The scene switcher does not
-     * outlive one: a frame wakes on the scene it was opened from. */
+     * the current scene on every reconnect. The scene switcher has its own
+     * way through one (s_switcher_shown). */
     if (!is_built_in_scene(scene_id)) persist_pending_scene(scene_id);
     ESP_LOGI(TAG, "scene selection queued: %s", scene_id);
     return ESP_OK;
@@ -1670,11 +1694,13 @@ bool fos_scenes_apply_pending_selection(void)
     }
     bool home = s_home_pending && strcmp(scene_id, FOS_SCENE_SWITCHER_ID) == 0;
     s_home_pending = false;
+    bool restored = s_switcher_restored && strcmp(scene_id, FOS_SCENE_SWITCHER_ID) == 0;
+    s_switcher_restored = false;
     if (is_built_in_scene(scene_id)) {
         /* The scene switcher (system/sceneSwitcher): the runtime draws it,
          * so there is no slot to load, and the resident scene stays parsed
-         * for the way back. Not persisted: a reboot or a deep sleep comes
-         * back on the scene it covers. A frame that deep-sleeps stays up a
+         * for the way back. Not persisted: a reboot comes back on the
+         * scene it covers (a deep sleep on the switcher). A frame that deep-sleeps stays up a
          * while for the keys that walk it. Nothing loads, but its first
          * picture is a render like any other (drawn whole, 13 tiles take
          * ~2 s on the SenseCAP), so the loading mark counts from here too.
@@ -1694,7 +1720,8 @@ bool fos_scenes_apply_pending_selection(void)
         s_built_in_shown = true;
         s_settings_shown = strcmp(scene_id, FOS_SCENE_SETTINGS_ID) == 0;
         s_scene_switched = true;
-        fos_client_keep_awake_ms(BUILT_IN_SCENE_AWAKE_MS);
+        s_switcher_shown = strcmp(scene_id, FOS_SCENE_SWITCHER_ID) == 0;
+        if (!restored) fos_client_keep_awake_ms(BUILT_IN_SCENE_AWAKE_MS);
         ESP_LOGI(TAG, "scene selected: %s", scene_id);
         printf("scene changed: %s\n", scene_id); /* visible on the USB serial stream */
         log_scene_event("event:setCurrentScene", "ok", "queued", scene_id,
@@ -1709,6 +1736,7 @@ bool fos_scenes_apply_pending_selection(void)
          * would skip the loading mark while that scene renders again. */
         s_built_in_shown = false;
         s_settings_shown = false;
+        s_switcher_shown = false;
         s_scene_switched = true;
         fos_client_switch_begin(asked_at);
     }
@@ -1861,7 +1889,7 @@ esp_err_t fos_scenes_init(void)
     }
     fos_scene_store_hooks_t store_hooks = {
         .make_room = make_room, .big_alloc = fos_big_malloc, .pace = store_pace_hook,
-        .between = store_between_hook, .has_room = store_has_room,
+        .between = store_between_hook, .has_room = store_has_room, .freed = fos_state_fs_freed,
     };
     fos_scene_store_set_hooks(&store_hooks);
     /* Before the mount: a frame whose /state failed still holds its bundled
@@ -2302,15 +2330,6 @@ char *fos_scenes_get_json(const char *scene_id, size_t *out_len)
     return json;
 }
 
-/* What a file costs /state, in the partition's own units: the pages it takes,
- * data and index, at the data a page carries (fos_spiffs_footprint.h), so a
- * scene's size, the scenes' sum and stateUsedBytes add up. */
-static size_t state_footprint(size_t bytes)
-{
-    return fos_spiffs_footprint(bytes, CONFIG_SPIFFS_PAGE_SIZE, CONFIG_SPIFFS_OBJ_NAME_LEN,
-                                CONFIG_SPIFFS_META_LENGTH);
-}
-
 /* Each scene's footprint by id, worked out once per change of the store (the
  * slot cache's generation moves with every one): the report goes out with
  * every check-in and must not read the store each time. Under the store lock. */
@@ -2336,7 +2355,7 @@ static void scene_sizes_refresh_locked(void)
         const cJSON *id = cJSON_GetObjectItem(entry, "id");
         const cJSON *bytes = cJSON_GetObjectItem(entry, "bytes");
         if (!cJSON_IsString(id) || !cJSON_IsNumber(bytes)) continue;
-        size_t footprint = state_footprint((size_t)bytes->valuedouble);
+        size_t footprint = fos_state_fs_footprint((size_t)bytes->valuedouble);
         cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)footprint);
         s_scenes_footprint += footprint;
         s_scene_sizes_count++;
@@ -2345,13 +2364,13 @@ static void scene_sizes_refresh_locked(void)
     if (s_scene_sizes_count > 0) {
         /* The index and its copy beside it (scene-index.tmp, the same bytes:
          * fos_scene_store.h). */
-        if (stat(SCENES_INDEX_PATH, &st) == 0) s_scenes_footprint += 2 * state_footprint((size_t)st.st_size);
+        if (stat(SCENES_INDEX_PATH, &st) == 0) s_scenes_footprint += 2 * fos_state_fs_footprint((size_t)st.st_size);
         return;
     }
     if (!combined_stored() || stat(SCENES_PATH, &st) != 0 || st.st_size <= 2) return;
     /* Not split (yet): the combined file is what /state holds, and each scene
      * is reported at what its own file will take once it is. */
-    s_scenes_footprint = state_footprint((size_t)st.st_size);
+    s_scenes_footprint = fos_state_fs_footprint((size_t)st.st_size);
     size_t len = 0;
     char *json = read_file(SCENES_PATH, &len);
     fos_scene_store_put_t *items = puts_new();
@@ -2360,7 +2379,7 @@ static void scene_sizes_refresh_locked(void)
         cJSON *scene = cJSON_ParseWithLength(items[i].json, items[i].len);
         const cJSON *id = cJSON_GetObjectItem(scene, "id");
         if (cJSON_IsString(id) && id->valuestring != NULL) {
-            cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)state_footprint(items[i].len));
+            cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)fos_state_fs_footprint(items[i].len));
             s_scene_sizes_count++;
         }
         cJSON_Delete(scene);
@@ -2395,6 +2414,15 @@ int fos_scenes_held_count(void)
     int count = s_scene_sizes_count > 0 ? s_scene_sizes_count : s_loaded;
     store_unlock();
     return count;
+}
+
+void fos_scenes_set_key(char *out, size_t out_len)
+{
+    int count = fos_scenes_held_count();
+    store_lock();
+    unsigned bytes = (unsigned)s_scenes_footprint;
+    store_unlock();
+    snprintf(out, out_len, "%s:%d:%u", fos_scenes_etag(), count, bytes);
 }
 
 cJSON *fos_scenes_read_index(void)

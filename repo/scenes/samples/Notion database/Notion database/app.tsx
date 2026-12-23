@@ -332,11 +332,11 @@ export function get(app, context) {
   const t = themeOf(app)
   const s = settingsOf(app)
   if (!s.token || !s.database) {
-    return setupScreen(t, W, H, round, 'database', 'Connect a Notion database', 'This scene shows the rows of a Notion database and needs a connection to read it.', SETUP)
+    return setupScreen(t, W, H, round, 'database', 'Connect a Notion database', 'This scene shows the rows of a Notion database and needs a connection to read it.', SETUP, context?.cornerRadius || 0)
   }
   const now = Date.now()
   const cache = sync(app, now)
-  if (!cache.at && cache.err) return setupScreen(t, W, H, round, 'alert', 'Could not read the database', cache.err, SETUP)
+  if (!cache.at && cache.err) return setupScreen(t, W, H, round, 'alert', 'Could not read the database', cache.err, SETUP, context?.cornerRadius || 0)
   const view = viewOf(app, cache, now)
   shownIds = view.ids
   setRows(view.rows, (i) => toggle(current, i))
@@ -354,6 +354,7 @@ export function get(app, context) {
     empty: cache.shown.checkbox && s.hideChecked ? 'Everything is done.' : 'No rows to show.',
     endNote: cache.more ? 'More rows in Notion' : '',
     onRefresh: () => refreshNow(current),
+    corners: context?.cornerRadius || 0,
   }
   return round ? roundScreen(screen, W, H) : listScreen(screen, W, H)
 }

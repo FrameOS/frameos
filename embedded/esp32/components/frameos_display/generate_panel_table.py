@@ -40,9 +40,8 @@ UNSUPPORTED_PANELS = {
     "EPD_12in48b",
     "EPD_12in48b_V2",
     # Legacy vendor-resync variants whose public symbols collide with their
-    # successors (EPD_7in5_V2, EPD_4in2b_V2, EPD_7in5b_V2). One binary links
+    # successors (EPD_4in2b_V2, EPD_7in5b_V2). One binary links
     # every driver, so only the current variant of each family is included.
-    "EPD_7in5_V2_gray",
     "EPD_4in2b_V2_old",
     "EPD_7in5b_V2_old",
 }
@@ -59,6 +58,16 @@ PARTIAL_PANELS = {
     "EPD_3in97_SSD2677": (
         "fos_ssd2677_partial_init",
         "fos_ssd2677_partial_show",
+        "fos_ssd2677_rest",
+        "NULL",
+        "NULL",
+        "NULL",
+    ),
+    # The same glass in four greys: partial updates only on the grey partial
+    # waveform (frameos_display.c drops them on any other).
+    "EPD_3in97_SSD2677_4G": (
+        "fos_ssd2677_4g_partial_init",
+        "fos_ssd2677_4g_partial_show",
         "fos_ssd2677_rest",
         "NULL",
         "NULL",
@@ -139,6 +148,20 @@ EXTRA_PANELS = [
         "init": "fos_ssd2677_init",
         "clear": "fos_ssd2677_clear",
         "display": "fos_ssd2677_display",
+        "sleep": "fos_ssd2677_sleep",
+    },
+    {
+        # The same glass in four greys (two bits a pixel): the OTP's
+        # four-grey full refresh; never detected, `set panel` picks it.
+        "name": "EPD_3in97_SSD2677_4G",
+        "width": 800,
+        "height": 480,
+        "format": 4,  # FOS_PIXEL_2BPP_GRAY
+        "bus": 0,
+        "header": "epd_3in97_ssd2677.h",
+        "init": "fos_ssd2677_4g_init",
+        "clear": "fos_ssd2677_4g_clear",
+        "display": "fos_ssd2677_4g_display",
         "sleep": "fos_ssd2677_sleep",
     },
     {
@@ -328,6 +351,20 @@ EXTRA_PANELS = [
         "name": "AMOLED_CO5300_480x480",
         "width": 480,
         "height": 480,
+        "format": 9,  # FOS_PIXEL_RGB565
+        "bus": 4,
+        "header": "lcd_qspi_amoled.h",
+        "init": "fos_lcd_qspi_init",
+        "clear": "fos_lcd_qspi_clear",
+        "display": "fos_lcd_qspi_display",
+        "sleep": "fos_lcd_qspi_sleep",
+    },
+    {
+        # The Waveshare ESP32-S3-Touch-AMOLED-2.06's 2.06" watch AMOLED: a
+        # CO5300 on QSPI, the 1.75"'s driver, 410x502 with rounded corners.
+        "name": "AMOLED_CO5300_410x502",
+        "width": 410,
+        "height": 502,
         "format": 9,  # FOS_PIXEL_RGB565
         "bus": 4,
         "header": "lcd_qspi_amoled.h",

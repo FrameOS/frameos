@@ -61,7 +61,6 @@ suite "frameos app helpers":
     let config = FrameConfig(settings: %*{
       "openAI": {"apiKey": "old-openai"},
       "unsplash": {"accessKey": "old-unsplash"},
-      "local": {"keep": "me"},
     })
     check config.applyServiceSettings(%*{
       "openAI": {"apiKey": "new-openai"},
@@ -71,34 +70,30 @@ suite "frameos app helpers":
     check config.settings["homeAssistant"]["accessToken"].getStr == "token"
     # absent from the pull → deleted, even though it was set before
     check config.settings{"unsplash"} == nil
-    # not a cloud-owned group → untouched
-    check config.settings["local"]["keep"].getStr == "me"
     # an identical pull changes nothing
     check config.applyServiceSettings(%*{
       "openAI": {"apiKey": "new-openai"},
       "homeAssistant": {"url": "https://ha.local", "accessToken": "token"},
     }) == false
 
-  test "applyServiceSettings drops unknown and empty fields":
+  test "applyServiceSettings takes any service, and what is a key of it":
     let config = FrameConfig(settings: %*{})
     check config.applyServiceSettings(%*{
-      "unsplash": {"accessKey": "key", "secretKey": "nope"},
+      "todoist": {"token": "td", "empty": "", "odd": 1},
       "immich": {"url": "", "apiKey": ""},
-      "notAGroup": {"apiKey": "nope"},
+      "openAI": {"apiKey": "sk", "backendApiKey": "the backend's own"},
+      "odd": "x",
     })
-    check config.settings["unsplash"] == %*{"accessKey": "key"}
-    # every field empty → nothing usable, the group is not stored at all
-    check config.settings{"immich"} == nil
-    check config.settings{"notAGroup"} == nil
+    # A group with nothing usable is not stored at all.
+    check config.settings == %*{"todoist": {"token": "td"}, "openAI": {"apiKey": "sk"}}
 
-  test "applyServiceSettings clears every cloud-owned group on nil or {}":
+  test "applyServiceSettings clears every group on nil or {}":
     let config = FrameConfig(settings: %*{
-      "openAI": {"apiKey": "k"}, "github": {"api_key": "k"}, "local": {"a": "b"},
+      "openAI": {"apiKey": "k"}, "github": {"api_key": "k"},
     })
     check config.applyServiceSettings(nil)
     check config.settings{"openAI"} == nil
     check config.settings{"github"} == nil
-    check config.settings["local"]["a"].getStr == "b"
     check config.applyServiceSettings(nil) == false
 
     let other = FrameConfig(settings: %*{"immich": {"apiKey": "k"}})

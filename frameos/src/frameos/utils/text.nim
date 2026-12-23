@@ -35,7 +35,7 @@ import pixie
 import pixie/blends
 import frameos/utils/font
 import frameos/utils/memory
-from frameos/panel_shape import RoundInset
+from frameos/panel_shape import RoundInset, cornerInset
 from frameos/utils/image import boundedRequestedDimensions
 
 type
@@ -638,16 +638,21 @@ proc roundTextBox*(layouts: var TextLayouts, opts: TextRenderOptions, width, hei
   result = ((width - w) div 2, (height - side) div 2, w, side)
 
 proc drawTextIn*(layouts: var TextLayouts, image: Image, opts: TextRenderOptions,
-    offsetX, offsetY: float, round = false, most = 1): TextLayoutResult =
+    offsetX, offsetY: float, round = false, most = 1, corners = 0): TextLayoutResult =
   ## What the Text app draws when it runs: `opts.text` set into the whole of
   ## `image` and drawn there, moved by the offsets (larger by the render
   ## scale, like the sizes). `round`: the image is a round panel's whole
-  ## canvas, and the text keeps inside its circle. nil for no text.
+  ## canvas, and the text keeps inside its circle. `corners`: it is the whole
+  ## canvas of glass whose corners are rounded off that much, and the text
+  ## keeps clear of them (panel_shape.cornerInset). nil for no text.
   if opts.text.len == 0:
     return nil
   var box = (x: 0, y: 0, w: image.width, h: image.height)
   if round:
     box = layouts.roundTextBox(opts, image.width, image.height, most)
+  elif corners > 0:
+    let inset = min(cornerInset(corners), min(image.width, image.height) div 4)
+    box = (inset, inset, image.width - 2 * inset, image.height - 2 * inset)
   result = layouts.layoutIn(opts, box.w, box.h, most)
   let k = if result.opts.scale > 0: result.opts.scale else: 1.0
   drawText(result, image, offsetX = offsetX * k + box.x.float, offsetY = offsetY * k + box.y.float)

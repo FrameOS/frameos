@@ -65,6 +65,7 @@ import {
 import { flasherUrl } from '../../utils/flasherBridge'
 import { webSerialNeedsFlasher } from '../../utils/webSerial'
 import { workspaceMode } from '../workspace/workspaceSurfaces'
+import { esp32HardwarePresetConfig, esp32PresetTakesPanel } from '../frame/panels/FrameSettings/esp32Hardware'
 
 function isLocalServer(host?: string | null): boolean {
   const localHostRegex = /^(localhost|0\.0\.0\.0|127\.0\.0\.1|\[::1\])(:\d+)?$/
@@ -403,6 +404,17 @@ const XTEINK_X4_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>
   mosi: 10,
   pwr: -1,
 }
+// Mirrors EMBEDDED_PICPAK_PINS in backend/app/tasks/embedded_firmware.py.
+const PICPAK_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
+  rst: 10,
+  dc: 8,
+  cs: 9,
+  cs2: -1,
+  busy: 20,
+  sck: 6,
+  mosi: 3,
+  pwr: -1,
+}
 // Mirrors EMBEDDED_XTEINK_X4_PRO_PINS in backend/app/tasks/embedded_firmware.py.
 const XTEINK_X4_PRO_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
   rst: 14,
@@ -465,6 +477,18 @@ const WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS: NonNullable<
   preset: 'waveshare_esp32_s3_touch_amoled_1_75',
   mountPath: '/srv/assets',
   pins: { cs: 41, sck: 2, miso: 3, mosi: 1, pwr: -1, det: -1 },
+  maxFrequencyKHz: 20000,
+}
+// The Waveshare ESP32-S3-Touch-AMOLED-2.06's AMOLED is the firmware's too (the
+// 1.75's pins), and its TF slot is a 1-bit SD bus (CLK2/CMD1/D0 3, no chip
+// select). Mirrors EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS.
+const WAVESHARE_AMOLED_2_06_SD_CARD_ASSETS: NonNullable<
+  NonNullable<NewFrameFormType['device_config']>['sdCardAssets']
+> = {
+  enabled: true,
+  preset: 'waveshare_esp32_s3_touch_amoled_2_06',
+  mountPath: '/srv/assets',
+  pins: { cs: -1, sck: 2, miso: 3, mosi: 1, pwr: -1, det: -1 },
   maxFrequencyKHz: 20000,
 }
 // The Waveshare ESP32-S3-RLCD-4.2's ST7305 reflective LCD on the EPD SPI
@@ -676,7 +700,7 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
   trmnl_og_diy_kit: {
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     flashSize: '8MB',
     psramMB: 8,
     pins: XIAO_EPAPER_DRIVER_BOARD_PINS,
@@ -696,6 +720,14 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     flashSize: '16MB',
     psramMB: 0,
     pins: XTEINK_X4_PINS,
+  },
+  picpak: {
+    label: 'PicPak (4.2" color ESP32-C3)',
+    platform: EMBEDDED_ESP32_C3,
+    device: 'waveshare.EPD_4in2yr',
+    flashSize: '16MB',
+    psramMB: 0,
+    pins: PICPAK_PINS,
   },
   xteink_x4_pro: {
     label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
@@ -771,6 +803,17 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     pins: WAVESHARE_AMOLED_1_75_PINS,
     sdCardAssets: WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS,
   },
+  // A watch: PWR is the Screen key, BOOT the Action key (held, it talks to the
+  // codec's microphones), and a vibration motor ticks with every click.
+  waveshare_esp32_s3_touch_amoled_2_06: {
+    label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 (2.06" AMOLED watch)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'amoled.co5300_410x502',
+    flashSize: '32MB',
+    psramMB: 8,
+    pins: WAVESHARE_AMOLED_1_75_PINS,
+    sdCardAssets: WAVESHARE_AMOLED_2_06_SD_CARD_ASSETS,
+  },
   // BOOT is the Action key (held, it talks to the codec's microphones) and
   // KEY is Next; the two held together are Back.
   waveshare_esp32_s3_rlcd_4_2: {
@@ -818,7 +861,7 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
   seeed_reterminal_e1001: {
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     flashSize: '32MB',
     psramMB: 8,
     pins: SEEED_RETERMINAL_E10XX_PINS,
@@ -1301,7 +1344,10 @@ export function NewFrame({ headerAction }: { headerAction?: JSX.Element }): JSX.
 
   const setEmbeddedDevice = (device: string): void => {
     const presetConfig = embeddedHardwarePresetConfig(embeddedHardwarePreset)
-    if (presetConfig && device !== presetConfig.device && !presetConfig.panelSelectable) {
+    if (
+      presetConfig &&
+      !esp32PresetTakesPanel(esp32HardwarePresetConfig(embeddedHardwarePreset) ?? presetConfig, device)
+    ) {
       setNewFrameValues({
         device,
         embedded: { ...(newFrame.embedded ?? {}), hardwarePreset: 'custom' },

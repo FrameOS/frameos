@@ -14,7 +14,11 @@
 // tado° gives an account without its Auto-Assist subscription 100 requests a
 // day, so the scene reads as seldom as that allows (tado.ts, readGap below),
 // keeps what it read on the frame's disk, and sends a change once the knob
-// has stopped turning, as one request.
+// has stopped turning, as one request. While a change is being made (a finger
+// on the ring, a turn not sent yet) it asks tado° nothing at all: every
+// render then is the dial alone, and the read waits until it is quiet. A read
+// that did not go through waits RETRY_MS before it is tried again, unless
+// somebody asks.
 import {
   call, newRender, pollSignIn, problemOf, readHome, readKept, readRooms, readText, refreshed, resumeSchedule,
   setRoom, startSignIn, terminationOf, writeKept,
@@ -32,6 +36,9 @@ import type { Sizes, Theme, Units } from './ui'
 const SEND_AFTER_MS = 4000
 // Requests kept back from the reads for changes made on the frame.
 const RESERVE = 15
+// A read that failed is not tried again by itself for this long: a render a
+// finger asks for must not wait on a network that just did not answer.
+const RETRY_MS = 30 * 1000
 const HOME_EVERY_MS = 7 * 24 * 3600 * 1000
 
 type Settings = {
@@ -313,6 +320,15 @@ export function get(app, context) {
   }
 
   // ------------------------------------------------ the home and its rooms
+  // A change being made (a finger on the ring, a turn that waits to be sent):
+  // nothing is read until it has gone, so each render of a drag is the dial
+  // alone. A read that failed waits a while before it is tried by itself.
+  const dragging = Number(frameos.recall('dragging') || 0)
+  const held = dragging > 0 && now - dragging < 30000
+  const waiting = pendingNow()
+  const changing = held || (!!waiting && !waiting.failed)
+  const mayRead = asked === 'refresh' || now - Number(frameos.recall('readFailed') || 0) >= RETRY_MS
+  const readWent = (ok: boolean) => frameos.remember('readFailed', ok ? null : now)
   let place = readKept<Home>(app, 'place')
   const rooms: Record<string, Reading> = { ...((readKept<any>(app, 'last').rooms as any) || {}) }
   let roomsChanged = false
@@ -325,8 +341,9 @@ export function get(app, context) {
     (wantHome && wantHome !== place.id && wantHome !== lower(place.name || '')) ||
     (s.room && !findRoom(s.room) && now - (place.at || 0) > 3600 * 1000) ||
     (asked === 'refresh' && now - (place.at || 0) > 600 * 1000)
-  if (homeStale) {
+  if (homeStale && mayRead && !(changing && place.id) && !blocked) {
     const read = attempt(() => readHome(api, s.home))
+    if (!signedOut) readWent(!!read?.home)
     if (read?.home) {
       place = read.home
       writeKept('place', place)
@@ -366,8 +383,6 @@ export function get(app, context) {
     else if (reply || blocked) problem = problemFrom(reply, api.quota, u)
   }
   // A finger still on the ring: the change goes once it lifts.
-  const dragging = Number(frameos.recall('dragging') || 0)
-  const held = dragging > 0 && now - dragging < 30000
   if (room && pending && (asked === 'send' || (!pending.failed && !held && (!fast || now - pending.at >= SEND_AFTER_MS)))) {
     const target = pending.set
     const reply = attempt(() => setRoom(api, place, room.id, target, s.lasts))
@@ -396,9 +411,13 @@ export function get(app, context) {
   const shownIds = room ? [room.id] : (place.rooms || []).map((each) => each.id)
   const gap = readGap(s.interval * 1000, api.quota, now)
   const oldest = shownIds.length ? Math.min(...shownIds.map((id) => rooms[id]?.at || 0)) : now
-  const due = resumed || asked === 'refresh' || (!sent && now - oldest >= gap)
+  // Not while a change is still being made (it is read with the change's
+  // answer), nor right after a read that failed.
+  const busy = held || (!!pending && !pending.failed)
+  const due = resumed || asked === 'refresh' || (!sent && !busy && mayRead && now - oldest >= gap)
   if (due && shownIds.length && !blocked) {
     const read = attempt(() => readRooms(api, place, room ? room.id : null))
+    if (!signedOut) readWent(!!read?.readings)
     if (read?.readings) {
       for (const id of Object.keys(read.readings)) rooms[id] = read.readings[id]
       roomsChanged = true
@@ -446,7 +465,7 @@ export function get(app, context) {
   return (
     <RoomView t={t} W={W} H={H} round={round} fast={fast} name={room.n} home={place.name} back={fixed ? null : backToRooms}
       r={reading} set={set} pending={!!pending} failed={pending?.failed || ''} lo={lo} hi={hi} u={u} problem={problem}
-      footer={footer} />
+      footer={footer} held={held} />
   )
 }
 
@@ -538,6 +557,7 @@ type RoomProps = {
   u: Units
   problem: Problem | null
   footer: string
+  held: boolean
 }
 
 // The dial with what is set in its middle: its label, - and + either side of
@@ -588,7 +608,7 @@ function Dial(v: RoomProps & { D: number; inside: boolean }) {
       : undefined
   return (
     <div {...ring} className={`relative w-[${D}px] h-[${D}px]`}>
-      <DialRing t={t} D={D} lo={v.lo} hi={v.hi} set={set} now={r ? r.t : null} u={u} />
+      <DialRing t={t} D={D} lo={v.lo} hi={v.hi} set={set} now={r ? r.t : null} u={u} held={v.held} />
       <div className={`absolute left-0 top-0 w-[${D}px] h-[${D}px] flex flex-col items-center justify-center gap-[${px(6)}px]`}>
         {v.inside ? (
           <div onClick={v.back || undefined} className={`flex items-center gap-[${px(4)}px] max-w-[${Math.round(D * 0.56)}px] ${t.muted}`}>

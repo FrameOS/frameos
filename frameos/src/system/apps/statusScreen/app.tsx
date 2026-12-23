@@ -46,6 +46,9 @@ const MARK = [
 ]
 const BRAND = ['#1c7c66', '#8baa3a', '#c8a247']
 const ROUND_INSET = 12 // panel_shape.RoundInset: how far in from a round panel's rim it stays
+// How far in from both edges a box at a corner keeps clear of glass whose
+// corners are rounded off `r` round (context.cornerRadius, panel_shape.nim).
+const cornerInset = (r) => Math.ceil(r * 0.35)
 const QUIET = 2 // modules of white around the code
 // The code's side at most: a phone reads a bigger one no better.
 const CODE_MAX = 512
@@ -118,11 +121,12 @@ function words(s, width, height) {
   return { rows, line, corner: s.version ? 'FrameOS v' + s.version : 'FrameOS' }
 }
 
-function statusScreen(app, s, width, height) {
+function statusScreen(app, s, width, height, corners) {
   const round = !!app.frame.round
   const unit = Math.min(width, height)
-  // Round: the square inside the circle (1 - 1/sqrt 2, halved).
-  const pad = Math.round(round ? unit * 0.147 : Math.max(16, unit * 0.06))
+  // Round: the square inside the circle (1 - 1/sqrt 2, halved). Rounded
+  // corners: far enough in that nothing in a corner is off the glass.
+  const pad = Math.round(round ? unit * 0.147 : Math.max(16, unit * 0.06, cornerInset(corners)))
   const innerW = width - 2 * pad
   const innerH = height - 2 * pad
   const w = words(s, width, height)
@@ -247,7 +251,7 @@ function joinCode(ssid, pass) {
 // one. On a round panel everything stays in a rectangle inside its circle, the
 // one that is as wide as the code. If no code a phone reads fits (under two
 // pixels a module), `code` is 0 and the words stand alone.
-function plan(width, height, modules, lines, round) {
+function plan(width, height, modules, lines, round, corners) {
   let small = Math.min(width, height)
   // A round panel's circle, its bezel kept clear, and the square inside it.
   const across = small - 2 * ROUND_INSET
@@ -255,7 +259,7 @@ function plan(width, height, modules, lines, round) {
   const p = {
     w: 0,
     h: 0,
-    pad: Math.max(2, div(small, 20)),
+    pad: Math.max(2, div(small, 20), cornerInset(corners)),
     text: clamp(div(small * 45, 1000), 8, 44),
     mark: small >= 240 ? clamp(div(small, 10), 24, 140) : 0,
     wide: !round && width * 20 >= height * 23,
@@ -284,7 +288,7 @@ function plan(width, height, modules, lines, round) {
   return p
 }
 
-function hotspotScreen(app, hotspot, width, height) {
+function hotspotScreen(app, hotspot, width, height, corners) {
   const dark = !app.frame.paper
   const ssid = hotspot.ssid || 'FrameOS'
   const pass = hotspot.password || ''
@@ -293,7 +297,7 @@ function hotspotScreen(app, hotspot, width, height) {
   const lines = ['Wi-Fi: ' + ssid]
   if (pass) lines.push('Password: ' + pass)
   lines.push(`http://${hotspot.ip || '192.168.4.1'}/`)
-  const p = plan(width, height, qr ? qr.size : 0, lines.length, !!app.frame.round)
+  const p = plan(width, height, qr ? qr.size : 0, lines.length, !!app.frame.round, corners)
   const box = qr ? qr.size + 2 * QUIET : 0
   // Words alone start at the top: what does not fit is the last of them.
   return (
@@ -332,5 +336,9 @@ export function get(app, context) {
   const width = context.targetWidth || context.imageWidth || app.frame.width
   const height = context.targetHeight || context.imageHeight || app.frame.height
   const status = app.frame.status || {}
-  return status.hotspot ? hotspotScreen(app, status.hotspot, width, height) : statusScreen(app, status, width, height)
+  // Glass with rounded corners (none in a window or a layout's hole).
+  const corners = context.cornerRadius || 0
+  return status.hotspot
+    ? hotspotScreen(app, status.hotspot, width, height, corners)
+    : statusScreen(app, status, width, height, corners)
 }

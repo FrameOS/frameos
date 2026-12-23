@@ -8,6 +8,7 @@
 
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -65,7 +66,7 @@ typedef struct {
 
 static int body_io_read(void *ctx, char *buf, int len)
 {
-    return esp_http_client_read(((body_io_ctx_t *)ctx)->client, buf, len);
+    return fos_http_read(((body_io_ctx_t *)ctx)->client, buf, len);
 }
 
 /* The body's first buffer, in one block. A render beside the download (the

@@ -77,7 +77,7 @@ suite "render/text app":
     frame.renderScale = 2.0
     check makeTextApp(frame, "FrameOS").get(ExecutionContext(hasImage: false)).width == plain.width
 
-suite "render/text on a round panel":
+suite "render/text on a round panel or rounded corners":
   # Only the circle inside the canvas shows (panel_shape.nim): text drawn on
   # the whole canvas stays inside it, a setup note in the middle as wide as
   # the circle is where it stands, text pinned to a corner in the square
@@ -129,3 +129,26 @@ suite "render/text on a round panel":
     let context = ExecutionContext(image: newImage(360, 360), hasImage: true)
     app.run(context)
     check inked(context.image).minX < 10
+
+  test "on glass with rounded corners text in a corner keeps clear of them":
+    # The ESP-Mosaico's AMOLED cuts its corners off 76 px round
+    # (panel_shape.panelCorners): text pinned there starts past the arc.
+    let config = FrameConfig(width: 480, height: 480, rotate: 0, assetsPath: "", device: "amoled.co5300_480x480")
+    for corner in [("left", "top"), ("right", "top"), ("left", "bottom"), ("right", "bottom")]:
+      let app = makeTextApp(config, "Friday, November 27")
+      app.appConfig.position = corner[0]
+      app.appConfig.vAlign = corner[1]
+      let context = ExecutionContext(image: newImage(480, 480), hasImage: true)
+      app.run(context)
+      let box = inked(context.image)
+      check box.maxX > 0
+      for (x, y) in [(box.minX, box.minY), (box.maxX, box.minY), (box.minX, box.maxY), (box.maxX, box.maxY)]:
+        let dy = min(y, 479 - y)
+        check min(x, 479 - x) >= cornerCut(76, dy)
+    # Away from the corners nothing moves much: a box's corner stays on the arc.
+    let app = makeTextApp(config, "Friday, November 27")
+    app.appConfig.position = "left"
+    app.appConfig.vAlign = "top"
+    let context = ExecutionContext(image: newImage(480, 480), hasImage: true)
+    app.run(context)
+    check inked(context.image).minX in cornerInset(76) .. cornerInset(76) + 6

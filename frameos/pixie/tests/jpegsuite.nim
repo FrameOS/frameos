@@ -48,4 +48,7 @@ const jpegSuiteFiles* = [
   "tests/fileformats/jpeg/masters/f8-exif.jpg",
 
   "tests/fileformats/jpeg/masters/restartmarker.jpg",
+
+  # Extended sequential (SOF1), 16-bit quantization tables.
+  "tests/fileformats/jpeg/masters/sof1_quant16.jpg",
 ]

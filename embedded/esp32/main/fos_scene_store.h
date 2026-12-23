@@ -34,6 +34,7 @@
 #include <stddef.h>
 
 #include "cJSON.h"
+#include "fos_scenes_out.h"
 
 #include "fos_store_scan.h"
 
@@ -127,11 +128,15 @@ typedef struct {
                                          * of its lock there, so a render reads the scene file it waits for) */
     bool (*has_room)(size_t bytes);     /* whether /state takes this much more beside what it holds;
                                          * NULL = not known (a whole set then goes one scene at a time) */
+    void (*freed)(void);                /* a slot file was emptied or removed; NULL = nothing (fos_state_fs.h) */
     bool (*no_room)(size_t bytes);      /* a write's file just opened: whether it fails for room before a
                                          * byte (a host test's full partition); NULL = the write says */
 } fos_scene_store_hooks_t;
 
 void fos_scene_store_set_dir(const char *dir);
+/* The folder of the slot files, which must be there; NULL: the store's own
+ * (SPIFFS, which has no folders). Set before the store is first asked. */
+void fos_scene_store_set_slots_dir(const char *dir);
 void fos_scene_store_set_hooks(const fos_scene_store_hooks_t *hooks);
 
 void fos_scene_store_slot_path(int slot, char *out, size_t out_len);
@@ -245,6 +250,15 @@ int fos_scene_store_entry_slot(const cJSON *entry);
 /* One scene's stored bytes, as fos_scene_store_read_file. NULL when the index
  * has no such scene. Safe beside a put (the old slot stays). */
 char *fos_scene_store_read_scene(const char *scene_id, size_t *out_len);
+
+/* The scenes of `index` as one JSON array, a file at a time: `begin` gets the
+ * array's length, then `write` its bytes in order (false ends the read:
+ * ERR_INVALID). `lock` is held around each file read alone, never a `write`.
+ * No index is "[]". Anything but OK: what was written is not the whole
+ * array. ERR_NO_MEMORY: a scene there is no block for; ERR_IO: a file that is
+ * gone or is not the length the index says (the set changed meanwhile). */
+fos_scene_store_err_t fos_scene_store_stream(const cJSON *index, const fos_scenes_out_t *sink, void *ctx,
+                                             void (*lock)(bool take));
 
 /* Point `scene_id` back at `slot` (a scene the runtime refused goes back to
  * the file that worked). */

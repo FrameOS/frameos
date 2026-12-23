@@ -294,6 +294,18 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS = {
     "pwr": -1,
     "det": -1,
 }
+# The Waveshare ESP32-S3-Touch-AMOLED-2.06's TF slot: a 1-bit SD bus, CLK
+# GPIO2, CMD GPIO1, D0 GPIO3 (its D3 on GPIO17, pulled up on the board), always
+# powered, no card-detect contact (Waveshare's BSP mounts it so, and its V1.0
+# schematic). fos_board.c's k_sd_pins is the device copy.
+EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS = {
+    "cs": -1,
+    "sck": 2,
+    "miso": 3,
+    "mosi": 1,
+    "pwr": -1,
+    "det": -1,
+}
 # The Elecrow CrowPanel 5.79"'s TF slot on a bus of its own: CS GPIO10, SCK
 # GPIO39, MISO GPIO13, MOSI GPIO40, no power switch and no card-detect contact
 # (Elecrow's demo, main.ino). fos_board.c's k_sd_pins is the device copy.
@@ -379,6 +391,7 @@ EMBEDDED_SD_CARD_ASSETS_PRESET_PINS = {
     "seeed_reterminal_e1004": EMBEDDED_SEEED_RETERMINAL_SD_CARD_PINS,
     "sunton_esp32_8048s070": EMBEDDED_SUNTON_ESP32_8048S070_SD_CARD_PINS,
     "waveshare_esp32_s3_touch_amoled_1_75": EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS,
+    "waveshare_esp32_s3_touch_amoled_2_06": EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS,
     "elecrow_crowpanel_5in79": EMBEDDED_ELECROW_CROWPANEL_5IN79_SD_CARD_PINS,
     "elecrow_crowpanel_advance_2in8": EMBEDDED_ELECROW_CROWPANEL_ADVANCE_2IN8_SD_CARD_PINS,
     "elecrow_crowpanel_epd_4in2": EMBEDDED_ELECROW_CROWPANEL_EPD_4IN2_SD_CARD_PINS,
@@ -523,6 +536,27 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_GPIO_BUTTONS = [{"pin": 0, "label": "BOOT"}]
 EMBEDDED_WAVESHARE_AMOLED_1_75_TOUCH = {"touchPins": "sda=15,scl=14,int=11,rst=40,en=-1"}
 EMBEDDED_WAVESHARE_AMOLED_1_75_CODEC = {
     "codecPins": "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46",
+    "i2cBuses": "sda=15,scl=14",
+}
+# Waveshare ESP32-S3-Touch-AMOLED-2.06 (ESP32-S3R8: 8 MB PSRAM, 32 MB flash): a
+# watch board, its 2.06" 410x502 AMOLED behind a CO5300 on QSPI (CS GPIO12,
+# SCLK GPIO11, D0..D3 GPIO4..7, reset GPIO8; the glass starts at the
+# controller's column 22) with rounded corners, driven as AMOLED_CO5300_410x502
+# (lcd_qspi_amoled.c's board table). One I2C bus, SDA15/SCL14: the FT3168
+# touch controller (INT GPIO38, reset GPIO9), the ES8311 speaker codec and the
+# ES7210 microphone codec with two microphones (I2S MCLK16, BCLK41, WS45, mic
+# data GPIO42, speaker data GPIO40, amplifier GPIO46), the AXP2101 PMIC (its
+# gauge reads the cell), the PCF85063 clock and the QMI8658 accelerometer. BOOT
+# is GPIO0; PWR, the AXP2101's power key, reads HIGH on GPIO10 through an
+# inverter, and a coin vibration motor runs while GPIO18 is high: both the
+# firmware's own (fos_board_extras), no setting names them. Waveshare's BSP and
+# V1.0 schematic. Parity with fos_board.c, nothing provisions the touch, codec
+# and bus strings.
+EMBEDDED_WAVESHARE_AMOLED_2_06_PINS = EMBEDDED_WAVESHARE_AMOLED_1_75_PINS
+EMBEDDED_WAVESHARE_AMOLED_2_06_GPIO_BUTTONS = [{"pin": 0, "label": "BOOT"}]
+EMBEDDED_WAVESHARE_AMOLED_2_06_TOUCH = {"touchPins": "sda=15,scl=14,int=38,rst=9,en=-1"}
+EMBEDDED_WAVESHARE_AMOLED_2_06_CODEC = {
+    "codecPins": "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46",
     "i2cBuses": "sda=15,scl=14",
 }
 # Waveshare ESP32-S3-RLCD-4.2 (ESP32-S3-WROOM-1-N16R8: 16 MB flash, 8 MB octal
@@ -692,6 +726,37 @@ EMBEDDED_XTEINK_X4_PINS = {
     "sck": 8,
     "mosi": 10,
     "pwr": -1,
+}
+# PicPak (ESP32-C3, no PSRAM): the 4.2" 400x300 black/white/yellow/red mini
+# album. Its pins, its divider and its LED are open-picpak's reading of the
+# stock firmware and the board (https://github.com/gottz/open-picpak,
+# documentation/device.md): the glass (panel ID 0x060401, EPD_4in2yr) on
+# SCK6/MOSI3, CS9, DC8, RST10, BUSY20 (low while busy); its one key on GPIO2,
+# which is also the battery's ADC1_CH2 behind a divider the stock firmware
+# multiplies by 1.45 (fos_battery.c lends the key's pin for each read); the
+# status LED on GPIO21, lit high. The LSM6DS3TR-C accelerometer shares the
+# panel's SPI bus, which no FrameOS driver reads. The flash is 32 MB, of which
+# the stock firmware and this preset use 16 MB: a C3 reads past 16 MB only on
+# the flash chips ESP-IDF knows (layoutMatchedPlatform in
+# frontend/src/scenes/workspace/embeddedFlashImage.ts). Not run on a PicPak
+# by FrameOS yet.
+EMBEDDED_PICPAK_PINS = {
+    "rst": 10,
+    "dc": 8,
+    "cs": 9,
+    "cs2": -1,
+    "busy": 20,
+    "sck": 6,
+    "mosi": 3,
+    "pwr": -1,
+}
+EMBEDDED_PICPAK_BATTERY = {
+    "batteryPin": 2,
+    "batteryDivider": 1.45,
+}
+EMBEDDED_PICPAK_LED = {
+    "ledPin": 21,
+    "ledType": "gpio",
 }
 # XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's 800x480 glass
 # on other pins, so it runs the on-device renderer. The panel's controller
@@ -893,6 +958,8 @@ EMBEDDED_SOUND_PRESETS = frozenset({
     "waveshare_esp32_s3_photopainter",
     "waveshare_esp32_s3_epaper_13_3e6",
     "waveshare_esp32_s3_rlcd_4_2",
+    # Its codec's speaker, and its vibration motor follows the notes.
+    "waveshare_esp32_s3_touch_amoled_2_06",
     # Its vibration motor plays the notes: a click is a tick on the wrist.
     "elecrow_crowpanel_watch_2in01",
     "elecrow_crowpanel_advance_2in8",
@@ -904,6 +971,7 @@ EMBEDDED_SOUND_PRESETS = frozenset({
 EMBEDDED_ACCELEROMETER_PRESETS = frozenset({
     "seeed_reterminal_sticky",
     "waveshare_esp32_s3_touch_amoled_1_75",
+    "waveshare_esp32_s3_touch_amoled_2_06",
     "espressif_esp_mosaico",
 })
 # The presets whose e-paper has a light of its own (`light` in fos_board_extras,
@@ -1090,6 +1158,11 @@ EMBEDDED_SEEED_XIAO_EPAPER_7IN5_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
+# The 7.5" V2 glass (UC8179) in four grays, what its boards start with, or in
+# black and white: only glass made after October 2023 has the gray waveform.
+# A frame that names either keeps it.
+EMBEDDED_7IN5_V2_PANEL_CHOICES = ("waveshare.EPD_7in5_V2_gray", "waveshare.EPD_7in5_V2")
+
 EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
     "waveshare_esp32_s3_photopainter": {
         "device": "waveshare.EPD_7in3e",
@@ -1163,7 +1236,8 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         **EMBEDDED_TRMNL_OG_BATTERY,
     },
     "trmnl_og_diy_kit": {
-        "device": "waveshare.EPD_7in5_V2",
+        "device": "waveshare.EPD_7in5_V2_gray",
+        "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "8MB",
         "psramMB": 8,
         "pins": EMBEDDED_XIAO_EPAPER_DRIVER_BOARD_PINS,
@@ -1213,6 +1287,20 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "pins": EMBEDDED_XTEINK_X4_PRO_SD_CARD_PINS,
             "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
         },
+    },
+    "picpak": {
+        "device": "waveshare.EPD_4in2yr",
+        "platform": "esp32-c3",
+        "flashSize": "16MB",
+        "psramMB": 0,
+        "pins": EMBEDDED_PICPAK_PINS,
+        "gpioButtons": [{"pin": 2, "label": "BUTTON"}],
+        **EMBEDDED_PICPAK_BATTERY,
+        **EMBEDDED_PICPAK_LED,
+        # A 550 mAh cell: deep sleep between renders while on battery, waking
+        # every 15 min for commands, as the reTerminal Sticky does.
+        "deepSleepOnBattery": True,
+        "wakeCheckSeconds": 900,
     },
     "esp32_c3_042_oled": {
         "device": "oled.ssd1306_72x40",
@@ -1270,6 +1358,24 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "preset": "waveshare_esp32_s3_touch_amoled_1_75",
             "mountPath": "/srv/assets",
             "pins": EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS,
+            "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
+        },
+    },
+    # Waveshare ESP32-S3-Touch-AMOLED-2.06: the watch's 410x502 QSPI AMOLED;
+    # see EMBEDDED_WAVESHARE_AMOLED_2_06_PINS.
+    "waveshare_esp32_s3_touch_amoled_2_06": {
+        "device": "amoled.co5300_410x502",
+        "flashSize": "32MB",
+        "psramMB": 8,
+        "pins": EMBEDDED_WAVESHARE_AMOLED_2_06_PINS,
+        "gpioButtons": EMBEDDED_WAVESHARE_AMOLED_2_06_GPIO_BUTTONS,
+        **EMBEDDED_WAVESHARE_AMOLED_2_06_TOUCH,
+        **EMBEDDED_WAVESHARE_AMOLED_2_06_CODEC,
+        "sdCardAssets": {
+            "enabled": True,
+            "preset": "waveshare_esp32_s3_touch_amoled_2_06",
+            "mountPath": "/srv/assets",
+            "pins": EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS,
             "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
         },
     },
@@ -1379,7 +1485,8 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "wakeCheckSeconds": 900,
     },
     "seeed_reterminal_e1001": {
-        "device": "waveshare.EPD_7in5_V2",
+        "device": "waveshare.EPD_7in5_V2_gray",
+        "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "32MB",
         "psramMB": 8,
         "pins": EMBEDDED_SEEED_RETERMINAL_E10XX_PINS,
@@ -1648,6 +1755,7 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "trmnl_og_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY3", "role": "next"}],
     "trmnl_4in26_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY1", "role": "next"}],
     "xteink_x4": [{"label": "POWER", "role": "primary"}],
+    "picpak": [{"label": "BUTTON", "role": "primary"}],
     # Which of LEFT and RIGHT turns which way is FreeInk's reading of the
     # stock firmware (Left the previous page): not checked on a frame.
     # Laid out as the reTerminal Sticky's: held portrait (rotate 270), the
@@ -1674,6 +1782,7 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,
     "guition_esp32_4848s040": [],
     "waveshare_esp32_s3_touch_amoled_1_75": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
+    "waveshare_esp32_s3_touch_amoled_2_06": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
     # BOOT is the Action key (held, it talks: the ES7210's microphones), as
     # Waveshare's own xiaozhi firmware for the board has it; KEY is Next.
     "waveshare_esp32_s3_rlcd_4_2": [{"label": "BOOT", "role": "primary"}, {"label": "KEY", "role": "next"}],
@@ -1781,14 +1890,13 @@ EMBEDDED_PIXEL_FORMAT_BY_COLOR = {
 }
 # These Waveshare variants are in the Linux catalog but not the ESP32 e-paper
 # SPI component: the 12.48" family uses a different controller stack, and the
-# *_old / *_gray legacy resync variants collide at link time with their
+# *_old legacy resync variants collide at link time with their
 # successors now that one firmware links every driver. (The IT8951's
 # EPD_10in3 has a driver of its own, below.)
 EMBEDDED_UNSUPPORTED_PANELS = {
     "EPD_12in48",
     "EPD_12in48b",
     "EPD_12in48b_V2",
-    "EPD_7in5_V2_gray",
     "EPD_4in2b_V2_old",
     "EPD_7in5b_V2_old",
 }
@@ -1814,6 +1922,7 @@ EMBEDDED_EXTRA_PANELS = {
     "LCD_SC7277_800x480": FOS_PIXEL_RGB565,
     # The Waveshare 1.75" round CO5300 AMOLED on QSPI (lcd_qspi_amoled.c).
     "AMOLED_CO5300_466x466": FOS_PIXEL_RGB565,
+    "AMOLED_CO5300_410x502": FOS_PIXEL_RGB565,
     "AMOLED_CO5300_480x480": FOS_PIXEL_RGB565,
     # The Elecrow CrowPanel 2.01" watch's GC9309 on one SPI lane, the same driver.
     "LCD_GC9309_240x296": FOS_PIXEL_RGB565,
@@ -1831,6 +1940,9 @@ EMBEDDED_EXTRA_PANELS = {
     # frameos_display/epd_3in97_ssd2677.c), which EPD_3in97 runs where the
     # glass answers as one.
     "EPD_3in97_SSD2677": FOS_PIXEL_1BPP,
+    # The same glass in four greys: picked with `set panel`, never detected;
+    # partial updates only on the grey partial waveform.
+    "EPD_3in97_SSD2677_4G": FOS_PIXEL_2BPP_GRAY,
     # The XTEINK X4 Pro's 4.26" glass by batch (components/frameos_display/
     # xteink_x4pro.c): the panel that asks the controller which it is, and
     # the two UltraChip ones to name (the SSD1677 batches are EPD_4in26).
@@ -1853,6 +1965,7 @@ EMBEDDED_DEVICE_PANELS = {
     "lcd.ek9716_800x480": "LCD_EK9716_800x480",
     "lcd.sc7277_800x480": "LCD_SC7277_800x480",
     "amoled.co5300_466x466": "AMOLED_CO5300_466x466",
+    "amoled.co5300_410x502": "AMOLED_CO5300_410x502",
     "amoled.co5300_480x480": "AMOLED_CO5300_480x480",
     "lcd.gc9309_240x296": "LCD_GC9309_240x296",
     "lcd.st77961_360x360": "LCD_ST77961_360x360",
@@ -2264,9 +2377,13 @@ def apply_embedded_hardware_preset(frame: Frame) -> str:
         return ""
     preset = EMBEDDED_HARDWARE_PRESETS[preset_key]
 
-    # A carrier board (`panelSelectable`) keeps the panel the frame names; on
-    # every other board the preset is the whole hardware.
-    if not (preset.get("panelSelectable") and embedded_panel_for_device(frame.device)):
+    # A carrier board (`panelSelectable`) keeps the panel the frame names, one
+    # with `panelChoices` a panel of that list; on every other board the
+    # preset is the whole hardware.
+    keeps_panel = frame.device in preset.get("panelChoices", ()) or (
+        preset.get("panelSelectable") and embedded_panel_for_device(frame.device)
+    )
+    if not keeps_panel:
         frame.device = preset["device"]
     preset_gpio_buttons = preset.get("gpioButtons")
     if frame.gpio_buttons is None and isinstance(preset_gpio_buttons, list):
@@ -3114,6 +3231,7 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
         ("brightness", "brightness", "brightness", 5, 100),
         ("dim_after", "dimAfterSeconds", "dim_after_seconds", 0, 86400),
         ("dim_brightness", "dimBrightness", "dim_brightness", 0, 100),
+        ("dim_render", "dimRenderSeconds", "dim_render_seconds", 0, 3600),
     ):
         level = _embedded_device_config_value(frame, camel, snake)
         if isinstance(level, int) and not isinstance(level, bool):

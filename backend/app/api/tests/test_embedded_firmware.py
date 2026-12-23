@@ -14,6 +14,7 @@ from app.tasks.embedded_firmware import (
     EMBEDDED_DEFAULT_MAX_HTTP_RESPONSE_BYTES,
     EMBEDDED_RENDER_REMOTE,
     EMBEDDED_SUPPORTED_PANELS,
+    FOS_PIXEL_2BPP_BWYR,
     FOS_PIXEL_2BPP_GRAY,
     FOS_PIXEL_4BPP_7COLOR,
     FOS_PIXEL_4BPP_GRAY,
@@ -877,6 +878,45 @@ def test_embedded_hardware_preset_for_waveshare_esp32_s3_touch_amoled_1_75():
     assert "touch_pins" not in settings
 
 
+def test_embedded_hardware_preset_for_waveshare_esp32_s3_touch_amoled_2_06():
+    frame = Frame(id=19, embedded={"hardwarePreset": "waveshare_esp32_s3_touch_amoled_2_06"})
+    ensure_embedded_frame_defaults(frame)
+    # The 2.06" 410x502 AMOLED watch on QSPI, its corners cut round: 16-bit
+    # color, rendered on-device on the S3R8's 8 MB (32 MB of flash).
+    assert frame.device == "amoled.co5300_410x502"
+    from app.drivers.devices import device_dimensions
+
+    assert device_dimensions(frame.device) == (410, 502)
+    assert embedded_panel_for_frame(frame) == "AMOLED_CO5300_410x502"
+    assert embedded_platform_for_frame(frame) == "esp32-s3"
+    assert embedded_flash_size_for_frame(frame) == "32MB"
+    assert embedded_module_psram_bytes(frame) == 8 * 1024 * 1024
+    assert embedded_render_mode_for_frame(frame) != EMBEDDED_RENDER_REMOTE
+    check_embedded_panel_fits_memory(frame)
+    assert embedded_pixel_format_for_panel("AMOLED_CO5300_410x502") == FOS_PIXEL_RGB565
+    assert all(pin == -1 for pin in embedded_pins_for_frame(frame).values())
+    # BOOT is the one key a setting names; PWR reads high on GPIO10 and is
+    # the firmware's own (fos_board_extras), so only the map names it.
+    assert embedded_gpio_buttons_for_frame(frame) == [(0, "BOOT")]
+    assert frame.gpio_buttons == [{"pin": 0, "label": "BOOT", "role": "primary"}]
+    assert frame.event_map[:5] == [
+        {"event": "button", "match": {"label": "PWR", "action": "press"}, "emit": "toggleScreen", "as": {}},
+        {"event": "button", "match": {"label": "PWR", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
+        {"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "voiceChat", "as": {}},
+        {"event": "button", "match": {"role": "back", "action": "press"}, "emit": "back", "as": {}},
+        {"event": "button", "match": {"role": "back", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
+    ]
+    assert [rule["event"] for rule in frame.event_map[5:]] == ["edgeSwipe"] * 4
+    settings = _provisioned(embedded_provisioning_plan(frame))
+    assert settings["panel"] == "AMOLED_CO5300_410x502"
+    assert settings["gpio_buttons"] == "0:BOOT"
+    preset = embedded_firmware_module.EMBEDDED_HARDWARE_PRESETS["waveshare_esp32_s3_touch_amoled_2_06"]
+    assert preset["touchPins"] == "sda=15,scl=14,int=38,rst=9,en=-1"
+    assert preset["codecPins"] == "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46"
+    assert preset["i2cBuses"] == "sda=15,scl=14"
+    assert "touch_pins" not in settings
+
+
 def test_embedded_hardware_preset_for_waveshare_esp32_s3_rlcd_4_2():
     frame = Frame(id=18, embedded={"hardwarePreset": "waveshare_esp32_s3_rlcd_4_2"})
     ensure_embedded_frame_defaults(frame)
@@ -1057,6 +1097,42 @@ def test_embedded_hardware_preset_for_xteink_x4():
     assert "batteryEnablePin" not in frame.device_config
 
 
+def test_embedded_hardware_preset_for_picpak():
+    frame = Frame(id=9, embedded={"hardwarePreset": "picpak"})
+
+    ensure_embedded_frame_defaults(frame)
+
+    assert frame.device == "waveshare.EPD_4in2yr"
+    assert embedded_panel_for_frame(frame) == "EPD_4in2yr"
+    assert embedded_pixel_format_for_panel("EPD_4in2yr") == FOS_PIXEL_2BPP_BWYR
+    assert embedded_buffer_size(400, 300, FOS_PIXEL_2BPP_BWYR) == 30000
+    assert embedded_platform_for_frame(frame) == "esp32-c3"
+    # 16 MB of its 32 MB: the layout every flasher gives a C3 with more
+    # (layoutFlashSize in embeddedFlashImage.ts).
+    assert embedded_flash_size_for_frame(frame) == "16MB"
+    assert embedded_release_firmware_for_frame(frame, {"esp32-c3-16mb"})["asset"] == "esp32-c3-16mb"
+    assert embedded_module_psram_bytes(frame) == 0
+    assert embedded_render_mode_for_frame(frame) == EMBEDDED_RENDER_REMOTE
+    check_embedded_panel_fits_memory(frame)
+    pins = embedded_pins_for_frame(frame)
+    assert pins == {
+        "rst": 10, "dc": 8, "cs": 9, "cs2": -1,
+        "busy": 20, "sck": 6, "mosi": 3, "pwr": -1,
+    }
+    assert all(-1 <= pin <= 21 for pin in pins.values())
+    # Its one key and the battery's ADC1_CH2 are the same pin.
+    assert frame.gpio_buttons == [{"pin": 2, "label": "BUTTON", "role": "primary"}]
+    assert frame.device_config["batteryPin"] == 2
+    assert frame.device_config["batteryDivider"] == 1.45
+    settings = _provisioned(embedded_provisioning_plan(frame))
+    assert settings["panel"] == "EPD_4in2yr"
+    assert settings["gpio_buttons"] == "2:BUTTON"
+    assert settings["battery_pin"] == "2"
+    assert settings["led_pin"] == "21"
+    assert settings["deep_sleep_on_battery"] == "1"
+    assert settings["wake_check"] == "900"
+
+
 def test_embedded_pins_clamp_uses_platform_gpio_range():
     frame = Frame(
         id=9,
@@ -1170,7 +1246,7 @@ def test_waveshare_codec_boards_talk_through_their_codec():
 
 def test_embedded_hardware_preset_for_seeed_reterminal_e10xx():
     for preset, panel in (
-        ("seeed_reterminal_e1001", "EPD_7in5_V2"),
+        ("seeed_reterminal_e1001", "EPD_7in5_V2_gray"),
         ("seeed_reterminal_e1002", "EPD_7in3e"),
     ):
         frame = Frame(id=9, embedded={"hardwarePreset": preset})
@@ -1620,7 +1696,7 @@ def test_sd_card_without_chip_select_needs_an_s3():
 
 def test_embedded_hardware_preset_for_trmnl_diy_kits():
     for preset, panel, button in (
-        ("trmnl_og_diy_kit", "EPD_7in5_V2", {"pin": 5, "label": "KEY3", "role": "next"}),
+        ("trmnl_og_diy_kit", "EPD_7in5_V2_gray", {"pin": 5, "label": "KEY3", "role": "next"}),
         ("trmnl_4in26_diy_kit", "EPD_4in26", {"pin": 2, "label": "KEY1", "role": "next"}),
     ):
         frame = Frame(id=9, embedded={"hardwarePreset": preset})
@@ -1697,6 +1773,21 @@ def test_carrier_board_preset_keeps_the_panel_the_frame_names():
     ensure_embedded_frame_defaults(frame)
     assert frame.device == "waveshare.EPD_7in5_V2"
 
+    # A 7.5" V2 starts in four grays and keeps black and white; another panel is not its own.
+    for preset in ("trmnl_og_diy_kit", "seeed_reterminal_e1001"):
+        frame = Frame(id=9, device="waveshare.EPD_7in5_V2_gray", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert embedded_panel_for_frame(frame) == "EPD_7in5_V2_gray"
+        assert frame.embedded["hardwarePreset"] == preset
+        assert embedded_pixel_format_for_panel("EPD_7in5_V2_gray") == FOS_PIXEL_2BPP_GRAY
+        assert _provisioned(embedded_provisioning_plan(frame))["panel"] == "EPD_7in5_V2_gray"
+        frame = Frame(id=9, device="waveshare.EPD_7in5_V2", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert _provisioned(embedded_provisioning_plan(frame))["panel"] == "EPD_7in5_V2"
+        frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert frame.device == "waveshare.EPD_7in5_V2_gray"
+
     # Every other board's preset still is the whole hardware.
     frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": "seeed_reterminal_e1004"})
     ensure_embedded_frame_defaults(frame)
@@ -1717,7 +1808,7 @@ def _board_buzzer_pins() -> dict[str, dict[str, str]]:
     return {
         preset: {"pin": pin, "tone_hz": tone_hz}
         for preset, pin, tone_hz in re.findall(
-            r'\{"([a-z0-9_]+)",\s*(-?\d+),\s*(\d+)\}', table.group(1)
+            r'\{"([a-z0-9_]+)",\s*(-?\d+),\s*(\d+),\s*(?:true|false)\}', table.group(1)
         )
     }
 

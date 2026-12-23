@@ -94,6 +94,8 @@ var
   # catalog), for `setCurrentScene {direction}`.
   loadedSceneOrder: seq[SceneId]
   layoutCatalog: seq[LayoutEntry]
+  layoutSlots: Table[string, int]
+    ## The file each layout of the catalog is in: a changed one is in another.
   # Every new catalog off flash is a new set: a scene's definition cached
   # under an earlier one may have changed (loadScene).
   catalogGeneration = 0
@@ -525,6 +527,14 @@ proc fos_nim_restore_lock_impl(rule: cint, touched: bool) {.exportc, cdecl.} =
     host.events.restoreLock(rule.int, touched)
     wokeLocked = host.events.locked
 
+proc fos_nim_set_dimmed_impl(dimmed: bool) {.exportc, cdecl.} =
+  ## The glass dimmed because nobody used the frame, or lit again for a
+  ## reason that was no input at it (fos_client.c `wait_brightness`): the
+  ## dispatcher keeps the key or touch at the frame that brightens it from the
+  ## scene (`EventLoop.dimmed`).
+  if not host.events.isNil:
+    host.events.dimmed = dimmed
+
 var lastEventMapJson: string
 
 proc fos_nim_set_event_map_impl(json: cstring) {.exportc, cdecl.} =
@@ -890,6 +900,7 @@ proc loadSceneInputs(inputs: seq[FrameSceneInput]): int =
   sceneCatalog.setLen(0)
   catalogRefresh.setLen(0)
   layoutCatalog.setLen(0)
+  layoutSlots.clear()
   for input in inputs:
     if newScenes.hasKey(input.id):
       if newScenes[input.id].isLayout:
@@ -942,6 +953,7 @@ proc setSceneCatalog*(indexJson: string): int =
   var entries: seq[SwitcherEntry]
   var intervals: seq[float]
   var layouts: seq[LayoutEntry] = @[]
+  var slots: Table[string, int]
   let scenesNode = parsed{"scenes"}
   if not scenesNode.isNil and scenesNode.kind == JArray:
     for item in scenesNode.items:
@@ -953,6 +965,7 @@ proc setSceneCatalog*(indexJson: string): int =
         # frame page's.
         layouts.add LayoutEntry(id: id, name: item.textAt("name"), desktop: item{"desktop"}.getBool(false),
           category: item.textAt("category"))
+        slots[id] = item{"slot"}.getInt(-1)
         continue
       if id.len == 0:
         continue
@@ -964,6 +977,10 @@ proc setSceneCatalog*(indexJson: string): int =
   sceneCatalog = move(entries)
   catalogRefresh = move(intervals)
   layoutCatalog = layouts
+  for id, slot in layoutSlots.pairs:
+    if slots.getOrDefault(id, -1) != slot:
+      host.layoutChanged(id)
+  layoutSlots = move(slots)
   forgetMissingLayouts() # a layout missing before may be on flash now
   if sceneCatalog.len == 0:
     log("setSceneCatalog: no scenes in index")
@@ -1129,6 +1146,13 @@ scriptBreathe = embeddedBreathe
 proc fosRowsRun(fn: RowsProc, ctx: pointer, rows, blockRows: int32)
   {.importc: "fos_rows_run", cdecl, gcsafe, raises: [].}
 rowsRunner = fosRowsRun
+
+# A block of pixel rows between two pictures in PSRAM copied by DMA
+# (components/frameos_nim/fos_dma_copy.c): a frame's copy of a scroll layer's
+# rows, 13.6 ms for 400 KB where the CPU took 22.7.
+proc fosDmaCopy(dst, src: pointer, bytes: csize_t): bool
+  {.importc: "fos_dma_copy", cdecl, gcsafe, raises: [].}
+blockCopier = fosDmaCopy
 rowsWorkers = 2
 
 # The settings panel's frame page, behind its gear (docs/scene-settings.md
@@ -1518,6 +1542,12 @@ proc sceneRefreshSeconds*(): float =
 proc sceneAwaited*(): bool =
   ## May the next pass show the loading mark (scene_rhythm.nim)?
   rhythmAwaited(host.scene)
+
+proc requestScenePass*() =
+  ## The firmware has news for the scene showing: the next pass runs it, in a
+  ## layout as without one (event_loop.nim's rule for a `render` of the
+  ## runtime's own).
+  rhythmMarkDue(host.scene)
 
 var lastNextSleep: float = -1
 var lastPersistLook: MonoTime

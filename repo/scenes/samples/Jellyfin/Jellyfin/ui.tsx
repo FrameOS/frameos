@@ -15,14 +15,20 @@ export type Size = {
 
 // Sizes are for a 480 px panel and shrink below it; a bigger panel shows more,
 // never a zoomed copy (its render scale does the rest).
-export function sizeOf(W: number, H: number, round: boolean): Size {
-  const u = Math.max(0.6, Math.min(1, Math.min(W, H) / 480))
+// The frame's scale has divided W and H: shrunk by those, a scene takes back the
+// scale its owner set. So they shrink by the panel's own size, and grow with
+// the scale for as long as `need` (w by h px at full size) has room.
+// Never smaller on the glass than at scale 1.
+export function sizeOf(W: number, H: number, round: boolean, scale = 1, need = [240, 240]): Size {
+  const short = Math.min(W, H)
+  const least = Math.max(0.6 / scale, Math.min(1, short / 480))
+  const u = Math.max(least, Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
   return {
     W,
     H,
     u,
     px: (n: number) => Math.round(n * u),
-    fs: (n: number) => Math.max(11, Math.round(n * u)),
+    fs: (n: number) => Math.max(Math.ceil(11 / scale), Math.round(n * u)),
     wide: W >= H * 1.2,
     round,
     small: Math.min(W, H) < 340,

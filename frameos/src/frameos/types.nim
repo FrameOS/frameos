@@ -409,6 +409,10 @@ type
     frameConfig*: FrameConfig
     logger*: Logger
     state*: JsonNode
+    settingsFields*: seq[tuple[name, key: string]]
+      ## The fields of a scene that is one app with a `settingsKey`
+      ## (docs/scene-guide.md "Service keys"). The key's value is never state:
+      ## `app.state` answers it as it is read (app_runtime.nim).
     refreshInterval*: float
     ## The interval is a state field (refresh_interval.nim): the key it is
     ## read back from after every run, and what applies when the state holds
@@ -439,6 +443,11 @@ type
     ## The installed copy's event map (event_map.nim): the rule list as the
     ## control plane wrote it (`[{event, match, as}]`), nil for most scenes.
     eventMap*: JsonNode
+    ## The service key groups the owner lets this scene have of those a plane
+    ## sent the frame (`origin.settings`, written by the plane at each push):
+    ## a list of names, nil where the plane set no bound (a scene of the owner's
+    ## own on a backend, a scene put on the frame by hand, an older plane).
+    settingGrants*: JsonNode
     ## What `app.frame.sceneName` says: the scene's name, and for a layout the
     ## name of the scene it wraps.
     shownName*: string
@@ -447,6 +456,13 @@ type
     ownRun*: proc (self: FrameScene, context: ExecutionContext) {.nimcall.}
     wornLayout*: FrameScene
     wornLayoutFailedFor*: string
+    standsIn*: bool
+      ## On a layout: its last render around the scene list drew no `<yield />`,
+      ## a home of its own in the list's place (docs/scene-layouts.md "A home
+      ## of its own"). The keys are the layout's then.
+    standsInWait*: float
+      ## How long that home asked to wait: the scene list nobody sees has no say
+      ## in the frame's next pass.
     systemScene*: bool
     systemApp*: bool
       ## A system app's scene (system/apps.nim, docs/system-apps.md): its
@@ -530,11 +546,14 @@ type
     cells*: RhythmCell    ## each rectangle it drew
     embedImage*: Image    ## a `<Scene>`'s own picture (the UI draws it as an image)
     embedRefused*: bool   ## its last picture did not fit the largest free block (logged once)
+    embedRefusedBytes*: int ## and how big it was: the same again is asked without letting go of anything
     embedProps*: string   ## the props last written into its state, as JSON
     quiet*: bool          ## `<Scene wakes={false}>`: never brings the scene holding it forward
     chromePass*: int      ## a UI with holes: the pass that last drew around them
     chromeDueAt*: float   ## and its own schedule, which its embedded scenes do not move
     chromeInterval*: float
+    holePass*: int        ## the pass that last showed it as a hole (a layout's window) ...
+    holeOrigin*, holeStride*, holeWidth*, holeHeight*: int ## ... and where on the canvas
 
   FontStyle* = ref object
     typeface*: Typeface
@@ -613,6 +632,7 @@ type
     stateFields*: seq[StateField] # all state fields, including private ones
     customEventOrigins*: Table[string, set[EventOrigin]] ## see FrameScene.customEventOrigins
     eventMap*: JsonNode ## see FrameScene.eventMap
+    settingGrants*: JsonNode ## see FrameScene.settingGrants
     refreshFollowsChildren*: bool ## see FrameScene.refreshFollowsChildren
     isLayout*: bool ## `settings.isLayout`: in no scene list (docs/scene-layouts.md)
     isDesktop*: bool ## a layout with `settings.desktop`: the frame page lists it apart
@@ -823,6 +843,9 @@ type
     ## What the runtime uses the field for. "refreshInterval": this field's
     ## value is the scene's seconds between renders (refresh_interval.nim).
     role*: string
+    ## "openAI.apiKey": while the field is empty, the app of a scene that is
+    ## one app reads this service key in its place (FrameScene.settingsFields).
+    settingsKey*: string
 
   RunnerThread* = ref object
     frameConfig*: FrameConfig
@@ -924,6 +947,12 @@ type
     server*: Server
     runner*: RunnerControl
     network*: Network
+
+proc isDesktopOpen*(layout: FrameScene): bool =
+  ## A layout with scenes open in windows, read off its state.
+  if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
+    let open = layout.state{"openScenes"}
+    result = not open.isNil and open.kind == JArray and open.len > 0
 
 var onDesktop*: proc(): bool {.nimcall, gcsafe.}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of

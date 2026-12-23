@@ -61,7 +61,10 @@ describe("privacy policy", () => {
     expect(page).toContain("the recording is held in memory for that one request");
     expect(page).toContain("Notices to us");
     expect(page).toContain("our private Discord channel");
-    expect(page).toContain("It never carries your name or your email address.");
+    expect(page).toContain("It never carries your email address");
+    // The one name a notice carries is a public scene's publisher, as the
+    // store shows it (activity-notifications.ts), and the page says so.
+    expect(page).toContain("announced under the display name you publish it with");
     // And what it claimed without being able to: every stored file is in
     // Cloudflare's R2, whose region the code does not know.
     expect(page).not.toContain("everything in it is stored in the EU");

@@ -36,6 +36,7 @@ import {
 import { cloudFrameSupportsEsp32Emdx } from '../../../frontend/src/utils/cloudFrameSettings'
 import { cloudFrameUrl } from '../routes'
 import { TOUCH_PRESETS } from '../flasher/touchPresets'
+import { consolePanelKey, esp32PanelChoicesFor } from '../../../frontend/src/utils/esp32PanelChoices'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
 import { StarterScenePicker } from './StarterScenePicker'
 import { browserTimeZone, claimTokenTimeZoneFields } from '../lib/browser-time-zone'
@@ -190,6 +191,11 @@ const boardChoices = [
     platform: genericPlatform,
   },
   {
+    label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 (2.06" AMOLED watch)',
+    value: 'hw:waveshare_esp32_s3_touch_amoled_2_06',
+    platform: genericPlatform,
+  },
+  {
     label: 'Waveshare ESP32-S3-RLCD-4.2 (4.2" reflective LCD)',
     value: 'hw:waveshare_esp32_s3_rlcd_4_2',
     platform: genericPlatform,
@@ -281,6 +287,7 @@ const boardChoices = [
   { label: 'TRMNL OG (7.5" ESP32-C3)', value: 'hw:trmnl_og', platform: genericC3Platform },
   { label: 'TRMNL BWRY (7.5" color ESP32-C3)', value: 'hw:trmnl_bwry', platform: genericC3Platform },
   { label: 'XTEINK X4 (4.26" ESP32-C3)', value: 'hw:xteink_x4', platform: genericC3Platform },
+  { label: 'PicPak (4.2" color ESP32-C3)', value: 'hw:picpak', platform: genericC3Platform },
   {
     label: 'XIAO 7.5" ePaper Panel (XIAO ESP32-C3)',
     value: 'hw:seeed_xiao_epaper_7in5',
@@ -944,7 +951,9 @@ export function Esp32CloudFlasher({
   const [panelSelectable, setPanelSelectable] = useState(false)
   const [panelChoice, setPanelChoice] = useState('')
   // A carrier board (EE04/EE05): the panel plugged into it, applied with
-  // `set panel` after the board's `set hardware`.
+  // `set panel` after the board's `set hardware`. A board with a short list
+  // (a 7.5" V2 in 4 grays, the X4 Pro's controllers): the one picked of it,
+  // empty for the board's own.
   const [carrierPanel, setCarrierPanel] = useState('')
   // Optional GPIO override, like the backend frame settings: applied after
   // the hardware/panel choice, so it wins over a preset's wiring.
@@ -1007,6 +1016,7 @@ export function Esp32CloudFlasher({
   const chosenBoard = boardChoices.find((choice) => choice.value === panelChoice)
   const firmwarePlatform = firmwarePlatformFor(panelChoice)
   const needsCarrierPanel = Boolean(chosenBoard && 'takesAnyPanel' in chosenBoard)
+  const boardPanels = provisionCommand === 'hardware' ? esp32PanelChoicesFor(provisionKey) : null
   const drawnByCloud = drawnByCloudFor(panelChoice)
   const onClassic = firmwarePlatform === genericClassicPlatform
   // A board whose screen takes taps is given its network there (the frame's
@@ -1030,6 +1040,7 @@ export function Esp32CloudFlasher({
 
   function pickHardware(value: string): void {
     setPanelChoice(value)
+    setCarrierPanel('')
     if (!reenrollFrame && drawnByCloudFor(value)) {
       void readUsage()
     }
@@ -1426,7 +1437,7 @@ export function Esp32CloudFlasher({
           })
         }
       }
-      if (panelSelectable && needsCarrierPanel && carrierPanel) {
+      if (panelSelectable && (needsCarrierPanel || boardPanels) && carrierPanel) {
         // After `set hardware`, which sets the board's default panel.
         commands.push({
           display: `set panel ${carrierPanel}`,
@@ -1647,6 +1658,24 @@ export function Esp32CloudFlasher({
                   </option>
                 ))}
               </select>
+            ) : boardPanels ? (
+              <>
+                <select
+                  aria-label="Panel on this board"
+                  className={controlClassName}
+                  disabled={busy}
+                  onChange={(event) => setCarrierPanel(event.target.value)}
+                  value={carrierPanel}
+                >
+                  {/* The first is the board's own: `set hardware` has set it. */}
+                  {boardPanels.panelChoices.map(({ device, label }, index) => (
+                    <option key={device} value={index === 0 ? '' : consolePanelKey(device) ?? ''}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <p className="frameos-muted text-xs">{boardPanels.panelHint}</p>
+              </>
             ) : null}
             {usbDiskDevice ? (
               <>

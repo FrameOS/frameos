@@ -466,14 +466,21 @@ export function get(app, context) {
   const addH = k(small ? 40 : 48)
   const rowH = k(small ? 44 : 60) + border
   const rowGap = k(8)
-  const room = H - 2 * pad - headH - barH - addH - 3 * gap
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the title's row and the new
+  // to-do's sit in from their corners (their ends padded more would leave a
+  // watch's field too narrow for its words).
+  const r = context?.cornerRadius || 0
+  const edge = Math.max(pad, Math.ceil(r * 0.35))
+  const ends = r ? ` px-[${edge - pad}px]` : ''
+  const room = H - 2 * edge - headH - barH - addH - 3 * gap
   const fit = Math.max(1, Math.floor((room + rowGap) / (rowH + rowGap)))
   // With the reminder bar (taller than the add row, its chips wrapping as
   // the width asks) the list takes what is left.
   const boxH = picking < 0 && todos.length > fit ? fit * rowH + (fit - 1) * rowGap : 0
   return (
-    <div className={S(`flex flex-col w-full h-full ${small ? 'gap-2 p-3' : 'gap-3 p-6'} ${t.page}`)}>
-      <div className="flex items-end justify-between">
+    <div className={S(`flex flex-col w-full h-full ${small ? 'gap-2 p-3' : 'gap-3 p-6'} ${t.page}`) + (r ? ` pt-[${edge}px] pb-[${edge}px]` : '')}>
+      <div className={`flex items-end justify-between${ends}`}>
         <span className={S(`${small ? 'text-3xl' : 'text-4xl'} font-bold`)}>Today</span>
         <Tally t={t} small={small} />
       </div>
@@ -486,9 +493,9 @@ export function get(app, context) {
         </div>
       </div>
       {picking >= 0 ? (
-        <WhenBar i={picking} t={t} small={small} twelve={twelve} />
+        r ? <div className={ends}><WhenBar i={picking} t={t} small={small} twelve={twelve} /></div> : <WhenBar i={picking} t={t} small={small} twelve={twelve} />
       ) : (
-        <div className={S(`flex items-center ${small ? 'gap-2' : 'gap-3'}`)}>
+        <div className={S(`flex items-center ${small ? 'gap-2' : 'gap-3'}`) + ends}>
           <Draft t={t} small={small} />
           <div className={S(`${small ? 'h-10 px-4 text-base' : 'h-12 px-5 text-lg'} rounded-xl flex items-center font-bold ${t.add}`)} onClick={add}>
             Add

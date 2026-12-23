@@ -12,6 +12,7 @@ import { Art, Button, Glyph, Meter, Qr, bg, clock, edge, fg, hms, iconForType, i
 export type Problem = { title: string; text: string; icon: string; short: string; signIn?: boolean; code?: boolean }
 
 export type Model = {
+  scale: number
   app: any
   m: Size
   look: Look
@@ -646,12 +647,18 @@ export function RemoteScreen({ model, at, W, H }: { model: Model; at: number; W:
   const pos = it.run ? Math.min(it.run, shownPos) : shownPos
   const [a, b] = captionOf(it)
   const wide = W > H * 1.15
+  const artH = wide ? Math.min(H - pad * 2 - m.px(40), m.px(330)) : Math.min(Math.round(H * 0.34), m.px(320))
+  const artW = it.type === 'Audio' ? artH : Math.round((artH * 2) / 3)
+  // All six keys in one row, or the four without the seeks.
+  const keyRoom = W - pad * 2 - (wide ? artW + m.px(18) : 0)
+  const keyGap = m.px(m.small ? 6 : 12)
+  const seeks = keyRoom >= m.px(5 * 54 + 72 + 5 * 12)
   const keys: { id: string; icon: string; ask: string; big?: boolean }[] = []
   if (p.control) {
     keys.push({ id: 'r:prev', icon: 'prev', ask: 'PreviousTrack' })
-    if (p.canSeek && !look.slow && !m.small) keys.push({ id: 'r:back', icon: 'back10', ask: 'back30' })
+    if (p.canSeek && !look.slow && !m.small && seeks) keys.push({ id: 'r:back', icon: 'back10', ask: 'back30' })
     keys.push({ id: 'r:pp', icon: p.paused ? 'play' : 'pause', ask: 'PlayPause', big: true })
-    if (p.canSeek && !look.slow && !m.small) keys.push({ id: 'r:ahead', icon: 'ahead30', ask: 'ahead30' })
+    if (p.canSeek && !look.slow && !m.small && seeks) keys.push({ id: 'r:ahead', icon: 'ahead30', ask: 'ahead30' })
     keys.push({ id: 'r:next', icon: 'next', ask: 'NextTrack' })
     keys.push({ id: 'r:stop', icon: 'stop', ask: 'Stop' })
   }
@@ -660,17 +667,18 @@ export function RemoteScreen({ model, at, W, H }: { model: Model; at: number; W:
     playing.length > 1
       ? [stop(model, 'r:other-', { a: 'ask', ask: { do: 'player', n: (i - 1 + playing.length) % playing.length } }, 0), stop(model, 'r:other+', { a: 'ask', ask: { do: 'player', n: (i + 1) % playing.length } }, 0)]
       : null
+  // The keys shrink where their row would leave the panel.
+  const keysW = keys.reduce((w, k) => w + m.px(k.big ? 72 : 54), 0) + Math.max(0, keys.length - 1) * keyGap
+  const squeeze = Math.min(1, keyRoom / Math.max(1, keysW))
   const btn = (k: { id: string; icon: string; ask: string; big?: boolean }, row: number) => {
     const s = stop(model, k.id, { a: 'ask', ask: { do: 'remote', text: k.ask, id: p.id } }, row)
-    const size = k.big ? Math.max(48, m.px(72)) : Math.max(38, m.px(54))
+    const size = Math.floor((k.big ? Math.max(Math.round(48 / model.scale), m.px(72)) : Math.max(Math.round(38 / model.scale), m.px(54))) * squeeze)
     return (
       <div onClick={s.onClick} className={`flex items-center justify-center rounded-full w-[${size}px] h-[${size}px] ${k.big ? bg(look.accent) : cardLook(look, look.raised)} ${ringIf(m, look, s.focus, look.text)}`}>
         <Glyph name={k.icon} size={Math.round(size * 0.46)} color={k.big ? look.onAccent : look.text} />
       </div>
     )
   }
-  const artH = wide ? Math.min(H - pad * 2 - m.px(40), m.px(330)) : Math.min(Math.round(H * 0.34), m.px(320))
-  const artW = it.type === 'Audio' ? artH : Math.round((artH * 2) / 3)
   const words = (
     <div className={`flex flex-col gap-[${m.px(8)}px] flex-1 min-w-0 w-full`}>
       <div className="flex flex-row items-center gap-2">
@@ -694,7 +702,7 @@ export function RemoteScreen({ model, at, W, H }: { model: Model; at: number; W:
         <span className={`text-[${m.fs(13)}px] ${fg(look.soft)}`}>{hms(pos)}</span>
         <span className={`text-[${m.fs(13)}px] ${fg(look.soft)}`}>{p.paused ? 'Paused' : it.run ? `-${hms(it.run - pos)}` : ''}</span>
       </div>
-      {keys.length ? <div className={`flex flex-row items-center justify-center gap-[${m.px(m.small ? 6 : 12)}px] pt-[${m.px(6)}px]`}>{keys.map((k) => btn(k, 1))}</div> : <span className={`text-[${m.fs(13)}px] ${fg(look.soft)}`}>This player cannot be controlled from here.</span>}
+      {keys.length ? <div className={`flex flex-row items-center justify-center gap-[${Math.floor(keyGap * squeeze)}px] pt-[${m.px(6)}px]`}>{keys.map((k) => btn(k, 1))}</div> : <span className={`text-[${m.fs(13)}px] ${fg(look.soft)}`}>This player cannot be controlled from here.</span>}
       {vol.length ? (
         <div className={`flex flex-row items-center justify-center gap-[${m.px(12)}px]`}>
           {vol.map((k) => btn(k, 2))}

@@ -147,8 +147,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # The tour (TourTest): every screen of the app against a backend of
-      # this checkout (ios/bin/test-backend: a user, two virtual frames and
-      # a Pi with an update waiting), on Android 16. No wasm runtime here, so
+      # this checkout (ios/bin/test-backend: a user, two virtual frames, a
+      # Pi with an update waiting and an ESP32 on its cell), on Android 16,
+      # and the battery sheet of that ESP32. No wasm runtime here, so
       # the frames' pictures are blank; the screens are not.
       - name: Set up the backend's Python
         if: matrix.api == 36

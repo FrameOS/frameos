@@ -251,6 +251,12 @@ export function get(app, context) {
   const wide = width >= 600 * zoom && width > height
   const rowHeight = Math.round(40 * zoom)
   const button = `flex items-center justify-center h-[${px(34)}] px-[${px(16)}] text-[${px(15)}] shrink-0`
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bar's ends in, and the
+  // cards, lists and page turns under it off the bottom corners.
+  const r = (context && context.cornerRadius) || 0
+  const ends = Math.max(Math.round(14 * zoom), Math.ceil(r * 0.6))
+  const side = Math.max(Math.round(12 * zoom), Math.ceil(r * 0.35))
   const Icon = ({ d, size }) => (
     <svg className={`w-[${size}] h-[${size}] shrink-0`} viewBox="0 0 24 24">
       <path d={d} fill="currentColor" />
@@ -429,7 +435,7 @@ export function get(app, context) {
       const mine = job && job === getting
       const waits = job && !job.error && !mine
       const face = have.length && hasFile(family.files[0]) ? faceOf(family.files[0].file) : ''
-      const trackWidth = Math.round((wide ? width * 0.6 - 60 * zoom : width - 52 * zoom) * 0.6)
+      const trackWidth = Math.round((wide ? width * 0.6 - 60 * zoom : width - 52 * zoom - 2 * (side - Math.round(12 * zoom))) * 0.6)
       const files = job ? `${job.files.length} ${job.files.length === 1 ? 'file' : 'files'}, ${sizeText(bytesIn(job.files))}` : ''
       const note = mine
         ? fast
@@ -523,7 +529,7 @@ export function get(app, context) {
 
     return (
       <div look="page" className={`flex flex-col w-full h-full ${own.page}`}>
-        <div look="bar" className={`flex items-center h-[${px(48)}] px-[${px(14)}] gap-[${px(10)}] ${own.bar}`}>
+        <div look="bar" className={`flex items-center h-[${px(48)}] px-[${ends}px] gap-[${px(10)}] ${own.bar}`}>
           <div
             look="button"
             className={`${button} ${own.button}`}
@@ -533,7 +539,10 @@ export function get(app, context) {
           </div>
           <span className={`text-[${px(20)}] font-bold truncate`}>{listing ? 'Get fonts' : family.name}</span>
           <div className="flex-1" />
-          <span look="muted" className={`text-[${px(13)}] shrink-0 ${own.muted}`}>{getting ? `${jobs.filter((job) => !job.error).length} to download` : `${fontsOf(coming).length - 1} on this frame`}</span>
+          {/* Where the corners leave the bar too little room (a watch), the count goes and the title stays. */}
+          {r === 0 || width - 2 * ends >= Math.round(300 * zoom) ? (
+            <span look="muted" className={`text-[${px(13)}] shrink-0 ${own.muted}`}>{getting ? `${jobs.filter((job) => !job.error).length} to download` : `${fontsOf(coming).length - 1} on this frame`}</span>
+          ) : null}
         </div>
         {listing ? (
           <div className={`flex items-center gap-[${px(8)}] px-[${px(12)}] pt-[${px(10)}]`}>
@@ -564,7 +573,7 @@ export function get(app, context) {
             />
           </div>
         ) : null}
-        <div className={`flex flex-1 min-h-0 gap-[${px(14)}] p-[${px(12)}]`}>
+        <div className={`flex flex-1 min-h-0 gap-[${px(14)}] pt-[${px(12)}] px-[${side}px] pb-[${side}px]`}>
           {listing ? list : null}
           {detail}
         </div>
@@ -613,9 +622,9 @@ export function get(app, context) {
   // room for: none is drawn over another or cut by the card's edge. The
   // pangrams wrap where the card is narrow (each char about half its size).
   const face = faceOf(picked)
-  const cardWidth = (wide ? width - Math.round(width * 0.4) - gap : width) - 2 * pad - Math.round(28 * zoom) - 4
+  const cardWidth = (wide ? width - Math.round(width * 0.4) - gap : width) - 2 * side - Math.round(28 * zoom) - 4
   const listHeight = wide ? 0 : shown.length * (rowHeight + Math.round(2 * zoom)) + pagerHeight + gap
-  let room = height - barHeight - 2 * pad - listHeight - Math.round(28 * zoom) - 4
+  let room = height - barHeight - pad - side - listHeight - Math.round(28 * zoom) - 4
   const lineGap = Math.round(6 * zoom)
   const aa = Math.max(Math.round(40 * zoom), Math.min(Math.round(92 * zoom), Math.round(room * 0.3)))
   room -= Math.max(aa, Math.round(40 * zoom))
@@ -652,7 +661,7 @@ export function get(app, context) {
 
   return (
     <div look="page" className={`flex flex-col w-full h-full ${own.page}`}>
-      <div look="bar" className={`flex items-center h-[${barHeight}px] shrink-0 px-[${px(14)}] gap-[${px(10)}] ${own.bar}`}>
+      <div look="bar" className={`flex items-center h-[${barHeight}px] shrink-0 px-[${ends}px] gap-[${px(10)}] ${own.bar}`}>
         <span className={`text-[${px(20)}] font-bold`}>Fonts</span>
         <div className="flex-1" />
         {wide ? (
@@ -668,7 +677,7 @@ export function get(app, context) {
           {getting ? downloading : 'Get fonts'}
         </div>
       </div>
-      <div className={`flex ${wide ? 'flex-row' : 'flex-col'} flex-1 min-h-0 gap-[${gap}px] p-[${pad}px]`}>
+      <div className={`flex ${wide ? 'flex-row' : 'flex-col'} flex-1 min-h-0 gap-[${gap}px] pt-[${pad}px] px-[${side}px] pb-[${side}px]`}>
         {list}
         {specimen}
       </div>

@@ -8,10 +8,11 @@ import { lightnessOf, mix } from './color'
 
 // Lengths are written for about 480 px of the shorter side and made smaller
 // on a smaller canvas; a big panel is made larger by the frame's render
-// scale, not here.
-export function sizing(W: number, H: number) {
+// scale, not here. `corners`: how round the glass's corners are
+// (context.cornerRadius), 0 on square glass.
+export function sizing(W: number, H: number, corners = 0) {
   const k = Math.max(0.62, Math.min(1, Math.min(W, H) / 480))
-  return { k, px: (n: number) => Math.max(1, Math.round(n * k)) }
+  return { k, px: (n: number) => Math.max(1, Math.round(n * k)), corners }
 }
 export type Sizing = ReturnType<typeof sizing>
 

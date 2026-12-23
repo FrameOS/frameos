@@ -125,16 +125,24 @@ function formBody(fields: Record<string, string | Blob>, filename?: string) {
  * scene JSON, saved first as a private scene), add it to the frame, and
  * switch to it when asked. photo_album_install installs its scene this way.
  */
+const replaceOwnScenes = z
+  .boolean()
+  .optional()
+  .describe(
+    "Only after this call answered frame_has_own_scenes AND the user, told how many scenes (`count`) would leave the frame, said to remove them. The cloud holds no copy of scenes it has not imported.",
+  );
+
 export async function installSceneOnFrame(
   ctx: ToolContext,
   input: SceneSourceInput & {
     activate?: boolean | undefined;
     frame_id: string;
+    replace_own_scenes?: boolean | undefined;
     scene_version?: number | null | undefined;
     settings_groups?: string[] | undefined;
   },
 ) {
-  const { activate, frame_id, scene_version, settings_groups, ...source } = input;
+  const { activate, frame_id, replace_own_scenes, scene_version, settings_groups, ...source } = input;
   const resolved = await resolveSceneSource(ctx, source);
   if ("error" in resolved) {
     return failure(resolved.error);
@@ -151,6 +159,7 @@ export async function installSceneOnFrame(
         ...(scene_version !== undefined ? { scene_version } : {}),
         ...(settings_groups !== undefined ? { settings_groups } : {}),
         ...(activate ? { activate: true } : {}),
+        ...(replace_own_scenes ? { replace_own_scenes: true } : {}),
       },
     },
   );
@@ -270,7 +279,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           .describe("Copy this frame's scenes onto the new one at enrollment."),
         scene_ids: z
           .array(z.string().uuid())
-          .max(20)
+          .max(250)
           .optional()
           .describe("Store scenes the new frame starts with, by id, in the order it lists them."),
         timezone: z.string().max(64).optional().describe("IANA zone for the new frame."),
@@ -298,7 +307,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { idempotentHint: true },
       description:
-        "Push device settings to a frame. Requires confirm=true (it changes the device). Allowed keys: debug, name, rotate (0/90/180/270), scaling_mode (contain/cover/stretch/center), render_scale (what a UI from a .tsx/.jsx app is laid out for: a panel this many times smaller, drawn sharp at full size; 0 = automatic from the panel, else up to 4, fractions allowed), frame_settings_on_screen (false takes the frame page, Wi-Fi/rotation/scale/restart, out of the settings on the frame's own screen; the device's unlock wins), timezone (IANA), flip, error_behavior, control_code, metrics_interval, max_http_response_bytes, save_assets, timezone_updater, palette, device_config, gpio_buttons, event_map (what the frame's buttons do whatever scene shows: [{event, match, as, emit}] rules, docs/events.md \"Event map\"; a long press of LEFT is {event: 'button', match: {label: 'LEFT', action: 'longPress'}, emit: 'setCurrentScene', as: {direction: 'prev'}}), and on ESP32 the power keys deep_sleep, deep_sleep_on_battery, wake_check_seconds, awake_after_input_seconds, sleep_mark (false leaves off the small moon a sleeping e-paper frame draws in the corner of its picture, firmware 2026.12.3+), brightness (the glass's brightness in percent, 5-100, where the display can set it), dim_after_seconds (dim after this long without input, 0 = never), dim_brightness (percent while dimmed), battery_pin, battery_divider, battery_enable_pin, plus buzzer_pin (the GPIO of the buzzer that beeps while a button is held, -1 = off), buzzer_tone_hz (its pitch, 100–10000), cpu_mode (auto/battery/performance: the chip's clock, applied at the next boot; on a Pi/Linux frame from 2026.11.15 too, its CPU governor, ondemand/powersave/performance, applied live), epaper_waveform (stock/fastwave/spectra6-fast/pulse, Pi and ESP32 from 2026.12.6: an experimental e-paper waveform, docs/epaper-waveforms.md; only a panel that offers it runs it, any other its own; the frame restarts; only when the user asks for it, as it can wear or damage the panel), epaper_waveform_options (that waveform's options as text, name=value pairs a space apart, e.g. \"stock_every=100 stock_quiet_ms=1000\", at most 128 characters, \"\" = the waveform's own values, same firmware; the frame reads the pairs, passes over a name it does not know and brings a value out of range back in, and restarts; at the owner's own risk like the waveform, only when the user asks for it) and render_mode (local/remote: \"remote\" has the cloud run the frame's scenes and send it the finished picture; it counts as one of the plan's cloud-rendered frames, refused with cloud_rendered_frame_quota_exceeded past the plan, firmware 2026.11.7+). The frame's sound (docs/audio.md, firmware 2026.12.7+, Pi and ESP32): volume (0-100, 100 the default; every sound the frame makes, the scene's and the taps' alike), muted (true/false), microphone_off (true/false: nothing on the frame hears, no voice chat and no recording) and input_gain (dB added to what the microphone hears, -12 to 24, 0 the default); on a Pi also sound_route ({media, feedback, record, voice}: media and feedback where a scene's sound and the taps' clicks go, each an output id from frame_get's hardware.soundOutputs, record and voice the input a recording and the voice chat hear, each an input id from hardware.soundInputs, \"\" automatic). Unknown keys or values are refused as a whole (setting_not_allowed); old firmware is refused with settings_need_newer_firmware. Returns a command_id.",
+        "Push device settings to a frame. Requires confirm=true (it changes the device). Allowed keys: debug, name, rotate (0/90/180/270), scaling_mode (contain/cover/stretch/center), render_scale (what a UI from a .tsx/.jsx app is laid out for: a panel this many times smaller, drawn sharp at full size; 0 = automatic from the panel, else up to 4, fractions allowed), frame_settings_on_screen (false takes the frame page, Wi-Fi/rotation/scale/restart, out of the settings on the frame's own screen; the device's unlock wins), timezone (IANA), flip, error_behavior, control_code, metrics_interval, max_http_response_bytes, save_assets, timezone_updater, palette, device_config, gpio_buttons, event_map (what the frame's buttons do whatever scene shows: [{event, match, as, emit}] rules, docs/events.md \"Event map\"; a long press of LEFT is {event: 'button', match: {label: 'LEFT', action: 'longPress'}, emit: 'setCurrentScene', as: {direction: 'prev'}}), and on ESP32 the power keys deep_sleep, deep_sleep_on_battery, wake_check_seconds, awake_after_input_seconds, sleep_mark (false leaves off the small moon a sleeping e-paper frame draws in the corner of its picture, firmware 2026.12.3+), brightness (the glass's brightness in percent, 5-100, where the display can set it), dim_after_seconds (dim after this long without input, 0 = never), dim_brightness (percent while dimmed), dim_render_seconds (while dimmed draw at most once every this many seconds, on the clock: 60 = on the minute; 0 = as the scene asks; firmware 2026.12.8+), battery_pin, battery_divider, battery_enable_pin, plus buzzer_pin (the GPIO of the buzzer that beeps while a button is held, -1 = off), buzzer_tone_hz (its pitch, 100–10000), cpu_mode (auto/battery/performance: the chip's clock, applied at the next boot; on a Pi/Linux frame from 2026.11.15 too, its CPU governor, ondemand/powersave/performance, applied live), epaper_waveform (stock/fastwave/spectra6-fast/pulse, Pi and ESP32 from 2026.12.6: an experimental e-paper waveform, docs/epaper-waveforms.md; only a panel that offers it runs it, any other its own; the frame restarts; only when the user asks for it, as it can wear or damage the panel), epaper_waveform_options (that waveform's options as text, name=value pairs a space apart, e.g. \"stock_every=100 stock_quiet_ms=1000\", at most 128 characters, \"\" = the waveform's own values, same firmware; the frame reads the pairs, passes over a name it does not know and brings a value out of range back in, and restarts; at the owner's own risk like the waveform, only when the user asks for it) and render_mode (local/remote: \"remote\" has the cloud run the frame's scenes and send it the finished picture; it counts as one of the plan's cloud-rendered frames, refused with cloud_rendered_frame_quota_exceeded past the plan, firmware 2026.11.7+). The frame's sound (docs/audio.md, firmware 2026.12.7+, Pi and ESP32): volume (0-100, 100 the default; every sound the frame makes, the scene's and the taps' alike), muted (true/false), microphone_off (true/false: nothing on the frame hears, no voice chat and no recording) and input_gain (dB added to what the microphone hears, -12 to 24, 0 the default); on a Pi also sound_route ({media, feedback, record, voice}: media and feedback where a scene's sound and the taps' clicks go, each an output id from frame_get's hardware.soundOutputs, record and voice the input a recording and the voice chat hear, each an input id from hardware.soundInputs, \"\" automatic). Unknown keys or values are refused as a whole (setting_not_allowed); old firmware is refused with settings_need_newer_firmware. Returns a command_id.",
       inputSchema: {
         confirm: z
           .literal(true)
@@ -336,7 +345,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { idempotentHint: true },
       description:
-        "Replace a frame's whole scene list (order = display order, max 20). Requires confirm=true (it deploys to the device). Omitting a scene removes it; scene_version pins a version. An unpinned scene the frame already has is pushed again at the version the frame holds — replacing the list never updates a scene as a side effect; latest=true moves that one scene to the newest published version the frame's FrameOS runs (what frame_scene_update does for a single scene), and a scene new to the frame starts at the newest version. active_scene_id (a store scene id or runtime scene id) chooses which scene shows after the deploy. Per scene, settings_groups GRANTS it the account's service API keys it declares (unsplash, openAI, homeAssistant, immich, github, frameOS): a scene's own declaration is only a request, and a store scene is only delivered the groups the owner granted. Omitted: an already-assigned scene keeps its grant, a newly added one gets none. Deploys to the device as one set_scenes command.",
+        "Replace a frame's whole scene list (order = display order, max 250). Requires confirm=true (it deploys to the device). Omitting a scene removes it; scene_version pins a version. An unpinned scene the frame already has is pushed again at the version the frame holds — replacing the list never updates a scene as a side effect; latest=true moves that one scene to the newest published version the frame's FrameOS runs (what frame_scene_update does for a single scene), and a scene new to the frame starts at the newest version. active_scene_id (a store scene id or runtime scene id) chooses which scene shows after the deploy. Per scene, settings_groups GRANTS it the account's service API keys it declares (unsplash, openAI, homeAssistant, immich, github, frameOS): a scene's own declaration is only a request, and a store scene is only delivered the groups the owner granted. Omitted: an already-assigned scene keeps its grant, a newly added one gets none. Deploys to the device as one set_scenes command.",
       inputSchema: {
         active_scene_id: z.string().max(256).optional(),
         confirm: z
@@ -361,14 +370,19 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
               layouts: sceneLayouts,
             }),
           )
-          .max(20),
+          .max(250),
+        replace_own_scenes: replaceOwnScenes,
       },
     },
-    async ({ active_scene_id, frame_id, scenes }) =>
+    async ({ active_scene_id, frame_id, replace_own_scenes, scenes }) =>
       run(async () =>
         text(
           await api.json("POST", `/api/frames/${frame_id}/scenes`, {
-            body: { scenes, ...(active_scene_id ? { scene_id: active_scene_id } : {}) },
+            body: {
+              scenes,
+              ...(active_scene_id ? { scene_id: active_scene_id } : {}),
+              ...(replace_own_scenes ? { replace_own_scenes: true } : {}),
+            },
           }),
         ),
       ),
@@ -388,6 +402,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           ),
         frame_id: frameId,
         name: z.string().max(128).optional().describe("Name for a scene created from `scenes`."),
+        replace_own_scenes: replaceOwnScenes,
         scene_version: z.number().int().min(1).nullable().optional(),
         settings_groups: settingsGroups,
         ...sceneSourceSchema,
@@ -410,7 +425,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
         scene_ids: z
           .array(uuid())
           .min(1)
-          .max(20)
+          .max(250)
           .optional()
           .describe(
             "Several STORE scene ids to update in one push, instead of scene_id. Only the scenes named move.",
@@ -434,7 +449,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     "frame_device_scenes_import",
     {
       description:
-        "Import the scenes a frame was ALREADY running when it joined the cloud. A frame that ran standalone first reports its own scenes (frame_scenes_list: device_scenes, status \"ready\", with their names); until they are imported the cloud lists the frame as empty while it keeps rendering them. Requires confirm=true (it deploys to the device). Each reported scene becomes a private draft in the account's library — one the account already has with exactly the same content is reused, never copied again — the drafts are added after the scenes the frame already has (max 20 on a frame) and the set is pushed with the scene on screen kept. An import grants NO service API keys: what an imported scene declares is the device's claim, so needs_settings_groups only reports what each scene asks for, and the user grants it with frame_scenes_set settings_groups if they want to. Answers per scene: imported, reused, or skipped with the reason; status \"partial\" means a quota or an outage refused some and the call can be repeated later. dismiss=true instead drops the report without importing anything. Scenes on the device are never deleted either way.",
+        "Import the scenes a frame was ALREADY running when it joined the cloud. A frame that ran standalone first reports its own scenes (frame_scenes_list: device_scenes, status \"ready\", with their names); until they are imported the cloud lists the frame as empty while it keeps rendering them. Requires confirm=true (it deploys to the device). Each reported scene becomes a private draft in the account's library — one the account already has with exactly the same content is reused, never copied again — the drafts are added after the scenes the frame already has (max 40 on a frame) and the set is pushed with the scene on screen kept. An import grants NO service API keys: what an imported scene declares is the device's claim, so needs_settings_groups only reports what each scene asks for, and the user grants it with frame_scenes_set settings_groups if they want to. Answers per scene: imported, reused, or skipped with the reason; status \"partial\" means a quota or an outage refused some and the call can be repeated later. dismiss=true instead drops the report without importing anything. When not all of them fit on the frame the call answers frame_has_own_scenes and pushes nothing (the drafts are saved): see replace_own_scenes.",
       inputSchema: {
         confirm: confirmed("imports the frame's own scenes into the account and deploys them to the frame"),
         dismiss: z
@@ -442,13 +457,17 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           .optional()
           .describe("Drop the frame's report instead of importing it; nothing is created or deployed."),
         frame_id: frameId,
+        replace_own_scenes: replaceOwnScenes,
       },
     },
-    async ({ dismiss, frame_id }) =>
+    async ({ dismiss, frame_id, replace_own_scenes }) =>
       run(async () =>
         text(
           await api.json("POST", `/api/frames/${frame_id}/device-scenes`, {
-            body: { action: dismiss ? "dismiss" : "import" },
+            body: {
+              action: dismiss ? "dismiss" : "import",
+              ...(replace_own_scenes ? { replace_own_scenes: true } : {}),
+            },
           }),
         ),
       ),

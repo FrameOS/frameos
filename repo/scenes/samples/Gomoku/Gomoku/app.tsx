@@ -498,7 +498,16 @@ export function get(app, context) {
   const titleH = titled ? Math.round(H * 0.08) : 0
   const footH = wide ? 0 : Math.round(Math.max(52, Math.min(H * 0.1, 88)))
   const pad = Math.round(m * 0.4)
-  const board = Math.floor((round ? roundRoom(W, H).side : wide ? Math.min(H - 2 * m, (W - 3 * m) * 0.64) : Math.min(W - 2 * m, H - headerH - titleH - footH - (titled ? 5 : 4) * m)) - 2 * pad)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // board pad their ends. Where that leaves the row over the board too
+  // little room (a watch), it comes down from the top edge instead, and New
+  // game says New.
+  const r = context.cornerRadius || 0
+  const rowW = W - 2 * Math.max(m, Math.ceil(r * 0.6))
+  const cramped = r > 0 && rowW < 300
+  const top = cramped ? Math.max(m, Math.ceil(r * 0.35)) : m
+  const board = Math.floor((round ? roundRoom(W, H).side : wide ? Math.min(H - 2 * m, (W - 3 * m) * 0.64) : Math.min(W - 2 * m, H - headerH - titleH - footH - (titled ? 4 : 3) * m - top)) - 2 * pad)
   const outer = board + 2 * pad
   const panelW = wide ? W - outer - 3 * m : W - 2 * m
   const colorName = (c) => (c === 1 ? 'Black' : 'White')
@@ -695,23 +704,30 @@ export function get(app, context) {
   }
   // The players beside the status, each name small under its stone, as tall as the row.
   const chipFont = Math.min(font, Math.floor((headerH - 16) / 1.8))
+  const headRow = r && !cramped ? `w-[${rowW}px]` : 'w-full'
+  const footNew = r && 4.96 * font + 8 > (rowW - 12) / 2
   return (
-    <div className={`flex flex-col w-full h-full p-[${m}px] gap-[${m}px] items-center justify-between ${t.page}`}>
+    <div className={`flex flex-col w-full h-full px-[${m}px] pb-[${m}px] pt-[${top}px] gap-[${m}px] items-center justify-between ${t.page}`}>
       {titled ? (
-        <div className={`flex flex-col w-full h-[${titleH}px] justify-end`}>
+        <div className={`flex flex-col ${headRow} h-[${titleH}px] justify-end`}>
           <span className={`text-[${Math.round(titleH * 0.62)}px] font-black leading-none ${t.title}`}>Gomoku</span>
           <span className={`text-[${Math.round(font * 0.7)}px] truncate ${t.muted}`}>{subtitle}</span>
         </div>
       ) : null}
-      <div className={`flex w-full h-[${headerH}px] items-center gap-2`}>
+      <div className={`flex ${headRow} h-[${headerH}px] items-center gap-2`}>
         <Status cls={`flex-1 min-w-0 rounded-xl px-3 h-full flex items-center text-[${font}px] font-bold truncate ${t.status}`} />
         <Player c={1} stacked={true} font={chipFont} t={t} label={name(1)} />
         <Player c={2} stacked={true} font={chipFont} t={t} label={name(2)} />
       </div>
       {boardBox}
-      <div className={`flex w-full h-[${footH}px] gap-3`}>
+      <div className={`flex ${r ? `w-[${rowW}px]` : 'w-full'} h-[${footH}px] gap-3`}>
         {undoButton}
-        {newButton}
+        {footNew ? (
+          <div className={`flex-1 h-[${buttonH}px] rounded-xl flex items-center justify-center text-[${font}px] font-bold ${t.primary}`}
+            onClick={() => askNewGame(app)}>
+            New
+          </div>
+        ) : newButton}
       </div>
     </div>
   )

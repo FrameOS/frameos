@@ -1676,6 +1676,76 @@ Then the sound made smaller, against the same tree with #1424 merged
   1,675 instructions under QEMU where `expf` and `log10f` were 16,300 (the
   doubles would have been 67,100).
 
+
+## The sound, audited: −2,864 (2026-12-20)
+
+What sound costs the S3 image in all, the six pull requests that brought it
+(#1424, #1434, #1439, #1431, #1432, #1447) built at both ends here
+(cff114e91 and 9648cf666, nothing else merged between): 3,258,464 to
+3,329,104, **+70,640**. By object (each object's strings counted before the
+linker merges them, so the parts come to 74,698):
+
+| What | Bytes |
+| --- | ---: |
+| minimp3 | 15,686 |
+| the player, its readers and parsers (`fos_audio_player`, `_stream`, `_net`, `_pcm`, `_ring`, `fos_id3`, `fos_wav_read`) | 20,175 |
+| the Nim bridge (`sound_embedded.nim`) | 9,188 |
+| the mixer core (`fos_mix.c`) | 5,617 |
+| the recorder (`fos_record.c`, `fos_wav.c`) | 4,263 |
+| strings merged across objects (the pool) | 3,571 |
+| the runtime's side (`app_runtime.nim`: `jsVideo`'s sound calls, `app.frame.sound`, Mixtape's `pixelated`) | 2,592 |
+| the frame page's Sounds section (the system apps' bytecode) | 2,284 |
+| the client (the sleep held, the recording mark) 1,470, the frame page's host 1,335, `fos_sound` 1,303, the codec's stream 1,131, the mark's drawing 822, the volume keys 1,369, `fos_volume` 712, the rest | 11,322 |
+
+Against main at 4a6221fdf (3,369,328, 93.5 % of the slot), each step built:
+
+| Step | Image | |
+| --- | ---: | ---: |
+| main | 3,369,328 | |
+| the bridge writes its answers from tables of the structs' fields (`sound_embedded.nim` 9,176 to 7,065) | 3,367,008 | −2,320 |
+| the audit's fixes (below; `fos_mp3_take` beside minimp3) | 3,367,584 | +576 |
+| `jsVideo`'s five sound calls one call into the bridge, `noVideoHere`'s answers no host reached | 3,366,464 | −1,120 |
+
+- **The bridge**: its answers were written a call a field, about 40 bytes
+  each (the name as a Nim string, the call, its error check, a temporary's
+  destructor). Each struct's fields are rows (a name, an offset, how it is
+  written), 8 bytes each, written by one loop, as `readNums` reads options.
+  The old and the new module wrote the same bytes for 20,000 sets of random
+  firmware values and options. `jsVideo` took each call apart itself and
+  caught what nothing raises, building a JsonNode for that answer; the
+  compiler now holds `embeddedSound` to `raises: []`.
+- **The fixes** (docs/audio.md "ESP32"): an MP3 decoded as its bytes come
+  had lost the frames minimp3 was handed short (27 % of a stream in pieces
+  of up to 2 KB, all of it in pieces of 300 bytes; a file on the card filled
+  the window and hid it), the player task read NVS from its PSRAM stack (an
+  abort once the frame's signals' level was saved), a resampled sound and a
+  WAV with a chunk after its data never ended, a sound with `background:
+  false` and a paused recording held the frame awake, a frame held awake by
+  a sound rendered every second, and a sound a render started was cut by
+  that pass's sleep.
+
+Measured, not done:
+
+- **minimp3's compile options.** Its object (code, literals and tables) is
+  16,321 bytes at `-Os` with `-fno-inline-functions-called-once`; with
+  `FOS_COLD_OPTIONS` 16,399, `-fno-inline-small-functions` 16,386,
+  `-fno-gcse` 16,373, `-fno-tree-loop-optimize` 16,381, `-fno-ipa-cp`
+  16,341, without scheduling 16,321, at `-O2` 17,750. Nothing is smaller.
+  4,328 bytes of it are its Huffman table.
+- **No float becomes a double** in the sound's C (`-Wdouble-promotion` over
+  every file): minimp3's clip compares against constants a float holds
+  exactly, which GCC folds, and the mixer's `pow` is the double on purpose.
+- **The link order**: #1432 wrote it with the sound's objects in it. Since,
+  other changes left 4,963 calls long; `link_order.py optimize` models 4,556
+  (about −1.2 KB). It is no sound's: written again before the release.
+- **What is left in the bridge** is reading a call's options
+  (`embeddedAudio` 1,212 bytes, `embeddedRecord` 950): each a reader call
+  with a name and three doubles. Some hundreds more as a table; not done.
+- **Small things in the C**: the codecs' tables as pointer pairs (416
+  bytes, packed text would save about 250), the reader's eight error exits
+  (about 120), the stream's URL parser beside the network guard's (they do
+  different work): not worth the churn.
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim
@@ -2973,6 +3043,19 @@ it and some of what it calls (its long calls 4,282 → 4,586), which the next
 beside QuickJS, was +496 more: not done. Every call through a veneer is one
 taken jump longer, as #1210's are; nothing that ESP-IDF runs from IRAM, its
 interrupt handlers and what they call, has one.
+## The Waveshare ESP32-S3-Touch-AMOLED-2.06 (2026-12-21)
+
+The preset (#1475), a watch: its CO5300 AMOLED is the AMOLED 1.75's QSPI
+driver with a size, a column gap and the glass's 114 px corners
+(`lcd_qspi_amoled.c` +115), its PWR key reads high when pressed
+(`fos_buttons.c` +129), its vibration motor plays the buzzer's clicks
+(`fos_board.c`'s extras: the motor pin), and the console's `set hardware`
+knows it (`fos_console.c` +107). Against main (CI's firmware-size artifacts
+of the two runs): **+1,312 app bytes** on the generic S3 image, of which the
+firmware shell +756, the string pool +308, the display drivers +143 and the
+Nim core +121; the S3 32 MB image +1,296 and the S31 image +1,456. Its keys,
+touch, IMU, microphones, codec and battery gauge are rows in the generated
+and board tables: no new driver.
 
 ## The link order written again after the three: −2,896 (2026-12-18)
 
@@ -2981,3 +3064,45 @@ ESP-IDF's included, and left 4,798 calls between functions in flash long
 (3,982 of them FrameOS's). `link_order.py optimize` on a build of main
 fb6bd765b, then the image built again: 4,018 long (3,246), and the S3
 generic image 3,244,192 → 3,241,296, 89.9 % of the 3520 KB slot.
+
+## The display list (greenfield 4.4), and its cost cut: +41,488 → +26,976 (2026-12-20)
+
+The display list (#1458, `ui/display_list.nim`) took the UI's SVG emit and
+pixie's kept parses and scroll compare out (pixie's SVG reader −8.9 KB) and
+added 31.6 KB of its own: the image +41,488 over main (3,369,328 →
+3,410,816), built with binary size set aside. Then, each built and read off
+the map against main 4a6221fdf:
+
+| What (each a build, read off the map) | Bytes |
+|---|---:|
+| no check of each variant field read on a list's items, on the device only (`{.push fieldChecks: off.}` in display_list, svg_frames, layout and the three procs of app_runtime that walk items: 295 sites and their 58 message strings; host tests and wasm keep them), and the keyed pairing's `Table[int32, int32]` as one array with open addressing (−436 of tables.nim) | −7,232 |
+| a drawing's kept frame a list of one item (`drawingList`, compared by pixie's `damageRects` as before: `renderKept` built once, the drawing's raster, record and damage overloads gone), and one degrade ladder for a list and a drawing (`degradeRungs`, `stretchedInto`) | −2,864 |
+| one canvas-change body for both, and `link_order.txt` written again from the branch's build (the display list had no line: 4,982 of FrameOS's calls long against main's 4,137; after, 4,110) | −4,416 |
+
+3,410,816 → 3,396,304, +26,976 over main (94.2 % of the slot). What is left
+is the list's own code (29.2 KB): its compare, scroll move, occlusion, glyph
+compare and keyed pairing, each of which buys speed a frame (`docs/jsx-ui.md`
+"The display list"). Not done: index checks (2,191 sites in the image, about
+the size of the list again) and the field checks outside the list (255): both
+are what keeps a reader of bytes the frame did not make safe, the owner's
+call (`docs/greenfield.md` decision 0.1).
+
+## LittleFS beside SPIFFS: +25,296 (2026-12-22)
+
+The state partition is LittleFS on a board flashed new and stays SPIFFS on
+the ones in the field (`embedded/esp32/README.md`, "The state partition's
+file system"), so the image has both: `esp_littlefs` 19,721 bytes beside
+SPIFFS's 19,206, and `fos_state_fs.c` with `fos_state_usage.c` 1,008. The
+generic S3 image, a local build of the branch against the 2026.12.7 release
+asset (two commits apart): 3,422,496 → 3,447,792, 95.7 % of the 3520 KB slot.
+LittleFS's asserts are out (`CONFIG_LITTLEFS_ASSERTS`). SPIFFS and
+`fos_spiffs_gc.c` go when there is a migration.
+
+## Sound on the reTerminal Sticky's buzzer: +4,080 (2026-12-23)
+
+The sound player's second output (docs/audio.md "Playing on a buzzer"): the
+shaping (`fos_piezo.c`), the interrupt and its buffers (`fos_buzzer_pcm.c`)
+and the player's choice between the two. The 32 MB S3 image, one tree built
+with and without it: 3,466,288 → 3,470,368. The sample timer is set on its
+registers: ESP-IDF's gptimer driver alone was 2.7 KB more, on the bench build
+before it.

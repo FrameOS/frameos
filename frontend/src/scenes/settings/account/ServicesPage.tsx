@@ -11,7 +11,7 @@ import { AccountPageHeader } from './AccountPageHeader'
 // The service API keys: the same form the self-hosted settings page draws
 // (ServicesSettingsForm over settingsLogic and the cloud's /api/settings),
 // with the page's Save and Reset in the header. A deep link
-// (/settings/services#settings-openai, which the scene editors use) scrolls
+// (/settings/services#settings-ai-chat, which the scene editors use) scrolls
 // to its section once the form has loaded.
 export function ServicesPage(): JSX.Element {
   const { savedSettings, savedSettingsLoading, settingsChanged, isSettingsSubmitting } = useValues(settingsLogic)

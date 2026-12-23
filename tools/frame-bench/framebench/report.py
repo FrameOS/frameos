@@ -14,6 +14,7 @@ FPS_REGRESS_MIN = 2.0       # ... and at least this many fps below it is a regre
 FPS_FAIL_RATIO = 2.0        # half the frame rate or worse is a fail
 SCROLL_REGRESS_RATIO = 1.25  # a scroll's average picture 25 % slower than the baseline's ...
 SCROLL_REGRESS_MIN_MS = 15   # ... and at least this many ms slower is a regression
+SCROLL_MIN_PICTURES = 3      # ... where both drew at least this many pictures (fewer is no frame rate)
 
 
 def _ms(v):
@@ -184,8 +185,21 @@ def compare(current: dict, baseline: dict) -> list[dict]:
                 ov = (og.get('gestures') or {}).get(g) or {}
                 cm, om = cv.get('avg_ms'), ov.get('avg_ms')
                 if cm and om and cm > om * SCROLL_REGRESS_RATIO and cm - om >= SCROLL_REGRESS_MIN_MS:
+                    detail = f'average picture {om} ms -> {cm} ms ({ov.get("fps")} -> {cv.get("fps")} fps)'
+                    pictures = [v.get('frames') for v in (ov, cv)]
+                    if None not in pictures and min(pictures) < SCROLL_MIN_PICTURES:
+                        # Two pictures are no scroll's frame rate: the pictures
+                        # a gesture draws where its list has nowhere to go (the
+                        # Advance 7.0"'s scene list, 8 px longer than its box
+                        # with 15 scenes) are frames that change nothing, as
+                        # many as the runtime makes of a finger's moves, and
+                        # their average says how many it made (2026-12-21).
+                        issues.append({'severity': 'note', 'kind': 'not_comparable', 'where': f"{f['name']}: {key} {g}",
+                                       'detail': f'{detail}, but in {pictures[0]} and {pictures[1]} pictures: too few to '
+                                                 'time a scroll by'})
+                        continue
                     issues.append({'severity': 'slow', 'kind': 'scroll_regression', 'where': f"{f['name']}: {key} {g}",
-                                   'detail': f'average picture {om} ms -> {cm} ms ({ov.get("fps")} -> {cv.get("fps")} fps)'})
+                                   'detail': detail})
     return issues
 
 

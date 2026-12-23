@@ -25,13 +25,23 @@ export function buildPostHogCapturePayload(
   };
 }
 
+function postHogKey() {
+  return process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim() || null;
+}
+
+/** Whether a capture goes anywhere: a caller that has to read something
+ * first for its event skips the read when it does not. */
+export function postHogCaptureEnabled() {
+  return postHogKey() !== null;
+}
+
 // Resolves no matter what; safe to call without awaiting.
 export async function capturePostHogEvent(
   event: string,
   distinctId: string,
   properties: Record<string, unknown>,
 ) {
-  const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim();
+  const apiKey = postHogKey();
   if (!apiKey) {
     return;
   }

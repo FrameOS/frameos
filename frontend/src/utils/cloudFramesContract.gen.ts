@@ -246,6 +246,9 @@ export const cloudFramesContractSettings = {
     "dim_brightness": {
       "since": "2026.11.16"
     },
+    "dim_render_seconds": {
+      "since": "2026.12.8"
+    },
     "cpu_mode": {
       "since": "2026.11.7",
       "restart": true

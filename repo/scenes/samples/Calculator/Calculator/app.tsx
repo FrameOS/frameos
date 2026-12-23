@@ -104,14 +104,14 @@ const themeOf = (app) => (highContrast(app) ? THEMES.high : app.frame.paper === 
 // 156 px is the padding, the smallest display, its gap and the row gaps.
 const sizes = (height) => {
   const keyHeight = (height - 156) / 5
-  const roomy = { pad: 'p-4', gap: 'gap-3', keyGap: 'gap-2' }
+  const roomy = { pad: 'p-4', padPx: 16, gap: 'gap-3', keyGap: 'gap-2' }
   if (keyHeight >= 180) return { ...roomy, key: 'text-7xl', display: 96, sum: 'text-3xl h-10', top: 'h-36' }
   if (keyHeight >= 120) return { ...roomy, key: 'text-5xl', display: 72, sum: 'text-2xl h-8', top: 'h-28' }
   if (keyHeight >= 90) return { ...roomy, key: 'text-4xl', display: 60, sum: 'text-xl h-7', top: 'h-24' }
   if (keyHeight >= 40) return { ...roomy, key: 'text-3xl', display: 48, sum: 'text-lg h-6', top: 'h-20' }
   // A short screen (the 2.8" and 4.2" CrowPanels, a watch, a 5.79" strip):
   // every row on it, the 0 . = row included, which fell off the bottom.
-  return { pad: 'p-2', gap: 'gap-1', keyGap: 'gap-1', key: 'text-xl', display: 30, sum: 'text-sm h-4', top: 'h-14' }
+  return { pad: 'p-2', padPx: 8, gap: 'gap-1', keyGap: 'gap-1', key: 'text-xl', display: 30, sum: 'text-sm h-4', top: 'h-14' }
 }
 
 // The display's digits as large as the whole number fits its width, never
@@ -291,6 +291,11 @@ export function get(app, context) {
   // On a strip the display has the whole height beside the keys: its digits
   // as large as that allows.
   const s = strip ? { ...sizes(H), display: Math.min(96, Math.round(H * 0.3)), sum: 'text-lg h-6' } : sizes(H)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the keys fill the panel to its
+  // corners, so the page's padding is at least what keeps them clear.
+  const extra = Math.max(0, Math.ceil((context?.cornerRadius || 0) * 0.35) - s.padPx)
+  const pad = extra ? `p-[${s.padPx + extra}px]` : s.pad
   // The last row is two halves with the rows' gap between them: a half is
   // exactly two keys and a gap, so 0 spans two columns and . and = line up.
   const keys = (
@@ -307,7 +312,7 @@ export function get(app, context) {
   if (strip) {
     const screenW = Math.round(W * 0.38)
     return (
-      <div className={`flex flex-row ${s.gap} ${s.pad} ${t.page}`}>
+      <div className={`flex flex-row ${s.gap} ${pad} ${t.page}`}>
         <div className={`flex flex-col justify-end w-[${screenW}px]`}>
           <Screen top="flex-1" sum={s.sum} size={s.display} w={screenW - 24} t={t} />
         </div>
@@ -316,8 +321,8 @@ export function get(app, context) {
     )
   }
   return (
-    <div className={`flex flex-col ${s.gap} ${s.pad} ${t.page}`}>
-      <Screen top={s.top} sum={s.sum} size={s.display} w={W - 56} t={t} />
+    <div className={`flex flex-col ${s.gap} ${pad} ${t.page}`}>
+      <Screen top={s.top} sum={s.sum} size={s.display} w={W - 56 - 2 * extra} t={t} />
       {keys}
     </div>
   )

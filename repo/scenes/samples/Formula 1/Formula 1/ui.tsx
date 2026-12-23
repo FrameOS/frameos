@@ -11,8 +11,14 @@ import { TEAM_COLORS } from './f1'
 // Lengths are written for 480 px of the shorter side and made smaller on a
 // smaller canvas (never below 0.7 of them: a 400x300 panel stays readable);
 // a big panel is made larger by the frame's render scale, not here.
-export function unitOf(W: number, H: number) {
-  const k = Math.max(0.7, Math.min(1, Math.min(W, H) / 480))
+// The frame's scale has divided W and H: shrunk by those, a scene takes back the
+// scale its owner set. So they shrink by the panel's own size, and grow with
+// the scale for as long as `need` (w by h px at full size) has room.
+// Never smaller on the glass than at scale 1.
+export function unitOf(W: number, H: number, scale = 1, need = H > W * 1.2 ? [350, 480] : W < H * 1.2 ? [350, 350] : [533, 300]) {
+  const short = Math.min(W, H)
+  const least = Math.max(0.7 / scale, Math.min(1, short / 480))
+  const k = Math.max(least, Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
   return (n: number) => Math.max(1, Math.round(n * k))
 }
 export type U = ReturnType<typeof unitOf>
@@ -201,11 +207,12 @@ export function Stripe({ color, w, h }: { color: string; w: number; h: number })
 }
 
 // The header of a screen: a slanted accent, the title in capitals, and what
-// it is about on the right.
-export function Header({ t, u, title, right, onBack }: { t: Theme; u: U; title: string; right?: string; onBack?: () => void }) {
+// it is about on the right. `ends`: how far in from the band's ends what is
+// on it keeps, clear of the glass's rounded corners.
+export function Header({ t, u, title, right, onBack, ends = 0 }: { t: Theme; u: U; title: string; right?: string; onBack?: () => void; ends?: number }) {
   const h = u(42)
   return (
-    <div className={`flex items-center shrink-0 h-[${h}px] gap-[${u(10)}px] pr-[${u(12)}px] ${t.band}`}>
+    <div className={`flex items-center shrink-0 h-[${h}px] gap-[${u(10)}px] ${ends > 0 ? `pl-[${ends}px] ` : ''}pr-[${Math.max(u(12), ends)}px] ${t.band}`}>
       <svg viewBox="0 0 20 40" preserveAspectRatio="none" className={`shrink-0 w-[${u(16)}px] h-[${h}px]`}>
         <path d="M0 0H20L8 40H0z" fill={t.look === 'high' ? '#ffffff' : t.accentHex} />
       </svg>

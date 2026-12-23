@@ -206,6 +206,26 @@ async def test_set_scene_state_and_render_now_queue_their_verbs(async_client, no
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("screen, name", [
+    ("system/sceneSwitcher", "the scene list"),
+    ("system/sceneSettings", "the settings"),
+])
+async def test_the_model_is_told_when_a_screen_of_the_frames_own_shows(
+    async_client, no_auth_client, db, redis, heard, monkeypatch, screen, name
+):
+    frame = await voice_frame(async_client, db)
+    await redis.set(f"frame:{frame.id}:active_scene", screen)
+    openai = ScriptedOpenAi([("", [call("activate_scene", {"scene_id": "clock-1"}, "c1")]), ("Here is the clock.", [])])
+    monkeypatch.setattr(ai_chat_agent, "stream_response", openai)
+
+    response = await no_auth_client.post(url(frame, 0, done=1), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
+    assert response.status_code == 200, response.text
+    context = openai.requests[0]["input"][0]["content"][0]["text"]
+    assert f"- Showing now: {name}, a screen of the frame's own. No scene is on the panel." in context
+    assert context.count("- Showing now") == 1
+
+
+@pytest.mark.asyncio
 async def test_an_unknown_scene_queues_nothing(async_client, no_auth_client, db, redis, heard, monkeypatch):
     frame = await voice_frame(async_client, db)
     openai = ScriptedOpenAi([

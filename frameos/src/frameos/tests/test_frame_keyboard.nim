@@ -133,6 +133,23 @@ export function get(app) {
 }
 """
 
+# A button that opens a search: a field that says it wants the keyboard.
+const openerUi = """
+let open = false
+let text = ''
+export function get(app) {
+  return (
+    <div className="flex flex-col w-full h-full bg-[#22c55e]">
+      <div className="h-[40px] bg-[#0ea5e9]" onClick={() => { open = !open }} />
+      {open ? (
+        <input className="h-[40px] px-2 bg-[#fde047] text-black" value={text} autoFocus={open}
+          onChange={(e) => { text = e.value; frameos.setState('text', text) }} />
+      ) : null}
+    </div>
+  )
+}
+"""
+
 proc panel(id, hex: string, layout: string): JsonNode =
   %*{"id": id, "name": id, "settings": {"execution": "interpreted", "refreshInterval": 600,
       "backgroundColor": "#000000"},
@@ -154,6 +171,9 @@ let scenes = %*[
   jsxScene("tests/backForm", backFormUi, """{"layout": {"sceneId": "tests/backBars"}}""", @["back"]),
   jsxScene("tests/search", searchLayout, """{"settings": {"execution": "interpreted", "refreshInterval": 600,
     "backgroundColor": "#000000", "isLayout": true}}"""),
+  jsxScene("tests/opener", openerUi, """{"layout": {"sceneId": "tests/bars"}}"""),
+  jsxScene("tests/bareOpener", openerUi),
+  jsxScene("tests/windowOpener", openerUi, """{"layout": {"sceneId": "$1"}}""" % Win98),
   win98,
   panel("tests/red", "#ff0000", Win98),
   panel("tests/searched", "#22c55e", "tests/search"),
@@ -225,6 +245,13 @@ proc tap(scene: FrameScene, x, y: float): seq[string] =
 
 proc color(image: Image, x, y: int): ColorRGBX = image.getPixel(image.dataIndex(x, y))
 proc colored(hex: string): ColorRGBX = parseHtmlColor(hex).rgbx
+
+proc same(a, b: Image): bool =
+  if a.width != b.width or a.height != b.height: return false
+  for y in 0 ..< a.height:
+    for x in 0 ..< a.width:
+      if a.color(x, y) != b.color(x, y): return false
+  true
 
 proc keyAt(sceneId: string, code: char, node = 2): tuple[x, y: float] =
   ## Where the frame's keyboard drew key `code`, on the frame's canvas.
@@ -426,6 +453,75 @@ suite "the frame's keyboard on a small screen":
     check frameKeyboard.sceneId == ""
     check after.color(10, Small.h - 10) == colored("#0000ff")
     check problems.len == 0
+
+  test "a field that says autoFocus comes up with the keyboard, in the one render, and only once":
+    for (id, inLayout) in [("tests/opener", true), ("tests/bareOpener", false)]:
+      checkpoint id
+      forgetTypedKeys()
+      problems = @[]
+      let config = configOf(Small)
+      let scene = init(id.SceneId, config, logger(config), %*{})
+      let bar = if inLayout: 30 else: 0
+      discard pass(scene, Small)
+      check not keyboardShown(id)
+      discard scene.tap(100, float(bar + 20))
+      let open = pass(scene, Small)
+      shot(open, "auto-" & $inLayout)
+      let (top, _) = keyboardBox(Small.w, Small.h)
+      check keyboardShown(id)
+      check open.color(Small.w - 10, bar + 60) == colored("#fde047")
+      check open.color(2, top + 2) == colored("#18181b")
+      if inLayout:
+        # The frame's keyboard at once, the layout above it: what a render
+        # after it draws, and one from nothing.
+        check frameKeyboard.sceneId == id
+        check holeOf(scene.wornLayout, scene) == (0, 30, Small.w, top - 50)
+        check open.color(10, top - 10) == colored("#0000ff")
+      check same(open, pass(scene, Small))
+      check same(open, freshPass(scene, Small))
+      # The keys type into it.
+      if inLayout:
+        let a = keyAt(id, 'a')
+        discard scene.tap(a.x, a.y)
+        check scene.state{"text"}.getStr() == "a"
+        discard pass(scene, Small)
+      # Put away it stays away, whatever renders, until it is opened again.
+      discard scene.send("back", 0, 0)
+      discard pass(scene, Small)
+      discard pass(scene, Small)
+      check not keyboardShown(id)
+      discard scene.tap(100, float(bar + 20))
+      discard pass(scene, Small)
+      check not keyboardShown(id)
+      discard scene.tap(100, float(bar + 20))
+      discard pass(scene, Small)
+      check keyboardShown(id)
+      check problems.len == 0
+
+  test "autoFocus on a canvas kept between renders: nothing of the pass before it stays":
+    # As an LCD's frame buffer, which the pass is drawn into twice.
+    rhythmCanvasGeneration = proc(canvas: Image): int64 {.nimcall, raises: [].} = 0
+    defer: rhythmCanvasGeneration = nil
+    forgetTypedKeys()
+    let config = configOf(Small)
+    let scene = init("tests/opener".SceneId, config, logger(config), %*{})
+    let kept = newImage(Small.w, Small.h)
+    proc keptPass() =
+      clock += 0.01
+      rhythmClockOverride = clock
+      discard render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+        image: kept, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
+    keptPass()
+    keptPass()
+    discard scene.tap(100, 50)
+    keptPass()
+    check keyboardShown("tests/opener")
+    shot(kept, "auto-kept")
+    check same(kept, freshPass(scene, Small))
+    discard scene.tap(100, 50) # the button again: the field and its keyboard go
+    keptPass()
+    check not keyboardShown("tests/opener")
+    check same(kept, freshPass(scene, Small))
 
   test "a host that hands no canvas (the browser's preview) docks it the same":
     # Placed before the layout's run, in a canvas the layout's run made only
@@ -780,10 +876,26 @@ suite "the frame's keyboard on a desktop":
     shot(open, "desk-10-canvasless")
     let k = frameKeyboard
     check k.sceneId == "tests/windowForm"
-    check k.grip > 0 and not k.svg.isNil
+    check k.grip > 0 and not k.keys.isNil
     check rowsMatch("tests/windowForm")
     # Over the desktop, not in the window: the window's field still shows,
     # and where the keyboard is, none of the window's green.
     check open.color(win.x + 6, win.y + 20) == colored("#fde047")
     check open.color(int(k.x + 2), int(k.y + k.h / 2)) != colored("#22c55e")
+    check problems.len == 0
+
+  test "a window's field that says autoFocus comes up with the frame's keyboard, in the one render":
+    forgetTypedKeys()
+    problems = @[]
+    let config = configOf(Desk)
+    let scene = init("tests/windowOpener".SceneId, config, logger(config), %*{})
+    discard pass(scene, Desk)
+    discard pass(scene, Desk)
+    let hole = holeOf(scene.wornLayout, scene)
+    discard scene.tap(float(hole.x + 40), float(hole.y + 20))
+    let open = pass(scene, Desk)
+    shot(open, "auto-window")
+    check keyboardShown("tests/windowOpener")
+    check frameKeyboard.sceneId == "tests/windowOpener" and frameKeyboard.grip > 0
+    check same(open, pass(scene, Desk))
     check problems.len == 0

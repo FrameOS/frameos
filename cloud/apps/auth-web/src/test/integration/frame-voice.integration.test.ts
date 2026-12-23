@@ -441,6 +441,59 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     expect(texts[3]).toBe("and back");
   });
 
+  it("switches from the frame's scene list beside scenes the cloud does not hold", async () => {
+    const frame = await activeFrame();
+    await saveOpenAiKey();
+    const clock = await createStoreScene(frame.accountId, "Clock", "clock-rt");
+    const calendar = await createStoreScene(frame.accountId, "Calendar", "calendar-rt");
+    await assignScenes(frame.frame_id, [clock.id, calendar.id]);
+    // The push landed, then a scene was put on the board over USB.
+    const ofFrame = eq(frameCommands.frameId, frame.frame_id);
+    await db.update(frameCommands).set({ status: "acked" }).where(ofFrame);
+    const [row] = await db.select().from(frames).where(eq(frames.id, frame.frame_id));
+    const holds = (ids: string[]) =>
+      db
+        .update(frames)
+        .set({
+          hardware: {
+            ...(row!.hardware as Record<string, unknown>),
+            storage: { sceneBytes: Object.fromEntries(ids.map((id) => [id, 512])), sceneCount: ids.length },
+          },
+          lastState: { active_scene: "system/sceneSwitcher" },
+          scenesChecksum: "local",
+        })
+        .where(eq(frames.id, frame.frame_id));
+    const ask = async (session: string) => {
+      script.requests.length = 0;
+      script.rounds.splice(
+        0,
+        script.rounds.length,
+        { calls: [{ arguments: { scene_id: calendar.id }, call_id: "c1", name: "activate_scene" }], text: "" },
+        { calls: [], text: "Switched to Calendar." },
+      );
+      const before = new Set((await db.select().from(frameCommands).where(ofFrame)).map((command) => command.id));
+      const response = await chunk(frame.frame_id, frame.access_token, session, 0, true, SECOND);
+      expect(await response.json()).toMatchObject({ ok: true, tools: ["activate_scene"] });
+      return (await db.select().from(frameCommands).where(ofFrame)).filter((command) => !before.has(command.id));
+    };
+
+    // The hub drops a whole push there (frame_has_own_scenes), and the switch
+    // went with it: the frame has the scene, so it is only selected.
+    await holds(["clock-rt", "calendar-rt", "mixtape"]);
+    const selected = await ask("sess-0001");
+    expect(selected.map((command) => [command.type, command.payload])).toEqual([
+      ["set_current_scene", { scene_id: "calendar-rt" }],
+    ]);
+    const context = (script.requests[0]!.input[0]!.content as { text: string }[])[0]!.text;
+    expect(context).toContain("- Showing now: the scene list, a screen of the frame's own.");
+
+    // A scene it does not have goes beside its own.
+    await holds(["clock-rt", "mixtape"]);
+    const pushed = await ask("sess-0002");
+    expect(pushed.map((command) => command.type)).toEqual(["set_scenes"]);
+    expect(pushed[0]!.payload).toMatchObject({ beside: true, scene_id: "calendar-rt" });
+  });
+
   it("tells a frame that asks how far the turn got, a line per stage, and the answer last", async () => {
     // docs/voice-chat.md "Progress on the panel": the closing chunk sent with
     // Accept: application/x-ndjson, as firmware from 2026.11.25 sends it.

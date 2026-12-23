@@ -21,6 +21,7 @@ import {
   deviceLayoutMatchesPlan,
   firmwareUpdateWritePlan,
   firstBootConsoleWaitMs,
+  layoutFlashSize,
   layoutMatchedPlatform,
   layoutPlatformForPartitions,
   parseEsp32PartitionTable,
@@ -162,6 +163,8 @@ const OPTIONAL_ON_OLDER_FIRMWARE: ReadonlySet<EmbeddedUsbConfigKey> = new Set<Em
   'brightness',
   'dim_after',
   'dim_brightness',
+  // 2026.12.8: how often a dimmed glass is drawn, on the settings pull too.
+  'dim_render',
   // 2026.12.3: the moon over a sleeping frame's picture, on the settings pull too.
   'sleep_mark',
   // 2026.10.20: the PDM microphone's pins (docs/voice-chat.md), one console
@@ -429,7 +432,11 @@ export async function flashAndSetUpBoard(reporter: FlashReporter, setup: BoardSe
     // 8 MB default, 2026-09-05). The frame's own answer is the fallback when
     // the size cannot be read, the same order the cloud flasher uses.
     reporter.setPhase('preparing')
-    detectedFlashSize = await detectFlashSize(session.loader)
+    const readFlashSize = await detectFlashSize(session.loader)
+    detectedFlashSize = layoutFlashSize(setup.chipPlatform, readFlashSize)
+    if (readFlashSize && detectedFlashSize !== readFlashSize) {
+      say(reporter, `Flash size ${readFlashSize}: an ESP32-C3 uses ${detectedFlashSize} of it.`)
+    }
     platform = detectedFlashSize
       ? layoutMatchedPlatform(setup.chipPlatform, detectedFlashSize, listing.assets)
       : setup.configuredPlatform

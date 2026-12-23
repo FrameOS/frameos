@@ -759,7 +759,7 @@ describe("Esp32CloudFlasher", () => {
         expect(screen.queryByText(left)).toBeNull();
       }
       // It starts from the few that were ticked.
-      expect(screen.getByTestId("starter-scenes").textContent).toContain("3 of 20 picked");
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("3 of 250 picked");
       fireEvent.click(screen.getByRole("checkbox", { name: /Word clock/ }));
       fireEvent.change(screen.getByLabelText("Search the scenes"), { target: { value: "nixie" } });
       expect(screen.queryByText("Ticking clock")).toBeNull();
@@ -1013,6 +1013,26 @@ describe("Esp32CloudFlasher", () => {
     expect(panelIndex).toBeGreaterThan(hardwareIndex);
   });
 
+  it("offers a 7.5\" V2 board black and white, set after the board", async () => {
+    mockCloudApi();
+    const port = createHealthyPort();
+    stubSerial(port);
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+
+    await fillRequiredFields("hw:trmnl_og_diy_kit");
+    // 4 grays, the board's own, is what it starts on.
+    expect((screen.getByLabelText("Panel on this board") as HTMLSelectElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Panel on this board"), {
+      target: { value: "EPD_7in5_V2" },
+    });
+    clickFlash();
+    await screen.findByTestId("esp32-flash-done", undefined, { timeout: 5000 });
+
+    const hardwareIndex = port.writes.indexOf('set hardware "trmnl_og_diy_kit"');
+    expect(hardwareIndex).toBeGreaterThanOrEqual(0);
+    expect(port.writes.indexOf('set panel "EPD_7in5_V2"')).toBeGreaterThan(hardwareIndex);
+  });
+
   it("does not ask an integrated board which panel it holds", async () => {
     mockCloudApi();
     stubSerial(createHealthyPort());
@@ -1064,6 +1084,7 @@ describe("Esp32CloudFlasher", () => {
         "hw:guition_esp32_4848s040",
         "hw:sunton_esp32_8048s070",
         "hw:waveshare_esp32_s3_touch_amoled_1_75",
+        "hw:waveshare_esp32_s3_touch_amoled_2_06",
         "hw:waveshare_esp32_s3_rlcd_4_2",
         "hw:elecrow_crowpanel_watch_2in01",
         "hw:elecrow_crowpanel_advance_7",
@@ -1091,6 +1112,7 @@ describe("Esp32CloudFlasher", () => {
       "hw:trmnl_og",
       "hw:trmnl_bwry",
       "hw:xteink_x4",
+      "hw:picpak",
       "hw:seeed_xiao_epaper_7in5",
       "hw:esp32_c3_042_oled",
     ]);

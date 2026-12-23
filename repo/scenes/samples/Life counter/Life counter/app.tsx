@@ -514,7 +514,11 @@ export function get(app, context) {
   const small = Math.min(W, H) < 320
   const unit = Math.min(W, H) >= 900 ? Math.min(3, Math.floor((Math.min(W, H) / 480) * 2) / 2) : 1
   const facing = app.state.facing === 'upright' ? 'upright' : 'across'
-  const b = layout(W, H, players, facing, round, unit, small)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the board and a card keep in
+  // from them.
+  const corner = context?.cornerRadius || 0
+  const b = layout(W, H, players, facing, round, unit, small, corner)
   const names = playerNames(app.state.names, players)
   const sel = card ? -1 : frameos.recall('sel') ?? -1
   const live = !card
@@ -524,7 +528,7 @@ export function get(app, context) {
   // What a card may cover: the panel less a margin, or the square inside the
   // circle.
   const side = Math.floor((Math.min(W, H) / 2 - 12) * Math.SQRT2)
-  const margin = Math.round((small ? 8 : 16) * unit)
+  const margin = Math.max(Math.round((small ? 8 : 16) * unit), Math.ceil(corner * 0.35))
   const room = round ? { w: side, h: side } : { w: W - 2 * margin, h: H - 2 * margin }
   return (
     <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>

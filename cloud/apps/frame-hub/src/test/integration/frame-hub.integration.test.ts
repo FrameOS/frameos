@@ -895,6 +895,76 @@ describe("scenes_patch", () => {
     device.ws.close();
   });
 
+  it("never sends a push that would take the frame's own scenes away", async () => {
+    // A Sticky with 133 scenes of its own joined the cloud: the first push
+    // from there would have left it with the one scene it carried.
+    const { frame, privateKey, token } = await createFrameFixture();
+    const storage = { sceneBytes: { mine: 512, other: 512 }, sceneCount: 2 };
+    const device = await openDevice(token);
+    await handshake(device, privateKey, {
+      ...esp32,
+      frameos_version: "2026.11.17",
+      hardware: { ...esp32.hardware, storage },
+      scenes_checksum: "local",
+    });
+    const quiz = { id: "quiz", name: "Quiz", nodes: [] };
+    const outcomeOf = (id: string | undefined) =>
+      waitFor(async () => {
+        const [row] = await db.select().from(frameCommands).where(eq(frameCommands.id, String(id)));
+        return row?.status === "failed" ? row.error : undefined;
+      }, "the push refused");
+    const push = (payload: Record<string, unknown>) =>
+      enqueueFrameCommand(db, { frameId: frame.id, payload, type: "set_scenes" });
+
+    const first = await push({ checksum: "set-1", scenes: [quiz] });
+    expect(await outcomeOf(first?.id)).toBe("frame_has_own_scenes");
+
+    // A preview goes beside them, and they are still the frame's own after it.
+    const preview = await push({ add: ["quiz"], checksum: "preview-1", scenes: [quiz] });
+    const kept = await device.next((msg) => msg.id === preview?.id, "the preview");
+    expect(kept.keep).toBe(true);
+    await settle(device, frame.id, preview?.id, "preview-1");
+    const second = await push({ checksum: "set-2", scenes: [quiz] });
+    expect(await outcomeOf(second?.id)).toBe("frame_has_own_scenes");
+
+    // The owner said to replace them; from there the set is the cloud's.
+    const third = await push({ checksum: "set-3", replace_own: true, scenes: [quiz] });
+    const whole = await device.next((msg) => msg.id === third?.id, "the replacement");
+    expect(whole.type).toBe("set_scenes");
+    expect(whole.replace_own).toBeUndefined();
+    await settle(device, frame.id, third?.id, "set-3");
+    const fourth = await push({ checksum: "set-4", scenes: [{ ...quiz, name: "Quiz again" }] });
+    await device.next((msg) => msg.id === fourth?.id, "an ordinary push");
+    device.ws.close();
+  });
+
+  it("sends a change asked on the frame beside its own scenes, and takes off only the cloud's", async () => {
+    const { frame, privateKey, token } = await createFrameFixture();
+    const device = await openDevice(token);
+    await handshake(device, privateKey, {
+      ...esp32,
+      frameos_version: "2026.12.8",
+      hardware: { ...esp32.hardware, storage: { sceneBytes: { mine: 512, other: 512 }, sceneCount: 2 } },
+      scenes_checksum: "local",
+    });
+    const quiz = { name: "Quiz", id: "quiz", nodes: [] };
+    const radar = { name: "Radar", id: "radar", nodes: [] };
+    const send = async (payload: Record<string, unknown>) => {
+      const row = await enqueueFrameCommand(db, { frameId: frame.id, payload: { beside: true, ...payload }, type: "set_scenes" });
+      const message = await device.next((msg) => msg.id === row?.id, String(payload.checksum));
+      await settle(device, frame.id, row?.id, String(payload.checksum));
+      expect(message).toMatchObject({ checksum: payload.checksum, keep: true, type: "scenes_patch" });
+      expect(message.beside ?? message.beside_hashes ?? message.scenes ?? message.order).toBeUndefined();
+      return { put: message.put, remove: message.remove, scene_id: message.scene_id };
+    };
+    expect(await send({ checksum: "b1", scene_id: "quiz", scenes: [quiz] })).toEqual({ put: [quiz], scene_id: "quiz" });
+    // Only what changed goes, whatever else the cloud has there.
+    expect(await send({ checksum: "b2", scenes: [quiz, radar] })).toEqual({ put: [radar] });
+    expect(await send({ checksum: "b3", scenes: [radar] })).toEqual({ remove: ["quiz"] });
+    expect(await send({ checksum: "b4", scenes: [] })).toEqual({ remove: ["radar"] });
+    device.ws.close();
+  });
+
   it("refuses an AI preview to firmware that cannot keep the set it does not know", async () => {
     const { frame, privateKey, token } = await createFrameFixture();
     const device = await openDevice(token);
@@ -1907,6 +1977,34 @@ describe("command redelivery", () => {
       permissions: ["assets"],
     });
     expect(push.scene_id).toBe("notes");
+    device.ws.close();
+  });
+
+  // From 2026.12.8 a scene is held to the service keys its own install was
+  // granted: the update across it brings the lists to the frame.
+  it("re-pushes a frame's scenes with the keys each was granted when the firmware starts holding them to it", async () => {
+    const asks = (id: string) => [
+      {
+        apps: { main: { sources: { "app.ts": "export function get() {}", "config.json": '{"permissions":[],"settings":["openAI"]}' } } },
+        edges: [],
+        id,
+        name: id,
+        nodes: [{ data: { keyword: "main" }, id: "n1", type: "app" }],
+      },
+    ];
+    const { account, frame, privateKey, token } = await createFrameFixture();
+    await createAssignedStoreScene(account.id, frame.id, asks("refused"));
+    await db
+      .update(frameSceneAssignments)
+      .set({ declaredSettingsGroups: ["openAI"], grantedSettingsGroups: [] })
+      .where(eq(frameSceneAssignments.frameId, frame.id));
+    await db.update(frames).set({ frameosVersion: "2026.12.7" }).where(eq(frames.id, frame.id));
+
+    const device = await openDevice(token);
+    await handshake(device, privateKey, { frameos_version: "2026.12.8", states: { active_scene: "refused" } });
+    const push = await device.next((msg) => msg.type === "set_scenes", "set_scenes push");
+    const [pushed] = push.scenes as Array<{ origin: { settings?: string[] } }>;
+    expect(pushed?.origin.settings).toEqual([]);
     device.ws.close();
   });
 

@@ -35,6 +35,7 @@ type RenderPhase* = enum
   phDamage = "damage"  ## the boxes that changed
   phCopy = "copy"      ## of which pixels copied in from another of the panel's buffers, or moved (a scroll)
   phRaster = "raster"  ## pixie's render into the panel
+  phLayer = "layer"    ## a box that scrolls drawn as a layer: its parse, records and raster (utils/svg_frames.nim)
   phFit = "fit"        ## the automatic fit of a drawn image into the panel's range (utils/asset_colors)
 
 var cardAtStart: (int, int64, int, int)
@@ -58,6 +59,11 @@ proc probeReset*() =
 proc probeAdd*(phase: RenderPhase, ns: int64) {.inline.} =
   accNs[phase] += ns
   inc counts[phase]
+
+when defined(testing):
+  proc probeNsForTest*(phase: RenderPhase): int64 =
+    ## What `phase` took since probeReset, in ns (host benches).
+    accNs[phase]
 
 template probe*(phase: RenderPhase, body: untyped) =
   ## `body`, timed into `phase` when the probe is on. The body is compiled

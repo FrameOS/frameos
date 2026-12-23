@@ -98,7 +98,7 @@ fun AppPages(
     val current = state.current ?: return
     when (screen) {
         Screen.Frames -> FramesScreen(
-            app, accounts, state, openFrame = { nav.open(Screen.FramePage(it)) },
+            app, accounts, state, openFrame = { nav.open(Screen.FramePage(it)) }, open = nav::open,
             addFrame = { nav.open(Screen.AddFrame(Screen.AddFrame.Step.CHOOSE)) }, addAccount = addAccount,
         )
         is Screen.AddFrame -> AddFrameScreen(screen, app, current.kind, nav::open, back) { frame ->
@@ -111,7 +111,7 @@ fun AppPages(
         Screen.Chats -> ChatsScreen(app, nav::open)
         is Screen.Chat -> ChatScreen(app, current.kind, screen, back)
         Screen.Settings -> SettingsScreen(app, accounts, state, nav::open, addAccount)
-        Screen.ServiceKeys -> ServiceKeysScreen(app, current.kind, back)
+        Screen.ServiceKeys -> ServiceKeysScreen(app, back)
         is Screen.DeleteAccount -> DeleteAccountScreen(app, state, screen.accountId, back)
         is Screen.OfFrame -> Unit
     }

@@ -85,6 +85,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const small = Math.round(Math.max(10, u * 3.3))
   const until = Math.round(Math.max(10, small * 0.85))
   const headerH = big * 1.9 + pad
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the month's row pads its ends,
+  // and the days stop short of the bottom corners.
+  const r = context.cornerRadius || 0
+  const ends = Math.max(0, Math.ceil(r * 0.6) - pad)
+  const bottom = Math.ceil(r * 0.35)
   // A round panel shows only the circle inside its square: the date goes in
   // the arc at the top and the days in a column as wide as the square inside
   // the circle, below it (docs/scene-guide.md).
@@ -99,7 +105,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   // so a day is cut only where it would not fit.
   const ruleH = Math.max(1, Math.round(u * (look.invertHeadings ? 0.6 : 0.25)))
   // The last day's margin under it need not fit.
-  const budget = (round ? listH : H - pad - Math.round(big * 1.9) - ruleH - Math.round(u * 1.4) - Math.round(u * 1.6)) + Math.round(u * 1.6)
+  const budget = (round ? listH : H - pad - Math.round(big * 1.9) - ruleH - Math.round(u * 1.4) - Math.round(u * 1.6) - bottom) + Math.round(u * 1.6)
   // A title too long for its line takes two (a narrow column's "Quarterly
   // planning"), not an ellipsis.
   const titleW = columnW - Math.round(small * (twelve ? 4.4 : 3.6)) - Math.max(3, Math.round(u * 0.9)) - Math.round(u * 2.2) -
@@ -234,9 +240,9 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   }
 
   return (
-    <div className={`flex flex-col w-full h-full bg-[${look.back}] px-[${pad}px] pt-[${pad}px]`}>
+    <div className={`flex flex-col w-full h-full bg-[${look.back}] px-[${pad}px] pt-[${pad}px] pb-[${bottom}px]`}>
       <div className={`flex flex-col h-[${Math.round(big * 1.9)}px] justify-end`}>
-        <div className="flex items-center justify-between">
+        <div className={`flex items-center justify-between px-[${ends}px]`}>
           <div className={`${look.body} text-[${small}px] text-[${look.accent}] ${look.upper ? 'uppercase' : ''}`}>{`${MONTHS[now.getMonth()]} ${now.getFullYear()}`}</div>
           {sample ? (
             <div className={`${look.body} text-[${Math.max(10, Math.round(small * 0.8))}px] text-[${look.soft}] border border-[${look.soft}] rounded-full px-[${Math.round(u * 1.6)}px]`}>

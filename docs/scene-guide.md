@@ -218,7 +218,7 @@ in the render flow.
 
 The scene's state is a JSON object every node can read. `fields` declares the
 part people can see and change:
-`{ name, type, label?, description?, value, options?, access?, persist?, required?, role? }`.
+`{ name, type, label?, description?, value, options?, access?, persist?, required?, role?, settingsKey? }`.
 
 - Types: `string`, `text`, `float`, `integer`, `boolean`, `color`, `date`,
   `json`, `node`, `scene`, `image`, `font`, `select`, `path`.
@@ -411,6 +411,35 @@ calls, and it calls no other:
   [JS API reference](#js-api-reference).
 - `Date` reads local time in the frame's time zone. There are no `format`,
   `now` or `parseTs` here: those belong to code nodes.
+
+**Service keys.** The owner's API keys (OpenAI, Unsplash, Home Assistant and
+the like) are typed once, in the settings. A field takes one with
+`settingsKey`: while the field is empty, the app reads the key in its place,
+and a value typed into the field wins, so one scene can have a key of its own.
+
+```json
+{ "name": "apiKey", "label": "API key", "type": "string", "secret": true, "value": "", "settingsKey": "openAI.apiKey" }
+```
+
+- The app reads `app.config.apiKey` as any field, `""` when there is no key,
+  and puts it in the request itself, to that service alone:
+  ``headers: { Authorization: `Bearer ${app.config.apiKey}` }``. Never draw
+  it, log it or save it in state.
+  In a scene that is one app the field may be one of the scene's, read as
+  `app.state.apiKey`. In a scene of nodes it goes on the app's field.
+- The keys: `openAI.apiKey`, `unsplash.accessKey`, `homeAssistant.url`,
+  `homeAssistant.accessToken`, `immich.url`, `immich.apiKey`,
+  `github.api_key`, `frameOS.apiKey`.
+- Its group goes in the app's `config.json`, `"settings": ["openAI"]`: that
+  list is what the owner is asked to allow, and without it the field stays
+  empty. The scene editor adds it on save.
+- **Any other service** has a key of the owner's own: name it
+  `service.key`, `"settingsKey": "todoist.token"` with `"settings": ["todoist"]`
+  (letters, digits and `_`, a letter first). The owner saves it once under that
+  name, in Settings, "Service keys", or types it into the field.
+- Mark a key `"secret": true`.
+- FrameOS 2026.12.8 and later; before, the field stays empty.
+  `frameos.getSetting("openAI", "apiKey")` reads the same key on every frame.
 
 **Where an app keeps its values.** Three places, the same on every device:
 
@@ -812,7 +841,8 @@ export function get(app, context) {
 - Paint: `bg-*`, `text-*`, `border-*` from Tailwind's palette, `/50`
   opacity, `bg-[#hex]`, `bg-gradient-to-r from-* via-* to-*`, `border`,
   `rounded-*`, `opacity-*`.
-- Motion (FrameOS 2026.12.7+): `translate-*`, `scale-*`, `rotate-*`;
+- Motion (FrameOS 2026.12.7+): `translate-*`, `scale-*`, `rotate-*`
+  (about the box's centre, or `origin-top-left` .. `origin-bottom-right`);
   `transition` / `transition-opacity` / `-transform` / `-colors` with
   `duration-*`, `delay-*`, `ease-*`, which ease a box into its new classes
   (a tap, a state); `animate-spin`, `-pulse`, `-ping`, `-bounce`. The
@@ -872,15 +902,21 @@ export function get(app, context) {
   lives with the app's interpreter, which a deep sleeper or a frame short of
   memory lets go between renders: what must last goes in `app.state`
   (`frameos.setState`) or `frameos.remember`. `memo(Card)` skips a component
-  whose props are the same.
+  whose props are the same. `ref={r}` on an element, `r` from `useRef(null)`,
+  gives `r.current` the box the layout gave it, `{x, y, width, height}` in the
+  UI's pixels, before the effects run (a function ref, `ref={(box) => ...}`,
+  is called with it): measure there and set state in an effect, and the same
+  render draws what it set. It is a box, not an element: no methods to call.
 - A `signal(v)` (FrameOS 2026.11.14+) is a value several components share:
   one that reads `x.value` is subscribed, and setting it redraws just those
-  components, without running `get()`.
+  components, without running `get()`. A handler that also calls
+  `frameos.setState` runs `get()`.
 - Fields: `<input value={v} onChange={(e) => { v = e.target.value }} />`
   and `<textarea>`, controlled as in React (`placeholder`, `type="password"`
   or `"number"`, `onKeyDown` with `e.key`; `focus:` and `placeholder:`
   classes). A tap gives a field the keyboard: on a touch screen with none
-  of its own, a US keyboard on the screen under the UI. Always pass `value`.
+  of its own, a US keyboard on the screen under the UI. `autoFocus={open}`
+  gives it without one, as a search a button opened shows. Always pass `value`.
 - Select boxes: `<select value={v} placeholder="…" onChange={(e) => { v =
   e.target.value }}><option value="a">A</option></select>`. The list opens
   above or below it, stays on the screen and scrolls; style the chosen one
@@ -1137,6 +1173,48 @@ export function get(app, context) {
 }
 ```
 
+## Rounded corners
+
+Some glass cuts its corners off: a rectangle with rounded corners (the
+ESP-Mosaico's 480×480 AMOLED, the CrowPanel 2.01" watch's 240×296, the
+Waveshare 2.06" watch's 410×502).
+`context.cornerRadius` is how round they are, in the app's pixels, when the
+app draws the panel's whole canvas, or a window, a split's cell or a layout's
+hole that reaches one of the glass's corners (a scene under a layout's top
+bar reaches the bottom two; it cannot tell which, so it keeps clear of all
+four). It is 0 in a room that reaches none, on square glass and on a round
+panel, which has [its own rules](#round-panels); `app.frame.cornerRadius` is
+the panel's. With
+`r` that radius, keep text, numbers and buttons out of the corners, and only
+there:
+
+- A bar along the top or bottom edge (a header, a footer or a tab bar with a
+  background of its own) keeps its background to the edges and pads its ends
+  by `Math.ceil(r * 0.6)`, which clears the corners for anything more than a
+  few pixels in from the edge.
+- Anything else at a corner (a line of words on the page, a badge, a board, a
+  card) sits `Math.ceil(r * 0.35)` in from both edges. A header with no bar
+  behind it moves down and in by that much, which on a small panel costs less
+  width than a bar's ends.
+- The rest may run to the edges, and a picture or a background colour may fill
+  the whole canvas: the corners are drawn, just never seen. On square glass
+  `r` is 0 and nothing moves.
+- The frame's own keyboard, a list's scroll bar and the Text app keep clear of
+  the corners by themselves.
+
+```tsx
+export function get(app, context) {
+  const r = context.cornerRadius || 0
+  const ends = Math.max(16, Math.ceil(r * 0.6))
+  return (
+    <div className="flex flex-col w-full h-full bg-slate-900 text-white">
+      <div className={`flex items-center justify-between py-2 bg-slate-800 px-[${ends}px]`}>…</div>
+      <div className="flex-1 p-4">…</div>
+    </div>
+  )
+}
+```
+
 ## Small frames
 
 The scene that runs on a Raspberry Pi with hundreds of MB also gets installed
@@ -1171,7 +1249,7 @@ terse code:
 ## Moving the frame
 
 A few frames have an accelerometer (the reTerminal Sticky, the Waveshare
-1.75" AMOLED). `frameos.accelerometer()` answers which way down is, in g along
+1.75" and 2.06" AMOLEDs). `frameos.accelerometer()` answers which way down is, in g along
 the picture's axes as it shows (x right, y down, z out of the glass): upright
 `{x: 0, y: 1, z: 0}`, face up on a table `{x: 0, y: 0, z: -1}`, plus whatever
 shaking adds. It is `null` everywhere else, and `app.frame.accelerometer` says
@@ -1694,6 +1772,8 @@ interface FrameOSElementProps {
   /** <input> and <textarea>: the text shown (keep it in a variable, set it in onChange), a hint while empty, and the kind of field. */
   value?: string | number;
   placeholder?: string;
+  /** <input> and <textarea>: the field takes the keyboard when it first shows with this true (a search opened by a button). FrameOS 2026.12.8+; ignored before. */
+  autoFocus?: boolean;
   type?: "text" | "password" | "number";
   /** Every edit of a field, with its text now: e.value, or e.target.value. onInput is the same. Absent before 2026.10.22. */
   onChange?: (event: FrameOSUiEvent) => void;
@@ -1805,6 +1885,12 @@ interface FrameOSApp {
      * whole panel keeps its text and buttons inside the circle, or inside the square inside it (FrameOS
      * 2026.11.15+; undefined before, so treat undefined as square). */
     round?: boolean;
+    /** How round the glass's corners are, in the app's pixels, where it cuts them off (the ESP-Mosaico, a watch):
+     * 0 where they are square, and on a round panel, which is round. An app that draws the whole panel keeps
+     * text and buttons clear of them: a bar along the top or bottom pads its ends by Math.ceil(cornerRadius *
+     * 0.6), anything else at a corner sits Math.ceil(cornerRadius * 0.35) in from both edges, the rest may touch
+     * the edges (FrameOS 2026.12.7+; undefined before, so treat undefined as 0). */
+    cornerRadius?: number;
     /** The name of the scene showing. A layout's app gets the name of the scene it wraps (FrameOS 2026.11.5+;
      * undefined before). */
     sceneName?: string;
@@ -1836,7 +1922,12 @@ interface FrameOSApp {
      * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
      * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
     wifiRssi?: number | null;
-    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED): frameos.accelerometer()
+    /** True while the screen is dimmed because nobody touched it (the frame's "Dim when idle" power setting), on
+     * an ESP32 frame that sets its screen's brightness: a watch face can leave its seconds hand out then, as the
+     * frame may draw it only once a minute ("Draw while dimmed"). A scene that reads it is drawn again when the
+     * dim comes or goes. False while lit, undefined elsewhere (FrameOS 2026.12.8+; undefined before). */
+    dimmed?: boolean;
+    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" and 2.06" AMOLEDs): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
@@ -1977,7 +2068,7 @@ interface FrameOSEventPayloads {
   setSceneState: { state?: any; render?: boolean };
   /** Switch the frame to another scene: the one `sceneId` names, or with `direction` the `next` / `prev` one in the frame's scene list (the control plane's order, wrapping around; one of the two is required). An optional `state` object is applied to that scene's public state. */
   setCurrentScene: { sceneId?: string; direction?: string; state?: any };
-  /** Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it or the scene settings show, go back to the scene they were opened from instead; over a scene's settings with `swap` or `stay`, and always on a desktop, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen. */
+  /** Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it shows, go back to the scene it was opened from instead; over the scene settings, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen. */
   sceneSwitcher: { swap?: boolean; stay?: boolean };
   /** Show the scene's settings (`scenes.settings`, docs/scene-settings.md): the public fields of the scene showing, as a form to change and save. While it or the scene switcher shows, go back to the scene they were opened from (without saving) instead; on a desktop, over the switcher, open the settings of the scene it was opened from. The frame's event map binds it to a Home key held, and `{page: "frame"}` to a swipe in from the top edge on a touch screen. */
   sceneSettings: { page?: string };
@@ -2020,6 +2111,8 @@ interface FrameOSContext {
   round?: boolean;
   /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
   repainting?: boolean;
+  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas, or a window, a split's cell or a layout's hole that reaches one of the glass's corners: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), at most half the room's shorter side, 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them, of all four in a room (it cannot tell which it reaches; docs/scene-guide.md "Rounded corners"). 0 in a room that reaches none; undefined before FrameOS 2026.12.7. */
+  cornerRadius?: number;
   [key: string]: any;
 }
 
@@ -2057,7 +2150,7 @@ declare const frameos: {
   /** Which way gravity pulls, in g along the picture's axes as the frame shows it now: x towards its right, y towards
    * its bottom, z out of the glass towards whoever looks at it. Held upright y is about 1, lying face up z is about -1,
    * and shaking adds to it. Read it every frame of an animation (it is 50 readings a second, the latest one). null
-   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" AMOLED have one; the
+   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" and 2.06" AMOLEDs have one; the
    * browser preview, a Raspberry Pi, a frame rendered on its control plane): fall back on touch or keys there. For a
    * gesture rather than a reading, listen for tilt, flick, shake and orientation (docs/accelerometer.md;
    * FrameOS 2026.11.17+). */
@@ -2778,6 +2871,7 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | `app.frame.batteryPercent` | ESP32 |  |
 | `app.frame.batteryCharging` | ESP32 |  |
 | `app.frame.wifiRssi` | ESP32 |  |
+| `app.frame.dimmed` | ESP32 |  |
 | `app.frame.accelerometer` | ESP32 |  |
 | `app.frame.tone` | Pi, ESP32, preview |  |
 | `app.frame.sound` | Pi, ESP32, preview |  |
@@ -2804,5 +2898,6 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
   string; its `<svg>` uses only the supported tags, and gradients use
   `userSpaceOnUse`.
 - Sizes come from the frame, not from constants.
-- On a round panel (`context.round`) what matters stays inside the circle.
+- On a round panel (`context.round`) what matters stays inside the circle,
+  and on glass with rounded corners (`context.cornerRadius`) out of them.
 - Nothing big is embedded as an object literal or kept alive between renders.

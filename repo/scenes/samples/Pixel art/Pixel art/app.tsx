@@ -897,6 +897,11 @@ export function get(app, context) {
   let toolCols = 4
   let palCols = 4
   let scrolls = false // the column of tools and colors (wide), or of colors (square)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): on a square screen the grid and
+  // the colors beside it, at the top corners, come in from both edges, and
+  // the tools along the bottom up from it.
+  const topIn = layout === 'square' ? Math.max(0, Math.ceil((context.cornerRadius || 0) * 0.35) - pad) : 0
   if (layout === 'wide') {
     // No larger than the grid's canvas may be (below): the tools take the rest.
     S = Math.min(H - 2 * pad, most)
@@ -927,15 +932,17 @@ export function get(app, context) {
     S = Math.min(W - 2 * pad, H - 2 * pad - 3 * gap - 2 * b - z(6) - palRows * sw - (palRows - 1) * z(6) - z(20))
   } else {
     toolCols = fitCols(W - 2 * pad, 44, 8)
-    palCols = hc ? 1 : 2
+    // The colors in one column where the corners leave a small screen (a
+    // watch) too little width for the grid beside two.
+    palCols = hc || (topIn > 0 && W < 360) ? 1 : 2
     b = Math.max(44, Math.floor((W - 2 * pad - (toolCols - 1) * z(6)) / toolCols))
     b = Math.min(b, z(56))
     const toolRows = Math.ceil(8 / toolCols)
     const tools = toolRows * b + (toolRows - 1) * z(6)
     const rows = Math.ceil(swatches / palCols)
-    S = Math.min(H - 2 * pad - gap - tools, W - 2 * pad - gap - palCols * 40 - (palCols - 1) * z(6))
+    S = Math.min(H - 2 * pad - 2 * topIn - gap - tools, W - 2 * pad - 2 * topIn - gap - palCols * 40 - (palCols - 1) * z(6))
     sw = Math.max(32, Math.min(z(52), Math.floor((S - (rows - 1) * z(6)) / rows)))
-    S = Math.min(H - 2 * pad - gap - tools, W - 2 * pad - gap - palCols * sw - (palCols - 1) * z(6))
+    S = Math.min(H - 2 * pad - 2 * topIn - gap - tools, W - 2 * pad - 2 * topIn - gap - palCols * sw - (palCols - 1) * z(6))
     scrolls = rows * sw + (rows - 1) * z(6) > S
   }
   // A round panel: the grid in the middle, the tools on pads along the top
@@ -1058,7 +1065,7 @@ export function get(app, context) {
         </div>
       ) : (
         <div className={`flex flex-col gap-[${gap}px]`}>
-          <div className={`flex gap-[${gap}px]`}>
+          <div className={`flex gap-[${gap}px] ${topIn ? `px-[${topIn}px] pt-[${topIn}px]` : ''}`}>
             {grid}
             {scrolls ? <div className={`h-[${S}px] overflow-y-auto`}>{pal}</div> : pal}
           </div>

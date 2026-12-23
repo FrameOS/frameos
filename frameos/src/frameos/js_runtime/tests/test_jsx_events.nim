@@ -457,6 +457,16 @@ suite "jsx events":
     sleep(5)
     check ui.render()[50, 50] == green
     check ui.scene.state{"gets"}.getInt() == 4
+    # Drawn in a layout that ticks (a clock bar): the scene renders at the
+    # layout's interval, but its own is an hour, and a pointer's render is
+    # still the pointer's (every drag of the scene list in such a layout ran
+    # its whole get(), 60 to 90 ms on an ESP32-S3).
+    ui.scene.layoutPaced = true
+    ui.scene.refreshIntervalDefault = 3600
+    check dispatchUiEvent("tests/jsx-input-only", "pointerMove", at(5, 5))
+    sleep(5)
+    check ui.render()[50, 50] == red
+    check ui.scene.state{"gets"}.getInt() == 4
 
   test "the handler hears where, and can change the scene's state":
     let ui = newUi("""
@@ -878,7 +888,7 @@ suite "jsx fields":
     discard ui.render()
     # The dispatcher asks where the keyboard is (a press there is never an
     # edge swipe): from its top to the bottom, edge to edge.
-    let kb = keyboardHeight(240)
+    let kb = keyboardHeight(320, 240)
     check keyboardAt(id, 1, float32(240 - kb + 1)) and keyboardAt(id, 319, 239)
     check not keyboardAt(id, 160, float32(240 - kb - 2))
     check not keyboardAt("tests/another-scene", 1, 239)
@@ -1013,7 +1023,10 @@ suite "jsx fields":
     discard ui.render()
     check uiListens(id, "pointerDown") and uiListens(id, "pointerMove")
     # The rows start at y 40, 40 px each: a press on row 1, dragged up 60 px.
-    check not dispatchUiEvent(id, "pointerDown", at(160, 100, "touch"))
+    # The press asks for one render of the last tree (no get()): its layout
+    # makes the list's ring, drawn before the finger moves (scroll layers).
+    check dispatchUiEvent(id, "pointerDown", at(160, 100, "touch"))
+    check uiTarget(id, 1, create = false).inputOnly
     check not dispatchUiEvent(id, "pointerMove", at(160, 92, "touch")) # within the tap slop
     check dispatchUiEvent(id, "pointerMove", at(160, 40, "touch"))
     check dispatchUiEvent(id, "pointerUp", at(160, 40, "touch"))

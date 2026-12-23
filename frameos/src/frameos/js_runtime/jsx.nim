@@ -62,6 +62,9 @@ type
     sawScene*: bool ## a `<Scene>` or `<yield />` has been read: its UI's layout is searched for them
     sawUrl*: bool ## an `<img src="https://…">` has been read: its UI's layout is searched for them
     handlers*: int ## the handlers (onClick, ...) of the last UI read: they live in its interpreter
+    refs*: bool ## a `ref={...}` has been read: the boxes the layout gives its nodes are set on them, and
+                ## its effects wait for that (treeRefs, treeAfterLayout)
+    effectsOwed*: bool ## the last reading left its effects to run once the layout is done
     # An app that keeps a tree (jsx_native.nim "The retained tree"): what
     # each of its components read, by the component's slot.
     outs: seq[CompOut]
@@ -89,6 +92,8 @@ type
     failed: bool        # an exception is pending: the reading stops
     drawing: bool       # a drawing read once (frameos.draw, frameos.measure): no tree, components run where read, no handlers
     typeAtom, propsAtom, childrenAtom, lengthAtom: JSAtom # the names an element is read by: the tree's, or a drawing's own
+    drawNames: array[2, JSAtom] # a drawing's: children and look, which its elements' hash leaves out (treeProps)
+    unhashed: bool # a drawing read against none: its elements not hashed (nothing to know them again by)
 
 proc attrName(name: string): string =
   if name == "className":
@@ -155,6 +160,23 @@ proc handlerAttr(r: var JsxReader, name: string, value: JSValueConst, nth: int, 
       attrs.add((attrName(name), $(b * 32 + r.fnCount mod 32)))
       inc r.fnCount
 
+proc refAttr(r: var JsxReader, value: JSValueConst, attrs: var seq[(string, string)]) =
+  ## `ref={r}` as its node's attribute: the ref (useRef's object or a
+  ## function) kept with the component's handlers, the node saying which
+  ## (handlerAttr's numbers). The layout's box for the node is set on it once
+  ## the layout is done (treeRefs). A drawing has none.
+  if r.drawing:
+    return
+  let b = treeBlock(r.ctx, r.tree, r.comp, r.fnCount.cint).int
+  if b >= 0:
+    if jsIsUndefined(r.fns):
+      r.fns = JS_NewArray(r.ctx)
+    discard JS_SetPropertyUint32(r.ctx, r.fns, r.fnCount.uint32, JS_DupValue(r.ctx, value))
+    attrs.add(("ref", $(b * 32 + r.fnCount mod 32)))
+    inc r.fnCount
+    if not r.memo.isNil:
+      r.memo.refs = true
+
 proc element(r: var JsxReader, node: var SvgNode, props: JSValueConst): string =
   ## What the element with `props` says, read into `node` (its tag is set):
   ## its attributes, its picture and its handlers; its children are the
@@ -212,7 +234,10 @@ proc element(r: var JsxReader, node: var SvgNode, props: JSValueConst): string =
         continue
       let value = JS_GetProperty(ctx, props, tab[i].atom)
       let isFunction = JS_IsFunction(ctx, value) != 0
-      if name in ["src", "href"] and jsIsObject(value) and not isFunction:
+      if name == "ref":
+        if jsIsObject(value):
+          r.refAttr(value, node.attrs)
+      elif name in ["src", "href"] and jsIsObject(value) and not isFunction:
         node.image = r.imageOf(value)
         r.volatile = true
       elif name == "src" and node.tag == "img" and jsIsString(value):
@@ -413,7 +438,7 @@ proc readValue(r: var JsxReader, v: JSValueConst, old: Kids, into: var seq[SvgNo
       JS_FreeValue(ctx, JS_GetException(ctx))
     else:
       dec r.nodes
-      r.readValue(made, nil, into, list, index, depth)
+      r.readValue(made, old, into, list, index, depth)
     JS_FreeValue(ctx, made)
   elif JS_IsFunction(ctx, kind) != 0:
     # A component: the one that stood here (by its key, else its place),
@@ -443,7 +468,8 @@ proc readValue(r: var JsxReader, v: JSValueConst, old: Kids, into: var seq[SvgNo
     # the element's own node inside the boxes (`within`).
     let start = r.fnCount
     var count = start.int32
-    var mark = if r.drawing: 0'u64 else: treeProps(ctx, r.tree, r.comp, kind, props, r.fns, count)
+    var mark = if r.unhashed: 0'u64 else: treeProps(ctx, r.tree, r.comp, kind, props, r.fns, count,
+      if r.drawing: addr r.drawNames[0] else: nil)
     let themed = (mark and 2) != 0
     if themed:
       mark = mixPlace(mark, r.memo.themeGen) or 3
@@ -486,6 +512,10 @@ proc readValue(r: var JsxReader, v: JSValueConst, old: Kids, into: var seq[SvgNo
       into.add d
     elif not near.isNil and (n.isNil or near.tag == n.tag and near.text == n.text and near.attrs == n.attrs and
         near.image == n.image) and near.children.sameAs(children):
+      if near.mark == 0 and mark != 0 and r.drawing:
+        # A drawing's node from a reading with nothing to hash for (its
+        # first): known by its hash from now on.
+        near.mark = mark
       into.add near
     else:
       if n.isNil:
@@ -665,16 +695,26 @@ proc settle(r: var JsxReader, t: ptr FosTree): int =
       break
     result = r.flush(t.root, 0)
 
-proc jsxDrawing*(ctx: ptr JSContext, v: JSValueConst, images: ptr Table[int, Image]): SvgNode =
+proc jsxDrawing*(ctx: ptr JSContext, v: JSValueConst, images: ptr Table[int, Image], old: SvgNode = nil): SvgNode =
   ## The JSX element `v` read once as a drawing (`frameos.draw`,
-  ## `frameos.measure`) by the tree's reader with no tree: its components run
-  ## where they stand, its handlers mean nothing, nothing of it is kept.
+  ## `frameos.measure`, an `<svg>` get() returned) by the tree's reader with
+  ## no tree: its components run where they stand, its handlers mean nothing,
+  ## nothing of it is kept. `old`: the drawing read last time, whose nodes
+  ## are taken again where an element says what it said there (its tag and
+  ## props hashed), so pixie knows them for the elements it parsed them into
+  ## (parseSvg's `previous`). Never changed after: a node it hands out may
+  ## be one of `old`'s.
   var r = JsxReader(ctx: ctx, images: images, drawing: true, tree: jsUndefined(ctx), fns: jsUndefined(ctx),
     typeAtom: JS_NewAtom(ctx, "type"), propsAtom: JS_NewAtom(ctx, "props"),
     childrenAtom: JS_NewAtom(ctx, "children"), lengthAtom: JS_NewAtom(ctx, "length"))
-  var nodes: seq[SvgNode]
-  r.readValue(v, nil, nodes, 0, 0, 0)
-  for atom in [r.typeAtom, r.propsAtom, r.childrenAtom, r.lengthAtom]:
+  r.drawNames = [r.childrenAtom, JS_NewAtom(ctx, "look")]
+  r.unhashed = old.isNil
+  var
+    nodes: seq[SvgNode]
+    olds = if old.isNil: newSeq[SvgNode]() else: @[old]
+  let oldKids: Kids = if old.isNil: nil else: addr olds
+  r.readValue(v, oldKids, nodes, 0, 0, 0)
+  for atom in [r.typeAtom, r.propsAtom, r.childrenAtom, r.lengthAtom, r.drawNames[1]]:
     JS_FreeAtom(ctx, atom)
   if nodes.len > 0: nodes[0] else: SvgNode(tag: "svg")
 
@@ -711,6 +751,23 @@ proc markAgain(memo: ptr JsxMemo, f: ptr FosFiber, all: bool) =
     markAgain(memo, c, all)
     c = c.sibling
 
+proc runEffects(r: var JsxReader, t: ptr FosTree, state: int, byEffect: var bool): int =
+  ## The effects due, and what they mark run, a few times over: the state
+  ## the reading is in then (settle's).
+  result = state
+  for pass in 0 ..< 8:
+    if result != 0:
+      break
+    var ran: cint = 0
+    if treeEffects(r.ctx, r.tree, ran) < 0:
+      result = -1
+      break
+    if ran == 0 and (t.root.flags and FosDirtyBelow) == 0:
+      break
+    result = r.settle(t)
+    if result == 1:
+      byEffect = true
+
 proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, images: ptr Table[int, Image],
     memo: ptr JsxMemo, root: var SvgNode): int =
   ## A reading of an app's tree (jsx_native.nim "The retained tree"): what
@@ -734,6 +791,7 @@ proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, im
     memo.serial = t.serial
     memo.outs.setLen(0)
     memo.spare.setLen(0)
+    memo.refs = false
   else:
     for i in 0 ..< t.ndead.int:
       let slot = t.dead[i]
@@ -758,20 +816,13 @@ proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, im
     state = r.settle(t)
   # The effects, once what the reading marked has run: before the tree is
   # drawn, so what they set is drawn with it (no second refresh of a slow
-  # panel), and what that runs has its effects too, a few times over.
+  # panel), and what that runs has its effects too, a few times over. A tree
+  # with refs runs them once the layout has given its nodes their boxes
+  # (treeAfterLayout), as React runs them after its commit.
   var byEffect = false
-  for pass in 0 ..< 8:
-    if state != 0:
-      break
-    var ran: cint = 0
-    if treeEffects(ctx, tree, ran) < 0:
-      state = -1
-      break
-    if ran == 0 and (t.root.flags and FosDirtyBelow) == 0:
-      break
-    state = r.settle(t)
-    if state == 1:
-      byEffect = true
+  memo.effectsOwed = memo.refs and state == 0
+  if not memo.effectsOwed:
+    state = r.runEffects(t, state, byEffect)
   # get() set its own state as it ran: its next run's; an effect set it: get()
   # runs again before this render draws (2).
   if whole and state == 1:
@@ -786,3 +837,38 @@ proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, im
   memo.handlers = t.handlers.int
   state
 
+proc treeAfterLayout*(ctx: ptr JSContext, tree: JSValueConst, images: ptr Table[int, Image],
+    memo: ptr JsxMemo, root: var SvgNode): int =
+  ## The effects a reading of a tree with refs left (memo.effectsOwed), run
+  ## now that the layout has set the refs, and what they mark run and read:
+  ## 0 nothing changed, 3 the nodes changed (`root` holds them: the layout
+  ## lays them out again before anything is drawn), 2 get() is to run again
+  ## (an effect set its state), -1 a component threw (its exception pending).
+  if not memo.effectsOwed:
+    return 0
+  memo.effectsOwed = false
+  let t = treeOf(tree)
+  if t.isNil:
+    return 0
+  if not treeBegin(ctx, tree):
+    return -1
+  var r = JsxReader(ctx: ctx, images: images, memo: memo, tree: tree, t: t, fns: jsUndefined(ctx),
+    typeAtom: t.typeAtom, propsAtom: t.propsAtom, childrenAtom: t.childrenAtom, lengthAtom: t.lengthAtom)
+  let slot = t.root.slot
+  let before = if slot >= 0 and slot < memo.outs.len.int32: memo.outs[slot].gen else: -1'i32
+  var byEffect = false
+  var state = r.runEffects(t, 0, byEffect)
+  if state == 1:
+    state = 2
+  if state < 0:
+    discard treeBroken(tree, 1)
+  treeEnd(tree)
+  if state == 0:
+    r.assemble(t.root)
+    let after = if slot >= 0 and slot < memo.outs.len.int32: memo.outs[slot].gen else: -1'i32
+    if after != before:
+      let built = memo.outs[slot].nodesOf
+      root = if built.len == 0: SvgNode(tag: "svg") else: built[0]
+      state = 3
+  memo.handlers = t.handlers.int
+  state

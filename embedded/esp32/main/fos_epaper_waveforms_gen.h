@@ -8,7 +8,11 @@
 #define EPD_WAVEFORM_FASTWAVE 1
 #define EPD_WAVEFORM_SPECTRA6_FAST 2
 #define EPD_WAVEFORM_PULSE 3
-#define EPD_WAVEFORM_COUNT 4
+#define EPD_WAVEFORM_GREY_PARTIAL 4
+#define EPD_WAVEFORM_COUNT 5
+/* Nobody chose one: the panel's default (EPD_WaveformDefaultForPanel). An
+ * ESP32 keeps it apart from stock, which somebody may have chosen. */
+#define EPD_WAVEFORM_UNSET 255
 
 /* The options (docs/epaper-waveforms.md "Options"), a place each: the
  * frame's text names them (`stock_every=100 stock_quiet_ms=1000`). */
@@ -22,7 +26,18 @@
 #define EPD_WAVEFORM_OPT_PULSE_BLACK 7
 #define EPD_WAVEFORM_OPT_PULSE_FIRST 8
 #define EPD_WAVEFORM_OPT_PULSE_FRAMES 9
-#define EPD_WAVEFORM_OPT_COUNT 10
+#define EPD_WAVEFORM_OPT_PULSE_REST 10
+#define EPD_WAVEFORM_OPT_TEMP_MIN 11
+#define EPD_WAVEFORM_OPT_TEMP_MAX 12
+#define EPD_WAVEFORM_OPT_VCOM_OFFSET 13
+#define EPD_WAVEFORM_OPT_GREY_BLACK 14
+#define EPD_WAVEFORM_OPT_GREY_WHITE 15
+#define EPD_WAVEFORM_OPT_GREY_WHITEN 16
+#define EPD_WAVEFORM_OPT_GREY_LIGHT 17
+#define EPD_WAVEFORM_OPT_GREY_DARK 18
+#define EPD_WAVEFORM_OPT_GREY_QUICK 19
+#define EPD_WAVEFORM_OPT_WEAR 20
+#define EPD_WAVEFORM_OPT_COUNT 21
 #define EPD_WAVEFORM_OPTIONS_MAX 128 /* the text's longest */
 
 /* For EPD_Waveform.c's two tables alone: each option's name and the
@@ -38,12 +53,24 @@
     {"pulse_white", 1, 31}, \
     {"pulse_black", 1, 31}, \
     {"pulse_first", 1, 31}, \
-    {"pulse_frames", 1, 32},
+    {"pulse_frames", 1, 32}, \
+    {"pulse_rest", 0, 4}, \
+    {"temp_min", 0, 60}, \
+    {"temp_max", 0, 60}, \
+    {"vcom_offset", 0, 20}, \
+    {"grey_black", 1, 31}, \
+    {"grey_white", 1, 31}, \
+    {"grey_whiten", 1, 15}, \
+    {"grey_light", 1, 15}, \
+    {"grey_dark", 1, 15}, \
+    {"grey_quick", 0, 1}, \
+    {"wear", 1, 8},
 #define EPD_WAVEFORM_OPTION_OWN \
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
-    {10, 1000, 20, 0, 1, 0, 0, 0, 0, 0}, \
-    {10, 0, 0, 0, 0, 4, 0, 0, 0, 0}, \
-    {0, 0, 0, 0, 0, 0, 12, 12, 24, 4},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {10, 1000, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {10, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {0, 0, 0, 0, 0, 0, 12, 12, 24, 4, 0, 10, 40, 0, 0, 0, 0, 0, 0, 0, 1}, \
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 32, 9, 12, 14, 7, 2, 4, 1, 3},
 
 /* The id a code is known by (NULL for none). */
 static inline const char *EPD_WaveformId(int code)
@@ -53,6 +80,7 @@ static inline const char *EPD_WaveformId(int code)
     case EPD_WAVEFORM_FASTWAVE: return "fastwave";
     case EPD_WAVEFORM_SPECTRA6_FAST: return "spectra6-fast";
     case EPD_WAVEFORM_PULSE: return "pulse";
+    case EPD_WAVEFORM_GREY_PARTIAL: return "grey-partial";
     default: return NULL;
     }
 }
@@ -65,6 +93,7 @@ static inline int EPD_WaveformCode(const char *id)
     if (strcmp(id, "fastwave") == 0) return EPD_WAVEFORM_FASTWAVE;
     if (strcmp(id, "spectra6-fast") == 0) return EPD_WAVEFORM_SPECTRA6_FAST;
     if (strcmp(id, "pulse") == 0) return EPD_WAVEFORM_PULSE;
+    if (strcmp(id, "grey-partial") == 0) return EPD_WAVEFORM_GREY_PARTIAL;
     return -1;
 }
 
@@ -73,10 +102,19 @@ static inline unsigned EPD_WaveformsForPanel(const char *panel)
 {
     unsigned mask = 1u << EPD_WAVEFORM_STOCK;
     if (panel == NULL) return mask;
-    if (strcmp(panel, "EPD_1in54_V2") == 0 || strcmp(panel, "EPD_4in26") == 0 || strcmp(panel, "EPD_4in26_X4PRO") == 0 || strcmp(panel, "EPD_5in79") == 0 || strcmp(panel, "EPD_5in79_BW") == 0) mask |= 1u << EPD_WAVEFORM_FASTWAVE;
+    if (strcmp(panel, "EPD_3in97") == 0 || strcmp(panel, "EPD_1in54_V2") == 0 || strcmp(panel, "EPD_4in26") == 0 || strcmp(panel, "EPD_4in26_X4PRO") == 0 || strcmp(panel, "EPD_5in79") == 0 || strcmp(panel, "EPD_5in79_BW") == 0) mask |= 1u << EPD_WAVEFORM_FASTWAVE;
     if (strcmp(panel, "EPD_7in3e") == 0) mask |= 1u << EPD_WAVEFORM_SPECTRA6_FAST;
     if (strcmp(panel, "EPD_3in97_SSD2677") == 0) mask |= 1u << EPD_WAVEFORM_PULSE;
+    if (strcmp(panel, "EPD_3in97_SSD2677") == 0 || strcmp(panel, "EPD_3in97_SSD2677_4G") == 0) mask |= 1u << EPD_WAVEFORM_GREY_PARTIAL;
     return mask;
+}
+
+/* The waveform a panel runs where nobody chose one. */
+static inline int EPD_WaveformDefaultForPanel(const char *panel)
+{
+    if (panel == NULL) return EPD_WAVEFORM_STOCK;
+    if (strcmp(panel, "EPD_3in97_SSD2677") == 0 || strcmp(panel, "EPD_3in97_SSD2677_4G") == 0) return EPD_WAVEFORM_GREY_PARTIAL;
+    return EPD_WAVEFORM_STOCK;
 }
 
 #endif

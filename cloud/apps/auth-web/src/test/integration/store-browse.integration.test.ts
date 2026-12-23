@@ -261,6 +261,32 @@ describe("store repository indexes", () => {
     });
   });
 
+  it("lists for a frame the newest in the store first, layouts too, by when each was first public", async () => {
+    const accountId = await seedPublisher();
+    const day = (n: number) => new Date(Date.UTC(2026, 10, n));
+    const seed = async (name: string, created: number, published: number | null, extra = {}) => {
+      const scene = await seedScene(accountId, { name, ...extra });
+      await db
+        .update(storeScenes)
+        .set({ createdAt: day(created), publishedAt: published === null ? null : day(published) })
+        .where(eq(storeScenes.id, scene.id));
+    };
+    await seed("Long a draft", 1, 20);
+    await seed("Popular", 10, 10, { downloadCount: 500 });
+    await seed("A layout", 15, 15, { category: "layouts" });
+    await seed("Never stamped", 12, null);
+    const latest = async (query: string) => {
+      const answer = await readJson(await getDeviceScenes(request(`/api/store/device/scenes?sort=latest${query}`)));
+      expect(answer.sort).toBe("latest");
+      return { more: answer.more, names: (answer.scenes as { name: string }[]).map((entry) => entry.name) };
+    };
+    expect(await latest("")).toEqual({ more: false, names: ["Long a draft", "A layout", "Never stamped", "Popular"] });
+    const dated = await readJson(await getDeviceScenes(request("/api/store/device/scenes?sort=latest&limit=1")));
+    expect(dated.scenes).toMatchObject([{ added: "2026-11-20", name: "Long a draft" }]);
+    expect(await latest("&limit=3")).toMatchObject({ more: true, names: ["Long a draft", "A layout", "Never stamped"] });
+    expect(await latest("&limit=3&page=2")).toEqual({ more: false, names: ["Popular"] });
+  });
+
   it("leaves uncategorized scenes out of the exported index", async () => {
     // The "Other scenes" shelf is where unverified uploads land until they
     // are filed; frames get the categorized catalog only (store-repository.ts).

@@ -10,8 +10,8 @@ mkdir -p "$OUT"
     echo "$p|--layout|reTerminal layout|--builtins|1"
   done
   for p in sticky sticky-landscape x4pro x4pro-landscape; do
-    echo "$p|--layout|Pocket reader layout"
-    echo "$p|--layout|Pocket reader layout|--builtins|1"
+    echo "$p|--layout|Pocket apps layout"
+    echo "$p|--layout|Pocket apps layout|--builtins|1"
   done
   python3 -c 'import json,sys; print("\n".join(k + "|--builtins|1" for k in json.load(open(sys.argv[1]))))' "$HERE/panels.json"
 } | while IFS= read -r line; do

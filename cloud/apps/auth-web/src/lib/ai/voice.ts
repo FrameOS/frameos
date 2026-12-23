@@ -334,6 +334,11 @@ was and what you did then. A follow-up ("make the text bigger", "no, the other o
 refers to the latest exchange and to the scene it left on the frame; a request that stands on its own starts a new
 topic. Exchanges from hours or days ago are background, not the thing being talked about now.
 
+What shows is what the context's "Showing now" line says, not what you put there earlier: the frame has keys and a
+screen of its own, and people use them between exchanges. While it says one of the frame's own screens (the scene
+list, the settings), no scene is on the panel, and render_now only draws that screen again: to show a scene, call
+activate_scene, also when it is the scene you showed a moment ago. The same request again means it did not work.
+
 Act, then answer in one short sentence. The reply is drawn across the bottom of the frame for half a minute and
 lands, with a log of what you did, in the frame's chat in the workspace. Never ask for confirmation and never ask a
 question back: the spoken request is the confirmation, and the user can only speak again. Do the most likely thing;
@@ -622,13 +627,13 @@ export function buildImageScene(source: ImageSource, query: string): JsonObject 
  * `settings` is the service-settings payload the device pulls
  * ({unsplash: {accessKey}, openAI: {apiKey}}, the granted groups only). */
 export function imageSourcesForSettings(
-  settings: Record<string, Record<string, string> | undefined>,
+  settings: Record<string, Record<string, unknown> | undefined>,
 ): ImageSource[] {
   const sources: ImageSource[] = [];
-  if (settings.unsplash?.accessKey?.trim()) {
+  if (String(settings.unsplash?.accessKey ?? "").trim()) {
     sources.push("photo");
   }
-  if (settings.openAI?.apiKey?.trim()) {
+  if (String(settings.openAI?.apiKey ?? "").trim()) {
     sources.push("generated");
   }
   return sources;
@@ -1163,6 +1168,23 @@ export function voiceChatId(frameId: string): string {
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
 }
 
+// The contract's `scenes.switcher` and `scenes.settings`
+// (docs/events-contract.json); voice.test.ts holds them to it.
+const sceneSwitcherId = "system/sceneSwitcher";
+const sceneSettingsId = "system/sceneSettings";
+
+/** The frame's own screen when that is what it reports showing (the scene
+ * list, the settings: built into the runtime, in no scene list), in words for
+ * the model; null while a scene shows. As the backend's `own_screen_name`. */
+export function ownScreenName(activeSceneId: string | null | undefined): string | null {
+  if (activeSceneId === sceneSwitcherId) {
+    return "the scene list";
+  }
+  return activeSceneId === sceneSettingsId || activeSceneId?.startsWith(`${sceneSettingsId}#`)
+    ? "the settings"
+    : null;
+}
+
 /** The chat's frame context block, plus what the voice turn needs: which
  * scene shows, the rotation, the picture sources, what the owner allowed the
  * voice chat to do, and that the microphone brought the message. */
@@ -1174,6 +1196,7 @@ export function voiceContextBlock(
   permissions: VoicePermissions = defaultVoicePermissions,
   preview?: { scene_id: string | null; name: string; source: string; at: string } | null,
   now: Date = new Date(),
+  ownScreen: string | null = null,
 ): string {
   const lines = [frameBlock];
   if (preview?.scene_id) {
@@ -1186,7 +1209,10 @@ export function voiceContextBlock(
         ` from ${source}${ago}`,
     );
   }
-  const shown = showing ?? (preview?.scene_id ? { id: preview.scene_id, name: preview.name } : null);
+  if (ownScreen) {
+    lines.push(`- Showing now: ${ownScreen}, a screen of the frame's own. No scene is on the panel.`);
+  }
+  const shown = ownScreen ? null : showing ?? (preview?.scene_id ? { id: preview.scene_id, name: preview.name } : null);
   if (shown) {
     lines.push(`- Showing now: ${untrustedResult("active_scene", JSON.stringify({ id: shown.id, name: shown.name }))}`);
   }

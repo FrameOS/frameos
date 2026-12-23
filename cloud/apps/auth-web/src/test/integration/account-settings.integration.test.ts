@@ -232,6 +232,38 @@ describe("account settings API", () => {
     ).toEqual(["frameOS", "homeAssistant", "openAI", "ssh_keys"]);
   });
 
+  it("keeps a service of the owner's own sealed and masked, a group like the others", async () => {
+    const accountId = await signIn();
+    const save = (body: Record<string, unknown>) => postSettings(postRequest(body, { origin: baseUrl }));
+    expect((await save({ plex: { token: "px-secret-1234" }, todoist: { token: "td-secret-1234" } })).status).toBe(200);
+    const masked = await (await getSettings(getRequest())).json();
+    expect(JSON.stringify(masked)).not.toContain("secret");
+    const rows = await db.select().from(accountSettings).where(eq(accountSettings.accountId, accountId));
+    expect(rows.map(({ key }) => key).sort()).toEqual(["plex", "todoist"]);
+    expect(JSON.stringify(rows)).not.toContain("secret");
+
+    // One mask kept, one service gone, one new, one left alone, and a mask of nothing dropped.
+    const { token } = masked.todoist;
+    await save({ hue: { key: "new" }, plex: { token: "" }, todoist: { other: token, token } });
+    await save({ unsplash: { accessKey: "u" } });
+    const reveal = async () => (await getSettings(getRequest("?reveal=1"))).json();
+    const revealed = await reveal();
+    expect(revealed).toEqual({
+      hue: { key: "new" },
+      todoist: { token: "td-secret-1234" },
+      unsplash: { accessKey: "u" },
+    });
+
+    for (const refused of [{ todoist: "x" }, { todoist: { token: 1 } }, { todoist: { "a b": "x" } }]) {
+      expect((await save(refused)).status).toBe(400);
+    }
+    // Together they are bounded, those saved before included.
+    expect((await save({ a: { b: "x".repeat(8180) } })).status).toBe(400);
+    // What cannot be a service is filtered, as every group the cloud does not store.
+    expect((await save({ "a b": { c: "x" }, openai: { apiKey: "x" } })).status).toBe(200);
+    expect(await reveal()).toEqual(revealed);
+  });
+
   it("replaces each posted group wholesale (the backend's POST semantics)", async () => {
     await signIn();
     await postSettings(

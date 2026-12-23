@@ -1,0 +1,9 @@
+{
+  "name": "Watch faces",
+  "category": "data",
+  "description": "Two dozen watch faces, analog and digital, for a frame of any size: each fills the panel and follows its rounded corners, and shows the date, the battery and the Wi-Fi where the frame can tell. Swipe left or right for another face, up or down (or tap) for its other colors.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": ["tap", "swipe", "back", "forward", "keyDown", "button"],
+  "output": [{ "name": "image", "type": "image" }]
+}

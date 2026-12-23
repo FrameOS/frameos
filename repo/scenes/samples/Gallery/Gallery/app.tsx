@@ -207,9 +207,13 @@ export function get(app, context) {
   const k = Math.max(1, Math.min(uiW, uiH) / 600)
   const px = (n) => Math.round(n * k)
   const fs = px(14)
+  // The labels and the chips sit in the corners: clear of the glass's rounded
+  // corners (context.cornerRadius, docs/scene-guide.md "Rounded corners").
+  const edge = Math.max(px(12), Math.ceil((context?.cornerRadius || 0) * 0.35))
+  const more = edge - px(12)
   // The categories in one row where each name fits its chip on one line,
   // else in two (a watch).
-  const chipW = (uiW - px(24) - 3 * px(8)) / 4
+  const chipW = (uiW - px(24) - 2 * more - 3 * px(8)) / 4
   const longest = CATEGORIES.reduce((a, [, name]) => (name.length > a.length ? name : a), '')
   const oneRow = frameos.measureText([longest], { className: `text-[${fs}px] font-semibold`, width: Math.floor(chipW) - px(8) })[0] <= fs * 1.75
   const rows = oneRow ? [CATEGORIES] : [CATEGORIES.slice(0, 2), CATEGORIES.slice(2)]
@@ -218,8 +222,8 @@ export function get(app, context) {
     <div className={`w-full h-full ${t.page}`}
       onSwipe={(e) => go(e.direction === 'left' ? 1 : e.direction === 'right' ? -1 : 0)}>
       {photo ? <img className="absolute inset-0 w-full h-full object-cover" src={photo.ref} /> : null}
-      {halves(t, uiW, px(48), uiH - px(48) - px(12) - chipsH - px(8))}
-      <div className={`absolute top-[${px(12)}px] left-[${px(12)}px] right-[${px(12)}px] flex items-center justify-between`}>
+      {halves(t, uiW, px(48) + more, uiH - px(48) - px(12) - chipsH - px(8) - 2 * more)}
+      <div className={`absolute top-[${edge}px] left-[${edge}px] right-[${edge}px] flex items-center justify-between`}>
         <span className={`rounded-full text-[${fs}px] font-semibold ${t.tag}`}>{label}</span>
         <span className={`rounded-full text-[${fs}px] ${t.tag}`}>
           {photo ? `Photo ${photo.n}${at < shown.length - 1 ? ' (back)' : ''}` : 'No photo'}
@@ -230,7 +234,7 @@ export function get(app, context) {
           <span className={`text-[${fs}px]`}>{`Could not load a photo: ${failed}`}</span>
         </div>
       ) : null}
-      <div className={`absolute bottom-[${px(12)}px] left-[${px(12)}px] right-[${px(12)}px] flex flex-col gap-[${px(8)}px]`}>
+      <div className={`absolute bottom-[${edge}px] left-[${edge}px] right-[${edge}px] flex flex-col gap-[${px(8)}px]`}>
         {rows.map((row) => (
           <div className={`flex gap-[${px(8)}px]`}>
             {row.map(([id, name]) => (

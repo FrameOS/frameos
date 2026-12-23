@@ -301,8 +301,8 @@ const StatusLine = memo(({ ui, t, width, size }) => {
   )
 })
 const ScoreLine = memo(({ ui, t, nowrap, size }) => <span className={`text-[${size || ui.small}px] ${t.muted} ${nowrap ? 'whitespace-nowrap' : ''}`}>{scoreText.value}</span>)
-const NewButton = memo(({ ui, t, app, grow }) => (
-  <Button ui={ui} grow={grow} className={over.value ? t.primary : t.button} onClick={() => { restart(app); refresh(app) }}>New game</Button>
+const NewButton = memo(({ ui, t, app, grow, word }) => (
+  <Button ui={ui} grow={grow} className={over.value ? t.primary : t.button} onClick={() => { restart(app); refresh(app) }}>{word || 'New game'}</Button>
 ))
 
 // On a round panel: whose turn it is over the score, centred in the arc above the board.
@@ -470,10 +470,17 @@ export function get(app, context) {
       </div>
     )
   }
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // board pad their ends, and New game says New where that leaves it too
+  // little room (a watch).
+  const r = context.cornerRadius || 0
+  const rowW = ui.W - 2 * Math.max(ui.pad, Math.ceil(r * 0.6))
+  const row = r ? `w-[${rowW}px]` : 'w-full'
   // The row under the board: the three words where each fits a third of it,
   // else (a watch) Undo and Options as keys with their glyphs beside New game.
-  const keys = (ui.W - ui.pad * 2 - ui.gap * 2) / 3 < fitWidth('New game', ui.text)
-  const rowW = ui.W - ui.pad * 2
+  const keys = (rowW - ui.gap * 2) / 3 < fitWidth('New game', ui.text)
+  const keyNew = r && fitWidth('New game', ui.text) > rowW - 2 * ui.button - 2 * ui.gap ? 'New' : null
   const longest = vsComputer ? 'The computer wins' : `${t.names[1].length > t.names[2].length ? t.names[1] : t.names[2]} to play`
   // Tall (a portrait panel), where the board takes the width and leaves
   // height: the name and the score larger at the top, whose turn it is
@@ -492,7 +499,7 @@ export function get(app, context) {
     ]
     return (
       <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] items-center ${t.page}`}>
-        <div className="w-full flex flex-col">
+        <div className={`${row} flex flex-col`}>
           <span className={`text-[${named}px] font-bold leading-tight`}>Connect four</span>
           <ScoreLine ui={ui} t={t} size={ui.text} />
         </div>
@@ -503,13 +510,13 @@ export function get(app, context) {
         </div>
         <div className="flex-1" />
         {keys ? (
-          <div className={`flex w-full gap-[${ui.gap}px]`}>
+          <div className={`flex ${row} gap-[${ui.gap}px]`}>
             {key(undoGlyph, undoAction)}
-            <NewButton ui={ui} t={t} app={app} grow={true} />
+            <NewButton ui={ui} t={t} app={app} grow={true} word={keyNew} />
             {key(<SlidersGlyph px={glyph} />, optionsAction)}
           </div>
         ) : (
-          <div className={`flex w-full gap-[${ui.gap}px]`}>{tallButtons}</div>
+          <div className={`flex ${row} gap-[${ui.gap}px]`}>{tallButtons}</div>
         )}
       </div>
     )
@@ -520,25 +527,25 @@ export function get(app, context) {
   return (
     <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] items-center ${t.page}`}>
       {beside ? (
-        <div className={`flex items-center justify-between w-full h-[${barH}px]`}>
+        <div className={`flex items-center justify-between ${row} h-[${barH}px]`}>
           {statusLine}
           {scoreLine}
         </div>
       ) : (
-        <div className={`flex flex-col justify-center w-full h-[${barH}px]`}>
+        <div className={`flex flex-col justify-center ${row} h-[${barH}px]`}>
           <StatusLine ui={ui} t={t} width={rowW} />
           <ScoreLine ui={ui} t={t} nowrap />
         </div>
       )}
       <div className="flex-1 flex items-center justify-center">{board}</div>
       {keys ? (
-        <div className={`flex w-full gap-[${ui.gap}px]`}>
+        <div className={`flex ${row} gap-[${ui.gap}px]`}>
           {key(undoGlyph, undoAction)}
-          <NewButton ui={ui} t={t} app={app} grow={true} />
+          <NewButton ui={ui} t={t} app={app} grow={true} word={keyNew} />
           {key(<SlidersGlyph px={glyph} />, optionsAction)}
         </div>
       ) : (
-        <div className={`flex w-full gap-[${ui.gap}px]`}>{buttons}</div>
+        <div className={`flex ${row} gap-[${ui.gap}px]`}>{buttons}</div>
       )}
     </div>
   )

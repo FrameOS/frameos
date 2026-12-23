@@ -15,6 +15,9 @@ type UsagePayload = {
 
 const secretField = /(key|token|secret|password)/i;
 
+// Groups with fields that are no secret; of any other service every one is.
+const plainGroups = new Set(["homeAssistant", "immich", "openAI", "ssh_keys"]);
+
 function maskSecret(value: string): string {
   if (value.length <= 8) {
     return "••••";
@@ -35,7 +38,7 @@ function maskSettings(
         fields[field] =
           typeof fieldValue === "string" &&
           fieldValue &&
-          secretField.test(field)
+          (secretField.test(field) || !plainGroups.has(group))
             ? maskSecret(fieldValue)
             : fieldValue;
       }
@@ -94,7 +97,7 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        "Account-level service settings that scenes and the AI use: openAI (apiKey, backendApiKey, chatModel, chatReasoningEffort), unsplash.accessKey, homeAssistant (url, accessToken), immich (url, apiKey), github.api_key, frameOS.apiKey, ssh_keys. Secrets are always masked (`••••••••cdef`): the cloud never reveals a stored key to an API token. account_settings_update can replace one.",
+        "Account-level service settings that scenes and the AI use: openAI (apiKey, backendApiKey, chatModel, chatReasoningEffort), unsplash.accessKey, homeAssistant (url, accessToken), immich (url, apiKey), github.api_key, frameOS.apiKey, any other service by its own name (todoist.token), ssh_keys. Secrets are always masked (`••••••••cdef`): the cloud never reveals a stored key to an API token. account_settings_update can replace one.",
       inputSchema: {},
     },
     async () =>
@@ -114,7 +117,7 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { destructiveHint: false, idempotentHint: true },
       description:
-        "Set account-level service settings. Pass only the groups and fields to change, e.g. {\"openAI\": {\"apiKey\": \"sk-…\"}} or {\"unsplash\": {\"accessKey\": \"…\"}}; other fields in a group are preserved. Cloud-managed frames re-pull the keys automatically.",
+        "Set account-level service settings. Pass only the groups and fields to change, e.g. {\"openAI\": {\"apiKey\": \"sk-…\"}} or {\"unsplash\": {\"accessKey\": \"…\"}}; other fields in a group are preserved. A key for any other service goes under its own name, {\"todoist\": {\"token\": \"…\"}}. Cloud-managed frames re-pull the keys automatically.",
       inputSchema: {
         settings: z
           .record(z.string(), z.record(z.string(), z.string()))

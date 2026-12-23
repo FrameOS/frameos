@@ -54,7 +54,7 @@ const NAMED_PANEL_INCHES: Readonly<Record<string, number>> = {
 }
 /** The scales the settings offer; any other number up to 4 still works. */
 /** Below 1 a layout gets more room than the panel has: everything drawn smaller. */
-export const RENDER_SCALE_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4]
+export const RENDER_SCALE_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]
 
 export const RENDER_SCALE_HELP =
   'How large scenes are drawn: at 2× a scene is laid out for a screen half the size and drawn sharp at full size, ' +

@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include "esp_err.h"
 #include "fos_scene_pieces.h"
+#include "fos_scenes_out.h"
 #include "fos_store_scan.h"
 
 struct cJSON;
@@ -148,8 +149,25 @@ bool fos_scenes_from_cloud(void);
 /* Last storage/sync error detail, suitable for HTTP/USB responses. */
 const char *fos_scenes_last_error(void);
 
-/* Copy the persisted scenes JSON array. Caller owns the returned buffer. */
+/* Copy the persisted scenes JSON array. Caller owns the returned buffer. The
+ * whole set in one block: NULL for a set bigger than the largest free one
+ * (133 scenes were 6 MB beside 3 MB free). What only sends the set on uses
+ * fos_scenes_json_stream. */
 char *fos_scenes_json_copy(size_t *out_len);
+
+/* The persisted scenes JSON array a scene at a time, so a set of any size
+ * goes out: `begin` gets the array's length first, then `write` its bytes in
+ * order, and a false from it ends the read (ESP_FAIL). The store lock is let
+ * go before every `write` (a send may wait on the network). Anything but
+ * ESP_OK means the array was not whole, however much was written:
+ * ESP_ERR_NO_MEM where a scene did not fit in memory, ESP_ERR_INVALID_STATE
+ * where the set changed or a file could not be read. An empty store is "[]". */
+esp_err_t fos_scenes_json_stream(const fos_scenes_out_t *sink, void *ctx);
+
+/* A name for the set held, for telling whether it is the one offered before:
+ * the etag alone is "local" for every set put here by hand. */
+#define FOS_SCENES_SET_KEY_LEN (FOS_SCENES_ETAG_LEN + 24)
+void fos_scenes_set_key(char *out, size_t out_len);
 
 /* One scene of the payload by id, read off its slot on the lazy path, for
  * the Nim runtime when a resident split names a panel that is not resident

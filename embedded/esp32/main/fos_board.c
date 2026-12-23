@@ -71,21 +71,22 @@ static const struct {
     const char *preset;
     int pin;
     int tone_hz;
+    bool plays; /* speech and music too, heard to be good enough (docs/audio.md "Playing on a buzzer") */
 } k_buzzers[] = {
-    {"seeed_reterminal_e1001", 45, 2000},
-    {"seeed_reterminal_e1002", 45, 2000},
-    {"seeed_reterminal_e1003", 45, 2000},
-    {"seeed_reterminal_e1004", 45, 2000},
-    {"seeed_reterminal_sticky", 48, 4000},
+    {"seeed_reterminal_e1001", 45, 2000, false},
+    {"seeed_reterminal_e1002", 45, 2000, false},
+    {"seeed_reterminal_e1003", 45, 2000, false},
+    {"seeed_reterminal_e1004", 45, 2000, false},
+    {"seeed_reterminal_sticky", 48, 4000, true},
     /* The Elecrow CrowPanel 2.01" watch has a speaker on I2S, whose port the
      * PDM microphone takes; its linear vibration motor (enabled high on
      * GPIO45, Elecrow's config.h) plays the buzzer's notes instead: a tap's
      * click is a tick on the wrist. */
-    {"elecrow_crowpanel_watch_2in01", 45, 2000},
+    {"elecrow_crowpanel_watch_2in01", 45, 2000, false},
     /* The CrowPanel Advance 2.8"'s passive 5025 buzzer behind a transistor on
      * GPIO8 (V1.2 schematic, B1/Q5); its speaker is an NS4168 on I2S, not
      * driven. A 5 mm buzzer like the Sticky's, at its 4 kHz. */
-    {"elecrow_crowpanel_advance_2in8", 8, 4000},
+    {"elecrow_crowpanel_advance_2in8", 8, 4000, false},
 };
 
 static int buzzer_index(const char *hardware_preset)
@@ -107,6 +108,12 @@ int fos_board_buzzer_tone_hz(const char *hardware_preset)
 {
     int index = buzzer_index(hardware_preset);
     return index < 0 ? 0 : k_buzzers[index].tone_hz;
+}
+
+bool fos_board_buzzer_plays(const char *hardware_preset)
+{
+    int index = buzzer_index(hardware_preset);
+    return index >= 0 && k_buzzers[index].plays;
 }
 
 /* What each board's keys do (docs/buttons.md): its event map and its keys'
@@ -332,6 +339,9 @@ static const struct {
     {"elecrow_crowpanel_rotary_1in46", 40, 1},
     {"elecrow_crowpanel_5in79", 41, 0},
     {"elecrow_crowpanel_epd_4in2", 41, 0},
+    /* The PicPak's status LED, GPIO21 (the C3's U0TXD), lit high
+     * (open-picpak's device.md): it flickers with the ROM's boot log. */
+    {"picpak", 21, 0},
 };
 
 bool fos_board_led(const char *hardware_preset, int *pin, int *type)
@@ -359,10 +369,10 @@ static const struct {
  * (Elecrow's config.h and lessons): GPIO47 high for the touch controller,
  * the microphone and the sensors, GPIO40 low for the LCD, its backlight and
  * the touch panel. -1 ends the list. */
-static const fos_board_rail_t k_watch_rails[] = {{47, 1, 0, false}, {40, 0, 0, false}, {-1, 0, 0, false}};
+static const fos_board_rail_t k_watch_rails[] = {{47, 1, 0, false, false}, {40, 0, 0, false, false}, {-1, 0, 0, false, false}};
 /* The CrowPanel 1.46" rotary's LCD supply (VDD and VDDIO): GPIO1 high
  * (Elecrow's schematic, Q11 to Q10). */
-static const fos_board_rail_t k_rotary_1in46_rails[] = {{1, 1, 0, false}, {-1, 0, 0, false}};
+static const fos_board_rail_t k_rotary_1in46_rails[] = {{1, 1, 0, false, false}, {-1, 0, 0, false, false}};
 
 /* The boards with a crown or a knob: its two phases, pulled up, A the one
  * that leads for NEXT. The watch's GPIO19 leads (Elecrow's B; GPIO20 first
@@ -395,8 +405,9 @@ static bool is_x4_pro(const char *hardware_preset)
 
 /* The XTEINK X4 Pro's touch supply: GPIO1 high (the OEM's first write at
  * board init) and GPIO2 low, without which its GT911 never answers
- * (FreeInk's docs/xteink-x4pro-support.md, "Power rails"). */
-static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false}, {2, 0, 0, false}, {-1, 0, 0, false}};
+ * (FreeInk's docs/xteink-x4pro-support.md, "Power rails"). GPIO1 is kept
+ * through a sleep: let go, the board powered itself off on its cell. */
+static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false, true}, {2, 0, 0, false, false}, {-1, 0, 0, false, false}};
 
 /* The Espressif ESP-Mosaico V1.2 (Espressif's BSP, esp_mosaico.c): its 3.3 V
  * switch, on when GPIO60 is low, feeds the display and the expansion modules,
@@ -404,9 +415,9 @@ static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false}, {2, 0, 0, fa
  * chip's (SAM8108) shutdown request, open-drain, low to ask, let go to stay
  * on. */
 static const fos_board_rail_t k_mosaico_rails[] = {
-    {60, 0, 50, false},
-    {57, 1, 0, true},
-    {-1, 0, 0, false},
+    {60, 0, 50, false, false},
+    {57, 1, 0, true, false},
+    {-1, 0, 0, false, false},
 };
 
 static bool is_mosaico(const char *hardware_preset)
@@ -475,6 +486,8 @@ static const fos_board_extras_t k_x4_pro_extras = {
     .charge_pin = 21,
     .light = {8, 9},
     .sd_power_low = true,
+    .high_key_pin = -1,
+    .motor_pin = -1,
 };
 
 /* The Good Display ESP32-133C02 (its Ref2): SW2, SW3 and SW4 read high while
@@ -485,12 +498,85 @@ static const fos_board_extras_t k_133c02_extras = {
     .charge_pin = -1,
     .light = {-1, -1},
     .keys_high = true,
+    .high_key_pin = -1,
+    .motor_pin = -1,
 };
+
+/* The Waveshare ESP32-S3-Touch-AMOLED-2.06 (V1.0 schematic, "KEYS" and
+ * "Motor"; Waveshare's factory ButtonTest and VibrationTest): PWR reads high
+ * on GPIO10 while it is down, and the motor runs while GPIO18 is high
+ * (Waveshare pulses it 250 ms at most). Q1's base has a 47k pull-down (R13),
+ * so the motor stays off through a deep sleep with nothing held. */
+static const fos_board_extras_t k_amoled_2_06_extras = {
+    .charge_pin = -1,
+    .light = {-1, -1},
+    .high_key_pin = 10,
+    .high_key = "PWR",
+    .motor_pin = 18,
+};
+
+/* The ESP-Mosaico's BQ27220 profile, as Espressif's firmware for the board
+ * loads it at every start (esp-mosaico-claw, boards/esp_mosaico/
+ * setup_battery_monitor.c and board_devices.yaml, Apache-2.0): the fixed-EDV
+ * CEDV profile Espressif characterized on the board's cells, for the 65 mAh
+ * cell it ships with. Its data memory is big-endian; the addresses are CEDV
+ * Profile 1's and the CEDV Configuration's (the BQ27220 TRM, SLUUBD4A, table
+ * 3-2). Only the S31's image carries it: the Mosaico is that chip's board. */
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32S31
+#define BQ_WORD(v) (uint8_t)((v) >> 8), (uint8_t)((v) & 0xff)
+static const uint8_t k_mosaico_bq27220_profile[] = {
+    0x68, 0x92, 1, 20,                                  /* Self Discharge Rate */
+    0x6b, 0x92, 4, BQ_WORD(5), BQ_WORD(0),              /* Near Full, Reserve Capacity (mAh) */
+    0xa7, 0x92, 12, BQ_WORD(3670), BQ_WORD(115),        /* EMF, C0 */
+    BQ_WORD(968), BQ_WORD(4547), BQ_WORD(4764), 11, 0,  /* R0, T0, R1, TC, C1 */
+    0xb4, 0x92, 2, BQ_WORD(3000),                       /* Fixed EDV0 (mV) */
+    0xb7, 0x92, 2, BQ_WORD(3410),                       /* Fixed EDV1 */
+    0xba, 0x92, 2, BQ_WORD(3530),                       /* Fixed EDV2 */
+    0xbd, 0x92, 12, BQ_WORD(4147), BQ_WORD(4002),       /* the cell's voltage at 0 and 10 % discharged */
+    BQ_WORD(3969), BQ_WORD(3938), BQ_WORD(3880), BQ_WORD(3824), /* 20 to 50 % */
+    0xc9, 0x92, 10, BQ_WORD(3794), BQ_WORD(3753),       /* 60, 70 % */
+    BQ_WORD(3677), BQ_WORD(3574), BQ_WORD(3490),        /* 80 to 100 % */
+    /* Gauging Configuration: CCT, CSYNC (the remaining capacity set to the
+     * full charge capacity at a charge's end), SC, FCC_LIM, FC_FOR_VDQ,
+     * IGNORE_SD. Then Full Charge Capacity and Design Capacity (mAh): last,
+     * so a write that stops before the end never looks done. */
+    0x9b, 0x92, 6, BQ_WORD(0x0d13), BQ_WORD(65), BQ_WORD(65),
+    0, 0, 0,
+};
+#undef BQ_WORD
+
+static const fos_board_extras_t k_mosaico_extras = {
+    .bq27220_profile = k_mosaico_bq27220_profile,
+    .charge_pin = -1,
+    .light = {-1, -1},
+    .high_key_pin = -1,
+    .motor_pin = -1,
+};
+#endif
+
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32C3
+static const fos_board_extras_t k_picpak_extras = {
+    .charge_pin = -1,
+    .light = {-1, -1},
+    .wifi_max_dbm = 14,
+    .high_key_pin = -1,
+    .motor_pin = -1,
+};
+#endif
 
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
 {
     if (is_x4_pro(hardware_preset)) return &k_x4_pro_extras;
     if (hardware_preset && strcmp(hardware_preset, "gooddisplay_esp32_133c02") == 0) return &k_133c02_extras;
+    if (hardware_preset && strcmp(hardware_preset, "waveshare_esp32_s3_touch_amoled_2_06") == 0) {
+        return &k_amoled_2_06_extras;
+    }
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32S31
+    if (is_mosaico(hardware_preset)) return &k_mosaico_extras;
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32C3
+    if (hardware_preset && strcmp(hardware_preset, "picpak") == 0) return &k_picpak_extras;
+#endif
     return NULL;
 }
 
@@ -528,6 +614,12 @@ static const struct {
      * PCF85063 clock (0x51), the CST9217 touch controller (0x5a) and the
      * QMI8658 IMU (0x6b). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "sda=15,scl=14"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06's one bus, SDA15/SCL14
+     * (Waveshare's BSP and V1.0 schematic): the ES8311 (0x18) and ES7210
+     * (0x40), the AXP2101 PMIC (0x34), the PCF85063 clock (0x51), the FT3168
+     * touch controller (0x38) and the QMI8658 IMU (0x6b). No expander: its
+     * PWR key is a GPIO (fos_board_extras). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "sda=15,scl=14"},
     /* The Waveshare ESP32-S3-RLCD-4.2's one bus, SDA13/SCL14 (Waveshare's
      * examples): the ES8311 (0x18) and ES7210 (0x40), the PCF85063 clock
      * (0x51) and an SHTC3 sensor (0x70, not read). */
@@ -579,6 +671,7 @@ const char *fos_board_i2c_buses(const char *hardware_preset)
 static const char *const k_pcf85063_presets[] = {
     "waveshare_esp32_s3_photopainter",
     "waveshare_esp32_s3_touch_amoled_1_75",
+    "waveshare_esp32_s3_touch_amoled_2_06",
     "waveshare_esp32_s3_rlcd_4_2",
 };
 
@@ -626,6 +719,10 @@ static const struct {
      * D0 GPIO3 and D3 GPIO41, read in SPI mode as Waveshare's wiki table
      * gives it (CS = D3, MOSI = CMD, MISO = D0). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "cs=41,sck=2,miso=3,mosi=1"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06's slot is a 1-bit SDMMC bus,
+     * as Waveshare's BSP mounts it: CLK GPIO2, CMD GPIO1, D0 GPIO3 (its D3,
+     * GPIO17, pulled up on the board), always powered. */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "cs=-1,sck=2,miso=3,mosi=1"},
     /* The Elecrow CrowPanel 5.79"'s TF slot on its own bus: CS10, SCK39,
      * MISO13, MOSI40 (Elecrow's demo). */
     {"elecrow_crowpanel_5in79", "cs=10,sck=39,miso=13,mosi=40"},
@@ -688,6 +785,11 @@ static const struct {
      * the board's one bus (SDA15/SCL14, which fos_i2c.c lends it), INT
      * GPIO11, reset GPIO40 (Waveshare's BSP). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "sda=15,scl=14,int=11,rst=40,en=-1"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06's FocalTech FT3168 (0x38,
+     * the FT5x06's report) on the board's bus (SDA15/SCL14, which fos_i2c.c
+     * lends it), INT GPIO38, reset GPIO9 (Waveshare's BSP, which neither
+     * swaps nor mirrors its axes). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "sda=15,scl=14,int=38,rst=9,en=-1"},
     /* The Elecrow CrowPanel 2.01" watch's AXS5106L (0x63, FocalTech's
      * registers) on the board's bus, INT GPIO2, reset GPIO5; its supply is
      * the board's rails (fos_board_rails). */
@@ -775,6 +877,11 @@ static const struct {
      * ES7210's data on GPIO10, the ES8311's on GPIO8, the NS4150B amplifier
      * on GPIO46 (Waveshare's BSP). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06: MCLK16, BCLK41, WS45, the
+     * ES7210's data on GPIO42, the ES8311's on GPIO40, the NS4150B amplifier
+     * on GPIO46 (Waveshare's BSP; two microphones on the ES7210's MIC1 and
+     * MIC2, the speaker's echo on its MIC3). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46"},
     /* The Waveshare ESP32-S3-RLCD-4.2: the same chips and lines as the
      * AMOLED's but MCLK on GPIO16 (Waveshare's codec_board table,
      * S3_RLCD_4_2; its two microphones on the ES7210). */

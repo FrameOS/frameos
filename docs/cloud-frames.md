@@ -249,7 +249,8 @@ POST {provider}/api/frames/claim-tokens
 Add frame's ESP32 flasher sends the ones picked under "Scenes to start with"
 (`StarterScenePicker.tsx`, `starterScenes.ts` in `cloud-frontend`): a few by
 default, another few for a board that takes taps, any of the store's that run
-on an ESP32, or none. At most 20 (`maxScenesPerFrame`), each the account's own
+on an ESP32, or none. At most 250 (`maxScenesPerFrame`; an ESP32 on firmware before 2026.11.17
+holds 128, before 2026.11.12 32, and gets the first ones), each the account's own
 or public (`400 invalid_scenes` otherwise), installed in that order after a
 source frame's, at the same moment and through the same gates
 (`starter_scene_ids` on the token and the frame, migration 0090). One
@@ -482,7 +483,7 @@ but not in this device's profile), `message_too_large`, `invalid_json`,
 | `set_schedule` | `{"schedule": {…}, "utcOffsetMinutes"?: N}` | replace the scene schedule (`{"events": [{"id", "minute": 0-59, "hour": 0-23, "weekday": 0 daily/1-7 mon-sun/8 weekdays/9 weekends, "event", "payload"}…]}`); the provider resolves `disabled` flags before pushing — devices fire every event they are given. An entry's `event` is fired onto the device's own event queue, so the schedule is also the cloud-safe **automatic reboot**: `setCurrentScene` (`payload: {sceneId, state?}`), `restart` (`payload: {}` — the runtime exits and init relaunches it) and `reboot` (`payload: {}` — the device's privileged reboot, the same one the `reboot` verb runs; on the ESP32 both are `esp_restart()`). Firmware before **2026.8.32** hands an unknown event to the scene as a silent no-op rather than refusing the push, so the provider's panel gates the two maintenance entries on the reported version (disabled with a reason, never hidden). The optional `utcOffsetMinutes` is the provider's current frame-local UTC offset, for devices that match in local wall-clock time without a tz database; a device without that need (or one that takes its offset from a backend settings poll, as the ESP32 firmware does today) ignores the key |
 | `set_settings` | `{"settings": {…}}` | allowlisted declarative keys only. **Base five** (every managed frame): `name`, `rotate`, `scaling_mode`, `timezone`, `debug` (`interval` was a sixth until 2026.11: a frame renders on its scenes' refresh intervals, and the cloud drops an `interval` an older app still sends). **Extended batch** (Linux runtime from **2026.8.30**, gate on the frame's reported `frameos_version` — older firmware refuses the whole verb on the first of these it sees): `flip` (`""`/`horizontal`/`vertical`/`both`), `error_behavior` (`{mode, retry_seconds, silent_retry_seconds, silent_retry_forever, silent_window_minutes, show_error_retry_seconds}` — the frontend/backend spelling), `control_code` (the runtime's shape: `{enabled: bool, position, size, padding, offsetX, offsetY, qrCodeColor: "#rrggbb", backgroundColor}`), `metrics_interval` (seconds; `0` disables the sampler, applied live), `max_http_response_bytes` (64 KiB … 64 MiB — a provider can lower a device's per-request bound, never raise it past the runtime default), `save_assets` (`bool`, or `{appKeyword: bool}`), `timezone_updater` (`{enabled, hour}` only — the download URL is never accepted from a provider; the device carries its own URL across the write). **Hardware batch** (Linux runtime from **2026.8.31**, gated the same way; the display driver reads all three at init, so the device RESTARTS its runtime after persisting them instead of reloading — a few seconds of blank panel): `palette` (the SPA's shape, `{colors: ["#rrggbb", …] (0–16), name?, colorNames?}`; an empty list hands the panel back its built-in palette; **also the ESP32 from 2026.10.4**, which keeps the color list alone in its config and dithers to it from the next render on — no restart, names never reach the device), `device_config` (STRICTLY `{partial, partialMaxAreaPercent, partialMaxRefreshesBeforeFull}` — the device PATCHES its deviceConfig with what is sent and refuses any other sub-key; VCOM, pins, upload URL/headers, SD-card and render-mode wiring never move), `gpio_buttons` (`[{pin 0–48, label 1–32 chars, role?}]`, ≤16, the whole list replaced, duplicate pins refused; `[]` unbinds every button; `role` — one of the events contract's button roles, what the button MEANS to a scene, otherwise derived from the label — is a Linux item key from **2026.9.23** only: firmware between 2026.8.31 and that refuses the whole push on it, so a provider strips it below the input batch's floor, which the cloud route and the reference SPA both do). Which of the three apply to a frame depends on the panel it reported (`hardware.device`): the SPA renders only the applicable fields, the device silently ignores an inapplicable one. **Display driver** (Linux runtime from **2026.9.22**, gated the same way): `device`, the frame.json driver key (`framebuffer`, `pimoroni.hyperpixel4sq_touch`, `waveshare.EPD_7in5_V2`, … — a letter, then letters, digits, `_`, `.` and `-`, at most 64). Release images ship every driver as a shared library, so the device persists the key and runs the same driver setup an on-device admin save does (`frameos driver-setup --reboot-if-required`, through the privileged door on Buildroot): overlays and `/boot/config.txt` may change and the frame may REBOOT; otherwise setup restarts the runtime itself. Width and height follow from the new driver at init and reach the provider in the next `hardware` report. Only the key moves — pins, VCOM and upload URLs stay the device's, which is why the reference SPA does not offer `http.upload`. An unknown but well-formed key is accepted and loads no driver (the frame keeps rendering for the web preview), so it can always be pushed back. **Input batch** (Linux runtime from **2026.9.23**, gated the same way; Linux only — the ESP32 has no keyboard or pointer, every `key*`/`pointer*` event in the events contract is `hosts.esp32: false`): `input_settings` (`{keyboardLayout, grabKeyboard}` — a layout id from `docs/events-contract.json` `keyboard.layouts` (`us`, `gb`, `de`, …, default `us`) and whether the runtime takes USB keyboards away from the console; at least one key, no others; the device REPLACES its stored object, so a provider sends both; read when the input drivers start, so the runtime RESTARTS). **Frame page** (Linux runtime and ESP32 from **2026.11.5**, gated the same way): `frame_settings_on_screen` (`bool`, on by default) — whether the settings panel on the frame's own screen offers its frame page behind the gear (Wi-Fi, rotation, scale, Restart and Reboot, docs/scene-settings.md "The frame page"); a reload on Linux, live on an ESP32. Off is overridden on the device itself (a Pi's `frameos-settings-unlock` file on the boot partition, an ESP32's console `set settings_unlock 1`), so a frame whose Wi-Fi broke while it was off can still be fixed at the frame. **ESP32-only** power keys `deep_sleep`, `deep_sleep_on_battery`, `wake_check_seconds`, `battery_pin`, `battery_divider`, and from firmware **2026.8.39** `battery_enable_pin` (the GPIO that switches the battery divider on for a reading, `-1` = always on; gate on the reported version like the other late keys), and from firmware **2026.10.12** `buzzer_pin` (the GPIO of the board's buzzer, which clicks on a registered button press, ticks at every whole second the key stays down and clicks again, lower, on its release (from firmware **2026.10.15**, the ticks and a wake press treated the same from **2026.10.16**; before that the press tone ran until the release, a second at most, and a wake got a chirp of its own), and clicks from a 100 Hz base for a press the frame could not queue — 45 on the reTerminal E-series, 48 on the reTerminal Sticky, `-1` = silent) and `buzzer_tone_hz` (the press click's pitch, 100–10000, default 2000, 4000 from the Sticky preset; the release click is 0.7 of it) — both applied live, reported as `hardware.buzzerPin` / `hardware.buzzerToneHz`; and from firmware **2026.10.20** `voice_chat` (the microphone switch of the voice chat, `docs/voice-chat.md`) and the PDM microphone's `mic_clk_pin` / `mic_data_pin` / `mic_pwr_pin` (reTerminal E1001/E1002: 42 / 41 / 38, `-1` = none; the power pin `-1` = always powered) — all applied live (the firmware opens the microphone at every session), reported as `hardware.voiceChat`, `hardware.microphone` and `hardware.micClkPin` / `micDataPin` / `micPwrPin`; and from the same **2026.10.20** `led_pin` (the board's status LED, which follows the buzzer's notes so a frame without a buzzer still shows a press, a hold and the voice chat's cues — 6 on the reTerminal E1001/E1002, 48 on the E1004, `-1` = none) and `led_type` (`gpio` lit high — the E1004 —, `gpio_inverted` lit low — the E1001/E1002 —, `ws2812` one addressable pixel), both applied live, reported as `hardware.ledPin` / `hardware.ledType`; the same report carries `hardware.rtc`, `hardware.charger` and `hardware.climateSensor` (the I2C chips that answered at boot — on the E-series a PCF8563 clock, a SY6974B charger whose word on USB power rides the metrics as `usbPower` / `charging`, a SHT4x) and `hardware.sdCard` (mounted). **Sound** (Linux runtime and ESP32 from **2026.12.7**, gated the same way; docs/audio.md): `volume` (0–100) and `muted` (`bool`), the frame's one volume and mute; `microphone_off` (`bool`: no voice chat and no recording) and `input_gain` (-12–24 dB, added to what the microphone hears); and on Linux alone `sound_route` (`{media, feedback, record, voice}`, each an output's or an input's id from `hardware.soundOutputs` / `hardware.soundInputs`, `""` automatic; at least one key, no others). All applied live, kept in the frame.json's `deviceConfig` on a Pi (a reload) and in NVS on an ESP32, reported as `hardware.volume`, `muted`, `microphoneOff`, `inputGain` and `soundRoute`. `brightness` joins the list once the runtime grows a brightness setting. Unknown or non-allowlisted keys → the whole verb is refused (`error: "setting_not_allowed"`); a value that fails the device's shape check (an unknown sub-key, a color that is not `#rrggbb`, an out-of-range number) → the whole verb is refused (`error: "invalid_settings"`) — the device validates every value itself, the provider's validation is UX |
 | `refresh_service_settings` | `{}` | advisory nudge: "your service settings changed, re-fetch them". The payload is **always empty** — API keys never ride the command queue (see "Service settings"). Ack on *accepting* the nudge, not on completing the fetch: the fetch is HTTP, on the device's own schedule, and a failed fetch must not look like a refused verb. Requires `settings:services`; a device without it acks `ok: false` with `insufficient_scope` |
-| `scenes_patch` | `{"checksum", "base_checksum", "order": ["<scene id>", …], "put": [scene, …], "scene_id"?: "…", "state"?: {…}}` — `esp32` profile, from firmware **2026.11.6** | a `set_scenes` sent as only what changed: `put` are the scenes that differ from the set named by `base_checksum`, `order` every id the frame should hold, in order (a scene not named is dropped), `checksum` the whole new set's. Refused with `base_mismatch` when the frame does not hold that set, `no_room` / `patch_refused` when it cannot store it; a provider answers a refusal by sending the row as a `set_scenes` (older firmware answers `unknown_verb` and gets the same). A patch that names a `scene_id` is written at once rather than paced around renders (somebody waits to see it), and its `state` opens that scene, as `set_current_scene`'s does; one whose `checksum` the frame already holds (the install landed, then "Push & activate") switches and is `scene_ack`ed at once. Acked and `scene_ack`ed exactly as `set_scenes` is, so the queue row stays a `set_scenes`: the hub decides at send time (`lib/scenes-patch.ts`), from the digest per scene (`scene_hashes`) kept on the last acked row of the set the frame reported. A push whose one message would be over the device's cap on a message is several of these, each against the checksum the one before left ("A set in parts" below). **`keep: true`** (firmware **2026.11.17**): no `order` and no `base_checksum`; the `put` scenes are added to whatever the frame holds (one of the same id is replaced) and nothing else changes. The hub sends it for a row that names the scenes it adds (`add`: an AI preview, the editor's "Preview on frame") when it does not know the set the frame holds (it came from a backend or the frame's own store, or an earlier add left it), and then drops the row's `scene_hashes`, so the next push that adds nothing goes whole. A refusal fails the row (never resent as the whole list), and so does firmware before the flag (`frame_scenes_unknown`): sent whole, the cloud's list replaced every scene it never saw |
+| `scenes_patch` | `{"checksum", "base_checksum", "order": ["<scene id>", …], "put": [scene, …], "scene_id"?: "…", "state"?: {…}}` — `esp32` profile, from firmware **2026.11.6** | a `set_scenes` sent as only what changed: `put` are the scenes that differ from the set named by `base_checksum`, `order` every id the frame should hold, in order (a scene not named is dropped), `checksum` the whole new set's. Refused with `base_mismatch` when the frame does not hold that set, `no_room` / `patch_refused` when it cannot store it; a provider answers a refusal by sending the row as a `set_scenes` (older firmware answers `unknown_verb` and gets the same). A patch that names a `scene_id` is written at once rather than paced around renders (somebody waits to see it), and its `state` opens that scene, as `set_current_scene`'s does; one whose `checksum` the frame already holds (the install landed, then "Push & activate") switches and is `scene_ack`ed at once. Acked and `scene_ack`ed exactly as `set_scenes` is, so the queue row stays a `set_scenes`: the hub decides at send time (`lib/scenes-patch.ts`), from the digest per scene (`scene_hashes`) kept on the last acked row of the set the frame reported. A push whose one message would be over the device's cap on a message is several of these, each against the checksum the one before left ("A set in parts" below). **`keep: true`** (firmware **2026.11.17**): no `order` and no `base_checksum`; the `put` scenes are added to whatever the frame holds (one of the same id is replaced) and nothing else changes. The hub sends it for a row that names the scenes it adds (`add`: an AI preview, the editor's "Preview on frame") when it does not know the set the frame holds (it came from a backend or the frame's own store, or an earlier add left it), and then drops the row's `scene_hashes`, so the next push that adds nothing goes whole. A refusal fails the row (never resent as the whole list), and so does firmware before the flag (`frame_scenes_unknown`): sent whole, the cloud's list replaced every scene it never saw. **`remove`** beside `keep` (firmware **2026.12.8**): ids taken off after the puts, one that is not there no error; `put` may then be left out. It is what a Remove or Discard asked on the frame sends ("Scenes a push would remove") |
 | `set_current_scene` | `{"scene_id": "…", "state"?: {…}}` | switch active scene; the optional `state` object carries public scene-state field values, forwarded to the scene exactly as the local `setCurrentScene` event would. `scene_id` is the scene's id, the same on both profiles (until 2026.10.18 the full/Pi runtime registered pushed scenes as `uploaded/<id>`; it still accepts that form) |
 | `get_state` | `{}` | bare ack, then a separate `{"id", "type": "state", …}` message with the same `id` carrying the `hello`-shaped state |
 | `get_logs` | `{"since"?: iso-ts, "limit"?: N}` | bare ack, then a `log_batch` message with the same `id` carrying the buffered lines (requires `telemetry:logs`; device caps `limit` at 1000) |
@@ -610,7 +611,7 @@ in CI instead of on a customer's frame.
 |---|---|---|
 | Full (Linux/Raspberry Pi FrameOS) | the whole table | — |
 | ESP32 (microcontroller firmware) | `set_scenes`, `set_current_scene`, `get_state`, `render`, `scene_event` (from firmware **2026.9.21**; delivered under the runtime lock before the ack, `busy` when a render holds it past 3 s; a thin-client build without the scene runtime answers `unsupported_verb`), `reboot`, `restart_runtime` (identical to `reboot`: on ESP32 the runtime *is* the firmware), `set_settings` (the `name`/`rotate`/`scaling_mode` subset plus the power keys `deep_sleep`, `deep_sleep_on_battery`, `wake_check_seconds` (all picked up on the next render pass) and `battery_pin`/`battery_divider` (acked, then deferred-rebooted — the ADC is set up once at boot; from firmware **2026.8.39** also `battery_enable_pin`, the divider's enable GPIO, same deferred reboot, gated on the reported version; from firmware **2026.10.12** `buzzer_pin` and `buzzer_tone_hz`, the button beep's GPIO and pitch, applied live; from firmware **2026.10.20** `voice_chat` and the microphone's `mic_clk_pin`/`mic_data_pin`/`mic_pwr_pin`, and the status LED's `led_pin`/`led_type`, all applied live; from firmware **2026.11.5** `frame_settings_on_screen`, applied live; from firmware **2026.12.7** `volume`, `muted`, `microphone_off` and `input_gain`, applied live), and from firmware **2026.8.31** `debug` (debug_logging, pushed into the Nim runtime on the next render pass), `max_http_response_bytes` (1 KiB … 64 MiB; handed to the runtime at init → deferred reboot) and `gpio_buttons` (the Pi shape, ≤ FOS_GPIO_BUTTONS_MAX = 8 entries, labels without `:`/newline; `fos_buttons_init` runs at boot → deferred reboot) — a provider gates those three on the reported version, and any other allowlisted key refuses the whole verb with `setting_not_allowed`, so a provider should not enqueue them; `rotate` is normalized to 0/90/180/270 and, when it actually changes, acked first and then rebooted, because the renderer sizes its canvas once at init; `scaling_mode` is normalized to contain/cover/stretch/center and applied live on the next render pass — it is the fallback fit for image consumers without their own placement, so no reboot. from firmware **2026.8.34** `timezone` (an IANA name) plus `timezone_data` (that zone's **tzdata slice**: its transitions from last year to ten years out in the full tzdata.json's `{timezones, dstChanges}` shape, ~1.5 KB — the chip carries no tz database, so the slice is the zone. The device keeps it at `/state/tz.json`, loads it into the Nim runtime's chrono (exact conversions for scenes and apps) and installs the POSIX TZ rule chrono derives from it with `setenv("TZ")`, so libc `localtime`, QuickJS `Date` and the on-device schedule all follow, DST included; applied live, gated on the reported version like the 2026.8.31 keys. The provider fetches the slice from `https://tz.frameos.net/zone/<Zone>.json` (published by the `../tz` generator; the self-hosted backend cuts it from its own tzdata) and sends it in the command payload only — it is never stored as a frame setting. A `timezone` without `timezone_data` is still accepted: the device fetches the same URL once on its next online render pass. `timezone_data` on its own is refused. Before 2026.8.34 the device's only timezone concept was the `utcOffsetMinutes` that rides along with `set_schedule`, which firmware with a zone installed now ignores in favour of the zone), `assets_list`, `asset_get`, `asset_put`, `asset_put_chunk` (parts under `.uploads/` on the card, 256 KiB raw per chunk), `asset_mkdir`, `asset_delete`, `asset_rename` (all seven only while the SD card is mounted — otherwise an empty listing / `not_found`; `thumb` is ignored and the original bytes are returned; write acks are sent after the SD write finishes, from the same job queue the reads use), `image_get` (`image/bmp`), `get_logs` (replays the on-device ring of the last 128 lines), `get_metrics` (newest sample; the device also pushes a `metrics` message after every render pass when `telemetry:metrics` is granted), `set_schedule` (evaluated on-device once per wall-clock minute; matching uses the installed time zone (2026.8.34+, `timezone` setting) or, without one, UTC plus a provider/backend-supplied `utcOffsetMinutes`; `setCurrentScene`, `render`, and from firmware **2026.8.32** `restart`/`reboot` — both `esp_restart()` after flushing the log — are handled by the firmware, anything else is handed to the Nim runtime), `refresh_service_settings` (the firmware's
-settings poll fetches the six groups itself — from the provider on a cloud-only
+settings poll fetches the service groups itself — from the provider on a cloud-only
 frame, from the FrameOS backend's `/embedded/settings` payload when one is
 configured, in which case the nudge is refused `backend_managed` because the
 provider is not that frame's settings source; the copy lives in RAM and is
@@ -643,6 +644,50 @@ socket was down).
 | `render` | `{"active_scene": "…", "image"?: "image_get"}` | "I have written a fresh snapshot of this scene." Announcement only, never bytes — see Previews below. A provider that does not want it can ignore it entirely. `image: "image_get"` (ESP32 firmware **2026.8.43**+) says the device keeps no snapshot files — its image is its framebuffer — so a provider that wants the picture fetches it with `image_get` (into its current-image slot) rather than `asset_get` of a per-scene PNG |
 
 A provider must tolerate unknown frame→provider types (forward compatibility).
+
+### Scenes a push would remove
+
+An ESP32 holds one set of scenes, and a `set_scenes` replaces it. A frame that
+came from a backend, or installed from its own store, holds scenes no push of
+the provider carried, so the provider's first one would take them all.
+cloud.frameos.net never sends that push by itself (`lib/own-scenes.ts`):
+
+- **What counts as the frame's own.** The frame is an ESP32, its
+  `hardware.storage` reports scenes, and the checksum it reports is not one of
+  a set the provider sent. A push added beside the frame's set (`keep`) leaves
+  that set the frame's. The scenes counted are the ones in
+  `hardware.storage.sceneBytes` that the push does not carry and that no push
+  the frame acked did. A frame that reports an empty checksum has an empty
+  store and loses nothing. A Linux frame keeps its own scenes beside the
+  provider's.
+- **The refusal.** Every route that sends the scene list answers
+  `409 {"error": "frame_has_own_scenes", "count": 133, "detail"}` before
+  anything is assigned. The owner is asked, and `replace_own_scenes: true` in
+  the same request is their yes (`POST …/scenes`, `…/scenes/add`,
+  `…/device-scenes`; the MCP tools' argument of that name). It holds until a
+  push lands.
+- **The hub asks again as it sends**, for the pushes nobody is there to answer
+  for (a resync, a replay, a starter set): the command fails with
+  `frame_has_own_scenes` and the frame keeps what it has.
+- **A change asked on the frame itself is never refused for them**
+  (`panel-scenes.ts`: Install, Update, Remove, Discard in the store or the
+  scene list there). Nobody at the frame can answer the question, and the frame
+  is always theirs to change. The push is marked `beside`, and the hub sends a
+  `keep` patch: the scenes that differ from what the cloud has put on that
+  frame, and `remove` for the cloud's that left the list
+  (`buildScenesBesideMessage`; what the cloud has there is `beside_hashes` on
+  the acked rows). The frame's own scenes are not touched and not imported.
+  Taking a scene off needs firmware 2026.12.8; before it Remove and Discard
+  answer `frame_has_own_scenes`. A scene of the frame's own that came from the
+  store is deleted by the frame when the cloud answers `scene_not_assigned`.
+- **A switch to a scene the frame has is only a switch** (`heldBesideOwnScenes`,
+  the event route and the voice chat): on a frame whose set is not the
+  assigned one, activating a scene re-pushes the set with it active, and the
+  hub's refusal of that push took the switch with it.
+- **A preview is added beside them** (`add`, docs/scene-previews.md), the
+  store's on the frame included.
+- `GET …/scenes` says `own_scene_count`, which the workspace shows in place of
+  "no scenes yet".
 
 ### Scenes the frame already had
 
@@ -685,7 +730,7 @@ while the provider, which has assigned it nothing, would list an empty frame.
   `settings:services` renders such a scene without its key — the local copy
   of a cloud-owned group is removed by the first service-settings pull.
 - **Everything in the report is untrusted.** It is parsed defensively and
-  bounded (8 MiB, 200 scenes, 64 levels of nesting — checked iteratively,
+  bounded (8 MiB, 256 scenes, 64 levels of nesting — checked iteratively,
   since the digest recurses), names reach the UI and the audit log as text,
   and the scene bodies are code: imported drafts are private, pass the store's
   moderation and risk classification, never go onto a frame when shell-risk,
@@ -693,6 +738,13 @@ while the provider, which has assigned it nothing, would list an empty frame.
   through the preview key-consent gate in the browser. Drafts are only minted
   within the account's remaining scene budget, settled BEFORE any moderation
   or classifier call, so a long report cannot be used to spend model calls.
+- **A device never answers "none" for a set it could not send.** An empty
+  `scenes` is an empty store. What does not fit in memory or cannot be read is
+  an error chunk (`no_memory`, `read_failed`), and the device offers the set
+  again on its next connect. An ESP32 reads and sends one scene at a time
+  (`fos_scenes_json_stream`), and remembers a set as offered only once it
+  went out whole. Before 2026.12.8 it built the set in one block, and a board
+  with 133 scenes (6 MB beside 3 MB free) reported none, once and for good.
 - **Dedupe: re-enrolment must not fork a library.** A frame that is deleted
   and enrolled again, or a second frame flashed from the same card, reports
   the same scenes. In order: a scene whose `origin.storeSceneId` names a store
@@ -819,6 +871,16 @@ reboots a frame in a loop until the TTL runs out. `scene_event` because it is
 the one verb that is not idempotent: it carries a button press or a scene's
 `nextPage`, and a lost press is one the person sees did nothing and makes
 again, while a doubled one turns two pages.
+
+### How big a set may be
+
+250 scenes a frame (`maxScenesForFrame`): an ESP32 on older firmware has fewer
+(128 before 2026.11.17, 32 before 2026.11.12), refused as `409
+too_many_scenes` with `max`. The scenes together are 12 MiB at most on an
+ESP32 that takes its set in parts (firmware 2026.11.12), whose `/state` may
+have room for less, and 3 MiB on every other frame: a Linux frame takes a push
+as one message, and the renderer of a frame drawn on the server loads the
+whole set for each picture. Over it is `400 scenes_payload_too_large`.
 
 ### A set in parts
 
@@ -958,9 +1020,10 @@ Response `200`:
 ```
 
 - `settings` — group → field → value, for every group that has a usable
-  value. Deliverable groups and fields are exactly:
-  `frameOS{apiKey}`, `github{api_key}`, `homeAssistant{url,accessToken}`,
-  `immich{url,apiKey}`, `openAI{apiKey}`, `unsplash{accessKey}`. An empty
+  value. Deliverable are the services of `docs/services.json` with their
+  `fields` (never their `planeFields`, the AI chat's key among them), and any
+  service of the owner's own (`docs/service-keys.md`) with every key it has,
+  sent to FrameOS 2026.12.8 and later. An empty
   string counts as "not configured" and is omitted.
 - `groups` — every group the owner has **granted** the frame's assigned
   scenes, whether or not the owner has filled it in. A group in `groups` but
@@ -1008,11 +1071,11 @@ when it can). The workspace asks the owner to deliver keys when a scene that
 uses them is added to such a frame, and the scene drawer says so with a
 **Deliver keys** button; both turn the switch on, never by themselves.
 
-**The six groups are cloud-owned on a managed frame.** A group absent from
+**Service groups are cloud-owned on a managed frame.** A service absent from
 `settings` is **deleted** on the device — not left at its previous value.
 That is the whole point: revoking a key in the provider account, or removing
 the last scene that used it, must actually take the key off the device.
-Settings groups *outside* the six are untouched by this route and stay under
+Settings groups that are no service are untouched by this route and stay under
 local control. So are the keys typed on the frame itself (its frame page's
 **Service keys**, `docs/scene-settings.md`): kept apart on the device, never
 told to the provider, and used over this copy, field by field.
@@ -1039,7 +1102,7 @@ Errors:
 `ready` scope list as additive truth and never drop a scope from their local
 copy, so an owner turning delivery off is enforced *here*, by the provider
 refusing the fetch — a device that keeps asking simply keeps getting 403.
-On that response a device should delete its local copy of all six groups, the
+On that response a device should delete its local copy of every service, the
 same way it treats a group absent from `settings`.
 
 When to fetch: on every session that reaches `ready`, on a
@@ -1049,7 +1112,7 @@ provider: 5 minutes), because a frame that was offline when the owner saved a
 key re-fetches at `ready` anyway.
 
 A device may keep its last fetched copy across reboots. The ESP32 firmware
-(**2026.8.42**+) stores the six groups in NVS next to its bearer token and
+(**2026.8.42**+) stores them in NVS next to its bearer token and
 applies them before the first render, so a deep-sleeping frame — whose only
 render pass runs before its session's `ready` could ask for a fetch — renders
 with its keys, and skips the fetch at `ready` while the copy is under the 6 h
@@ -1810,12 +1873,16 @@ name, reason}` with the store's own refusal code — `scene_requires_compilation
 `status`: `imported`, or `partial` when something was refused for a reason a
 later attempt can get past (the daily new-scene budget, a full account, a
 moderation outage) — the report then stays `ready`, the same call finishes the
-job, and the ledger makes it skip what already landed. One import per frame
+job, and the ledger makes it skip what already landed. More scenes than a frame
+may have here are all saved, and then nothing is pushed: the call answers
+`409 frame_has_own_scenes` with `count` (would leave the frame), `fits`, `max`,
+`saved` and `unsaved`, and the same call with `replace_own_scenes: true` puts
+the ones that fit on the frame, the scene on screen and the layout it wears
+first. Each keeps the button map and layout the frame's copy had. One import per frame
 at a time (`409 import_in_progress`; a claim older than ten minutes is a
 crashed import and is taken over); `404 nothing_to_import` without a waiting
 report; `409 frame_not_active` before the owner confirmed the frame. Dismiss
-drops the report and ends the asking. Neither touches the scenes on the
-device. Audit events: `frame.device_scenes_imported` /
+drops the report and ends the asking, and touches nothing on the device. Audit events: `frame.device_scenes_imported` /
 `frame.device_scenes_dismissed`, plus the ordinary `store.scene_published`
 and `frame.scenes_assigned`.
 

@@ -84,13 +84,36 @@ void fos_power_decide(const fos_power_input_t *in, fos_power_state_t *state,
 
     /* A critical cell is a battery by definition, so deep_sleep_on_battery
      * sleeps on it even when the presence test above was lost — the whole
-     * point of the critical branch is to stop spending the cell. */
-    out->deep_sleep = in->deep_sleep ||
-                      (in->deep_sleep_on_battery && (out->on_battery || out->critical));
+     * point of the critical branch is to stop spending the cell. A locked
+     * screen sleeps on the cell as that setting does, whatever it says. */
+    out->deep_sleep = in->deep_sleep || ((in->deep_sleep_on_battery || in->locked) &&
+                                         (out->on_battery || out->critical));
+}
+
+bool fos_power_dimmed(uint32_t dim_after_s, int64_t idle_us)
+{
+    return dim_after_s > 0 && idle_us >= (int64_t)dim_after_s * 1000000;
 }
 
 int fos_power_brightness(int bright, uint32_t dim_after_s, int dim, int64_t idle_us)
 {
-    if (dim_after_s == 0 || idle_us < (int64_t)dim_after_s * 1000000) return bright;
+    if (!fos_power_dimmed(dim_after_s, idle_us)) return bright;
     return dim < bright ? dim : bright;
+}
+
+uint32_t fos_power_dim_paced_ms(uint32_t due_ms, int64_t day_ms, uint32_t every_s)
+{
+    if (every_s == 0) return due_ms;
+    int64_t every_ms = (int64_t)every_s * 1000;
+    if (day_ms < 0) day_ms = 0;
+    /* Where the scene's own time falls, no sooner than the next boundary. */
+    int64_t boundary = (day_ms + due_ms) / every_ms * every_ms;
+    int64_t next = (day_ms / every_ms + 1) * every_ms;
+    if (boundary < next) boundary = next;
+    return (uint32_t)(boundary - day_ms + FOS_DIM_PACE_LATE_MS);
+}
+
+bool fos_power_dims_off(int pct, int lit_pct, bool scene_here)
+{
+    return pct == 0 && lit_pct > 0 && scene_here;
 }

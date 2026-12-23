@@ -127,6 +127,11 @@ export interface FrameOSPreviewOptions {
    * inside it shows. Scenes read `context.round` and `app.frame.round`, and the built-in
    * scenes keep inside the circle (docs/scene-guide.md "Round panels"). */
   round?: boolean
+  /** The radius, in panel pixels, of the corners the glass cuts off its rectangle (the
+   * ESP-Mosaico's AMOLED, a watch's IPS): scenes read `context.cornerRadius` and
+   * `app.frame.cornerRadius`, and the built-in scenes keep out of the corners
+   * (docs/scene-guide.md "Rounded corners"). 0 (the default): square. */
+  corners?: number
   /** The panel's diagonal in inches (a frame's, or the Device menu's): the
    * automatic render scale goes by its density, as on the frame
    * (frameos/render_scale.nim). Unknown (the default): 1. */
@@ -328,6 +333,7 @@ export class FrameOSPreview {
       renderScale: options.renderScale ?? 0,
       windowed: options.windowed === true,
       round: options.round === true,
+      corners: options.corners ?? 0,
       panelInches: options.panelInches ?? 0,
       framePage: options.framePage === true,
       fileTransfer: options.fileTransfer !== false,
@@ -760,6 +766,11 @@ export class FrameOSPreview {
   /** A round panel or not (`round` in the options), drawn again at once. */
   setRound(round: boolean): void {
     this.toRuntime({ type: 'setRound', round })
+  }
+
+  /** The glass's corner radius in panel pixels (`corners` in the options), drawn again at once. */
+  setCorners(corners: number): void {
+    this.toRuntime({ type: 'setCorners', corners })
   }
 
   /** The frame's render scale (0 = automatic), drawn again at once. */

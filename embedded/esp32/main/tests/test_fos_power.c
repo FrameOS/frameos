@@ -200,6 +200,41 @@ static void test_big_drop_is_believed_on_repeat(void)
     CHECK(!d.suspect, "20 mV between passes is ordinary");
 }
 
+static void test_a_locked_screen_sleeps_on_the_cell(void)
+{
+    /* The XTEINK X4 Pro set to stay connected (both settings off), locked
+     * for the night on its cell: it stayed up, radio on, and was flat by
+     * morning (2026-12-19). Locked, it sleeps; on USB the settings decide. */
+    fos_power_state_t state;
+    memset(&state, 0, sizeof(state));
+    fos_power_input_t in = {.mv = 3900, .usb_power = 0, .locked = true};
+    fos_power_decision_t d;
+    fos_power_decide(&in, &state, &d);
+    CHECK(d.on_battery && d.deep_sleep, "locked on the cell: sleeps whatever the settings say");
+    in.locked = false;
+    fos_power_decide(&in, &state, &d);
+    CHECK(!d.deep_sleep, "unlocked, set to stay connected: awake");
+    in.locked = true;
+    in.usb_power = 1;
+    fos_power_decide(&in, &state, &d);
+    CHECK(!d.on_battery && !d.deep_sleep, "locked on USB, set to stay connected: awake");
+    in.deep_sleep = true;
+    fos_power_decide(&in, &state, &d);
+    CHECK(d.deep_sleep, "locked on USB, set to always sleep: sleeps");
+    /* A board with no charger to ask, a cell read: on battery by the cell test. */
+    fos_power_state_t plain;
+    memset(&plain, 0, sizeof(plain));
+    fos_power_input_t bare = {.mv = 3900, .usb_power = -1, .locked = true};
+    fos_power_decide(&bare, &plain, &d);
+    CHECK(d.deep_sleep, "locked, no charger, a cell: sleeps");
+    /* No cell and no charger: nothing says it runs on a battery. */
+    fos_power_state_t mains;
+    memset(&mains, 0, sizeof(mains));
+    fos_power_input_t wall = {.mv = 0, .usb_power = -1, .locked = true};
+    fos_power_decide(&wall, &mains, &d);
+    CHECK(!d.deep_sleep, "locked, nothing on a battery: the settings decide");
+}
+
 static void test_idle_dims_the_glass(void)
 {
     CHECK(fos_power_brightness(80, 0, 10, 999999999LL) == 80, "dim_after 0 never dims");
@@ -209,9 +244,44 @@ static void test_idle_dims_the_glass(void)
     CHECK(fos_power_brightness(100, 5, 0, 6000000LL) == 0, "dim 0 is dark");
 }
 
+static void test_dimmed_draws_on_the_clock(void)
+{
+    const uint32_t late = FOS_DIM_PACE_LATE_MS;
+    CHECK(!fos_power_dimmed(0, 999999999LL), "dim_after 0 is never dimmed");
+    CHECK(!fos_power_dimmed(15, 14999999LL) && fos_power_dimmed(15, 15000000LL), "dimmed once the 15 s are up");
+    /* 12:00:37.400, a watch face that asks for the next second. */
+    int64_t now = (12 * 3600 + 37) * 1000LL + 400;
+    CHECK(fos_power_dim_paced_ms(600, now, 0) == 600, "0: as the scene asks");
+    CHECK(fos_power_dim_paced_ms(600, now, 60) == 22600 + late, "60: at the next minute");
+    CHECK(fos_power_dim_paced_ms(33, now, 60) == 22600 + late, "an animation's frame too");
+    CHECK(fos_power_dim_paced_ms(22600, now, 60) == 22600 + late, "a scene due on the minute");
+    /* At 12:00:59.500 a tick a second on is in the next minute, which is
+     * drawn: not the one after. */
+    int64_t late_in = (12 * 3600 + 59) * 1000LL + 500;
+    CHECK(fos_power_dim_paced_ms(1000, late_in, 60) == 500 + late, "the minute a tick falls in");
+    /* A scene that draws every minute stays on every minute. */
+    int64_t on = 12 * 3600 * 1000LL + 60000 + late + 200;
+    CHECK(fos_power_dim_paced_ms(60000, on, 60) == 60000 - late - 200 + late, "an interval of 60 s");
+    /* Five minutes on: at the minute that falls in, 12:05. */
+    CHECK(fos_power_dim_paced_ms(300000, now, 60) == 262600 + late, "a long interval keeps its length");
+    CHECK(fos_power_dim_paced_ms(1000, now, 300) == 262600 + late, "300: on the five minutes");
+    CHECK(fos_power_dim_paced_ms(1000, 86399500LL, 60) == 500 + late, "over midnight");
+}
+
+static void test_dim_to_zero_is_the_screen_off(void)
+{
+    CHECK(fos_power_dims_off(0, 60, true), "lit, dimmed to 0, the scene here: the screen goes off");
+    CHECK(!fos_power_dims_off(10, 60, true), "dimmed to 10 stays a level");
+    CHECK(!fos_power_dims_off(0, 0, true), "already at 0: nothing more to do");
+    CHECK(!fos_power_dims_off(0, -1, true), "a glass whose level was never set (e-paper) never goes off");
+    CHECK(!fos_power_dims_off(0, 60, false), "rendered on the server: 0 stays a level");
+}
+
 int main(void)
 {
     test_idle_dims_the_glass();
+    test_dim_to_zero_is_the_screen_off();
+    test_dimmed_draws_on_the_clock();
     test_healthy_cell_sleeps_every_pass();
     test_one_glitch_does_not_switch_deep_sleep_off();
     test_two_low_reads_mean_no_cell();
@@ -219,6 +289,7 @@ int main(void)
     test_critical_needs_two_passes_and_still_sleeps();
     test_big_drop_is_believed_on_repeat();
     test_charger_decides_the_power_source();
+    test_a_locked_screen_sleeps_on_the_cell();
     printf("%s: %d checks, %d failures\n", g_failures ? "FAILED" : "ok",
            g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

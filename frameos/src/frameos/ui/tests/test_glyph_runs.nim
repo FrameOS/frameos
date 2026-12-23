@@ -25,17 +25,19 @@ proc ui(): SvgNode =
     el("div", "text-sm text-slate-600", txt("every letter a kept mask, eeee")),
     el("div", "text-4xl font-bold text-sky-700", txt("21.5°")))
 
-proc draw(canvas: Image, root: SvgNode): SvgNode =
+proc draw(canvas: Image, root: SvgNode): DisplayList =
   var input: UiInput
   var regions: seq[UiRegion]
   result = layoutUi(root, canvas.width, canvas.height, input, regions)
-  parseSvg(result, canvas.width, canvas.height).renderInto(canvas)
+  result.renderInto(canvas)
 
-proc glyphNodes(svg: SvgNode): seq[SvgNode] =
+proc glyphNodes(svg: ShownNode): seq[ShownNode] =
   for node in svg.children:
     if not node.path.isNil and node.path.isGlyph:
       result.add node
     result.add node.glyphNodes()
+
+proc glyphNodes(list: DisplayList): seq[ShownNode] = list.svgOf.glyphNodes
 
 proc maxDiff(a, b: Image): int =
   for y in 0 ..< a.height:

@@ -57,6 +57,12 @@ CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# LittleFS (fos_state_fs.c), the state partition's file system on a board
+# flashed new. Its asserts stay out: a file system that is not what it should
+# be then fails the call (and the mount makes it anew), where an assert would
+# restart the board at every boot.
+# CONFIG_LITTLEFS_ASSERTS is not set
+
 # Quad I/O flash reads. The S3 runs every instruction from flash through a
 # 16 KB cache, and in DIO mode a cache miss moves two bits a clock: DVD Logo
 # Bounce on the SenseCAP Indicator ran 10.2 fps in DIO and 13.5 in QIO

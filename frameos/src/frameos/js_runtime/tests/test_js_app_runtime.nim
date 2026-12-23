@@ -687,7 +687,8 @@ suite "js app runtime":
     # where the frame lists its scenes, the sound's only on a Linux frame, and
     # video, true or false, on every frame.
     check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
-      "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,batteryCharging,wifiRssi," &
+      "fast,paper,color,round,cornerRadius,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent," &
+      "batteryCharging,wifiRssi,dimmed," &
       "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId,sound,video"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
@@ -696,8 +697,8 @@ suite "js app runtime":
     check payload["payloadCopies"].getBool()
     check payload["x"].getInt() == 1
     check payload["sleep"].getFloat() == 3.0 # setNextSleep shows in the same call
-    # (What the canvas and the target say is there when they are; repainting always is.)
-    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round,repainting"
+    # (What the canvas and the target say is there when they are; repainting and cornerRadius always are.)
+    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round,repainting,cornerRadius"
     # Nothing moved (the state the last call set was shown in it): all stay.
     payload = runtime.get(owner, configJson, context).asJson()
     check payload["same"]["config"].getBool()
@@ -736,6 +737,20 @@ suite "js app runtime":
     defer: hostWifiRssi = 0
     for (rssi, shown) in [(0, "undefined"), (-61, "-61"), (1, "null"), (0, "undefined")]:
       hostWifiRssi = rssi
+      check runtime.get(owner, %*{}, context).asString() == shown
+
+  test "app.frame.dimmed is whether the glass dimmed after idle, undefined where nothing dims it":
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-app-dimmed".SceneId, frameConfig: config, state: %*{}, logger: logger)
+    let owner = AppRoot(nodeId: 17.NodeId, nodeName: "jsDimmed", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(category = "data", outputType = "string",
+      source = "export function get(app) { const frame = app.frame || {}; return String(frame.dimmed) + ' ' + String(frame.dimmed !== true) }")
+    defer: hostDimmed = -1
+    for (dimmed, shown) in [(-1, "undefined true"), (1, "true false"), (0, "false true"), (1, "true false")]:
+      hostDimmed = dimmed
       check runtime.get(owner, %*{}, context).asString() == shown
 
   test "app.frame.batteryCharging is true, false, or undefined where the frame cannot tell, and marks the scene that asks":
@@ -2335,6 +2350,51 @@ suite "js app runtime":
     check payload["r"]["headers"] == %*{"content-range": "bytes 0-65535/8388608", "etag": "\"abc\"",
       "set-cookie": "a=1, b=2"}
 
+  test "getSetting gives a scene the groups it was granted, of all those the frame holds":
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-plane"}, "unsplash": {"accessKey": "u-plane"}}
+    var logged: seq[string]
+    let logger = testLogger(config)
+    logger.log = proc(payload: JsonNode) = logged.add $payload
+    proc read(grants: JsonNode): JsonNode =
+      logged.setLen(0)
+      let scene = FrameScene(id: "tests/js-app-grants".SceneId, frameConfig: config, state: %*{}, logger: logger,
+        settingGrants: grants)
+      let owner = AppRoot(nodeId: 27.NodeId, nodeName: "jsGrants", scene: scene, frameConfig: config)
+      let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
+        loopKey: ".", nextSleep: -1)
+      newJsAppRuntime(category = "data", outputType = "json", source = """export function get() {
+          return [frameos.getSetting("openAI", "apiKey") ?? null, frameos.getSetting("unsplash", "accessKey") ?? null]
+        }""", settingsKeys = @["openAI", "unsplash"]).get(owner, %*{}, context).asJson()
+    check read(nil) == %*["sk-plane", "u-plane"]
+    check read(%*["unsplash"]) == %*[nil, "u-plane"]
+    check logged.join("\n").contains("was not given the")
+    check read(%*[]) == %*[nil, nil]
+    check read(%*"openAI") == %*[nil, nil] # no list grants nothing
+    # A key somebody typed at the frame is the frame's own, for any scene that asks.
+    serviceKeysLoad = proc(): string {.nimcall, gcsafe, raises: [].} = """{"openAI": {"apiKey": "sk-typed"}}"""
+    forgetServiceKeys()
+    check read(%*[]) == %*["sk-typed", nil]
+    serviceKeysLoad = nil
+    forgetServiceKeys()
+
+  test "getSetting reads any service the scene was granted":
+    let config = testConfig()
+    config.settings = %*{"todoist": {"token": "td-1"}, "plex": {"token": "px-1"}}
+    let logger = testLogger(config)
+    proc read(grants: JsonNode): JsonNode =
+      let scene = FrameScene(id: "tests/js-app-own-keys".SceneId, frameConfig: config, state: %*{}, logger: logger,
+        settingGrants: grants)
+      let owner = AppRoot(nodeId: 28.NodeId, nodeName: "jsOwnKeys", scene: scene, frameConfig: config)
+      let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
+        loopKey: ".", nextSleep: -1)
+      newJsAppRuntime(category = "data", outputType = "json", source = """export function get() {
+          return [frameos.getSetting("todoist", "token") ?? null, frameos.getSetting("plex", "token") ?? null]
+        }""", settingsKeys = @["todoist"]).get(owner, %*{}, context).asJson()
+    check read(nil) == %*["td-1", nil]
+    check read(%*["todoist"]) == %*["td-1", nil]
+    check read(%*["plex"]) == %*[nil, nil]
+
   test "getSetting honors declared settings namespaces":
     let config = testConfig()
     config.settings = %*{"openAI": {"apiKey": "sk-test"}, "unsplash": {"accessKey": "u-test"}}
@@ -2368,6 +2428,43 @@ suite "js app runtime":
     check payload["namespaceKey"].getStr() == "sk-test"
     check payload["denied"].kind == JNull
     check payload["missing"].kind == JNull
+
+  test "an empty field with a settingsKey reads as that service key":
+    # docs/scene-guide.md "Service keys".
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-plane"}, "unsplash": {"accessKey": "u-plane"}}
+    var logged: seq[string]
+    let logger = testLogger(config)
+    logger.log = proc(payload: JsonNode) = logged.add $payload
+    let scene = FrameScene(id: "tests/js-app-settings-key".SceneId, frameConfig: config, state: %*{"own": "typed"},
+      logger: logger, settingsFields: @[("token", "openAI.apiKey"), ("own", "openAI.apiKey")])
+    let sources = %*{
+      "config.json": $(%*{"name": "Keyed", "category": "data", "settings": ["openAI"],
+        "output": [{"name": "value", "type": "json"}],
+        "fields": [
+          {"name": "apiKey", "type": "string", "secret": true, "value": "", "settingsKey": "openAI.apiKey"},
+          {"name": "noDefault", "type": "string", "settingsKey": "openAI.apiKey"},
+          {"name": "mine", "type": "string", "settingsKey": "openAI.apiKey"},
+          {"name": "missing", "type": "string", "value": "", "settingsKey": "openAI.nope"},
+          {"name": "group", "type": "string", "value": "", "settingsKey": "openAI"},
+          {"name": "undeclared", "type": "string", "value": "", "settingsKey": "unsplash.accessKey"}]}),
+      "app.ts": "export function get(app) { return { config: { ...app.config }, state: { ...app.state } } }"}
+    let app = DynamicJsApp(initDynamicJsApp("keyed", DiagramNode(id: 26.NodeId, nodeType: "app",
+      data: %*{"config": {"mine": "sk-mine"}}), scene, sources))
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
+      loopKey: ".", nextSleep: -1)
+    check app.runtime.get(app, app.configJson, context).asJson() == %*{
+      "config": {"apiKey": "sk-plane", "noDefault": "sk-plane", "mine": "sk-mine", "missing": "", "group": "",
+        "undeclared": ""},
+      "state": {"token": "sk-plane", "own": "typed"}}
+    # Refused and said so; and the key itself is in no state, config or log line.
+    check logged.join("\n").contains("\\\"unsplash\\\" is not declared")
+    check not (logged.join("\n") & $scene.state & $app.configJson).contains("sk-plane")
+    # A new key is there at the next render, with no view made again for it.
+    config.settings = %*{"openAI": {"apiKey": "sk-new"}}
+    let next = app.runtime.get(app, app.configJson, context).asJson()
+    check next["config"]["apiKey"].getStr() == "sk-new"
+    check next["state"]["token"].getStr() == "sk-new"
 
   test "getSetting answers a key typed on the frame over the one a plane sent":
     # docs/scene-settings.md "Service keys": field by field, and only in a

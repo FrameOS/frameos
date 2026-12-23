@@ -54,6 +54,8 @@ export interface PowerSettingsValues {
   dimAfterSeconds?: number | undefined
   /** The glass's brightness while dimmed, percent; undefined = 10. */
   dimBrightness?: number | undefined
+  /** While dimmed, drawn at most once every this many seconds, on the clock; undefined = as the scene asks (0). */
+  dimRenderSeconds?: number | undefined
 }
 
 /**
@@ -102,9 +104,10 @@ export interface PowerSettingsFieldsProps {
   /**
    * Offer the glass's brightness and its dim after idle (utils/displayBrightness.ts);
    * omitted on a display that cannot dim. `disabledReason`: why not here (cloud:
-   * the frame's firmware predates the keys).
+   * the frame's firmware predates the keys); `dimRenderDisabledReason` the same
+   * for "Draw while dimmed" alone.
    */
-  brightness?: { disabledReason?: string }
+  brightness?: { disabledReason?: string; dimRenderDisabledReason?: string }
   /**
    * Offer the sleep mark while the frame deep-sleeps (utils/sleepMark.ts);
    * omitted on a display that never draws one. `disabledReason`: why not here
@@ -122,6 +125,12 @@ const dimAfterChoices = [
   { value: '120', label: 'After 2 minutes' },
   { value: '300', label: 'After 5 minutes' },
   { value: '900', label: 'After 15 minutes' },
+]
+
+const dimRenderChoices = [
+  { value: '0', label: 'As the scene asks (default)' },
+  { value: '60', label: 'Once a minute, on the minute' },
+  { value: '300', label: 'Every 5 minutes' },
 ]
 
 /** A select's options with the value it holds, when a console or an older save set one off the list. */
@@ -172,12 +181,15 @@ function BrightnessFields({
   value,
   onChange,
   disabledReason,
+  dimRenderDisabledReason,
 }: {
   value: PowerSettingsValues
   onChange: (patch: Partial<PowerSettingsValues>) => void
   disabledReason?: string
+  dimRenderDisabledReason?: string
 }): JSX.Element {
   const dimAfter = value.dimAfterSeconds ?? 0
+  const dimBrightness = value.dimBrightness ?? 10
   return (
     <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-2" title={disabledReason}>
       <PowerField
@@ -194,7 +206,7 @@ function BrightnessFields({
       </PowerField>
       <PowerField
         label="Dim when idle"
-        tooltip="Dims the screen after this long without a tap, a press or a turn of the knob, to save power. The next touch brings it back at once and still does what it does."
+        tooltip="Dims the screen after this long without a tap, a press or a turn of the knob, to save power. The next touch or press brings it back at once and does nothing else, so nothing is pressed by mistake."
       >
         <Select
           value={String(dimAfter)}
@@ -203,15 +215,35 @@ function BrightnessFields({
         />
       </PowerField>
       {dimAfter > 0 ? (
-        <PowerField label="Dimmed brightness" tooltip="How bright the screen is while dimmed. 0% turns it dark until the next touch.">
+        <PowerField
+          label="Dimmed brightness"
+          tooltip="How bright the screen is while dimmed. 0% turns the screen off until the next touch or press, which only wakes it."
+        >
           <PercentSlider
-            value={value.dimBrightness ?? 10}
+            value={dimBrightness}
             min={0}
             onChange={(dimBrightness) => onChange({ dimBrightness })}
             label="Dimmed brightness"
             testId="dim-brightness-slider"
           />
         </PowerField>
+      ) : null}
+      {dimAfter > 0 && dimBrightness > 0 ? (
+        <fieldset disabled={dimRenderDisabledReason !== undefined} className="min-w-0" title={dimRenderDisabledReason}>
+          <PowerField
+            label="Draw while dimmed"
+            tooltip={
+              dimRenderDisabledReason ??
+              'How often the scene is drawn while the screen is dimmed. Once a minute saves the most on a watch whose face ticks every second; the next touch or press brings the scene back to its own pace at once.'
+            }
+          >
+            <Select
+              value={String(value.dimRenderSeconds ?? 0)}
+              onChange={(seconds) => onChange({ dimRenderSeconds: parseInt(seconds) })}
+              options={withCurrent(dimRenderChoices, value.dimRenderSeconds, (seconds) => `Every ${seconds} seconds`)}
+            />
+          </PowerField>
+        </fieldset>
       ) : null}
     </fieldset>
   )
@@ -382,7 +414,12 @@ export function PowerSettingsFields({
   return (
     <div className={clsx('space-y-2', className)}>
       {brightness ? (
-        <BrightnessFields value={value} onChange={onChange} disabledReason={brightness.disabledReason} />
+        <BrightnessFields
+          value={value}
+          onChange={onChange}
+          disabledReason={brightness.disabledReason}
+          dimRenderDisabledReason={brightness.dimRenderDisabledReason}
+        />
       ) : null}
       <PowerField
         label="Between renders"
@@ -391,7 +428,8 @@ export function PowerSettingsFields({
             Deep sleep powers the frame almost completely off between renders — best for battery frames. While asleep it
             is offline: queued actions land on the next wake. A press on any configured GPIO button wakes it early
             (firmware 2026.8.42+): the scene gets the button event and the panel refreshes. "On battery" relies on the
-            battery sense GPIO below; without one the frame cannot tell and stays connected.
+            battery sense GPIO below; without one the frame cannot tell and stays connected. A locked screen deep-sleeps
+            on battery whatever this says (firmware 2026.12.7+).
           </>
         }
       >

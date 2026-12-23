@@ -73,6 +73,7 @@ fun FramesScreen(
     accounts: Accounts,
     state: Accounts.State,
     openFrame: (String) -> Unit,
+    open: (Screen) -> Unit,
     addFrame: () -> Unit,
     addAccount: (PlaneKind) -> Unit,
 ) {
@@ -178,9 +179,9 @@ fun FramesScreen(
                         }
                         items(group.frames, key = { it.id }) { frame ->
                             if (list) {
-                                FrameRow(app, frame, plane) { openFrame(frame.id) }
+                                FrameRow(app, frame, plane, open) { openFrame(frame.id) }
                             } else {
-                                FrameCard(app, frame, plane, cardAspect) { openFrame(frame.id) }
+                                FrameCard(app, frame, plane, cardAspect, open) { openFrame(frame.id) }
                             }
                         }
                     }
@@ -212,7 +213,7 @@ private fun Centered(content: @Composable () -> Unit) {
 
 /** One frame in the compact list: a small picture, its name, its status. */
 @Composable
-private fun FrameRow(app: AppModel, frame: Frame, plane: PlaneKind, open: () -> Unit) {
+private fun FrameRow(app: AppModel, frame: Frame, plane: PlaneKind, navigate: (Screen) -> Unit, open: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = open).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -225,14 +226,14 @@ private fun FrameRow(app: AppModel, frame: Frame, plane: PlaneKind, open: () -> 
                 Text(frame.displayName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 UpdateTag(app, frame)
             }
-            FrameStatusLine(frame, plane)
+            FrameStatusLine(app, frame, plane, navigate)
         }
     }
 }
 
 /** One frame as a card: its picture, name and what it is doing. */
 @Composable
-private fun FrameCard(app: AppModel, frame: Frame, plane: PlaneKind, pictureAspect: Double, open: () -> Unit) {
+private fun FrameCard(app: AppModel, frame: Frame, plane: PlaneKind, pictureAspect: Double, navigate: (Screen) -> Unit, open: () -> Unit) {
     OutlinedCard(onClick = open, shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             FramePicture(app, frame, boxAspect = pictureAspect)
@@ -247,7 +248,7 @@ private fun FrameCard(app: AppModel, frame: Frame, plane: PlaneKind, pictureAspe
                     )
                     UpdateTag(app, frame)
                 }
-                FrameStatusLine(frame, plane)
+                FrameStatusLine(app, frame, plane, navigate)
             }
         }
     }

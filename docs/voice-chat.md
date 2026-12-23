@@ -33,7 +33,9 @@ session reads; their voice key is KEY1 on the PhotoPainter and BOOT on the
 other two, and their ES8311 speaker plays the cues a buzzer would. The Waveshare
 **ESP32-S3-Touch-AMOLED-1.75** has the same two codecs (the ES7210's data on
 GPIO10, the ES8311's on GPIO8, the amplifier on GPIO46); its voice key is BOOT
-(GPIO0). The Espressif **ESP-Mosaico** has one
+(GPIO0). So has the **ESP32-S3-Touch-AMOLED-2.06** watch (the ES7210's two
+microphones on GPIO42, the ES8311's data on GPIO40, the amplifier on GPIO46),
+and its voice key is BOOT (GPIO0) too. The Espressif **ESP-Mosaico** has one
 ES8311 at 0x19 and an analog microphone on its own ADC: with no ES7210 on the
 bus, `fos_codec.c` sets the ES8311's ADC up too (esp-bsp's
 `es8311_microphone_config`) and the session reads it the same way; its voice
@@ -69,7 +71,7 @@ frame has no key hold and no microphone path (yet).
   `role` is not read (the firmware knows its keys by label). Every preset's
   map comes from docs/buttons.md's one function: the voice key is the board's
   Action key held (REFRESH on the E1001/E1002/E1003, AI on the Sticky, KEY1 on
-  the PhotoPainter, BOOT on the AMOLED 1.75, the crown on the watch), the Screen key on a board with
+  the PhotoPainter, BOOT on the AMOLED 1.75 and 2.06, the crown on the CrowPanel watch), the Screen key on a board with
   no Action key (the CrowPanel Advance 2.8"'s BOOT), and the rule names it by
   label (`backend/app/utils/button_standard.py`, generated into the
   firmware's `fos_board_keys_gen.h`). The E1004, without a microphone, has
@@ -359,7 +361,7 @@ voice chat may do" below), run in-process by the plane:
 | tool | does |
 |---|---|
 | `list_scenes` | the scenes on the frame, which one shows |
-| `activate_scene {scene_id}` | queue `set_current_scene` (the cloud re-pushes the assigned set when the device does not hold the scene, as its event route does) |
+| `activate_scene {scene_id}` | queue `set_current_scene` (the cloud re-pushes the assigned set when the device does not hold the scene, as its event route does, here beside any scenes of the frame's own) |
 | `set_scene_state {state}` | queue `setSceneState` (a `scene_event` with `render: true`) for the scene showing |
 | `render_now` | queue `render` |
 | `show_image {query, source?}` | build a one-picture scene (`render` → `render/image` fed by `unsplash` with `search` = query, or `openaiImage` with `prompt` = query; the app bundled in, `refreshInterval` an hour for a photo, a day for a generated one) and push it as the editor's "Preview on frame": the backend sends the frame's saved scenes plus it (`queue_embedded_scene_preview`, and its settings pull now carries what the previewed apps declare), the cloud a `set_scenes` of it alone (the next `activate_scene` re-pushes the assigned set, as its event route does, and that push carries the picture along — `docs/scene-previews.md` "A preview rides along"). The workspace shows the preview for what it is: both planes report the newest scene push as `scene_preview` `{scene_id, name, source: editor|voice, at}` on the frame (backend `frame_commands.scene_preview_info`, cloud `scenePreviewsByFrame`; the push's `preview` metadata outlives its bundle) while a preview is the newest push, and the scene list draws a dashed "preview" row above the saved scenes — named, marked active when the device shows it, with an "Install" button that puts the previewed scene on the frame's saved list (`scenesLogic.installPreviewScene`: the scene JSON from `GET /api/frames/{id}/scene_preview` on the backend, `/scene-preview` on the cloud — the newest preview push keeps the shown scene, older ones lose it when a newer push is queued — added to the form with its id kept, saved and pushed; on the cloud the save mints the private store scene) and a "Discard" button (`scenesLogic.discardPreview`: a DELETE on the preview route, then the saved list pushed; confirmed first). A deploy or a push of the saved list does NOT remove the picture: a scene push carries the standing preview along, so the frame keeps showing what it was asked for until it is installed or discarded. Nothing accumulates: the frame holds its saved scenes plus ONE picture scene (the next `show_image` replaces it), and the control plane keeps one scene bundle per frame — a newer `set_scenes` row empties the older previews' bundles on the backend (`spend_older_scene_pushes`), the cloud drops a `set_scenes` row's `scenes` the moment the device answers it (`spentCommandPayload`). `source` is `photo` or `generated`; omitted, the first the frame has. Only the sources the context lists work: the backend's are the project's keys, the cloud's the service-setting groups the owner already granted this frame's scenes — the voice turn grants nothing |
@@ -405,7 +407,11 @@ own chat wrote (no `voice` tool) pass through as plain text; a failed turn
 leaves no rows. The context block also names the **preview standing on the
 frame** (`- Preview on the frame … from the voice chat, 3 minutes ago`, from
 `scene_preview_info` / `scenePreviewsByFrame`) and takes it as the scene
-showing when the device reports none of the saved list.
+showing when the device reports none of the saved list. While the frame shows a
+screen of its own (the scene list, the settings), the line says that instead
+(`- Showing now: the scene list, a screen of the frame's own. …`): without it
+the model took the scene of the last exchange for the one showing and only
+drew the list again.
 
 ## What the voice chat may do
 

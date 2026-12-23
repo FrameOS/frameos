@@ -249,6 +249,8 @@ fos_int fos_ui_cursor_at(const fos_ui_target_t *t, float x, float y, fos_int poi
 /* The frame's `back`: whether something is up that it puts away, and that. */
 bool fos_ui_back_closes(const fos_ui_target_t *t);
 bool fos_ui_close_for_back(fos_ui_target_t *t);
+/* A field that says `autoFocus` came up: it has the keyboard, as if tapped at its end. */
+bool fos_ui_focus(fos_ui_target_t *t, fos_int key);
 
 /* Tab (FOS_UI_KEY_TAB; `back`: Shift+Tab), Enter or Escape for the `n` UIs of
  * `list` as one. `typed`: on a keyboard. `dry`: whether it would, nothing

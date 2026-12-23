@@ -69,9 +69,11 @@ int frameos_nim_repack_alloc(uint8_t **buf, size_t *len, int pixel_format);
  * unrotated) the scene draws straight into it and nothing is packed;
  * otherwise this packs into it like frameos_nim_render. `generation` counts
  * the writes the firmware made into this buffer: unchanged since the last
- * render into it, a scene drawn whole from one SVG repaints only what
- * changed (frameos/utils/svg_frames.nim). Returns 0 on success; on an
- * out-of-memory abort the buffer holds a part-drawn frame. */
+ * render into it, a scene drawn whole from one SVG or UI repaints only what
+ * changed (frameos/utils/svg_frames.nim). Returns 0 on success; 2 when a
+ * press, a release or a key came while it ran (fos_client_press_waiting) and
+ * it drew nothing (the buffer is as it was: show nothing, render again); on
+ * an out-of-memory abort the buffer holds a part-drawn frame. */
 int frameos_nim_render_panel(uint8_t *buf, size_t len, int pixel_format, uint32_t generation);
 /* An animation's quiet frames (main/fos_animation.h): no per-render line and
  * no scene log lines while on. */
@@ -197,6 +199,10 @@ void frameos_nim_drop_scene(void);
  * those whose own interval has not come round (frameos/scene_rhythm.nim).
  * Call on the render task, right before the render. */
 void frameos_nim_request_fresh_pass(void);
+/* The next render is the firmware's own ask (a link's code came, a network
+ * joined, a store's answer): the scene showing runs, also inside a layout,
+ * and no other before its time. Call as the one above. */
+void frameos_nim_request_scene_pass(void);
 /* Someone is tapping (the input hold): a UI's chrome due only because its
  * time came waits (scene_rhythm.nim rhythmInteractive). Told before a render. */
 void frameos_nim_set_interactive(bool on);
@@ -204,11 +210,9 @@ void frameos_nim_set_interactive(bool on);
 bool frameos_nim_chrome_owed(void);
 /* Install the service settings the settings poll just fetched
  * (docs/cloud-frames.md, "Service settings"). `json` is the `settings` OBJECT
- * — group → field → value — for the six cloud-owned groups (frameOS, github,
- * homeAssistant, immich, openAI, unsplash), never the whole response envelope.
- * Each of the six absent from it is DELETED on the device; no other settings
- * key is touched. "{}" (or NULL) clears all six, which is what a
- * `403 insufficient_scope` means. Values never appear in a log line. */
+ * — group → field → value, a group a service — never the whole response
+ * envelope. A group absent from it is DELETED on the device. "{}" (or NULL)
+ * clears them all, which is what a `403 insufficient_scope` means. Values never appear in a log line. */
 void frameos_nim_apply_service_settings(const char *json);
 /* Refresh interval requested by the active scene, seconds; 0 = no opinion. */
 /* Per-node memory profile in the interpreter (console `set debug 1`). */
@@ -262,6 +266,12 @@ void frameos_nim_set_event_map(const char *json);
  * (`touched`) and the lock shows its marks at one: a render is asked for
  * (frameos_nim_render_requested), as for a key the wake replays. */
 void frameos_nim_restore_lock(int rule, bool touched);
+/* The glass dimmed because nobody used the frame, or not (dim_after_seconds,
+ * fos_client.c): the key or touch at the frame that brightens it then goes
+ * nowhere else, as on a dark screen (the dispatcher's `dimmed`, which that
+ * input and a display change clear by themselves). Not from inside a Nim
+ * call: the wait's. */
+void frameos_nim_set_dimmed(bool dimmed);
 /* The frame's own keyboard layout as JSON (keyboard.json, main/fos_bt.c;
  * frameos/keyboard_tables.nim has the shape), "" for none: the firmware
  * knows `us` alone. False when it did not read (the log says why). */
@@ -326,6 +336,11 @@ bool frameos_nim_tick(void);
  * answer is ready now, -1 when nothing waits. The render task's idle wait
  * sleeps no longer; frameos_nim_tick runs them. */
 int frameos_nim_next_async_ms(void);
+/* Work a box that scrolls has between frames (its rows drawn before they
+ * come into sight): whether there is any, and one slice of it (about 10 ms),
+ * true when more is left. The idle wait polls while there is. */
+bool frameos_nim_idle_pending(void);
+bool frameos_nim_idle_work(void);
 /* Hand one event to the Nim dispatcher (frameos/event_loop.nim), which queues
  * it and drains the queue before this returns. `origin` is who said it: ONE
  * FOS_ORIGIN_* bit of main/fos_events_gen.h (this component cannot include
@@ -471,8 +486,8 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
  * the boot default, keeping the feature off until the firmware wires it).
  * max_spill_bytes additionally caps a single spilled body, on top of the
  * request's own max_bytes; 0 = no extra cap (SD card). Intended wiring:
- * /srv/assets/.cache when the SD card mounts, else /state (SPIFFS) with a
- * small cap derived from esp_spiffs_info free space. Call from one task
+ * /srv/assets/.cache when the SD card mounts, else /state with a
+ * small cap derived from its free space. Call from one task
  * before renders start; leftover http-spill-*.tmp files from a crash should
  * be swept at boot. */
 void fos_nim_http_set_spill_dir(const char *dir, size_t max_spill_bytes);

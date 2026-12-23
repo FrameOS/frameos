@@ -24,7 +24,6 @@
 
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
-#include "esp_spiffs.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "cJSON.h"
@@ -36,6 +35,7 @@
 
 #include "fos_assets.h"
 #include "fos_frontlight.h"
+#include "fos_gauge.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
 #include "fos_battery.h"
@@ -62,10 +62,12 @@
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_epaper_waveforms_gen.h"
 #include "fos_sound.h"
 #include "fos_rotation.h"
 #include "fos_console.h"
 #include "fos_frame_settings.h"
+#include "fos_state_fs.h"
 #include "fos_store.h"
 #include "fos_code.h"
 #include "fos_framebuffer.h"
@@ -613,6 +615,9 @@ void app_main(void)
     fos_codec_init();
     /* The accelerometer, where the board has one (fos_imu.c). */
     fos_imu_init();
+    /* A fuel gauge that forgot its cell's profile when the cell ran flat
+     * (the ESP-Mosaico's) gets it back before the battery is first read. */
+    fos_gauge_load_profile();
 
     fos_battery_init(config->battery_pin, config->battery_divider, config->battery_enable_pin);
     if (fos_battery_present()) {
@@ -677,6 +682,13 @@ void app_main(void)
     fos_lcd_st7701s_set_pad_claimer(fos_usb_pads_claim);
     if (fos_display_init(&display_config) != ESP_OK) {
         ESP_LOGW(TAG, "display init failed, continuing headless");
+    }
+    /* Nobody chose a waveform and the glass has a default of its own: that is
+     * what the frame page, the planes and the next save are told. Stock stays
+     * unset: a board saved before it knew its panel would keep it for good. */
+    if (config->epaper_waveform == EPD_WAVEFORM_UNSET) {
+        int own = EPD_WaveformDefaultForPanel(fos_display_selected_panel());
+        if (own != EPD_WAVEFORM_STOCK) config->epaper_waveform = (uint8_t)own;
     }
     /* A restart waits for the panel's waveform and puts it to sleep, its
      * high voltage off. */
@@ -1007,14 +1019,14 @@ void app_main(void)
     /* Oversized HTTP bodies (multi-MB gallery images) spill to storage
      * instead of failing on PSRAM pressure (cloud/docs/esp32-large-image-
      * spill.md). Prefer the SD card — a dot-directory stays invisible to the
-     * asset API — over the /state SPIFFS partition. Sweep leftovers from a
+     * asset API — over the /state partition. Sweep leftovers from a
      * crash before registering. */
     {
         const char *spill_dir = NULL;
         char sd_spill[160];
         /* Extra per-body cap on top of the frame's max_http_response_bytes.
          * SD card: none — the setting alone decides, so a 20 MB gallery JPEG
-         * needs nothing but a higher limit. /state (SPIFFS) also holds the
+         * needs nothing but a higher limit. /state also holds the
          * scene store: leave headroom for it, and never more than 8 MB. */
         size_t spill_cap = 0;
         if (fos_assets_sd_mounted()) {
@@ -1025,7 +1037,7 @@ void app_main(void)
         } else if (fos_scenes_state_mounted()) {
             size_t state_total = 0, state_used = 0;
             spill_cap = 8 * 1024 * 1024;
-            if (esp_spiffs_info("state", &state_total, &state_used) == ESP_OK && state_total > state_used) {
+            if (fos_state_fs_info(&state_total, &state_used) == ESP_OK && state_total > state_used) {
                 size_t free_bytes = state_total - state_used;
                 size_t margin = 512 * 1024; /* scene updates must still fit */
                 size_t usable = free_bytes > margin ? free_bytes - margin : 0;
@@ -1046,6 +1058,7 @@ void app_main(void)
                     char stale[448];
                     snprintf(stale, sizeof(stale), "%s/%s", spill_dir, entry->d_name);
                     unlink(stale);
+                    fos_state_fs_freed();
                     ESP_LOGW(TAG, "removed stale spill file %s", stale);
                 }
                 closedir(dir);

@@ -9,6 +9,7 @@ import {
 import { NextRequest, NextResponse } from "next/server";
 import {
   filterAccountSettings,
+  OwnKeysTooLargeError,
   sealAccountSettingsForWrite,
   storedAccountSettings,
   type FilteredAccountSettings,
@@ -32,6 +33,7 @@ import {
 } from "../../../src/lib/recent-auth";
 import { readSession } from "../../../src/lib/session";
 import { reportError } from "../../../src/lib/log";
+import { isOwnService } from "../../../../../../frontend/src/utils/services";
 
 export const runtime = "nodejs";
 
@@ -178,12 +180,28 @@ export async function POST(request: NextRequest) {
   // form from the response stay consistent.
   const keys = Object.keys(filtered.settings);
   if (keys.length > 0) {
-    const settings: FilteredAccountSettings = await sealAccountSettingsForWrite(
-      db,
-      session.accountId,
-      filtered.settings,
-    );
+    let settings: FilteredAccountSettings;
+    try {
+      settings = await sealAccountSettingsForWrite(db, session.accountId, filtered.settings);
+    } catch (error) {
+      if (error instanceof OwnKeysTooLargeError) {
+        return jsonError("settings_value_too_large", 400);
+      }
+      throw error;
+    }
     for (const key of keys) {
+      if (isOwnService(key) && Object.keys(settings[key]!).length === 0) {
+        // Its last key went, and the service with it.
+        await db
+          .delete(accountSettings)
+          .where(
+            and(
+              eq(accountSettings.accountId, session.accountId),
+              eq(accountSettings.key, key),
+            ),
+          );
+        continue;
+      }
       await db
         .insert(accountSettings)
         .values({ accountId: session.accountId, key, value: settings[key]! })

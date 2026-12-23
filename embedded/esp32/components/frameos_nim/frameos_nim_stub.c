@@ -5,26 +5,57 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rtc_time.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "fos_stub_log.h"
 #include "freertos/FreeRTOS.h"
 
-/* A thin client's one log line to its backend: the bootup event, which tells
- * the backend the frame is up, its version, its panel and its address. Not
- * the rest: each POST is a TLS session, and on a board without PSRAM that is
- * internal RAM the next picture's pull needs (#1217). Nothing goes to the
- * cloud from here. */
+/* A thin client's few log lines to its backend: which lines, when each
+ * waits and when it goes, is fos_stub_log.c (host tested). Here: the lock
+ * around it, the clocks and the POST. Nothing goes to the cloud from here. */
 #define STUB_BOOTUP_MAX 384
+/* log_render_event() (fos_client.c): ~300 bytes of its own, the scene's id
+ * and name escaped into 192 bytes each and the refresh word into 64, so 804
+ * at most (test_fos_stub_log.c builds that line). */
+#define STUB_DONE_MAX 832
+/* log_metrics_sample() (fos_client.c) writes its line into 768 bytes. */
+#define STUB_METRICS_MAX 768
+/* Below this largest internal block a TLS session does not fit: only bootup
+ * goes, as it always did, and the other lines wait for room. */
+#define STUB_TLS_MIN_BLOCK 28672
 
 static char s_stub_backend_url[192] = "";
 static char s_stub_backend_auth[192] = "";
 static bool s_stub_send_logs = false;
 static bool s_stub_upload_enabled = false;
 static portMUX_TYPE s_stub_log_lock = portMUX_INITIALIZER_UNLOCKED;
-/* The bootup line waiting for its POST, a JSON object; empty when none. */
-static char s_stub_bootup[STUB_BOOTUP_MAX] = "";
-static bool s_stub_bootup_sent = false;
+
+static char s_stub_bootup[STUB_BOOTUP_MAX];
+static char s_stub_done[STUB_DONE_MAX];
+static char s_stub_metrics[STUB_METRICS_MAX];
+static fos_stub_log_t s_stub_log;
+static bool s_stub_log_ready = false;
+/* When the last metrics sample was taken, through a deep sleep. */
+RTC_DATA_ATTR static fos_stub_log_kept_t s_stub_log_kept;
+/* One flush at a time: a second one leaves the lines to the next. */
+static bool s_stub_flushing = false;
+
+/* Under the lock. */
+static fos_stub_log_t *stub_log(void)
+{
+    if (!s_stub_log_ready) {
+        fos_stub_log_init(&s_stub_log, s_stub_bootup, sizeof(s_stub_bootup), s_stub_done, sizeof(s_stub_done),
+                          s_stub_metrics, sizeof(s_stub_metrics), &s_stub_log_kept);
+        s_stub_log_ready = true;
+    }
+    return &s_stub_log;
+}
 
 bool frameos_nim_available(void) { return false; }
 void frameos_nim_set_render_buffer_hooks(void *(*acquire)(size_t len), void (*release)(void *ptr)) { (void)acquire; (void)release; }
@@ -76,6 +107,7 @@ int frameos_nim_set_scene_catalog(const char *index_json) { (void)index_json; re
 int frameos_nim_load_scene(const char *scene_json) { (void)scene_json; return 0; }
 void frameos_nim_drop_scene(void) {}
 void frameos_nim_request_fresh_pass(void) {}
+void frameos_nim_request_scene_pass(void) {}
 void frameos_nim_set_interactive(bool on) { (void)on; }
 bool frameos_nim_chrome_owed(void) { return false; }
 
@@ -159,6 +191,7 @@ void frameos_nim_set_colors(const char *json) { (void)json; }
 void frameos_nim_set_palette(const char *json) { (void)json; }
 void frameos_nim_set_event_map(const char *json) { (void)json; }
 void frameos_nim_restore_lock(int rule, bool touched) { (void)rule; (void)touched; }
+void frameos_nim_set_dimmed(bool dimmed) { (void)dimmed; }
 bool frameos_nim_set_keyboard_layout_json(const char *json)
 {
     (void)json;
@@ -199,6 +232,8 @@ int frameos_nim_press_map_find(int x, int y, uint16_t box[4])
 }
 bool frameos_nim_tick(void) { return false; }
 int frameos_nim_next_async_ms(void) { return -1; }
+bool frameos_nim_idle_pending(void) { return false; }
+bool frameos_nim_idle_work(void) { return false; }
 /* fos_js_io.h: no scenes run here, so no scene store either. */
 bool fos_js_io_run(void (*job)(void *), void *arg)
 {
@@ -224,12 +259,19 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
 }
 void frameos_nim_log_hook(const char *msg)
 {
-    if (!msg || !s_stub_send_logs || s_stub_bootup_sent) return;
-    if (strstr(msg, "\"event\":\"bootup\"") == NULL || strlen(msg) >= STUB_BOOTUP_MAX) return;
+    if (!msg || !s_stub_send_logs) return;
+    fos_stub_line_kind_t kind = fos_stub_log_kind(msg);
+    if (kind == FOS_STUB_LINE_OTHER) return;
+    size_t len = fos_stub_log_slot_of(kind) >= 0 ? strlen(msg) : 0;
+    int64_t now = esp_timer_get_time();
+    bool woke = kind == FOS_STUB_LINE_BOOTUP && esp_reset_reason() == ESP_RST_DEEPSLEEP;
+    uint64_t rtc_us = kind == FOS_STUB_LINE_METRICS ? esp_rtc_get_time_us() : 0;
     taskENTER_CRITICAL(&s_stub_log_lock);
-    strlcpy(s_stub_bootup, msg, sizeof(s_stub_bootup));
+    bool fits = fos_stub_log_take(stub_log(), kind, msg, len, now, rtc_us, woke);
     taskEXIT_CRITICAL(&s_stub_log_lock);
+    if (!fits) ESP_LOGW("fos_stub_log", "a log line of %u bytes does not fit its slot", (unsigned)len);
 }
+
 size_t frameos_nim_log_recent(frameos_log_entry_t *out, size_t max)
 {
     (void)out; (void)max;
@@ -237,15 +279,48 @@ size_t frameos_nim_log_recent(frameos_log_entry_t *out, size_t max)
 }
 void frameos_nim_set_log_tap(void (*tap)(const char *line, uint32_t seq)) { (void)tap; }
 void frameos_nim_set_log_upload_enabled(bool enabled) { s_stub_upload_enabled = enabled; }
+static bool stub_write_all(esp_http_client_handle_t client, const char *data, size_t len)
+{
+    while (len > 0) {
+        int n = esp_http_client_write(client, data, (int)len);
+        if (n <= 0) return false;
+        data += n;
+        len -= (size_t)n;
+    }
+    return true;
+}
+
+/* Sends the lines waiting as one {"logs":[...]} body, streamed from their
+ * slots, so no second copy of them sits on the caller's stack. */
 bool frameos_nim_flush_log_batch(void)
 {
-    if (!s_stub_send_logs || !s_stub_upload_enabled || s_stub_bootup_sent) return false;
+    if (!s_stub_send_logs || !s_stub_upload_enabled) return false;
     if (!s_stub_backend_url[0] || !s_stub_backend_auth[0]) return false;
-    char body[STUB_BOOTUP_MAX + 16];
+    int64_t now = esp_timer_get_time();
     taskENTER_CRITICAL(&s_stub_log_lock);
-    int len = s_stub_bootup[0] ? snprintf(body, sizeof(body), "{\"logs\":[%s]}", s_stub_bootup) : 0;
+    bool due = fos_stub_log_due(stub_log(), now);
     taskEXIT_CRITICAL(&s_stub_log_lock);
-    if (len <= 0 || (size_t)len >= sizeof(body)) return false;
+    if (!due) return false;
+    if (__atomic_exchange_n(&s_stub_flushing, true, __ATOMIC_ACQUIRE)) return false;
+
+    bool roomy = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= STUB_TLS_MIN_BLOCK;
+    bool picked[FOS_STUB_LOG_SLOTS] = { false };
+    taskENTER_CRITICAL(&s_stub_log_lock);
+    fos_stub_log_t *log = stub_log();
+    int count = fos_stub_log_pick(log, now, roomy, picked);
+    taskEXIT_CRITICAL(&s_stub_log_lock);
+    if (count == 0) {
+        __atomic_store_n(&s_stub_flushing, false, __ATOMIC_RELEASE);
+        return false;
+    }
+
+    /* In flight, a slot's line does not change: it is read without the lock. */
+    static const char head[] = "{\"logs\":[";
+    static const char tail[] = "]}";
+    size_t total = sizeof(head) - 1 + sizeof(tail) - 1 + (size_t)(count - 1);
+    for (int i = 0; i < FOS_STUB_LOG_SLOTS; i++) {
+        if (picked[i]) total += strlen(log->slots[i].line);
+    }
 
     char url[sizeof(s_stub_backend_url) + 16];
     snprintf(url, sizeof(url), "%s/api/log", s_stub_backend_url);
@@ -256,23 +331,41 @@ bool frameos_nim_flush_log_batch(void)
         .crt_bundle_attach = esp_crt_bundle_attach,
         .buffer_size = 1024,
     };
+    esp_err_t err = ESP_FAIL;
+    int status = 0;
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
-    if (!client) return false;
-    esp_http_client_set_header(client, "Authorization", s_stub_backend_auth);
-    esp_http_client_set_header(client, "Content-Type", "application/json");
-    esp_http_client_set_header(client, "User-Agent", "FrameOS-ESP32/1");
-    esp_http_client_set_post_field(client, body, len);
-    esp_err_t err = esp_http_client_perform(client);
-    int status = esp_http_client_get_status_code(client);
-    esp_http_client_cleanup(client);
-    /* Sent or not, once: a backend that is down hears of the frame from its
-     * next pull, not from a POST tried after every render. */
-    s_stub_bootup_sent = true;
-    if (err != ESP_OK || status < 200 || status >= 300) {
-        ESP_LOGW("fos_stub_log", "bootup POST failed: err=%s status=%d", esp_err_to_name(err), status);
-        return false;
+    if (client) {
+        esp_http_client_set_header(client, "Authorization", s_stub_backend_auth);
+        esp_http_client_set_header(client, "Content-Type", "application/json");
+        esp_http_client_set_header(client, "User-Agent", "FrameOS-ESP32/1");
+        err = esp_http_client_open(client, (int)total);
+        if (err == ESP_OK) {
+            bool wrote = stub_write_all(client, head, sizeof(head) - 1);
+            bool first = true;
+            for (int i = 0; wrote && i < FOS_STUB_LOG_SLOTS; i++) {
+                if (!picked[i]) continue;
+                if (!first) wrote = stub_write_all(client, ",", 1);
+                first = false;
+                if (wrote) wrote = stub_write_all(client, log->slots[i].line, strlen(log->slots[i].line));
+            }
+            if (wrote) wrote = stub_write_all(client, tail, sizeof(tail) - 1);
+            if (!wrote || esp_http_client_fetch_headers(client) < 0) err = ESP_FAIL;
+            status = esp_http_client_get_status_code(client);
+            esp_http_client_close(client);
+        }
+        esp_http_client_cleanup(client);
     }
-    return true;
+    bool ok = err == ESP_OK && status >= 200 && status < 300;
+
+    taskENTER_CRITICAL(&s_stub_log_lock);
+    fos_stub_log_settle(log, picked, ok, esp_timer_get_time());
+    taskEXIT_CRITICAL(&s_stub_log_lock);
+    __atomic_store_n(&s_stub_flushing, false, __ATOMIC_RELEASE);
+    if (!ok) {
+        ESP_LOGW("fos_stub_log", "log POST of %d line(s) failed: err=%s status=%d", count, esp_err_to_name(err),
+                 status);
+    }
+    return ok;
 }
 void frameos_nim_flush_logs(void)
 {

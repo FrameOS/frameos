@@ -114,6 +114,10 @@ class AppConfigField(BaseModel):
     )
     required: bool = Field(False, description="Whether the field is required")
     secret: bool = Field(False, description="If true, hide the field content (for passwords, tokens, etc.)")
+    settingsKey: Optional[str] = Field(
+        None,
+        description='A service key from the settings ("openAI.apiKey") the app reads while the field is empty'
+    )
     value: Optional[Any] = Field(None, description="Default value for this field")
     placeholder: Optional[str] = Field(None, description="Placeholder text")
     hint: Optional[str] = Field(None, description="Tooltip or help text (Markdown allowed)")

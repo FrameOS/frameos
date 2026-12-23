@@ -27,11 +27,13 @@
 import std/[hashes, json, monotimes, tables]
 import pixie
 import frameos/types
+from frameos/events_gen import SceneSwitcherId
 import frameos/panel_shape
 import frameos/refresh_interval
 import frameos/layout_choice
 import frameos/utils/canvas_log
-from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox
+from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox, scrollLayerBytes, restorePanelRegion,
+  restorePanelChrome
 from frameos/loading_mark import LoadingMarkMinIntervalSeconds
 from frameos/utils/memory import availableRenderBytes, availableRenderHeadroomBytes, runsAsEmbedded
 
@@ -107,6 +109,8 @@ var
   passCanvas {.threadvar.}: Image
   passRanBehind {.threadvar.}: bool
     ## A window behind another ran on this pass (`rhythmWindowBehindFloor`).
+  passDropped {.threadvar.}: bool
+    ## A draw of this pass was given up for a press (`rhythmPassDropped`).
   behindPassSeconds {.threadvar.}: float
     ## How long the last pass that ran a window behind another took.
   passGeneration {.threadvar.}: int64
@@ -215,6 +219,25 @@ proc copyPixels*(dst, src: Image) =
   for y in 0 ..< src.height:
     dst.copyPixelRow(dst.dataIndex(0, y), src, src.dataIndex(0, y), src.width)
 
+proc movePixelsWithin(canvas, dst: Image, fromX, fromY: int): bool =
+  ## `dst`, a view onto `canvas`, gets what the canvas holds at (fromX,
+  ## fromY), its size of it: rows taken before they are written over, and
+  ## a row moved as one block. False for half-byte greys, whose rows do not
+  ## move in place.
+  if canvas.format == pfGray4:
+    return false
+  let
+    stride = max(canvas.stride, 1)
+    toX = dst.origin mod stride
+    toY = dst.origin div stride
+    bytes = dst.width * canvas.bytesPerPixel
+    down = toY > fromY
+  for i in 0 ..< dst.height:
+    let r = if down: dst.height - 1 - i else: i
+    moveMem(canvas.pixelAddr(canvas.dataIndex(toX, toY + r)), canvas.pixelAddr(canvas.dataIndex(fromX, fromY + r)),
+      bytes)
+  true
+
 proc cellOf(r: SceneRhythm, image: Image): RhythmCell =
   ## The cell of `image`'s rectangle, or nil. A rectangle is its place on the
   ## canvas (origin and stride) and its size: one scene drawn into several
@@ -283,18 +306,35 @@ proc walkCopies(scene: FrameScene, dropDueBy: float): int =
       result += walkCopies(child, dropDueBy)
 
 proc copyBudgetBytes(): int =
+  ## The kept copies' and the scroll layers' (utils/svg_frames.nim) together.
   let headroom = availableRenderHeadroomBytes()
   if headroom <= 0 and not runsAsEmbedded():
     return UnknownHeadroomCopyCapBytes
-  result = (headroom + heldBytes) div CopyBudgetShare
+  result = (headroom + heldBytes + scrollLayerBytes()) div CopyBudgetShare
   if runsAsEmbedded():
     result = min(result, EmbeddedCopyCapBytes)
+
+proc layerBytesLeft*(): int =
+  ## What a scroll layer may still take, beside the copies (a layer drawn
+  ## again gives its own back first: svg_frames.nim): two fifths of what
+  ## render memory leaves, where the copies keep their quarter. A layer goes
+  ## before a get() at rest and whenever memory is short. The scene list's
+  ## ring (332 KB) did not fit a quarter of a SenseCAP Indicator's 1.26 MB,
+  ## nor a third of the 985 KB it had with the scene under the list kept on
+  ## a first drag (2026-12-20): that drag drew the list whole every frame.
+  let headroom = availableRenderHeadroomBytes()
+  if headroom <= 0 and not runsAsEmbedded():
+    return UnknownHeadroomCopyCapBytes
+  var budget = (headroom + heldBytes + scrollLayerBytes()) * 2 div 5
+  if runsAsEmbedded():
+    budget = min(budget, EmbeddedCopyCapBytes)
+  max(budget - heldBytes - scrollLayerBytes(), 0)
 
 proc keepCopy(scene: FrameScene, image: Image, c: RhythmCell) =
   ## Cell `c` (the rectangle of `image`) as the scene just left it.
   let r = scene.rhythm
   let bytes = image.byteSize
-  let others = heldBytes - (if c.copy.isNil: 0 else: bytes)
+  let others = heldBytes + scrollLayerBytes() - (if c.copy.isNil: 0 else: bytes)
   let budget = copyBudgetBytes()
   # A new copy needs one contiguous block, which fragmented PSRAM may not
   # have even with the budget to spare.
@@ -314,7 +354,7 @@ proc keepCopy(scene: FrameScene, image: Image, c: RhythmCell) =
 
 proc embedBytesAllowed*(bytes: int): bool =
   ## May a `<Scene>` keep a picture this big between renders?
-  heldBytes + bytes <= copyBudgetBytes()
+  heldBytes + scrollLayerBytes() + bytes <= copyBudgetBytes()
 
 proc noteEmbedImage*(delta: int) =
   heldBytes += delta
@@ -360,6 +400,16 @@ proc forgetCanvasMarks() =
 
 # ------------------------------------------------------------------- passes
 
+proc rhythmPassDropped*() =
+  ## A draw of the pass under way was given up for a press (app_runtime's
+  ## `renderDropped`; outside a pass, the next one's): the canvas holds less
+  ## than the pass ran. A layout's chrome went in and the scene in its hole
+  ## did not, so its canvas is marked as holding nothing of the pass, and the
+  ## next one draws the hole and the chrome again. Marked, the hole was left as
+  ## it was: the scene list opened by a swipe over the Internet radio showed
+  ## the radio inside the Pocket apps layout's home screen (a watch, 2026-12-21).
+  passDropped = true
+
 proc rhythmRequestFreshPass*() =
   ## Somebody outside the scene asked for a render (the API, the cloud, a
   ## schedule, a button, the preview): the next pass runs every embedded
@@ -396,6 +446,65 @@ proc rhythmHoleMoved*(scene: FrameScene, width, height: int) =
   r.chromePass = high(int)
   if sized:
     rhythmMarkDue(scene)
+
+proc rhythmHoleShown*(scene: FrameScene, image: Image) =
+  ## This pass shows `scene` as a hole of `image`'s rectangle: run there,
+  ## kept or put back.
+  let r = scene.rhythm
+  if r.isNil or image.isNil:
+    return
+  r.holePass = passId
+  (r.holeOrigin, r.holeStride, r.holeWidth, r.holeHeight) = (image.origin, image.stride, image.width, image.height)
+
+proc rhythmMoveHole*(scene: FrameScene, image: Image, recordCame: var bool): bool =
+  ## A hole whose holes moved (a window dragged) and that is not due: its
+  ## pixels from the canvas the pass before finished on, if nothing but
+  ## renders wrote into it since, at the place it had there, at its size (the
+  ## buffer on the glass on an LCD, or this canvas where it keeps its picture
+  ## from pass to pass). True when they came, and the canvas holds its picture
+  ## there from this pass on, as if it had run; false: none, and it runs.
+  ## Before, a window dragged across a desktop ran its scene on every frame of
+  ## the drag, and every other window's beside it.
+  ##
+  ## `recordCame`: from another buffer at the same place, only what the two
+  ## buffers' records say differs was copied and the record came along
+  ## (svg_frames' restorePanelRegion). The record is what the hole's next
+  ## render there repaints the damage of: without it the scene list's first
+  ## drag in a desktop drew its hole whole (150 to 200 ms on the SenseCAP),
+  ## because the desktop's passes a second apart had copied it about with no
+  ## record three times by then (2026-12-20).
+  recordCame = false
+  let r = scene.rhythm
+  if r.isNil or image.isNil or passCanvas.isNil or r.holePass != passId - 1 or
+      r.holeWidth != image.width or r.holeHeight != image.height or r.holeStride != image.stride or
+      image.format != passCanvas.format or image.bufferPointer != passCanvas.bufferPointer:
+    return false
+  let
+    stride = max(r.holeStride, 1)
+    x = r.holeOrigin mod stride
+    y = r.holeOrigin div stride
+  for i in 0 ..< MaxCanvasMarks:
+    template m: untyped = canvasMarks[i]
+    if not m.canvas.isNil and m.finishedPass == passId - 1 and m.markHolds(passId - 1) and
+        m.canvas.width == passCanvas.width and m.canvas.height == passCanvas.height and
+        m.canvas.format == passCanvas.format:
+      if m.canvas.bufferPointer == image.bufferPointer:
+        if not movePixelsWithin(m.canvas, image, x, y):
+          return false
+      elif image.format == pfGray4 and (x - image.origin mod stride) mod 2 != 0:
+        return false # half-byte greys move by whole bytes only
+      elif r.holeOrigin == image.origin and restorePanelRegion(image, m.canvas.bufferPointer):
+        recordCame = true
+      else:
+        copyPixels(image, m.canvas.view(x, y, image.width, image.height))
+      var c = r.cellOf(image)
+      if c.isNil:
+        c = RhythmCell(origin: image.origin, stride: image.stride, width: image.width,
+          height: image.height, format: image.format, next: r.cells)
+        r.cells = c
+      c.drawnPass = passId
+      inc passReused
+      return true
 
 proc rhythmAwaited*(scene: FrameScene): bool =
   ## May the next pass show the loading mark? Not when the frame's own clock
@@ -507,7 +616,10 @@ proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =
       # wait under a second reads as an animation on an ESP32, which would
       # run another pass at once after every tap.
       var wait = layout.refreshInterval
-      if passHoldsFloor:
+      if layout.standsIn and scene.id.string == SceneSwitcherId:
+        # A home the layout drew in the scene list's place: its own wait.
+        wait = layout.standsInWait
+      elif passHoldsFloor:
         # On e-paper or a deep sleeper the chrome never wakes the frame
         # sooner than the scene it wraps would.
         wait = max(wait, contentInterval(scene))
@@ -531,7 +643,12 @@ proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =
     when defined(testing):
       if rhythmPassSecondsOverride > 0:
         behindPassSeconds = rhythmPassSecondsOverride
-  if not passCanvas.isNil and passGeneration >= 0:
+  if passDropped:
+    passDropped = false
+    let i = canvasMarkOf(passCanvas)
+    if i >= 0:
+      canvasMarks[i].canvas = nil
+  elif not passCanvas.isNil and passGeneration >= 0:
     let i = canvasMarkOf(passCanvas)
     if i >= 0:
       canvasMarks[i].generation = passGeneration
@@ -773,6 +890,8 @@ proc rhythmRestoreChrome*(host: FrameScene, image: Image) =
   for r in aroundHoles(image.width, image.height, holes):
     if r.w > 0 and r.h > 0:
       copyPixels(image.view(r.x, r.y, r.w, r.h), src.view(host.canvasX.int + r.x, host.canvasY.int + r.y, r.w, r.h))
+  if not src.isView and not image.isView:
+    restorePanelChrome(image, src.bufferPointer)
 
 proc rhythmChromeRan*(host: FrameScene, decision: RhythmDecision, nextSleep: float) =
   ## The UI just drew around its holes: schedule it (a due run only). Its own

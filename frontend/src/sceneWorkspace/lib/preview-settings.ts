@@ -1,7 +1,6 @@
 // Which frame settings a scene's apps need to actually render — so the live
 // preview can ask for them instead of drawing "please provide an API key".
-// Mirrors frameos' settings groups (frontend/src/scenes/frame/panels/
-// secretSettings.ts) and the `settings` lists in the apps' config.json files.
+// The services are docs/services.json's and any other the scenes name.
 // Keys TYPED into the preview stay in the browser: they go straight into the
 // wasm runtime and out with its requests, never to our server — except for
 // hosts that need the CORS fallback proxy (/api/store/preview-proxy), which
@@ -13,6 +12,8 @@
 
 import { keyedRepoAppSources } from "../../generated/keyedRepoApps";
 import { sceneNodes } from "../../utils/sceneApp";
+import { KNOWN_SERVICES } from "../../generated/services.gen";
+import { isOwnService, serviceFields } from "../../utils/services";
 
 export type PreviewSettingsField = {
   label: string;
@@ -29,56 +30,27 @@ export type PreviewSettingsGroup = {
   paid?: boolean;
 };
 
-// Also the source of truth for which settings an ACCOUNT may persist
-// (account-settings.ts derives its allow-list from these groups) — one list,
-// two consumers, so the preview and the stored settings cannot drift.
+function previewGroup(service: string, scenes: readonly unknown[] = []): PreviewSettingsGroup {
+  const known = KNOWN_SERVICES.find(({ id }) => id === service);
+  return {
+    key: service,
+    title: known?.title ?? service,
+    fields: serviceFields(service, null, scenes).map(({ name, label, secret }) => ({
+      label,
+      path: [service, name],
+      ...(secret ? { secret } : {}),
+    })),
+    ...(known?.paid ? { paid: true } : {}),
+  };
+}
+
 export const previewSettingsGroups: Readonly<
   Record<string, PreviewSettingsGroup>
-> = {
-  frameOS: {
-    key: "frameOS",
-    title: "FrameOS Gallery",
-    fields: [{ label: "API key", path: ["frameOS", "apiKey"], secret: true }],
-  },
-  github: {
-    key: "github",
-    title: "GitHub",
-    fields: [{ label: "API key", path: ["github", "api_key"], secret: true }],
-  },
-  homeAssistant: {
-    key: "homeAssistant",
-    title: "Home Assistant",
-    fields: [
-      { label: "Server URL", path: ["homeAssistant", "url"] },
-      {
-        label: "Access token",
-        path: ["homeAssistant", "accessToken"],
-        secret: true,
-      },
-    ],
-  },
-  immich: {
-    key: "immich",
-    title: "Immich",
-    fields: [
-      { label: "Server URL", path: ["immich", "url"] },
-      { label: "API key", path: ["immich", "apiKey"], secret: true },
-    ],
-  },
-  openAI: {
-    key: "openAI",
-    title: "OpenAI",
-    fields: [{ label: "API key", path: ["openAI", "apiKey"], secret: true }],
-    paid: true,
-  },
-  unsplash: {
-    key: "unsplash",
-    title: "Unsplash",
-    fields: [
-      { label: "Access key", path: ["unsplash", "accessKey"], secret: true },
-    ],
-  },
-};
+> = Object.fromEntries(
+  KNOWN_SERVICES.map(({ id }) => id)
+    .sort((a, b) => a.localeCompare(b))
+    .map((id) => [id, previewGroup(id)]),
+);
 
 // App keyword → settings groups, from the apps' config.json `settings` lists.
 // Retired Nim apps (retired-apps.ts: data/immich, data/unsplash, …) stay
@@ -123,6 +95,18 @@ function settingsFromSources(sources?: AppSources): string[] {
   }
 }
 
+// The groups of `keys`: the services every frame knows, then the owner's own
+// (docs/service-keys.md) with the keys the scenes name.
+function settingsGroups(keys: ReadonlySet<string>, scenes: readonly unknown[]): PreviewSettingsGroup[] {
+  return [
+    ...Object.values(previewSettingsGroups).filter((group) => keys.has(group.key)),
+    ...[...keys]
+      .filter(isOwnService)
+      .sort()
+      .map((key) => previewGroup(key, scenes)),
+  ];
+}
+
 // The settings groups the given scenes need, in a stable order. Accepts the
 // raw parsed scenes.json (shape narrowed internally).
 //
@@ -156,9 +140,7 @@ export function requiredSettingsForScenes(
       }
     }
   }
-  return Object.values(previewSettingsGroups).filter((group) =>
-    keys.has(group.key),
-  );
+  return settingsGroups(keys, rawScenes);
 }
 
 // The pay-per-request services the given scenes call (see `paid` above). The
@@ -172,6 +154,15 @@ export function paidServicesForScenes(
 function configList(config: unknown, key: "settings" | "permissions"): string[] {
   const value = (config as Record<string, unknown> | null)?.[key];
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+// The service keys an app's fields read when empty (`settingsKey`).
+function fieldKeys(config: unknown): string[] {
+  const fields = (config as { fields?: unknown } | null)?.fields;
+  return (Array.isArray(fields) ? fields : []).flatMap((field) => {
+    const key = (field as { settingsKey?: unknown } | null)?.settingsKey;
+    return typeof key === "string" ? [`${String((field as { name?: unknown }).name)}=${key}`] : [];
+  });
 }
 
 function parsedConfig(raw: unknown): unknown {
@@ -209,6 +200,11 @@ export function isUnchangedRepoApp(sources: AppSources | undefined): boolean {
     if (theirs === null) {
       return sources["config.json"] === undefined;
     }
+    // A key put into one of its fields goes wherever the code sends that field.
+    const linked = new Set(fieldKeys(ours));
+    if (!fieldKeys(theirs).every((entry) => linked.has(entry))) {
+      return false;
+    }
     return (["settings", "permissions"] as const).every((key) => {
       const allowed = new Set(configList(ours, key));
       return configList(theirs, key).every((entry) => allowed.has(entry));
@@ -236,7 +232,8 @@ export function embeddedSourceSettingsForScenes(
       const sources =
         node.data?.sources ??
         (keyword ? scene.apps?.[keyword]?.sources : undefined);
-      if (isUnchangedRepoApp(sources)) {
+      // (Not with a key put into one of the scene's own fields.)
+      if (isUnchangedRepoApp(sources) && fieldKeys(scene).length === 0) {
         continue;
       }
       for (const key of settingsFromSources(sources)) {
@@ -244,9 +241,7 @@ export function embeddedSourceSettingsForScenes(
       }
     }
   }
-  return Object.values(previewSettingsGroups).filter((group) =>
-    keys.has(group.key),
-  );
+  return settingsGroups(keys, rawScenes);
 }
 
 // What the live preview must wait for a click on before rendering: paid

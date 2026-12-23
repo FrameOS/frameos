@@ -66,10 +66,12 @@ fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, const char *key
 size_t fos_audio_stream_write(fos_audio_stream_t *stream, const int16_t *frames, size_t count, int timeout_ms);
 void fos_audio_stream_close(fos_audio_stream_t *stream);
 
-/* ffmpeg (`argv`, NULL-ended, its PCM on stdout as s16le 48 kHz stereo)
+/* ffmpeg (`argv`, NULL-ended, its PCM on stdout as s16le 48 kHz stereo;
+ * `char *const *` as posix_spawn takes it, so Nim's cstringArray is one
+ * without a cast: GCC 14 refuses a `char **` for a `const char *const *`)
  * into a new stream (fos_audio_stream_open). NULL when it could not start
  * (fos_audio_last_error says why). */
-fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
+fos_audio_player_t *fos_audio_player_start(char *const *argv, const char *key, int source_kind,
                                            fos_sound_kind_t kind, uint32_t share_q16, bool paused);
 /* The same from a pipe another process writes, the player's to read and
  * close (`fd`): a video's ffmpeg's sound (one read). Stopped, closed by a
@@ -190,7 +192,7 @@ typedef enum {
     FOS_RECORD_ERROR = 4,
 } fos_record_state_t;
 fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,
-                                             const char *const *encoder_argv, unsigned rate, unsigned channels,
+                                             char *const *encoder_argv, unsigned rate, unsigned channels,
                                              double max_seconds, int gain_db);
 void fos_audio_record_pause(fos_audio_recorder_t *recorder, bool paused);
 void fos_audio_record_gain(fos_audio_recorder_t *recorder, int gain_db);

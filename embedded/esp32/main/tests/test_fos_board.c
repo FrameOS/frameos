@@ -138,7 +138,7 @@ static void test_event_maps(void)
         "seeed_sensecap_indicator_d1", "sunton_esp32_8048s070", "guition_esp32_4848s040",
         "waveshare_esp32_s3_touch_amoled_1_75", "elecrow_crowpanel_watch_2in01", "elecrow_crowpanel_rotary_1in46",
         "elecrow_crowpanel_5in79", "waveshare_esp32_s3_photopainter", "trmnl_og", "seeed_xiao_ee04",
-        "waveshare_esp32_s3_rlcd_4_2",
+        "waveshare_esp32_s3_rlcd_4_2", "waveshare_esp32_s3_touch_amoled_2_06",
     };
     for (size_t i = 0; i < sizeof(presets) / sizeof(presets[0]); i++) {
         const char *map = event_map(presets[i]);
@@ -248,6 +248,9 @@ static void test_buzzer_pins(void)
     /* The Sticky's 4 kHz electromagnetic buzzer, on GPIO48. */
     CHECK(fos_board_buzzer_pin("seeed_reterminal_sticky") == 48, "sticky buzzer");
     CHECK(fos_board_buzzer_tone_hz("seeed_reterminal_sticky") == 4000, "sticky tone");
+    CHECK(fos_board_buzzer_plays("seeed_reterminal_sticky"), "the sticky's plays sounds");
+    CHECK(!fos_board_buzzer_plays("seeed_reterminal_e1001"), "the e1001's was not listened to");
+    CHECK(!fos_board_buzzer_plays(NULL), "no preset plays none");
     /* The Elecrow CrowPanel drives its EPD chip-select on GPIO45 and BUSY on
      * GPIO48: a board without a buzzer must never get one, or a press would
      * toggle a panel line. */
@@ -480,6 +483,47 @@ static void test_amoled_1_75(void)
     CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
 }
 
+/* The Waveshare ESP32-S3-Touch-AMOLED-2.06: PWR on a GPIO that reads high,
+ * its vibration motor, its bus, glass, codec and 1-bit TF slot, and its keys'
+ * rules (the 1.75's). */
+static void test_amoled_2_06(void)
+{
+    const char *preset = "waveshare_esp32_s3_touch_amoled_2_06";
+    const fos_board_extras_t *extras = fos_board_extras(preset);
+    CHECK(extras && extras->high_key_pin == 10 && extras->high_key && strcmp(extras->high_key, "PWR") == 0,
+          "PWR reads high on GPIO10");
+    CHECK(extras && extras->motor_pin == 18, "the motor on GPIO18");
+    CHECK(extras && !extras->keys_high && !extras->touch_key && !extras->cw2017_profile && extras->charge_pin == -1 &&
+              extras->light[0] == -1 && extras->light[1] == -1 && !extras->sd_power_low,
+          "and nothing else of its own");
+    static const char *const others[] = {"xteink_x4_pro", "gooddisplay_esp32_133c02", "espressif_esp_mosaico", "picpak"};
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        const fos_board_extras_t *other = fos_board_extras(others[i]);
+        CHECK(other && other->high_key_pin == -1 && !other->high_key && other->motor_pin == -1,
+              "%s: no high key, no motor", others[i]);
+    }
+    fos_board_key_t keys[4];
+    CHECK(fos_board_expander_keys(preset, keys, 4) == 0, "no expander");
+    CHECK(strcmp(fos_board_touch_pins(preset), "sda=15,scl=14,int=38,rst=9,en=-1") == 0, "touch pins");
+    CHECK(fos_board_touch_mirror(preset) == 0, "the glass as mounted");
+    CHECK(strcmp(fos_board_i2c_buses(preset), "sda=15,scl=14") == 0, "one bus");
+    CHECK(strcmp(fos_board_codec_pins(preset), "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46") == 0, "codec pins");
+    CHECK(strcmp(fos_board_sd_pins(preset), "cs=-1,sck=2,miso=3,mosi=1") == 0, "TF slot as a 1-bit SD bus");
+    CHECK(strcmp(fos_board_rtc_chip(preset), "pcf85063") == 0, "a PCF85063");
+    CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer: the codec's speaker and the motor");
+    CHECK(fos_board_rails(preset) == NULL, "no rails");
+    char role[16];
+    CHECK(fos_board_key_role(preset, "BOOT", role, sizeof(role)) && strcmp(role, "primary") == 0, "BOOT is Action");
+    CHECK(fos_board_key_role(preset, "PWR", role, sizeof(role)) && strcmp(role, "screen") == 0, "PWR is Screen");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"PWR\",\"action\":\"press\"},\"emit\":\"toggleScreen\"") != NULL,
+          "PWR pressed toggles the screen");
+    CHECK(strstr(map, "\"label\":\"BOOT\",\"action\":\"longPress\"},\"emit\":\"voiceChat\"") != NULL,
+          "BOOT held talks");
+    CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
+}
+
 /* The Waveshare ESP32-S3-RLCD-4.2: its bus, clock, codec and 1-bit TF slot,
  * and its two keys' rules (BOOT the Action key and the voice key, KEY Next,
  * the two together Back). */
@@ -517,6 +561,13 @@ static void test_gooddisplay_133c02(void)
           "and nothing else of the X4 Pro's");
     CHECK(fos_board_extras("xteink_x4_pro") && !fos_board_extras("xteink_x4_pro")->keys_high,
           "the X4 Pro's keys connect to ground");
+    const fos_board_rail_t *x4 = fos_board_rails("xteink_x4_pro");
+    CHECK(x4 && x4[0].pin == 1 && x4[0].level == 1 && x4[0].keep,
+          "the X4 Pro's GPIO1 is held high through a sleep: its power");
+    CHECK(x4 && x4[1].pin == 2 && x4[1].level == 0 && !x4[1].keep, "its touch rail is not");
+    CHECK(x4 && x4[2].pin == -1, "two rails");
+    const fos_board_rail_t *mosaico = fos_board_rails("espressif_esp_mosaico");
+    CHECK(mosaico && !mosaico[0].keep && !mosaico[1].keep, "no other board's rail is kept");
     CHECK(strcmp(fos_board_sd_pins(preset), "cs=15,sck=8,miso=5,mosi=3") == 0, "the slot on its own bus");
     CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer: GPIO45 is the panel's power");
     CHECK(fos_board_rails(preset) == NULL, "no rails");
@@ -694,6 +745,97 @@ static void test_default_maps(void)
     CHECK(!fos_board_event_map_is_default("elecrow_crowpanel_rotary_1in46", NULL), "no map at all is not");
 }
 
+/* A big-endian word of a BQ27220 profile's data memory at `address`, -1
+ * where no block writes both its bytes; a byte where `bytes` is 1. */
+static int bq27220_at(const uint8_t *profile, unsigned address, unsigned bytes)
+{
+    for (const uint8_t *b = profile; b[2]; b += 3 + b[2]) {
+        unsigned at = b[0] | (unsigned)b[1] << 8;
+        if (address < at || address + bytes > at + b[2]) continue;
+        const uint8_t *v = b + 3 + (address - at);
+        return bytes == 1 ? v[0] : v[0] << 8 | v[1];
+    }
+    return -1;
+}
+
+/* The ESP-Mosaico's BQ27220 profile: Espressif's (esp-mosaico-claw,
+ * setup_battery_monitor.c, a 65 mAh cell) field by field at the addresses
+ * of esp-iot-solution's data memory table, in blocks fos_i2c_write can send
+ * (13 bytes each), none written twice, Design Capacity last. */
+static void test_esp_mosaico_gauge(void)
+{
+    const fos_board_extras_t *extras = fos_board_extras("espressif_esp_mosaico");
+    CHECK(extras && extras->bq27220_profile, "its gauge's profile");
+    CHECK(extras && !extras->touch_key && !extras->cw2017_profile && extras->charge_pin == -1 &&
+              extras->light[0] == -1 && extras->light[1] == -1 && !extras->sd_power_low && !extras->keys_high,
+          "and nothing else of the extras");
+    if (!extras || !extras->bq27220_profile) return;
+    const uint8_t *p = extras->bq27220_profile;
+    static const struct {
+        unsigned address, bytes;
+        int value;
+        const char *name;
+    } fields[] = {
+        {0x9268, 1, 20, "Self Discharge Rate"},
+        {0x926B, 2, 5, "Near Full"},
+        {0x926D, 2, 0, "Reserve Capacity"},
+        {0x929B, 2, 0x0d13, "Gauging Configuration (CCT CSYNC SC FCC_LIM FC_FOR_VDQ IGNORE_SD)"},
+        {0x929D, 2, 65, "Full Charge Capacity"},
+        {0x929F, 2, 65, "Design Capacity"},
+        {0x92A7, 2, 3670, "EMF"},
+        {0x92A9, 2, 115, "C0"},
+        {0x92AB, 2, 968, "R0"},
+        {0x92AD, 2, 4547, "T0"},
+        {0x92AF, 2, 4764, "R1"},
+        {0x92B1, 1, 11, "TC"},
+        {0x92B2, 1, 0, "C1"},
+        {0x92B4, 2, 3000, "Fixed EDV0"},
+        {0x92B7, 2, 3410, "Fixed EDV1"},
+        {0x92BA, 2, 3530, "Fixed EDV2"},
+        {0x92BD, 2, 4147, "Voltage 0% DOD"},
+        {0x92BF, 2, 4002, "10%"},
+        {0x92C1, 2, 3969, "20%"},
+        {0x92C3, 2, 3938, "30%"},
+        {0x92C5, 2, 3880, "40%"},
+        {0x92C7, 2, 3824, "50%"},
+        {0x92C9, 2, 3794, "60%"},
+        {0x92CB, 2, 3753, "70%"},
+        {0x92CD, 2, 3677, "80%"},
+        {0x92CF, 2, 3574, "90%"},
+        {0x92D1, 2, 3490, "100%"},
+    };
+    unsigned written = 0;
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        int got = bq27220_at(p, fields[i].address, fields[i].bytes);
+        CHECK(got == fields[i].value, "%s at 0x%04X: %d, not %d", fields[i].name, fields[i].address, got,
+              fields[i].value);
+        written += fields[i].bytes;
+    }
+    /* Every byte a block writes is one of those fields, and once. */
+    uint8_t times[0x92D3 - 0x9268] = {0};
+    unsigned bytes = 0, blocks = 0;
+    const uint8_t *last = NULL;
+    bool fits = true, inside = true;
+    for (const uint8_t *b = p; b[2]; b += 3 + b[2]) {
+        unsigned at = b[0] | (unsigned)b[1] << 8;
+        fits = fits && b[2] <= 13;
+        inside = inside && at >= 0x9268 && at + b[2] <= 0x92D3;
+        for (unsigned k = 0; inside && k < b[2]; k++) times[at - 0x9268 + k]++;
+        bytes += b[2];
+        blocks++;
+        last = b;
+    }
+    CHECK(fits, "13 bytes a block at most: the address and they fit fos_i2c_write's 15");
+    CHECK(inside, "the CEDV configuration and profile 1, nothing else");
+    bool once = true;
+    for (size_t i = 0; i < sizeof(times); i++) once = once && times[i] <= 1;
+    CHECK(once && bytes == written, "every field written once and nothing else (%u bytes, %u fields' %u)", bytes,
+          written, written);
+    CHECK(blocks == 9, "nine blocks, %u", blocks);
+    CHECK(last && (last[0] | (unsigned)last[1] << 8) == 0x929B && last[2] == 6,
+          "Gauging Configuration to Design Capacity last: a write that stops early never looks done");
+}
+
 /* The Espressif ESP-Mosaico (ESP32-S31): its 3.3 V switch opened over
  * 50 ms and its power chip's line let go, its bus and glass, its codec, its
  * two keys. */
@@ -723,15 +865,45 @@ static void test_esp_mosaico(void)
     CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
 }
 
+/* The PicPak: its LED, its one key, and the radio cap its supply needs,
+ * which no other board has. */
+static void test_picpak(void)
+{
+    const char *preset = "picpak";
+    int pin = -1, type = -1;
+    CHECK(fos_board_led(preset, &pin, &type) && pin == 21 && type == 0, "the LED on GPIO21, lit high");
+    const fos_board_extras_t *extras = fos_board_extras(preset);
+    CHECK(extras && extras->wifi_max_dbm == 14, "the radio held to 14 dBm");
+    CHECK(extras && !extras->touch_key && !extras->cw2017_profile && !extras->bq27220_profile &&
+              extras->charge_pin == -1 && extras->light[0] == -1 && extras->light[1] == -1 &&
+              !extras->sd_power_low && !extras->keys_high,
+          "and nothing else");
+    CHECK(fos_board_extras("xteink_x4_pro") && fos_board_extras("xteink_x4_pro")->wifi_max_dbm == 0,
+          "no other board's radio is held");
+    CHECK(fos_board_extras("trmnl_bwry") == NULL, "the TRMNL BWRY has no extras");
+    char role[16];
+    CHECK(fos_board_key_role(preset, "BUTTON", role, sizeof(role)) && strcmp(role, "primary") == 0,
+          "its key is Action");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"BUTTON\",\"action\":\"longPress\"},\"emit\":\"sceneSwitcher\"") != NULL,
+          "held, it opens the scene list");
+    CHECK(strcmp(fos_board_sd_pins(preset), "") == 0, "no TF slot");
+    CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer");
+}
+
 int main(void)
 {
     test_crowpanel_advance_2in8();
     test_crowpanel_advance_7();
     test_crowpanel_boards();
     test_esp_mosaico();
+    test_esp_mosaico_gauge();
     test_amoled_1_75();
+    test_amoled_2_06();
     test_rlcd_4_2();
     test_gooddisplay_133c02();
+    test_picpak();
     test_touch_pins();
     test_codec_pins();
     test_target_names();

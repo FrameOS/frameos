@@ -1530,6 +1530,7 @@ export type EmbeddedUsbConfigKey =
   | 'brightness'
   | 'dim_after'
   | 'dim_brightness'
+  | 'dim_render'
   | 'mic_pins'
   | 'led_pin'
   | 'led_type'

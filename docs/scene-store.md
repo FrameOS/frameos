@@ -110,6 +110,25 @@ across a switch for its life, as a frame keeps them on disk. A plane's renders
 never turn it on: each is a fresh runtime, where a preview would be gone at the
 next one.
 
+### Opened on a scene
+
+The Scene store has a public field, `open`: a store scene's id. Set (by
+`setCurrentScene {sceneId, state: {open}}`, the scene list's Show in store,
+docs/scene-switcher.md "A tile's menu"), the store clears it and opens on that
+scene's page, asking the store for the scene alone
+(`GET /api/store/device/scenes/{id}?version=…`, as a listing has it) and saying
+Loading… meanwhile; a scene the store does not offer says so, and Back goes to
+where the store was. The same pattern as the Code editor's `open` and the
+Files app's `file`.
+
+### What the frame holds, on a tile
+
+A tile's corner says what the frame holds of the scene: a green check for one
+it has, a yellow arrow for one with a newer version (the listing's `version`
+over the installed `v`, or the plane's `updates` naming it), the play mark for
+the one being previewed. A scene's page says the same beside its name (On this
+frame, An update is ready). E-paper draws the marks in ink.
+
 ### Browsing
 
 The store this frame knows (its cloud provider, else `https://cloud.frameos.net`)
@@ -118,7 +137,8 @@ lists for frames at `GET /api/store/device/scenes`: the store front's filters
 the newest version that runs on it, below), `page`, `limit`
 (1 to 24: the app asks 24 while it scrolls, a screenful of its grid on
 e-paper), `prefer` (a shelf, or the need `fast`, that goes
-first), `exclude` (shelves left out, comma separated), `without` (what the
+first), `sort=latest` (the newest in the store first, "Latest" below), `exclude`
+(shelves left out, comma separated), `without` (what the
 frame cannot run: `fast`, `linux`; below) and `categories=1` for the shelves
 (`{slug, title, layout?}`, `layout: true` on the two layouts' shelves). The
 app before needs asked `prefer=realtime` / `exclude=realtime` of the Real time
@@ -146,6 +166,22 @@ fetches it from the CDN itself: the store scaling its own pictures, not a
 proxy for a frame's images. The app takes the `thumb` for a picture up to 640
 px wide (cards everywhere, a scene's page on a small screen) and the cover
 itself above that.
+
+### Latest
+
+The app's first split is **Latest | Scenes | Layouts**. Latest is everything
+the store offers this frame, layouts included, in one list by when each scene
+was first public (`store_scenes.published_at`, stamped once: a scene made
+private and public again is not new, and neither is a new version). A scene is
+a row: its picture (its icon on e-paper that refreshes whole), and to the right
+its name, the day it was added (`added`), its category, who made it and what it
+is. It scrolls,
+or turns pages on e-paper, and has no categories, so a wide window has no side
+panel there. It keeps where it was scrolled apart from the categories' lists.
+The answer says `sort: "latest"` back; without it (a cloud from before 0093,
+which lists the most downloaded first) the app says the store cannot list its
+newest yet. Far down, the pages above what shows are not fetched again: an ESP32 keeps
+eight, fewer than the store has.
 
 ### Categories
 
@@ -306,6 +342,9 @@ What a frame may ask is narrower than what its owner may:
 - **Nothing while the settings on the frame's screen are off** (`panel_locked`):
   the planes refuse, and so does the device before it asks them.
 - **A frame keeps one scene** (`last_scene`).
+- **Scenes of the frame's own never stop it.** On a cloud frame that holds
+  scenes the cloud does not, each of these goes beside them
+  (docs/cloud-frames.md "Scenes a push would remove").
 - Sixty changes a quarter of an hour per frame, and 120 `updates` reads in a
   bucket of their own, so reading never costs a tap.
 

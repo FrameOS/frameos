@@ -11,6 +11,7 @@
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -199,7 +200,7 @@ static void wifi_notice(char *out, size_t len, const char *lead)
 /* What the panel says for an error the frame can explain itself. */
 static const char *error_notice(const char *error)
 {
-    if (strcmp(error, "nothing_heard") == 0) return "I didn't catch that. Hold both buttons and speak after the chime.";
+    if (strcmp(error, "nothing_heard") == 0) return "I didn't catch that. Hold the button and speak after the chime.";
     if (strcmp(error, "no_control_plane") == 0) return VOICE_NEEDS_PLANE;
     if (strcmp(error, "unauthorized") == 0) return "Voice chat: the frame's key was refused by its control plane.";
     if (strcmp(error, "upload_failed") == 0) return "Voice chat: could not reach the control plane.";
@@ -399,7 +400,7 @@ static esp_err_t send_chunk(voice_upload_t *up, const uint8_t *data, size_t len,
     size_t used = 0;
     while (true) {
         char tmp[512];
-        int r = esp_http_client_read(up->client, tmp, done > 0 ? 1 : (int)sizeof(tmp));
+        int r = fos_http_read(up->client, tmp, done > 0 ? 1 : (int)sizeof(tmp));
         if (r <= 0) break;
         if (reply && used + 1 < reply_len) {
             size_t take = (size_t)r;

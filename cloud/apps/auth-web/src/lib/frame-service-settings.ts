@@ -9,23 +9,24 @@
 // carries a zero-payload `refresh_service_settings` nudge.
 
 import { createHash } from "node:crypto";
+import { KNOWN_SERVICES } from "../../../../../frontend/src/generated/services.gen";
+import { isOwnService } from "../../../../../frontend/src/utils/services";
 
-// group -> the fields a DEVICE may receive. Deliberately its own list rather
-// than a reuse of storableAccountSettingsFields: the account may one day
-// store more of a group than a frame should ever see (the backend already
-// strips Home Assistant's MQTT credentials and sync flags before writing
-// frame.json — backend/app/models/frame.py). A test pins this as a subset.
+// group -> the fields a DEVICE may receive: docs/services.json's `fields`, and
+// never its `planeFields` (the AI chat's key, which an account stores beside
+// them).
 export const deviceDeliverableFields: ReadonlyMap<
   string,
   ReadonlySet<string>
-> = new Map([
-  ["frameOS", new Set(["apiKey"])],
-  ["github", new Set(["api_key"])],
-  ["homeAssistant", new Set(["url", "accessToken"])],
-  ["immich", new Set(["url", "apiKey"])],
-  ["openAI", new Set(["apiKey"])],
-  ["unsplash", new Set(["accessKey"])],
-]);
+> = new Map(
+  KNOWN_SERVICES.map(({ id, fields }) => [id, new Set(fields.map(({ name }) => name))]),
+);
+
+// Whether a group may reach a device at all: one of those, or a service of the
+// owner's own (docs/service-keys.md), whose every key is a device's.
+export function isDeliverableGroup(group: string): boolean {
+  return deviceDeliverableFields.has(group) || isOwnService(group);
+}
 
 export type ServiceSettingsPayload = {
   settings: Record<string, Record<string, string>>;
@@ -73,29 +74,34 @@ export function serviceSettingsEtag(body: string): string {
  * what tells the device which groups are cloud-owned. `settings` carries
  * only the groups that have a usable value.
  *
- * The six groups are cloud-owned on a managed frame: a group that is granted
+ * Every service is cloud-owned on a managed frame: a group that is granted
  * but the account has not filled in is absent from `settings`, and the
  * device deletes its local copy rather than keeping a stale key.
+ *
+ * `own: false` leaves the owner's own services out: a firmware from before them
+ * drops them but keeps the answer's ETag, so after its update it would be told
+ * that nothing changed.
  */
 export function buildServiceSettingsPayload(
   grantedGroups: readonly string[],
   storedSettings: Record<string, Record<string, string>>,
+  { own = true }: { own?: boolean } = {},
 ): ServiceSettingsPayload {
   const groups = [...new Set(grantedGroups)]
-    .filter((group) => deviceDeliverableFields.has(group))
+    .filter(isDeliverableGroup)
     .sort();
 
-  const settings: Record<string, Record<string, string>> = {};
+  const settings: ServiceSettingsPayload["settings"] = {};
   for (const group of groups) {
     const allowedFields = deviceDeliverableFields.get(group);
     const stored = storedSettings[group];
-    if (!allowedFields || !stored) {
+    if (!stored || (!allowedFields && !own)) {
       continue;
     }
     const fields: Record<string, string> = {};
     for (const [field, value] of Object.entries(stored)) {
       // Empty strings are "not configured", not a credential worth shipping.
-      if (allowedFields.has(field) && typeof value === "string" && value !== "") {
+      if ((!allowedFields || allowedFields.has(field)) && typeof value === "string" && value !== "") {
         fields[field] = value;
       }
     }

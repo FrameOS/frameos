@@ -25,7 +25,7 @@ Two kinds of tree come back:
 - **Anything else is a UI**: boxes, text, images and SVG icons laid out with
   a subset of CSS and styled with Tailwind class names. It is laid out at the
   size of the image the node draws (the cell, or the frame) and turned into
-  the SVG that draws it.
+  the display list that draws it ([The display list](#the-display-list)).
 
 `<image width={..} height={..} color={..} />` keeps its old meaning: the plain
 canvas spec `frameos.image(...)` makes.
@@ -44,15 +44,86 @@ straight off the JS objects (`js_runtime/jsx.nim`) into the node tree pixie
 draws from (`SvgNode`, FrameOS/pixie): no markup is built in JS and none is
 parsed in Nim. A UI goes through the layout (`ui/layout.nim`, with
 `ui/fos_style.c` reading the classes, `ui/tailwind.nim` its Nim side), which
-hands back another node tree, an SVG one. From there both take the road a `frameos.svg` spec takes: into
+hands back its display list (`ui/display_list.nim`); an `<svg>` is parsed by
+pixie. From there both take the road a `frameos.svg` spec takes: into
 the canvas the scene offered its app when there is one (no second image), the
-owed background waived by an opaque full-size first rect, and on an LCD only
+owed background waived by an opaque full-size first box, and on an LCD only
 what changed repainted ([Repainting what changed](#repainting-what-changed)).
 
-Text is set with pixie's typesetter and drawn as its outlines, pictures go
-in as `<image>` elements that carry the decoded image, and boxes are rects
-and paths. A UI is therefore exactly as fast to draw as the SVG it becomes,
-and the engine itself is only the layout.
+## The display list
+
+What the layout draws is a list of items (greenfield step 4.4): a box's
+colour (a square box, or its rounded shape at a place), its border ring, a
+run of glyphs (one item a text, each glyph from the glyph cache at a quarter
+pixel), a picture fitted into its box, a gradient, the focus ring's stroke,
+and an app's `<svg>` icon as pixie parses it, between groups that cut what
+they hold to a box and move it (a box that clips and scrolls, a box that
+moves: `translate-*`, `rotate-*`, an animation). Nothing is written as
+attribute text and read back: until 2026-12-20 the layout emitted SVG nodes
+with their numbers and colours as strings and pixie parsed them again every
+render. Every number an item keeps is the one that SVG said (`q4`), and every
+fill is the fill pixie made of it, so a list draws pixel for pixel what its
+SVG drew (`test_svg_frames.nim`, `test_ui_layout.nim`, the e2e snapshots).
+A drawing (an app that returns an `<svg>`) is a list too where a frame is
+kept: one item, its document parsed as pixie parses it, two frames of it
+compared element by element by pixie's `damageRects` (`drawingList`), so a
+kept frame is one kind for every app. A drawing get() returns is read against
+the one before while a kept frame holds that one (`jsxDrawing`'s `old`, its
+elements hashed in C as a UI's are): an element that says what it said is the
+node it was. pixie takes the elements those nodes were parsed into from the
+kept parse (parseSvg's `previous`, by node and by what the node inherits), so
+a render parses only what changed and the compare finds the rest the same by
+identity: Visited World Map's parse on the AMOLED 1.75 went from 263 ms to 2
+(2026-12-21). A drawing whose first paint is a rect over the whole panel
+filled with a gradient of opaque stops covers it as a colour does (pixie's
+`coversOpaque`): its frames are kept and repaint what changed, where they were
+drawn whole (the Nixie clock's render there, 1,352 ms to 76).
+
+Damage has one source, the items. The layout hands back the same item
+objects for what did not change: a box taken back hands back its items, a
+text set as before is the same glyph run, and a box emitted again takes back
+the items of its own (its paint, its group, a picture, an icon) where they
+say the same (`Owned` in `ui/layout.nim`). Two lists are compared by
+identity, in order and where they sit (`diffLists`): an item of one that is
+not the same item, under the same transform and clip and in the same order
+in the other, is damage where it was and where it is, a picture given in
+place since (a fetched `<img>`, a `<Scene>` drawn, a video's frame) by its
+version, and a text that changed glyph by glyph (a clock's seconds are one
+glyph). No element is compared with another field by field, and no list is
+aligned. Nothing of an SVG stands between the layout and the rasterizer: the
+items are drawn by pixie's fills and picture draw directly.
+
+**A box that moved is moved as pixels.** An absolute box whose place changed
+and nothing else (a window dragged, a popup put elsewhere) is emitted where it
+was first drawn (`emittedAt`, its anchor), so what it holds is taken back as
+the same items, inside a group that moves it there (`mover`: `ui/layout.nim`);
+a box a `translate-*` moves by whole pixels is a mover too. A frame kept of
+the list before finds the group (`groupMove`): when its first item is an
+opaque square box over all it holds and it moved by whole pixels, its pixels
+move (in a whole frame inside the buffer; in a desktop's chrome around holes,
+whose scenes drew this pass already, from the newest other buffer, this
+buffer having first taken that one's pixels where their frames differ), and
+drawn is what it uncovered, what in it does not move exactly (a gradient, an
+`<svg>`, a picture not in the canvas's format: a dithered panel stores those
+by the pixel's place) and what else changed. A square box's shape or border
+ring on whole pixels moves exactly wherever it lands, and is filled without
+the rasterizer (pixie's `fillWholePixels`: every pixel it covers it covers
+wholly, stored as the rasterizer stores a covered pixel), and so does a
+picture copied straight (its format, its own size, opaque). A clip around it
+that stays put (a desktop cutting a window at its edge) moves what showed of
+it in both frames and draws what comes out from behind. What reads an item's
+place reads it through its groups (`place`, `slots`), never its own x and y.
+The Windows 98 desktop's 360x300 window on the Advance 7.0" drags at 7.3 fps
+where it was 3.6, and one too big for the desk, cut at its edge and drawn as
+a picture, at 6.2 to 7.0 where it was 1.7 (2026-12-21, docs/greenfield.md
+4.5).
+
+A list is in the UI's own units and drawn at any size, its root scaled to the
+target (render scale 2, a degraded raster), as its SVG was. An item keeps
+its paint bounds for the transform it was last measured under, and under the
+same moved (a box that moved, a scroll) its bounds moved, a hair wider for
+the rounding, not measured again; a window of a repaint draws only the items
+that can touch it, from the topmost one that hides it (`hiddenUnder`).
 
 What it saves, measured on DVD Logo Bounce (a full-screen SVG every frame)
 on a laptop: the frame took 104 µs from markup and 64 µs from JSX, the
@@ -70,71 +141,138 @@ cheap is that the pictures are reconciled, not the code:
 - **Text that did not change is not set again.** The layout keeps, per UI
   (its `UiMemo`, on the UI's target in `ui/events.nim`), what the last
   layout set in type: the arrangement of each text by its runs, style,
-  width and alignment, and the glyph nodes it emitted at a place. Text that
-  comes back the same is not typeset again, and it is handed to pixie as
-  the very same nodes, so pixie compares it by identity. What a layout did
+  width and alignment, and the glyph run it emitted at a place. Text that
+  comes back the same is not typeset again, and it is the very same item,
+  so a kept frame knows it by identity. What a layout did
   not use is let go. Each glyph is drawn from pixie's glyph cache ("Text and
   fonts"). A text node keeps two arrangements, for the last two widths it
   was set in (measured in the room its container offers, then set in the
   width it took), each with its memo entry: a label that did not change is
   not looked up by key at all, which was ~200 lookups and 10 ms of a
   Calculator tap on a SenseCAP Indicator.
-- **Damage is a few boxes, matched in order.** On an LCD whose canvas is
-  the panel's own buffer, `utils/svg_frames.nim` keeps the parsed SVG each
-  buffer holds and compares the next with it (pixie's `damageRects`): the
-  two element lists are matched in order, identical with identical, like a
-  keyed list, so an element added or removed (a check mark ticked) is
-  damage where it is and the rest still match. The damage is up to six
-  boxes, joined where they meet. A box that scrolled (more than eight of
-  one viewport's elements differ) is damage whole, its viewport one box,
-  and the rest of what is in it is passed over without a look: matching a
-  page's thousand moved glyphs one by one was up to 390 ms of a scrolled
-  frame on the SenseCAP against 20 ms of raster (the Browser sample,
-  2026-11-24).
-- **A box that scrolled moves.** Before any other comparison, pixie's
-  `scrollDamage` looks for a box whose content moved by whole panel pixels
-  since the picture the buffer holds, and whether moving those pixels gives
-  exactly what drawing them there would. Then `svg_frames.nim` moves the
-  box's rows (a `moveMem` a row) and draws only the strip that scrolled in
-  and whatever else changed: a row lit under the finger, the bar, anything
-  drawn over the box. What it asks: behind the content one flat color, the
-  same in both pictures (the topmost thing under it that covers the box:
-  an opaque square-cornered fill); every element that moved drawn from
-  what pixie keeps, the same pixels wherever a whole pixel takes it (a
-  glyph from the glyph cache, a shape from kept coverage, a square box on
-  whole pixels), with the same paint, shape and clip; and the move worth
-  it (a moved pixel counted a quarter of a drawn one). An element that
-  does not qualify is drawn again where it is and where its pixels went:
-  a picture or a gradient (a dithered canvas stores them by their place),
-  a stroke, a shape too large for a mask or mostly off the panel, one that
-  changed. When it does not move, the look still gave the damage (the box
-  and whatever changed outside it), and damageRects is not asked. A step
-  of half the box or more, in a box of half the panel or more, is a leap:
-  nothing is compared and the frame is drawn whole, since the look (every
-  element of the box matched, ~11 ms of the scene switcher on an
-  ESP-Mosaico) costs about what moving the half that stays saves. A box
-  with rounded corners or a gradient or picture behind its content, a step
-  of half a pixel, and on a sixteen-grey canvas any step that is not four
-  whole rows up or down (its dither is a 4x4 matrix by the pixel's place)
-  are drawn as before. `test_svg_frames.nim` "a list that scrolls" checks
-  every frame byte for byte against a whole render on RGBX, dithered
-  RGB565, 8-bit and four-bit grey. One thing is not asked, as the damage
-  repaint does not ask it: a shape's very first fill, before its coverage
-  is kept, can be a level off the kept blend in an edge pixel at a
-  whole-pixel offset (a mask's rounding), and a move carries that pixel
-  along where the repaint leaves it. On a dithered RGB565 canvas a solid
-  fill's edge pixels are stored undithered on every path, as a kept mask's
-  blit stores them (they were dithered by their place on the rows a fill
-  takes through its trapezoid shortcut, so every straight edge differed). On the
-  ESP-Mosaico a slow drag through the scene switcher went from 103 to
-  83 ms a picture (raster 62 to 19 ms, the look 26 and the move 4), and
-  to 69 ms once the look matched in order without looking along the whole
-  list for every row out of sight (the look 11 ms); a flick's steps are
-  mostly too large to gain (`docs/perf-todo.md` "A box that scrolled
-  moves").
+- **Damage is a few boxes, from the items.** On an LCD whose canvas is the
+  panel's own buffer, `utils/svg_frames.nim` keeps, per buffer, the display
+  list it holds (a list of item references, the items shared with every other
+  frame that has them) and the versions of its pictures, and compares the
+  next with it ([The display list](#the-display-list)): what is not the same
+  item where it was is damage, up to six boxes, joined where they meet.
+  Matching a page's thousand moved glyphs one by one was up to 390 ms of a
+  scrolled frame on the SenseCAP when the frames were SVG compared element
+  by element (the Browser sample, 2026-11-24); a list is one pass over its
+  items, and a page's text a run an element.
+- **A box that scrolled moves.** Before any other comparison,
+  `display_list.nim` `scrollMove` looks for a group of a box that scrolls
+  (the same box: its key, its window on whole pixels) whose content moved by
+  whole panel pixels since the picture the buffer holds, and whether moving
+  those pixels gives exactly what drawing them there would. Then
+  `svg_frames.nim` moves the box's rows (a `moveMem` a row) and draws only the
+  strip that scrolled in and whatever else changed: a row lit under the
+  finger, the bar, anything drawn over the box. What it asks: behind the
+  content one flat colour, the same in both pictures (the topmost item under
+  it that covers the box: an opaque square box); every item that moved the
+  same item, drawn from what pixie keeps, the same pixels wherever a whole
+  pixel takes it (a glyph from the glyph cache at the same quarter, a shape
+  from kept coverage, a square box on whole pixels); and the move worth it (a
+  moved pixel counted a quarter of a drawn one). An item that does not
+  qualify is drawn again where it is and where its pixels went: a picture or
+  a gradient (a dithered canvas stores them by their place), a stroke, a
+  letter's outline, an `<svg>`, a shape too large for a mask or mostly off
+  the panel, one that changed; one out of sight both times costs nothing. A
+  step of half the box or more, in a box of half the panel or more, is a
+  leap: nothing is compared and the frame is drawn whole. A box with rounded
+  corners or a gradient or picture behind its content, a step of half a
+  pixel, and on a sixteen-grey canvas any step that is not four whole rows
+  up or down (its dither is a 4x4 matrix by the pixel's place) are drawn as
+  before. `test_svg_frames.nim` "a list that scrolls" checks every frame
+  byte for byte against a whole render on RGBX, dithered RGB565, 8-bit and
+  four-bit grey, and that as many frames move as moved when pixie's
+  `scrollDamage` matched the SVG's elements (retired with it). One thing is
+  not asked, as the damage repaint does not ask it: a shape's very first
+  fill, before its coverage is kept, can be a level off the kept blend in an
+  edge pixel at a whole-pixel offset (a mask's rounding), and a move carries
+  that pixel along where the repaint leaves it. On a dithered RGB565 canvas a
+  solid fill's edge pixels are stored undithered on every path, as a kept
+  mask's blit stores them. On the ESP-Mosaico a slow drag through the scene
+  switcher went from 103 to 69 ms a picture when the move came (2026-11);
+  a flick's steps are mostly too large to gain (`docs/perf-todo.md` "A box
+  that scrolled moves").
+- **A box that scrolls is a layer while it moves** (greenfield step 4.5): on
+  a fast panel's RGBX or 565 canvas, while a finger scrolls it or it glides
+  (`UiTarget.inMotion`), a box that scrolls only up and down, at full
+  opacity over one flat opaque colour (its own background, or its parent's
+  where it is in flow, or absolute inside its parent's padding box with
+  nothing painted under it), inside no other box that clips and with no
+  motion of its own, keeps its content's pixels (`ui/layout.nim` `UiLayer`,
+  `utils/svg_frames.nim` `drawScrollLayer`). A box never moved has none.
+  Its ring goes at the end of a render that did not draw it, before a whole
+  `get()` at rest that anything but a box's own `onScroll` asked for (a
+  tap's handler, a state change, the scene's interval: `UiTarget.otherAsked`),
+  with its app, and whenever render memory is short: the Browser's next page,
+  in a SenseCAP's memory, did not fit beside one. A list that builds the rows
+  it scrolled to keeps it through that `get()` as it comes to rest (drawn
+  again whole, the scene list's worst frame was 250 ms), and a box whose
+  subtree drew layers is never taken back unchanged while layers are off
+  (its group holds the ring's pictures, which hold the ring). The layer is a ring of rows in the canvas's format, a
+  content row at its row modulo the ring's height, the box's rows and a
+  quarter more where the copy budget has room (`scene_rhythm` counts it with
+  the kept copies) and at least the box: a scroll moves no pixels, only the
+  rows that come into sight are drawn, once, not once a panel buffer, and
+  the content is compared again by its items (a scroll on the tree it has
+  changes none); what changed is boxes where it lies (the content sits in no
+  group of its own, whose items, many of them new, would be damage whole: a
+  piece of the scene list built redrew every row the ring held). The frame
+  shows it as one picture of the rows in sight, or two where they wrap,
+  copied row for row (pixie copies a picture in the target's own format at
+  its own size on whole pixels, and bounds it by its box, so it hides what
+  is under it in a repaint box). **The ring is the canvas's pixels at every
+  render scale**: its content is placed as the frame places it (the list's
+  `root`), its pictures go on the canvas from the box's corner rounded to a
+  pixel (`display_list.nim` `layerPlace`), and `sy` and `maxY` are canvas
+  rows. A ring of the UI's own size, stretched at each picture, made every
+  list slow and blurred at 1.5 and 2 (2026-12-22). What the layer redraws in sight reaches the
+  frame's records through the pictures' canvas logs. The scroll shows at a
+  whole pixel (a glide keeps its fractions). With no room, the ring is
+  refused before it is allocated and said once (`render:layer:refused`), and
+  the box is drawn as before; an allocation refused later lets the layers
+  go. A pixel of a shape a strip's edge cuts can be a few levels off a whole
+  render (`test_scroll_layers.nim`).
+  A finger's press on such a box makes its ring before the box moves (one
+  render of the last tree, no `get()`: `UiTarget.pressingScroller`), and its
+  rows are drawn between frames, a slice at a time
+  (`svg_frames.nim` `scrollLayersIdle`, from an ESP32's idle wait); after a
+  frame that moved, so are the rows ahead the way it moved. A move inside a
+  tap's slop keeps the ring. What a list's items changed is its items' rows
+  (a piece of the list built is that piece), and rows that changed out of
+  sight are no longer held, drawn when they come in. A ring
+  is room for the decisions that keep what costs more to make again (an
+  interpreter, a covered scene: `memory.headroomBesideCaches`), since the
+  release hook takes it first, and the covered scene waits for the box to be
+  at rest (`uiMoving`). The rings may take two fifths of render memory, the
+  kept copies a quarter.
+  The frame's copy of the rows in sight is one block where they are whole
+  rows of the canvas's buffer, and on an ESP32 a block of 64 KB or more
+  between two 64-byte aligned PSRAM buffers is a DMA copy (pixie's
+  `blockCopier`, `fos_dma_copy.c`), and so is a frame copied in from another
+  of the panel's buffers where it is whole rows (`copyRectInRaw`: 768 KB on
+  the Advance 7.0" was 61 ms of the CPU's). A box a little narrower than the canvas
+  (a layout's window, at most an eighth) gets a ring as wide as the canvas
+  with the box at its column: its columns around the box are scratch
+  (`Image.scratchColumns`), given the canvas's own pixels before the block
+  goes, so the whole rows are one block and put back what was there; with no
+  room for that width it is the box's own. Rows that are no block are shared
+  with the other core (`rowsRunner`). Two pictures of a ring that wraps hide
+  what is under them together: pixie joins the opaque bands that cross a
+  repaint window whole as it goes down (`hiddenUnder`), and draws nothing
+  they cover. On the SenseCAP Indicator a finger dragging the scene list
+  (in the Windows 98 window) into new rows went from 7.0 to 7.3 fps to 12 to
+  14, a second drag from 7 to 26; what is left of a frame is the copy into
+  the panel (11 to 16 ms), the rows that come in (7 to 9 ms), the emit,
+  parse and damage of the frame (about 7 ms), and the finger's move itself,
+  its `onScroll` in JavaScript (about 7 ms).
 - **A box draws only what can touch it.** Each box is repainted alone, and
-  pixie skips every element whose bounds miss it: a card's box costs that
-  card's paths, not the other cards' flattening and strokes.
+  every item whose bounds miss it is skipped (a group whose clip misses it
+  with all it holds): a card's box costs that card's paths, not the other
+  cards' flattening and strokes.
 - **A subtree that did not change goes through every stage as the same
   objects.** The layout keeps its last tree (on the UI's `UiMemo`), and an
   element whose node at the same place is the same, or equal, and that the
@@ -143,10 +281,8 @@ cheap is that the pictures are reconciled, not the code:
   measured, then placed, and an item of a row in a column is asked three
   questions a layout; its children are placed again for its final call
   before it is drawn), and, where its place, size and opacity did not
-  change, the very SVG nodes it emitted. pixie keeps the parse of a node it
-  is handed again (`parseSvg`'s `reuse`), and damageRects knows those
-  elements without comparing them. Gradient ids and handler numbers are part
-  of what must match.
+  change, the very items it emitted, which a kept frame knows without
+  comparing them. Handler numbers are part of what must match.
 - **`memo(Component)`**, as React's: a component in the app's tree
   ("Components and their state" below) whose props are shallow-equal to the
   last ones it ran with does not run, and its nodes are the objects they
@@ -174,6 +310,32 @@ The other square fixtures, the same way (`render:done`, steady): a to-do
 row ticked 493 → 219 ms, a calculator key 328 → ~200 ms, the counter's +
 363 → 226 ms. A frame into a buffer that holds a different scene is drawn
 whole, as before.
+
+### A render dropped for a tap
+
+A render is a transaction: the tree is read and laid out, and nothing on the
+panel or in the kept frames changes until it draws. On an ESP32, when a
+press, a release or a key is waiting as a UI's render into the panel's own
+buffer is about to draw (`fos_client_press_waiting`: the touch queue's
+presses and releases, not a finger's moves, and the keys), the render draws
+nothing: the buffer keeps what it held and its kept frame goes back, the
+firmware shows nothing new (`frameos_nim_render_panel`'s 2), and its next
+pass, at once, delivers the press and draws the render that answers it.
+One that comes while the frame is drawn stops the draw too, at the next of
+the display list's checks (its first item, then every 16th: `DrawDropped`):
+the buffer is not the one on the glass, so the part drawn shows nowhere,
+and its record keeps the frame it held with the boxes that draw was in as
+dirty (`HeldFrame.dirty`), so the next render into that buffer draws those
+again with what changed, not the whole picture (a whole scene list was
+200 ms on a SenseCAP Indicator). No other buffer copies from a frame with
+dirty boxes.
+What the dropped render read and laid out stays, as a render that drew would
+leave it: its tree, its layout, and its regions, which the press is
+hit-tested against (the handlers are that tree's, so the regions are too,
+as they would be had it drawn). Never two in a row, so taps coming one
+after another still show pictures; a Pi's runner does not drop (its
+renders are short).
+`test_scroll_layers.nim`, "a render dropped for a tap".
 
 ## Signals (experimental)
 
@@ -207,10 +369,14 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((_, i) =
   that reads a signal gets a record (`js_runtime/jsx_native.nim`), made at
   its first read, so an app with no signals makes none and pays nothing.
 - **Anything else is a whole `get()`**, as before: a handler that set no
-  signal, a different config, the scene's own interval, a render from
-  outside. So the rule an app keeps: a handler that sets a signal changes
-  nothing else that `get()` reads (a module variable it changes there shows
-  at the next whole render).
+  signal, one that set the scene's state (`frameos.setState`, which `get()`
+  reads) with its signals or without, a different config, the scene's own
+  interval, a render from outside. So the rule an app keeps: a handler that
+  sets a signal changes nothing else that `get()` reads but through
+  `frameos.setState` (a module variable it changes there shows at the next
+  whole render). Until 2026-12-21 a handler that set both was drawn as the
+  signals' partial render, the state's change not shown: a desktop's window
+  let go (its drag's signal, its place in the state) went back where it was.
 - **A list wants a signal per item**, as above: one `selected` signal that
   every cell compares with makes every cell run when it is set.
 
@@ -256,6 +422,16 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   hook. A component that leaves the tree runs its effects' cleanups after the
   reading; an interpreter that goes (a deep sleeper, memory short) runs none.
   An effect that throws fails the render as a throwing `get()` does.
+- **Refs to elements.** `ref={r}` on an element, `r` from `useRef(null)`:
+  before the effects run, `r.current` is the box the layout gave the element,
+  `{x, y, width, height}` in the UI's pixels, where the boxes that scroll
+  around it show it (a transform's motion apart). A function ref,
+  `ref={(box) => ...}`, is called with the box. A tree with a ref runs its
+  effects once the layout is done, as React runs them after its commit, and
+  what they set is laid out again before anything is drawn (a component that
+  measures itself and sizes something by it draws once); a tree with none
+  runs them before the layout, as it always did. The box is a value, not the
+  element: there is no element object to call methods on.
 - **Context**: `const Theme = createContext('light')`, `<Theme.Provider
   value={v}>` around what reads it, `useContext(Theme)` the nearest Provider's
   value (the default under none). A Provider whose value is another runs what
@@ -266,7 +442,7 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   for runs again with them, as in React, and `memo(Component)` is the
   comparison: equal props, and it does not run. A handler that set states
   and signals and nothing else gets a render of the marked components and no
-  `get()`; anything else is a whole `get()`, as in "Signals" above, with the
+  `get()`; anything else (the scene's state set too) is a whole `get()`, as in "Signals" above, with the
   same rule for the app. A state set where no handler runs (a timer, a
   fetch's answer, `onEvent`) asks for that render itself.
 - **Children are matched** by `key` among their siblings, else by their
@@ -321,10 +497,9 @@ signals' records; `js_runtime/jsx.nim` `treeRead`):
 - **Only what changed gets a new node.** The nodes of a component that did
   not run are the objects they were, and a node above it is new only when
   something under it is; a component that ran and said what it said changes
-  nothing above it. The layout (`sameTree`), pixie's kept parse and the
-  damage take the same object for unchanged without comparing. The layout,
-  the SVG it emits and the rasterizer are the ones every UI has: a UI is
-  still an SVG.
+  nothing above it. The layout (`sameTree`) and the display list's items
+  take the same object for unchanged without comparing. The layout, the
+  display list it makes and the rasterizer are the ones every UI has.
 - What a node shows beyond what its element says is marked: a component
   whose output names a picture by its ref runs at every whole render (the
   app's table of pictures can change under the same ref), and a theme's
@@ -522,7 +697,10 @@ export function get(app) {
   nothing, and the app fetches again), then the photo is decoded at its own
   resolution when that is less than the size asked and more than half of it
   (smaller, it would be more than twice blown up on the panel); with no
-  room at all `fetchImage` answers an `error` and no `image`. The size the
+  room at all `fetchImage` answers an `error` and no `image`. Room is what is
+  left beside the render's 1.5 MB reserve, in the preview's simulated board
+  too, and 128 KB for the decode that fills the picture (`KeptDecodeBytes`):
+  pictures kept to the last byte ended a list scrolled on and on. The size the
   photo has comes from the start of the download (`downloadImageWithDataSizedBy`),
   so the gallery's random photo is the one decoded. On a reTerminal E1003
   (8 MB, 1872x1404) a kept full-window photo is 1.09 MB; an unchecked one
@@ -733,7 +911,7 @@ export function get(app) {
     is every box since each one's own frame.
   - A canvas drawn into more often than its log keeps (48 draws) is
     repainted whole.
-  - pixie's `damageRects` cannot see the change itself: the element and its
+  - The items' compare cannot see the change itself: the item and its
     picture are the same objects.
   - A stroke's box is its path grown by how far the stroke reaches: half the
     width for round or bevel joins, round or butt caps and a single line,
@@ -956,7 +1134,7 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   layout gets more room than the panel has and everything is drawn smaller.
   Out-of-range values (above 4) are ignored.
 - **What follows it.** A .tsx/.jsx app's UI (above); the built-in scenes,
-  laid out at it between 0.75 and a 320 px layout and sized for a 480 px
+  laid out at it between 0.75 and a 160 px layout and sized for a 480 px
   panel (sceneSwitcher's `uiRoom` / `panelUnit`, docs/scene-settings.md "At
   the frame's scale"); and the pixel sizes of three Nim apps:
   render/text's font size, padding, border and offsets (rich text's own
@@ -972,6 +1150,12 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   Sketchbook and Pixel art each had one, up to 2.25x, until 2026-11-27). A
   picture meant to fill the canvas (a clock face, a poster, a board game)
   may size itself to it: it fills the panel at any scale.
+  One that shrinks on a small panel shrinks by the panel's own size, the
+  canvas times `app.frame.scale`: by the canvas alone, a 480 px panel at 1.5x
+  looks like a small one, the UI shrinks by as much, and the setting does
+  nothing (15 samples did, until 2026-12-23). Where a page has no more room it
+  stops growing, and is never smaller on the glass than at 1.
+  `test_sample_scales.nim` draws nine of them at every scale.
 - **What a scaled app sees.** `context.imageWidth` / `imageHeight`,
   `targetWidth` / `targetHeight` and `app.frame.width` / `height`, divided by
   the scale and rounded. Every app, scaled or not, reads the scale as
@@ -989,8 +1173,8 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   `app.frame.scale`.
 - **The pointer** is divided by the scale before it meets the UI's regions,
   so handlers get `localX` / `width` in the UI's own pixels.
-- **Repainting** an LCD's damage still works: pixie measures each element's
-  box through its transform, the root's stretch included.
+- **Repainting** an LCD's damage still works: each item's box is measured
+  through its transform, the root's stretch included.
 - The browser preview renders at the frame's size, so the automatic scale
   matches the frame's; a frame's own setting reaches it through
   `frameos_wasm_set_render_scale`.
@@ -1252,6 +1436,11 @@ export function get(app) {
   landed. A tap anywhere else (a button, the page) takes it away and then
   does what it does; so do Enter in an `<input>` (a `<textarea>` gets a new
   line) and Escape.
+- **`autoFocus`** gives a field the keyboard without a tap, once: when it first
+  shows saying so, or first says so (`autoFocus={searchOpen}`, for a search a
+  button opens). The render that shows the field shows the keyboard with it.
+  Put away, it stays away until the field stops saying it and says it again. A
+  runtime from before it waits for the tap.
 - **The frame's `back`** (a swipe in from the left edge, a Back key, two keys
   held together on a board without one: docs/buttons.md) puts the keyboard away as Escape does, and
   goes no further: the scene, its layout and their apps never hear that
@@ -1264,13 +1453,14 @@ export function get(app) {
   US layout under the UI, which is laid out in what is left and scrolled so
   the field shows. Its pages are letters (shift for one capital, shift
   tapped twice for all of them), `123` and `#+=`; a `type="number"` field
-  gets a number pad, four keys by four, every key one wide. Its keys stop growing on a wide panel, and every row is
-  then as wide as the page's widest one, the space bar taking what the keys
-  beside it leave (not the panel's width). A key is a region of the UI like a button, so it works
-  with a finger, a pen or the mouse over the preview, and on e-paper too, a
-  refresh a key (it shows no press there). An ESP32 board has no keyboard of
-  its own: a Bluetooth one (`fos_bt.c`) puts the one on the screen away as on
-  a Pi.
+  gets a number pad, four keys by four, every key one wide. Its keys stop
+  growing on a wide panel (on a narrow one a key is about as tall as a tenth
+  of the width), and every row is then as wide as the page's widest one, the
+  space bar taking what the keys beside it leave (not the panel's width). A
+  key is a region of the UI like a button, so it works with a finger, a pen or
+  the mouse over the preview, and on e-paper too, a refresh a key (it shows no
+  press there). An ESP32 board has no keyboard of its own: a Bluetooth one
+  (`fos_bt.c`) puts the one on the screen away as on a Pi.
 - **On a round panel** (the HyperPixel 2.1" Round, `panel_shape.nim`
   `panelIsRound`) a UI that is the whole canvas gets the keyboard higher up,
   its last row four fifths of the way from the circle's centre to its rim,
@@ -1279,6 +1469,11 @@ export function get(app) {
   laid out above it (`keyboardBox`, `UiInput.round`). The same on the round
   ESP32 boards (the Waveshare 1.75" AMOLED, the CrowPanel 1.46" rotary:
   `boardPanelRound`).
+- **On glass with rounded corners** (the ESP-Mosaico, the CrowPanel 2.01"
+  watch: `panel_shape.nim` `panelCorners`, `boardPanelCorners`) a row the
+  corners reach is as wide as the glass is at its lower edge, its keys
+  narrower there (`keyboardTree`'s `corners`, which `layoutUi` is handed for
+  a UI that is the whole canvas, and the frame's docked keyboard too).
 - **Inside a layout** the keyboard is the frame's, not the scene's
   ([The frame's keyboard](#the-frames-keyboard)): on a small screen it takes
   the bottom of the panel and the whole layout, its bars included, is laid
@@ -1424,6 +1619,8 @@ inside the scene's `<yield />`:
   as the panel's keyboard would be, across the whole width at the bottom, and
   the layout is laid out in what it leaves above it, so its bars move up or
   shrink with the scene and the focused field is scrolled into sight there. A
+  field of the layout's own runs its whole `get()` as the keyboard comes and
+  goes, with the canvas that is left. A
   layout that returns a bare `<yield />` while `app.frame.typing` is true
   gives the scene all of it (docs/scene-layouts.md, "While a scene types").
   The layout has the whole panel again when the field lets go.
@@ -1510,8 +1707,8 @@ A field's text can be selected, copied, cut and pasted, as in a browser.
   the text's color at a third, inside the field's viewport (on e-paper,
   where a third dithers into a stipple that eats the glyphs, a solid band
   with the selected text inverted, as a lit key is), and the caret is not
-  drawn while text is selected: SVG nodes like the rest of the UI,
-  so it is damaged and repainted as any other change.
+  drawn while text is selected: items like the rest of the UI, so it is
+  damaged and repainted as any other change.
 
 How: the selection is `UiInput.sel`, its other end + 1 (0 for none), and the
 caret, so everything that moves the caret moves one end of it (`selected`
@@ -1661,7 +1858,7 @@ export function get(app) {
   closes the list, a tap anywhere else, the frame's `back` or Escape closes
   it. A drag scrolls the list and picks nothing.
 - **On a round panel** it keeps an eighth of the height from the top and the
-  bottom.
+  bottom; on glass with rounded corners, `cornerInset` of them.
 
 How: `<select>` is a region of the layout (`UiRegion.field` 4), and which one
 is open is kept with the UI's input (`UiInput.open`). `layoutUi` builds the
@@ -1739,7 +1936,9 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   centre is an arc along the rim instead, `RoundInset` and a little in from
   it, across the box's height as far as 45° either side of 3 o'clock
   (`rimBar` in `ui/layout.nim`): every UI that scrolls gets it, the built-in
-  scenes' and every app's. The app does nothing for it.
+  scenes' and every app's. On glass with rounded corners it runs between
+  them, from where the arc reaches its right edge (`cornerFree`). The app
+  does nothing for either.
 - **A finger drags it**: once a press on it moves past the tap's slop
   along the way it scrolls, the content follows the finger and nothing is
   pressed (from where the box is at each move, so a `scrollTop` the app set
@@ -1823,7 +2022,9 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
 - **`scrollTop={y}`** scrolls the box to `y` when the app changes it (a file
   opened at the top, or where it was left), kept in range; the same value
   render after render leaves the box where a finger took it, as a browser
-  does. The two together make a **virtualized list**: a box as tall as all
+  does. So another list shown in the same place at the same `y` is where the
+  last one was left: give it another place in the tree (the Scene store's
+  `place`, an empty box before it). The two together make a **virtualized list**: a box as tall as all
   its rows, spacers for the rows out of sight, and only the rows around
   `scrollTop` built and laid out. The Code editor does this with 2,000-line
   files (`docs/code-editor.md` "The file open").
@@ -1835,16 +2036,13 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   the tree, as hover and the focused field are; a box that moves to another
   place starts at the top.
 
-How: the box's children are emitted, unscrolled, inside a nested `<svg x
-y width height viewBox>` of its padding box, whose viewBox the scroll moves
-(FrameOS/pixie draws every element inside it into a view of the canvas
-that is that viewport, and keeps its damage there). Its regions are moved
-by the scroll and cut to the viewport. A scroll repaints the viewport on an
-LCD; what did not change in the tree is still taken back unbuilt, and the
-children of a viewport that only moved keep their parse: pixie hands their
-elements back moved with it (`parseViewportChildren`), all but a child with
-a clipping box of its own. On the Waveshare 1.75" AMOLED that took a scroll
-frame's parse from 33-45 ms to 6-8 (2026-11-24).
+How: the box's children are emitted, unscrolled, inside a group of the
+display list that cuts them to its padding box and moves them by the scroll
+(every item inside is drawn into a view of the canvas that is that box). Its
+regions are moved by the scroll and cut to the box. A scroll repaints the box
+on an LCD, or moves its pixels ("A box that scrolled moves"); what did not
+change in the tree is still taken back unbuilt, and the children of a box
+that only scrolled are the same items, under a group moved.
 
 ## Themes
 
@@ -1990,8 +2188,8 @@ app's outline grows the text's coverage in one, which a caption across a
 13.3" panel had no room for on an 8 MB board (2026-11-27). An outlined
 letter is two nodes whatever the width, and 9 fills at 1 or 2 px, 17 at 3
 or 4: it is for a caption or a headline, not a page of text. Such a node
-never counts as moved when a box scrolls (pixie's `movedAs`): it is drawn
-again.
+never counts as moved when a box scrolls (`movable` in
+`ui/display_list.nim`): it is drawn again.
 
 ### The glyph cache
 
@@ -2061,9 +2259,13 @@ layout's own glyph table.
 and run by the runtime: no `get()` and no JavaScript a frame.
 
 - **Transforms**: `translate-*`, `scale-*` and `rotate-*` move a box and what
-  is in it about its center (one `<g transform>` around what it draws, so
-  what is in it keeps the nodes it emitted). A box's pointer region is
-  where the transform puts its bounds.
+  is in it about its center, or the point `origin-*` names (`origin-top`,
+  `origin-bottom-right`, ... Tailwind's nine), in one `<g transform>` around
+  what it draws, so what is in it keeps the nodes it emitted. A box's pointer
+  region is where the transform puts its bounds. A value of its own is a
+  class with brackets (`translate-x-[13px]`, `rotate-[17deg]`, `scale-[1.7]`):
+  classes are the one way to style (no `style` object), and the transform of
+  a box that moves under a drag is its component's to set (docs "Signals").
 - **Transitions**: a box whose classes say `transition` (colours, opacity
   and transform; or `transition-colors`, `-opacity`, `-transform`, `-all`)
   eases from what it showed to its new value when its classes change: a
@@ -2084,9 +2286,12 @@ and run by the runtime: no `get()` and no JavaScript a frame.
 - **A panel that is not fast** (`app.frame.fast` false: e-paper) draws the end
   of a transition at once and no animation: a still frame where nothing
   waits for a frame that will not come.
-- Not yet: layers (a moved box is drawn again where it is, not blitted:
-  greenfield 4.5), `origin-*`, transitions of text colour and of a box's
-  size, `@keyframes` of an app's own.
+- Not yet: transitions of text colour and of a box's size, of `origin-*`,
+  and `@keyframes` of an app's own. A moved box is drawn again where it
+  is, its shapes from their kept coverage (pixie's coverage cache, at a
+  quarter pixel once they move: as fast as whole pixels on a SenseCAP
+  Indicator and smoother, exact placement 10 ms a frame slower), not
+  blitted from a layer.
 
 ## Not supported (yet)
 

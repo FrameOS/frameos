@@ -518,7 +518,7 @@ export default async function ScenePage({
         signupUrl={new URL("/signup", getCloudBaseUrl()).toString()}
         pinnedVersion={pinnedVersion ? pinnedVersion.version : null}
         sceneId={scene.id}
-        settingsUrl={`${getAccountSettingsUrl("services")}#settings-openai`}
+        settingsUrl={`${getAccountSettingsUrl("services")}#settings-ai-chat`}
         share={share}
         signedIn={Boolean(session?.accountId)}
         versions={info.versions}

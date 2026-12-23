@@ -3,8 +3,9 @@
 # its own SQLite and Redis in a temp folder, the API on :8997 with its
 # worker, a first user, two virtual frames ("Kitchen", "Hallway"; the
 # backend renders their scenes) and a Pi that is not there ("Garage"), last
-# deployed with an older FrameOS: the one with an update waiting. Ctrl-C
-# stops it and removes everything.
+# deployed with an older FrameOS: the one with an update waiting, and an
+# ESP32 on its cell with two weeks of battery readings ("Porch": the battery
+# sheet). Ctrl-C stops it and removes everything.
 #
 #   ios/bin/test-backend
 #   FRAMEOS_UITEST_BACKEND=http://127.0.0.1:8997 ios/bin/ui-test     # in another shell
@@ -57,16 +58,50 @@ done
 curl -sf -X POST "$base/api/projects/1/frames/new" -H "authorization: Bearer $token" \
   -H 'content-type: application/json' \
   -d "{\"name\":\"Garage\",\"frame_host\":\"garage.invalid\",\"server_host\":\"127.0.0.1:$port\",\"mode\":\"rpios\",\"device\":\"web_only\"}" >/dev/null
-# No route says a frame was deployed: the row is written here.
+curl -sf -X POST "$base/api/projects/1/frames/new" -H "authorization: Bearer $token" \
+  -H 'content-type: application/json' \
+  -d "{\"name\":\"Porch\",\"frame_host\":\"\",\"server_host\":\"127.0.0.1:$port\",\"mode\":\"embedded\",\"platform\":\"esp32-s3\",\"device_config\":{\"deepSleep\":true}}" >/dev/null
+# No route says a frame was deployed, and a board's readings come from the
+# board: the rows are written here.
 "$python" - "$work/frameos.db" <<'EOF'
-import json, sqlite3, sys
-from datetime import datetime, timezone
+import json, math, sqlite3, sys, uuid
+from datetime import datetime, timedelta, timezone
 db = sqlite3.connect(sys.argv[1])
-now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 db.execute(
     "update frame set status = 'ready', last_successful_deploy = ?, last_successful_deploy_at = ? where name = 'Garage'",
-    (json.dumps({"name": "Garage", "mode": "rpios", "frameos_version": "2026.12.1"}), now),
+    (json.dumps({"name": "Garage", "mode": "rpios", "frameos_version": "2026.12.1"}), now.isoformat(sep=" ")),
 )
+# Porch: an ESP32 on its cell, waking every 30 minutes for two weeks, charged
+# nine days ago, one misread among its readings: the battery sheet's history.
+porch, project = db.execute("select id, project_id from frame where name = 'Porch'").fetchone()
+scene = {"id": "porch-clock", "name": "Clock", "nodes": [], "edges": [], "settings": {"refreshInterval": 1800}}
+db.execute("update frame set status = 'ready', scenes = ?, last_log_at = ? where id = ?",
+           (json.dumps([scene]), (now - timedelta(minutes=12)).isoformat(sep=" "), porch))
+rows = []
+def reading(at, percent, uptime, **extra):
+    metrics = {"batteryPercent": round(percent, 1), "batteryMillivolts": round(3300 + percent * 9),
+               "onBattery": True, "usbPower": False, "charging": False, "uptimeSeconds": uptime, **extra}
+    rows.append((str(uuid.uuid4()), project, at.isoformat(sep=" "), porch, json.dumps(metrics)))
+charged = now - timedelta(days=9)
+for hour in range(5 * 24):  # before the charge: a wake an hour
+    at = charged - timedelta(days=5) + timedelta(hours=hour)
+    reading(at, 62 - hour * 0.18 + 0.3 * math.sin(hour), 46, wakeCause="timer", renderSceneMs=21000)
+for step in range(6):  # on the charger
+    reading(charged + timedelta(minutes=30 * step), 40 + step * 12, 600 + step * 1800,
+            onBattery=False, usbPower=True, charging=step < 5)
+start = charged + timedelta(hours=3)
+wake = 0
+while start + timedelta(minutes=30 * wake) < now - timedelta(minutes=12):
+    at = start + timedelta(minutes=30 * wake)
+    percent = 100 - (at - start).total_seconds() / 86400 * 4.4 + 0.25 * math.sin(wake / 3)
+    reading(at + timedelta(seconds=31), percent, 31, wakeCause="timer", renderSceneMs=21000)
+    if wake == 200:
+        reading(at + timedelta(seconds=44), 3, 44, batteryMillivolts=1600)
+    else:
+        reading(at + timedelta(seconds=44), percent, 44, wakeCause="timer", renderSceneMs=21000)
+    wake += 1
+db.executemany("insert into metrics (id, project_id, timestamp, frame_id, metrics) values (?, ?, ?, ?, ?)", rows)
 db.commit()
 EOF
 
@@ -75,7 +110,7 @@ cat <<EOF
 A test backend is running at $base (logs in $work).
   email: $email
   password: $password
-  frames: Kitchen, Hallway (virtual), Garage (a Pi with an update waiting)
+  frames: Kitchen, Hallway (virtual), Garage (a Pi with an update waiting), Porch (an ESP32 on its cell)
 Ctrl-C stops it.
 EOF
 wait

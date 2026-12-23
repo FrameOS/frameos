@@ -267,24 +267,33 @@ export function get(app, context) {
   // colour e-paper, 1200 px) as much larger as it is, by halves, so the whole
   // panel is used.
   const k = Math.min(W, H) >= 900 ? Math.min(3, Math.floor((Math.min(W, H) / 480) * 2) / 2) : 1
-  const bar = (small ? 48 : 69) * k // the tab bar's height, its border in
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the tabs sit in from the top
+  // corners (the bar's ends padded more leave a watch too little room for
+  // them, so a small screen's tabs are a little narrower), and the page stops
+  // short of the bottom ones.
+  const r = context?.cornerRadius || 0
+  const barPad = k > 1 ? 16 * k : small ? 8 : 16
+  const edge = Math.max(barPad, Math.ceil(r * 0.35))
+  const bar = (small ? 48 : 69) * k + edge - barPad // the tab bar's height, its border in
   const pad = (small ? 12 : 24) * k
+  const bottom = Math.max(pad, Math.ceil(r * 0.35))
   // The month's rows share what the weekdays' letters and the key leave, as
   // tall as a day's box is wide at most.
   const gap = (small ? 4 : 8) * k
   const label = (small ? 16 : 20) * k // the weekdays' and the key's lines
   const wide = Math.floor((W - 2 * pad - 6 * gap) / 7)
-  const cell = Math.max(12, Math.min(wide, Math.floor((H - bar - 2 * pad - 2 * label - 5 * gap) / 4)))
+  const cell = Math.max(12, Math.min(wide, Math.floor((H - bar - pad - bottom - 2 * label - 5 * gap) / 4)))
   return (
     <div className={`flex flex-col ${t.page}`}>
-      <div className={`flex items-center gap-[${(small ? 4 : 8) * k}px] ${k > 1 ? `px-[${16 * k}px] py-[${16 * k}px] border-b-${Math.round(2 * k)} ${t === THEMES.color ? 'border-white/10' : 'border-black'}` : small ? t.barSmall : t.bar}`}>
+      <div className={`flex items-center gap-[${(small ? 4 : 8) * k}px] ${k > 1 ? `px-[${16 * k}px] py-[${16 * k}px] border-b-${Math.round(2 * k)} ${t === THEMES.color ? 'border-white/10' : 'border-black'}` : small ? t.barSmall : t.bar}${r ? ` pt-[${edge}px] px-[${edge}px]` : ''}`}>
         {tabs.map((tab, i) => (
-          <div className={`px-[${(small ? 12 : 20) * k}px] py-[${(small ? 4 : 8) * k}px] text-[${(small ? 16 : 18) * k}px] rounded-lg ${i === active ? t.tabOn : t.tab}`}
+          <div className={`px-[${(small ? (r ? 8 : 12) : 20) * k}px] py-[${(small ? 4 : 8) * k}px] text-[${(small ? 16 : 18) * k}px] rounded-lg ${i === active ? t.tabOn : t.tab}`}
             onClick={() => show(i)}>{tab}</div>
         ))}
         {W < 300 ? null : <span className={`flex-1 text-right text-[${(small ? 16 : 18) * k}px] font-semibold ${t.muted}`}>Steps</span>}
       </div>
-      <div className={`flex-1 min-h-0 p-[${pad}px]`}>
+      <div className={`flex-1 min-h-0 p-[${pad}px] pb-[${bottom}px]`}>
         {[<Today t={t} small={small} track={Math.min(256 * k, W - 2 * pad)} k={k} />, <Week t={t} small={small} k={k} />, <Month t={t} small={small} cell={cell} k={k} />][active]}
       </div>
     </div>

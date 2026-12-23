@@ -745,8 +745,8 @@ const SaveTool = memo(({ b, hcLook }) => (unsaved.value ? (
 ) : (
   <Tool b={b} d={ICONS.check} off={true} onClick={() => note(`Page ${book.page + 1} is saved in ${pageFile(book.name, book.page)}`)} />
 )))
-const Bar = ({ b, wide, titled, name, page, pages, tool, pen, mark, hcLook }) => (
-  <div className={`flex items-center gap-[${z(4)}px] h-[${b + z(8)}px] px-[${z(6)}px] ${T.bar}`} onPointerDown={() => {}}>
+const Bar = ({ b, ends, lift, wide, titled, name, page, pages, tool, pen, mark, hcLook }) => (
+  <div className={`flex items-center gap-[${z(4)}px] h-[${b + z(8) + lift}px] pt-[${lift}px] px-[${ends}px] ${T.bar}`} onPointerDown={() => {}}>
     <Tool b={b} d={ICONS.menu} onClick={() => {
       savePage()
       setUi({ view: 'list', panel: '', asking: '' })
@@ -921,7 +921,7 @@ const NewSheet = ({ w, defaultStyle }) => {
 }
 
 // Every notebook, newest first, with its pages and when it was written.
-const ListView = ({ W, H, defaultStyle }) => {
+const ListView = ({ W, H, defaultStyle, corner, low }) => {
   const found = notebooks()
   const index = readIndex()
   const names = Object.keys(found)
@@ -939,9 +939,11 @@ const ListView = ({ W, H, defaultStyle }) => {
   names.sort((a, b) => dates[b] - dates[a] || a.localeCompare(b))
   const w = Math.min(W - 24, z(560))
   const draft = () => `Notes ${stamp(Date.now()).slice(0, 10)}`
+  // The header clear of the glass's corners as the page's bar is.
+  const lift = low ? Math.ceil(corner * 0.35) : 0
   return (
     <div className={`flex flex-col w-[${W}px] h-[${H}px] ${T.list}`}>
-      <div className={`flex items-center gap-[${z(8)}px] h-[${z(64)}px] px-[${z(16)}px] ${T.bar}`}>
+      <div className={`flex items-center gap-[${z(8)}px] h-[${z(64) + lift}px] pt-[${lift}px] px-[${low ? z(16) : Math.max(z(16), Math.ceil(corner * 0.6))}px] ${T.bar}`}>
         <Icon d={ICONS.file} className={`w-[${z(28)}px] h-[${z(28)}px]`} />
         <span className={`flex-1 text-[${z(22)}px] font-bold truncate`}>Notes</span>
         {book ? (
@@ -955,7 +957,7 @@ const ListView = ({ W, H, defaultStyle }) => {
           New
         </div>
       </div>
-      <div className={`flex-1 overflow-y-auto p-[${z(12)}px]`}>
+      <div className={`flex-1 overflow-y-auto p-[${z(12)}px] mb-[${Math.ceil(corner * 0.35)}px]`}>
         <div className={`flex flex-col gap-[${z(8)}px] w-[${Math.min(W - z(24), z(720))}px] mx-auto`}>
           {names.length === 0 ? (
             <span className={`p-[${z(12)}px] text-[${z(18)}px] ${T.muted}`}>{`No notebooks in ${folder} yet. New starts one.`}</span>
@@ -1113,9 +1115,20 @@ export function get(app, context) {
   // does.
   const b0 = Math.max(44, Math.min(50 * big, Math.round(Math.min(W, H) * 0.105)))
   const tools = keysOnly ? 2 : 6
-  const titled = tools * b0 + tools * z(4) + 2 * z(6) + 60 <= W
-  const b = titled ? b0 : Math.max(32, Math.min(b0, Math.floor((W - 2 * z(6) - tools * z(4)) / tools)))
-  const barH = b + z(8)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bar's ends in, the buttons
+  // as small as 44 px before the title gives up its room. Where that leaves
+  // no room for even the smallest buttons (a watch), they are the smallest,
+  // in the middle, and lower in the bar, under the corners.
+  const corner = context.round === true ? 0 : context.cornerRadius || 0
+  let ends = Math.max(z(6), Math.ceil(corner * 0.6))
+  const low = corner > 0 && tools * 32 + tools * z(4) + 2 * ends > W
+  const bt = corner > 0 ? Math.max(44, Math.min(b0, Math.floor((W - 2 * ends - tools * z(4) - 100) / tools))) : b0
+  const titled = tools * bt + tools * z(4) + 2 * ends + 60 <= W
+  const b = low ? 32 : titled ? bt : Math.max(32, Math.min(b0, Math.floor((W - 2 * ends - tools * z(4)) / tools)))
+  if (low) ends = Math.floor((W - tools * b - (tools - 1) * z(4)) / 2)
+  const lift = low ? Math.ceil(corner * 0.35) : 0
+  const barH = b + z(8) + lift
   PW = W
   PH = context.round === true ? H : H - barH
 
@@ -1130,7 +1143,7 @@ export function get(app, context) {
   }
   if (!book || ui.view === 'list') {
     if (!book && ui.view !== 'list') ui.view = 'list'
-    return <ListView W={W} H={H} defaultStyle={defaultStyle} />
+    return <ListView W={W} H={H} defaultStyle={defaultStyle} corner={corner} low={low} />
   }
 
   k = Math.max(1, Math.min(4, app.frame.scale || 1))
@@ -1151,25 +1164,25 @@ export function get(app, context) {
   const swatchX = Math.max(8, W - z(6) - b * 5 - z(4) * 4 - z(12) * 2 - Math.round(b * 0.8) * 4 - 24)
   return (
     <div className={`flex flex-col w-[${W}px] h-[${H}px] ${T.page}`}>
-      <Bar b={b} wide={wide} titled={titled} name={book.name} page={book.page} pages={book.pages} tool={ui.tool} pen={ui.pen} mark={ui.mark} hcLook={hc} />
+      <Bar b={b} ends={ends} lift={lift} wide={wide} titled={titled} name={book.name} page={book.page} pages={book.pages} tool={ui.tool} pen={ui.pen} mark={ui.mark} hcLook={hc} />
       {canvas ? <Page PW={PW} PH={PH} src={canvas} />
         : <PagePicture PW={PW} PH={PH} look={`${look}|${book.strokes.length}`} touch={!keysOnly} />}
       {keysOnly && !book.strokes.length && !ui.panel && !ui.note ? (
-        <div className={`absolute left-0 right-0 top-[${barH}px] bottom-[${z(10) + Math.round(b0 * 0.85) + z(8)}px] flex items-center justify-center p-[${z(16)}px]`}>
+        <div className={`absolute left-0 right-0 top-[${barH}px] bottom-[${Math.max(z(10), Math.ceil(corner * 0.35)) + Math.round(b0 * 0.85) + z(8)}px] flex items-center justify-center p-[${z(16)}px]`}>
           <div className={`max-w-[${Math.round(W * 0.8)}px] px-[${z(14)}px] py-[${z(8)}px] rounded-[${z(12)}px] text-center text-[${z(18)}px] ${T.note}`}>
             No touch screen here to write with: the keys turn the pages and open notebooks
           </div>
         </div>
       ) : null}
-      <div className={`absolute right-[${z(10)}px] bottom-[${z(10)}px]`}>
+      <div className={`absolute right-[${Math.max(z(10), Math.ceil(corner * 0.35))}px] bottom-[${Math.max(z(10), Math.ceil(corner * 0.35))}px]`}>
         <Pager b={Math.round(b0 * 0.85)} page={book.page} pages={book.pages} titled={titled} />
       </div>
       {ui.panel === 'pens' ? (
-        <Swatches b={b} x={swatchX} list={PENS} names={PEN_NAMES} chosen={ui.pen} widths={true}
+        <Swatches b={b} x={swatchX} top={barH + z(6)} list={PENS} names={PEN_NAMES} chosen={ui.pen} widths={true}
           onPick={(i) => setUi({ pen: i, tool: 'pen', panel: '' })} />
       ) : null}
       {ui.panel === 'marks' ? (
-        <Swatches b={b} x={swatchX} list={MARKS} names={MARK_NAMES} chosen={ui.mark} widths={false}
+        <Swatches b={b} x={swatchX} top={barH + z(6)} list={MARKS} names={MARK_NAMES} chosen={ui.mark} widths={false}
           onPick={(i) => setUi({ mark: i, tool: 'mark', panel: '' })} />
       ) : null}
       {ui.note && !ui.panel ? (

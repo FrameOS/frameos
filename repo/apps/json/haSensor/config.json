@@ -7,7 +7,16 @@
   "fields": [
     { "markdown": "Find the [entity id here](http://homeassistant.local:8123/config/entities)" },
     { "name": "entityId", "type": "text", "required": true, "label": "Entity ID", "placeholder": "sensor.temperature" },
-    { "name": "debug", "type": "boolean", "value": "false", "label": "Debug logging" }
+    { "name": "debug", "type": "boolean", "value": "false", "label": "Debug logging" },
+    { "name": "url", "type": "string", "value": "", "label": "Home Assistant URL", "settingsKey": "homeAssistant.url" },
+    {
+      "name": "accessToken",
+      "type": "string",
+      "secret": true,
+      "value": "",
+      "label": "Access token",
+      "settingsKey": "homeAssistant.accessToken"
+    }
   ],
   "output": [{ "name": "state", "type": "json" }],
   "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "60" }

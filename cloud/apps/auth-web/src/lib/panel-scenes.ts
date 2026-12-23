@@ -7,7 +7,7 @@ import { reportedActiveSceneId } from "./frame-events";
 import {
   assignScenesToFrame,
   currentSceneAssignments,
-  maxScenesPerFrame,
+  maxScenesForFrame,
   redeployAssignedScenesToFrame,
   sceneUpdateTarget,
   updateAssignedScenesToLatest,
@@ -30,6 +30,9 @@ import {
   redPermissionsAsked,
   type DeclaredSceneGrants,
 } from "./panel-code-grants";
+import { frameHasOwnScenes, ownScenesDetail, ownScenesRemovedBy } from "./own-scenes";
+import { scenesKeepMinVersion, scenesKeepRemoveMinVersion } from "./scenes-patch";
+import { previewedSceneIds } from "./scene-preview-list";
 import { versionIsLayout, type SceneLayouts } from "./scene-layouts";
 import { frameosVersionSatisfies } from "./store-versions";
 import type { RequestedScene } from "./frame-scenes";
@@ -238,13 +241,27 @@ export async function runPanelSceneAction(
   const actor = { accountId, frameId: frame.id, kind: "panel" };
   const active = reportedActiveSceneId(frame.lastState);
   const existing = await currentSceneAssignments(db, frame.id);
+  // Scenes the frame holds and the cloud does not (own-scenes.ts) never stop
+  // what is asked at the frame: the push goes beside them, where the firmware
+  // can. A Remove or a Discard takes a scene off there, which is newer.
+  const ownScenes = await ownScenesRemovedBy(db, frame, []);
+  const firmware = (first: string) => !!frame.frameosVersion && frameosVersionSatisfies(first, frame.frameosVersion);
+  const besideOwnScenes = ownScenes > 0 && firmware(scenesKeepMinVersion);
+  if (ownScenes > 0 && (action === "remove" || action === "discard") && !firmware(scenesKeepRemoveMinVersion)) {
+    return refused(frameHasOwnScenes, 409, { count: ownScenes, detail: ownScenesDetail(ownScenes) });
+  }
 
   if (action === "discard") {
     // Back to the list the frame holds, showing `scene_id` (a runtime id:
     // the scene the preview was opened from).
     const backTo = typeof body.scene_id === "string" && body.scene_id.length <= maxRuntimeIdChars ? body.scene_id : undefined;
     await discardScenePreview(db, frame.id);
-    const outcome = await redeployAssignedScenesToFrame(db, { accountId, activeSceneId: backTo, frame });
+    const outcome = await redeployAssignedScenesToFrame(db, {
+      accountId,
+      activeSceneId: backTo,
+      besideOwnScenes,
+      frame,
+    });
     if (!outcome.ok) {
       return refused(outcome.error, 409);
     }
@@ -273,6 +290,7 @@ export async function runPanelSceneAction(
       accountId,
       activeSceneId: active,
       actor,
+      besideOwnScenes,
       frame,
       sceneIds: movable.map((row) => row.store),
     });
@@ -307,6 +325,7 @@ export async function runPanelSceneAction(
         accountId,
         activateStoreSceneId: assigned.sceneId,
         actor,
+        besideOwnScenes,
         frame,
         requested: existing,
         via: "panel",
@@ -315,8 +334,8 @@ export async function runPanelSceneAction(
         ? { body: { already_assigned: true, command_id: outcome.result.commandId, ok: true, status: "queued" }, status: 200 }
         : refused(outcome.failure.code, outcome.failure.status, outcome.failure.detail);
     }
-    if (existing.length >= maxScenesPerFrame) {
-      return refused("too_many_scenes", 409, { max: maxScenesPerFrame });
+    if (existing.length >= maxScenesForFrame(frame)) {
+      return refused("too_many_scenes", 409, { max: maxScenesForFrame(frame) });
     }
     const scene = await publicStoreSceneForFrame(db, frame, sceneId);
     if ("error" in scene) {
@@ -357,6 +376,7 @@ export async function runPanelSceneAction(
       // Shown now, or the frame stays on the scene it shows (the store).
       ...(show && !layout ? { activateStoreSceneId: sceneId } : { activeSceneId: active }),
       actor,
+      besideOwnScenes,
       frame,
       // Nothing granted (settingsGroups: []): see the top of this file.
       requested: [...requested, { latest: true, sceneId, sceneVersion: null, settingsGroups: [] }],
@@ -399,6 +419,7 @@ export async function runPanelSceneAction(
         accountId,
         activeSceneId: active,
         actor,
+        besideOwnScenes,
         frame,
         sceneIds: [assigned.sceneId],
       });
@@ -417,7 +438,7 @@ export async function runPanelSceneAction(
     }
     // A frame keeps one scene at least, as the ESP32's own store does.
     const remaining = existing.filter((entry) => entry !== assigned);
-    if (remaining.length === 0) {
+    if (remaining.length === 0 && !besideOwnScenes) {
       return refused("last_scene", 409);
     }
     const outcome = await assignScenesToFrame(db, {
@@ -426,6 +447,7 @@ export async function runPanelSceneAction(
       // scene: what it does when the scene showing is the one removed.
       activeSceneId: active,
       actor,
+      besideOwnScenes,
       frame,
       requested: remaining,
       via: "panel",
@@ -468,6 +490,9 @@ export async function runPanelSceneAction(
     createdByAccountId: accountId,
     frameId: frame.id,
     payload: {
+      // Beside what the frame holds when the cloud does not know that set
+      // (scene-preview-list.ts): a preview takes no scene away.
+      add: previewedSceneIds(previewed),
       checksum,
       preview: { name: scene.name, scene: shown, scene_id: shownId, source: "panel" },
       // Shown now, unless the store asks to stay: a layout tried is worn by

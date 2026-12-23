@@ -85,14 +85,7 @@ export function previewKeyGroupsRemembered(
 
 /** The settings the preview gets: `denied` groups are dropped entirely. */
 export function settingsWithoutGroups<T extends Record<string, unknown>>(settings: T, denied: string[]): T {
-  if (denied.length === 0) {
-    return settings
-  }
-  const result = { ...settings }
-  for (const group of denied) {
-    delete result[group]
-  }
-  return result
+  return Object.fromEntries(Object.entries(settings).filter(([group]) => !denied.includes(group))) as T
 }
 
 export function readRememberedPreviewKeyDecisions(

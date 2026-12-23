@@ -110,6 +110,7 @@ import { sceneWorkspaceHost } from "./lib/host";
 import { lanAccessOption } from "./lib/scene-render-check";
 import { previewWorkerUrl } from "./lib/preview-worker";
 import { expandSceneApps } from "../utils/sceneApp";
+import { fieldPlaceholder } from "../utils/services";
 
 type SceneLivePreviewPanelProps = {
   /** The store scene, or null for a scene that is not saved yet (then
@@ -1012,6 +1013,7 @@ export function SceneLivePreviewPanel({
         framePage: true,
         renderScale: frameRenderScaleRef.current,
         round: roundRef.current,
+        corners: cornersRef.current,
         panelInches: panelInchesRef.current,
         panelPalette: panelRef.current,
         beforeDither: beforeDitherRef.current,
@@ -1331,6 +1333,15 @@ export function SceneLivePreviewPanel({
       previewRef.current?.setRound(round);
     }
   }, [round]);
+  // Glass with rounded corners at its size: drawn with them, and the runtime told.
+  const corners = shownDeviceKey !== "" ? (panelDevice?.corners ?? 0) : 0;
+  const cornersRef = useRef(corners);
+  useEffect(() => {
+    if (cornersRef.current !== corners) {
+      cornersRef.current = corners;
+      previewRef.current?.setCorners(corners);
+    }
+  }, [corners]);
   function choosePanelDevice(key: string) {
     const next = previewDeviceFor(key);
     setPanelDeviceKey(next?.key ?? null);
@@ -1802,6 +1813,11 @@ export function SceneLivePreviewPanel({
               height={viewport.height}
               ref={canvasRef}
               role="img"
+              style={
+                corners > 0
+                  ? { borderRadius: `${(corners * 100) / viewport.width}% / ${(corners * 100) / viewport.height}%` }
+                  : undefined
+              }
               // Focusable: keys go to the scene while the picture has the focus.
               tabIndex={0}
               width={viewport.width}
@@ -2685,7 +2701,7 @@ function StateFieldRow({ field, id, value, onChange, onLocate }: StateFieldRowPr
         className="live-preview__control"
         id={id}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={field.placeholder}
+        placeholder={fieldPlaceholder(field)}
         step={type === "float" ? "any" : type === "integer" ? 1 : undefined}
         type={
           type === "integer" || type === "float"

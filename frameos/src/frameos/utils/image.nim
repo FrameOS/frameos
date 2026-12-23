@@ -1,6 +1,7 @@
 import pixie
 import pixie/fileformats/svg
 import pixie/fileformats/jpeg as pixie_jpeg
+import frameos/ui/display_list
 from frameos/panel_shape import RoundInset
 import base64
 import json
@@ -303,6 +304,36 @@ proc renderSvgIntoTarget*(svg: string, target: Image): bool =
   var owed = none(Color)
   renderSvgIntoTarget(svg, target, owed)
 
+proc stretchedInto(target: Image, raster: Option[Image], source, what: string): bool =
+  ## A rung of the degrade ladder: `raster`, at the size the budget allowed,
+  ## stretched onto the whole target, and said.
+  if raster.isNone:
+    return false
+  try:
+    target.scaleAndDrawImage(raster.get(), "stretch", blendMode = NormalBlend)
+  except PixieError:
+    return false
+  log(%*{
+    "event": "render:degraded",
+    "source": source,
+    "width": raster.get().width,
+    "height": raster.get().height,
+    "targetWidth": target.width,
+    "targetHeight": target.height,
+    "headroomBytes": availableRenderHeadroomBytes(),
+    "reason": what & " raster capped by the render budget",
+  })
+  true
+
+proc degradeRungs(target: Image): seq[tuple[width, height: int]] =
+  ## The ladder's rasters: the bounded size, then half and a quarter of it,
+  ## each smaller than the target.
+  let (rasterWidth, rasterHeight) = boundedRequestedDimensions(target.width, target.height)
+  for divisor in [1, 2, 4]:
+    let rung: tuple[width, height: int] = (max(1, rasterWidth div divisor), max(1, rasterHeight div divisor))
+    if rung notin result and (rung.width < target.width or rung.height < target.height):
+      result.add(rung)
+
 proc renderSvgDegradedInto*(root: SvgNode, target: Image, rasterWidth, rasterHeight: int): bool =
   ## The SVG rung of the degrade ladder (decodeIntoTargetWithDegrade is the
   ## decoders'): rasterize at a size the budget allows, then stretch that onto
@@ -323,24 +354,7 @@ proc renderSvgDegradedInto*(root: SvgNode, target: Image, rasterWidth, rasterHei
     return false
   if rasterWidth >= target.width and rasterHeight >= target.height:
     return false
-  let raster = decodeSvgWithFallback(root, rasterWidth, rasterHeight)
-  if raster.isNone:
-    return false
-  try:
-    target.scaleAndDrawImage(raster.get(), "stretch", blendMode = NormalBlend)
-  except PixieError:
-    return false
-  log(%*{
-    "event": "render:degraded",
-    "source": "svg",
-    "width": rasterWidth,
-    "height": rasterHeight,
-    "targetWidth": target.width,
-    "targetHeight": target.height,
-    "headroomBytes": availableRenderHeadroomBytes(),
-    "reason": "SVG raster capped by the render budget",
-  })
-  true
+  target.stretchedInto(decodeSvgWithFallback(root, rasterWidth, rasterHeight), "svg", "SVG")
 
 proc renderSvgDegradedInto*(svg: string, target: Image, rasterWidth, rasterHeight: int): bool =
   renderSvgDegradedInto(svgRoot(svg), target, rasterWidth, rasterHeight)
@@ -361,19 +375,70 @@ proc renderSvgIntoTargetWithDegrade*(root: SvgNode, target: Image, owed: var Opt
   if owed.isSome:
     payBackground(target, owed.get())
     owed = none(Color)
-  let (rasterWidth, rasterHeight) = boundedRequestedDimensions(target.width, target.height)
-  var rungs: seq[tuple[width, height: int]] = @[]
-  for divisor in [1, 2, 4]:
-    let rung: tuple[width, height: int] = (max(1, rasterWidth div divisor), max(1, rasterHeight div divisor))
-    if rung notin rungs and (rung.width < target.width or rung.height < target.height):
-      rungs.add(rung)
-  for rung in rungs:
+  for rung in target.degradeRungs:
     if renderSvgDegradedInto(root, target, rung.width, rung.height):
       return true
   false
 
 proc renderSvgIntoTargetWithDegrade*(svg: string, target: Image, owed: var Option[Color]): bool =
   renderSvgIntoTargetWithDegrade(svgRoot(svg), target, owed)
+
+proc renderListIntoTarget*(list: DisplayList, target: Image, owed: var Option[Color]): bool =
+  ## A UI's display list (ui/display_list.nim) drawn straight into a buffer the
+  ## caller already owns, composited onto what is there, as an SVG is
+  ## (renderSvgIntoTarget): the scene background still owed paid first unless
+  ## the list's first paint covers the target opaquely. False when a fill was
+  ## refused (the render budget).
+  if list.isNil or target.isNil or target.width <= 0 or target.height <= 0:
+    return false
+  # A list decodes nothing (its pictures are decoded), so it lets go of
+  # nothing either: where free memory stayed under RenderMemoryShortBytes (an
+  # 8 MB board around an 800x480 desktop with a window) every frame emptied
+  # the glyph and coverage caches for a decode that never came, and a window
+  # drag drew its 27 glyphs again in 98 ms (the Advance 7.0", 2026-12-20). A
+  # fill that is refused still lets go and tries again (imageFromJsx).
+  refreshDecodeBudgetInto(forDecode = false)
+  try:
+    if owed.isSome:
+      if not list.coversOpaque(target.width, target.height):
+        payBackground(target, owed.get())
+      owed = none(Color)
+    list.renderInto(target)
+    true
+  except CatchableError:
+    false
+
+proc renderListIntoTarget*(list: DisplayList, target: Image): bool =
+  var owed = none(Color)
+  renderListIntoTarget(list, target, owed)
+
+proc decodeListWithFallback*(list: DisplayList, width, height: int): Option[Image] =
+  ## A UI's display list drawn into a new image of the given size.
+  refreshDecodeBudget(forDecode = false)
+  if list.isNil or width <= 0 or height <= 0:
+    return none(Image)
+  try:
+    let image = newImage(width, height)
+    list.renderInto(image)
+    some(image)
+  except CatchableError:
+    none(Image)
+
+proc renderListIntoTargetWithDegrade*(list: DisplayList, target: Image, owed: var Option[Color]): bool =
+  ## renderListIntoTarget, and when a fill is refused down the degrade ladder
+  ## as an SVG goes (renderSvgIntoTargetWithDegrade): drawn at a size the
+  ## budget allows and stretched onto the target.
+  if list.isNil:
+    return false
+  if renderListIntoTarget(list, target, owed):
+    return true
+  if owed.isSome:
+    payBackground(target, owed.get())
+    owed = none(Color)
+  for rung in target.degradeRungs:
+    if target.stretchedInto(decodeListWithFallback(list, rung.width, rung.height), "ui", "UI"):
+      return true
+  false
 
 proc renderSvgIntoTargetWithDegrade*(svg: string, target: Image): bool =
   var owed = none(Color)

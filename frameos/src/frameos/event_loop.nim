@@ -95,7 +95,7 @@ type
     last_pull: int64
     capacity, dropped, host_runs: int32
     lost: ptr bool ## the input state's `pointerInputLost`
-    draining, render_wanted, display_on, locked, lock_stale, hint_wanted: bool
+    draining, render_wanted, display_on, dimmed, locked, lock_stale, hint_wanted: bool
     lock_icons: uint8 ## `LockIcons`
 
   EventEnvelope* = ref object
@@ -266,6 +266,12 @@ proc displayOn*(loop: EventLoop): bool = loop.c.display_on
   ## flips it, and a touch or a key on a dark screen turns it back on and is
   ## the screen's, never the scene's, until it lifts.
 proc `displayOn=`*(loop: EventLoop, on: bool) = loop.c.display_on = on
+proc dimmed*(loop: EventLoop): bool = loop.c.dimmed
+  ## The glass dimmed because nobody used the frame, as its host said
+  ## (an ESP32's `dim_after_seconds`): the key or touch at the frame that
+  ## brightens it goes nowhere else, as on a dark screen, and lights it here
+  ## (`fos_dispatch_woke`); the host says when anything else lit it.
+proc `dimmed=`*(loop: EventLoop, dimmed: bool) = loop.c.dimmed = dimmed
 proc locked*(loop: EventLoop): bool = loop.c.locked
   ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"): what
   ## a person does at the frame reaches nothing but the rule that unlocks it,
@@ -754,8 +760,8 @@ proc backFrom(loop: EventLoop, current: FrameScene): string =
   ## Where a built-in scene goes back to: the scene it was opened from, else
   ## (one opened by name, or one that left the list) the list's first; "" for
   ## none. The frame's home (the switcher an ESP32 starts on with nothing
-  ## picked, `state.home`; docs/scene-switcher.md "The frame's home") and the
-  ## settings opened over it go back to it.
+  ## picked, `state.home`; docs/scene-switcher.md "The frame's home") goes
+  ## nowhere.
   if current.state{"home"}.getBool():
     return SceneSwitcherId
   result = current.state{"from"}.getStr()
@@ -779,30 +785,27 @@ proc backFrom(loop: EventLoop, current: FrameScene): string =
 proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bool =
   ## `sceneSwitcher` and `sceneSettings`: the built-in scene, told which scene
   ## it was opened from. While one shows, its own command goes back to that
-  ## scene (the settings unsaved): the swipe that opened it closes it, and so
-  ## does the other edge's, but for the other one asked for in its place
-  ## (`swap`: the list with `{swap: true}` or on a desktop, the frame page
-  ## over the switcher) and for the list asked to stay (`stay`, a Home key:
-  ## the list from anywhere, and with it showing nothing at all, which
-  ## `process` answers). The switcher forgets a scene that left the
-  ## list, and one opened by name knows none: then the list's first. The
-  ## settings get the scene's fields.
+  ## scene (the settings unsaved): the swipe that opened it closes it. The
+  ## settings opened from the list (`list`) go back to the list, and the list
+  ## asked for over the settings is the list, not a way back. The list asked
+  ## to stay (`stay`, a Home key) stays, which `process` answers. The switcher
+  ## forgets a scene that left the list, and one opened by name knows none:
+  ## then the list's first. The settings get the scene's fields.
   # One way out (no early `return`): on the ESP32 every one repeats the
   # clean-up of what was made so far, in flash.
   let current = loop.shown
   let payload = newJObject()
-  var next = sceneId
   let page = envelope.payload{"page"}.getStr()
+  let sceneId = if page != "safe" and current.isBuiltIn and current.id.string == sceneId and
+      current.state{"list"}.getBool(): SceneSwitcherId else: sceneId
+  var next = sceneId
   # The other built-in scene asked for over one, where it says so: it opens in
   # its place, the scene behind staying behind and the layout going on as it
-  # was. From a scene's settings straight to the scene list when asked (a
-  # taskbar's Start, a Home key), alike on every host, and always on a desktop, where the
-  # settings stay open in their window; from the scene list straight to the
+  # was. From the settings to the scene list; from the scene list straight to the
   # frame page (its gear, the way back from a layout that broke the scenes).
   let swap = current.isBuiltIn and (if sceneId == SceneSwitcherId:
-      isSceneSettings(current.id.string) and (envelope.payload{"swap"}.getBool() or
-        envelope.payload{"stay"}.getBool() or builtInScenesStay)
-    else: current.id.string == SceneSwitcherId and page in ["frame", "scene"])
+      isSceneSettings(current.id.string)
+    else: current.id.string == SceneSwitcherId and page in ["frame", "layout", "scene"])
   # `{page: "safe"}` (safe mode): the frame page with no layout around it,
   # opened or not already. The scene it came from, and its layout, stay as they
   # are, so closing it unsaved changes nothing.
@@ -816,6 +819,7 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
     if not worn.isNil:
       state.put("layout", copy(worn))
     if sceneId == SceneSettingsId:
+      state.put("list", newJBool(true))
       # The settings of the scene the list was opened from (its gear's page,
       # and the frame page's "Current scene" row): read when the list opened,
       # as the scene may be gone since.
@@ -823,8 +827,8 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
         let kept = current.state{key}
         if not kept.isNil:
           state.put(key, copy(kept))
-      if page == "frame":
-        state.put("opened", newJString("frame"))
+      if page in ["frame", "layout"]:
+        state.put("opened", newJString(page))
     payload.put("state", state)
   elif not current.isBuiltIn or safe:
     let state = newJObject()
@@ -841,9 +845,10 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
       if not current.isBuiltIn:
         current.settingsOf(state)
     if sceneId == SceneSettingsId:
-      # `{page: "frame"}`: straight to the frame's own page, if it has one.
-      if safe or page == "frame":
-        state.put("opened", newJString("frame"))
+      # `{page: "frame"}`: straight to the frame's own page, if it has one, and
+      # `{page: "layout"}` to the layout's settings on it.
+      if safe or page in ["frame", "layout"]:
+        state.put("opened", newJString(if safe: "frame" else: page))
     payload.put("state", state)
   else:
     next = loop.backFrom(current)
@@ -868,11 +873,6 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
     result = true
   else:
     payload.put("sceneId", newJString(next))
-    if next == SceneSwitcherId and not current.isNil and current.state{"home"}.getBool():
-      # Back from the settings opened over the frame's home: home again.
-      let state = newJObject()
-      state.put("home", newJBool(true))
-      payload.put("state", state)
     result = loop.host.selectScene(payload)
 
 proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
@@ -891,7 +891,7 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
   let
     current = loop.shown
     page = envelope.payload{"page"}.getStr()
-    framePage = page == "frame"
+    framePage = page in ["frame", "layout"]
     payload = newJObject()
   # A scene's settings window asked for again, or the frame page: back. The
   # scene list instead opens the settings asked for over the scene it was
@@ -899,8 +899,10 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
   if current.isBuiltIn and isSceneSettings(current.id.string) and
       not (framePage and current.id.string != SceneSettingsId) and
       not (page == "scene" and current.id.string == SceneSettingsId):
-    sceneWentBackTo = loop.backFrom(current)
     current.state.put("goneBack", newJBool(true))
+    if current.state{"list"}.getBool():
+      return loop.builtInScene(envelope, SceneSwitcherId)
+    sceneWentBackTo = loop.backFrom(current)
     payload.put("sceneId", newJString(sceneWentBackTo))
     return loop.host.selectScene(payload)
   let state = newJObject()
@@ -910,6 +912,11 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
     else: current.id.string
   state.put("from", newJString(opener))
   if current.isBuiltIn:
+    # Opened from the list with no desktop around it (a Raspberry Pi keeps
+    # built-in scenes as windows whatever it wears): back is the list.
+    if (current.id.string == SceneSwitcherId or current.state{"list"}.getBool()) and
+        not isDesktopOpen(current.wornLayout):
+      state.put("list", newJBool(true))
     # The settings of a scene in front: the frame page wears their layout.
     let worn = current.state{"layout"}
     if not worn.isNil:
@@ -926,7 +933,7 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
     if not scene.isNil:
       scene.settingsOf(state)
   if framePage:
-    state.put("opened", newJString("frame"))
+    state.put("opened", newJString(page))
   payload.put("state", state)
   # No scene to be the settings of: the one window, on its frame page.
   payload.put("sceneId", newJString(if framePage or opener.len == 0: SceneSettingsId
@@ -951,15 +958,23 @@ proc setDisplay(loop: EventLoop, on: bool, origin: EventOrigin, payload: JsonNod
   ## the scene hears what it became (a toggle is a `turnOn` or a `turnOff` to
   ## it, so a scene that pauses on `turnOff` needs to know nothing more).
   loop.c.display_on = on
+  # On or off, the glass is not the dimmed one any more: the host says so
+  # again when it dims (`dimmed=`).
+  loop.c.dimmed = false
   loop.host.displayPower(on)
   let id = if on: eiTurnOn else: eiTurnOff
   discard loop.deliver(newEnvelope(id, if on: evTurnOn else: evTurnOff, payload, origin, target, fromRender),
     eventPolicy(id))
 
-proc wake(loop: EventLoop, target: Option[SceneId]) =
+proc wake(loop: EventLoop, target: Option[SceneId]): bool =
   ## A key, an edge swipe or a touch on a dark screen: the screen turns on,
-  ## and the scene hears `turnOn` from the frame itself.
+  ## and the scene hears `turnOn` from the frame itself. On a dimmed one the
+  ## host has lit the glass already (it does at any input at the frame), and
+  ## nothing else happens: false.
+  if loop.c.display_on:
+    return false
   loop.setDisplay(true, eoSystem, newJObject(), target, false)
+  true
 
 proc notePull(loop: EventLoop, delivery: InputDelivery): bool =
   ## Safe mode (docs/scene-layouts.md): true when this pull is the last of
@@ -1161,9 +1176,9 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
     let gate = fos_dispatch_gate(addr loop.c, addr call, ord(delivery.id).cint,
       delivery.origin in {eoDriver, eoSystem})
     if gate == gateWake:
-      loop.wake(envelope.target)
+      if loop.wake(envelope.target):
+        result = true
       fos_dispatch_woke(addr loop.c)
-      result = true
     elif gate == gateHint:
       fos_dispatch_hint(addr loop.c, getMonoTime().ticks)
     elif gate != gateSkip and loop.deliverInput(envelope.target, delivery[], envelope.fromRender):
@@ -1196,10 +1211,13 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     # A request, not a delivery: the scene hears "render" from the render pass.
     # Somebody outside the scene asking (the API, the cloud, a schedule, a
     # button, the preview) gets every embedded scene drawn anew, due or not;
-    # the scene's own requests and the runtime's (a code drawn over the
-    # picture) do not (scene_rhythm.nim).
+    # the scene's own requests do not (scene_rhythm.nim).
     if envelope.origin notin {eoScene, eoSystem}:
       rhythmRequestFreshPass()
+    elif envelope.origin == eoSystem:
+      # The runtime has news for what shows (a link's code, a store's answer):
+      # that scene runs, in a layout as without one, and none beside it.
+      rhythmMarkDue(loop.host.sceneFor(none(SceneId)))
     if not loop.asleepTo(envelope.origin):
       loop.c.render_wanted = true
     result = true
@@ -1211,6 +1229,19 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   of eiSceneSwitcher, eiSceneSettings:
     # Opening one is a choice; going back from one says so (`sceneWentBackTo`).
     sceneWentBackTo = ""
+    if envelope.id == eiSceneSwitcher and envelope.origin != eoScene:
+      # A layout with a home of its own over the list (`standsIn`) hears it
+      # first, as a `back` that says `home`: from a page of its own that is the
+      # way to its first one. What it does not take, the list does: it asks for
+      # `sceneSwitcher` itself then, from the scene (so not here again).
+      let showing = loop.shown
+      if not showing.isNil and showing.id.string == SceneSwitcherId and
+          not showing.wornLayout.isNil and showing.wornLayout.standsIn:
+        let heard = newEnvelope(eiBack, evBack, newJObject(), eoEventMap, envelope.target, envelope.fromRender)
+        heard.payload.put("home", newJBool(true))
+        if envelope.payload{"stay"}.getBool():
+          heard.payload.put("stay", newJBool(true))
+        return loop.deliver(heard, eventPolicy(heard.id))
     if envelope.id == eiSceneSwitcher and envelope.payload{"stay"}.getBool():
       # The list is showing: pressed again (a Home pad touched twice), a Home
       # key does nothing, not even draw it again.

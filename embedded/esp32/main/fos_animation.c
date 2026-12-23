@@ -137,6 +137,14 @@ void fos_animation_asked(fos_animation_t *a, int64_t start_us, int64_t asked_us)
     a->wait_open = false;
 }
 
+void fos_animation_render_left(fos_animation_t *a, int64_t start_us, double next_sleep_s, double interval_s)
+{
+    double asked = next_sleep_s >= 0.0 ? next_sleep_s : interval_s;
+    if (!(asked >= 0.0) || (next_sleep_s < 0.0 && !(interval_s > 0.0))) return; /* also a NaN */
+    if (asked > 7 * 86400.0) asked = 7 * 86400.0;
+    fos_animation_asked(a, start_us, (int64_t)(asked * 1000000.0));
+}
+
 void fos_animation_scene_started(fos_animation_t *a, int64_t start_us, int64_t end_us)
 {
     if (!a->active) return;
@@ -224,6 +232,24 @@ bool fos_pictures_fast(double scene_interval_s, int64_t last_picture_us, int64_t
 {
     if (scene_interval_s > 0 && scene_interval_s * 1000000.0 < (double)FOS_PICTURES_FAST_US) return true;
     return last_picture_us != 0 && now_us - last_picture_us < FOS_PICTURES_FAST_US;
+}
+
+bool fos_grey_moving(fos_grey_pace_t *p, bool finger_down, bool input_queued, double scene_interval_s,
+                     int64_t asked_us, int64_t now_us)
+{
+    if (finger_down) return true;
+    bool burst = p->picture_us != 0 && asked_us != p->asked_us && now_us - p->picture_us < FOS_GREY_STILL_US;
+    p->picture_us = now_us;
+    p->asked_us = asked_us;
+    return burst || input_queued || (scene_interval_s > 0 && scene_interval_s <= 1.0);
+}
+
+bool fos_grey_settles(bool finger_down, bool input_queued, int64_t last_input_us, int64_t next_picture_us,
+                      int64_t now_us)
+{
+    if (finger_down || input_queued) return false;
+    if (last_input_us != 0 && now_us - last_input_us < FOS_GREY_STILL_US) return false;
+    return next_picture_us - now_us > 1000000;
 }
 
 bool fos_input_hold_applies(bool partial_panel, bool touch, bool keys)

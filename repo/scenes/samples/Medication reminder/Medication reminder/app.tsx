@@ -847,14 +847,19 @@ export function get(app, context) {
   // one column that scrolls: what is due fills the screen above the list,
   // else the next dose is a line over it.
   const small = Math.min(W, H) < 320
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the day's row sits in from its
+  // corners and the list stops short of the bottom ones.
+  const r = context?.cornerRadius || 0
   if (small) {
     const pad = 10
+    const edge = Math.max(pad, Math.ceil(r * 0.35))
     const headH = 44
-    const view = H - 2 * pad - headH - 8
+    const view = H - 2 * edge - headH - 8
     wholeAfterTaken = true
     return (
-      <div className={`flex flex-col w-full h-full p-[${pad}px] gap-2 ${t.page}`}>
-        <div className={`h-[${headH}px] shrink-0 flex flex-col justify-center`}>
+      <div className={`flex flex-col w-full h-full p-[${pad}px] pt-[${edge}px] pb-[${edge}px] gap-2 ${t.page}`}>
+        <div className={`h-[${headH}px] shrink-0 flex flex-col justify-center px-[${edge - pad}px]`}>
           <Head t={t} now={now} small />
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -879,12 +884,14 @@ export function get(app, context) {
   const pad = k(small ? 10 : 24)
   const gap = k(small ? 8 : 16)
   const headH = k(small ? 48 : 64)
+  const edge = Math.max(pad, Math.ceil(r * 0.35))
   if (W > H * 1.15 && !small) {
-    // Side by side: the card on the left, today's list on the right.
-    const heroW = Math.round((W - 2 * pad - gap) * 0.42)
-    const boxH = wholeRows(H - 2 * pad - headH - gap, false)
+    // Side by side: the card on the left, today's list on the right, each
+    // at two corners.
+    const heroW = Math.round((W - 2 * edge - gap) * 0.42)
+    const boxH = wholeRows(H - 2 * edge - headH - gap, false)
     return (
-      <div className={`flex w-full h-full p-[${pad}px] gap-[${gap}px] ${t.page}`}>
+      <div className={`flex w-full h-full p-[${edge}px] gap-[${gap}px] ${t.page}`}>
         <div className={`w-[${heroW}px] shrink-0 flex flex-col`}>
           <Hero t={t} size="lg" fill />
         </div>
@@ -902,10 +909,10 @@ export function get(app, context) {
   // more; on a square or short one (480x480) it is as tall as what it says.
   const tall = H >= k(700)
   const heroH = tall ? Math.round(Math.min(H * 0.55, Math.max(H * 0.42, k(350)))) : 0
-  const boxH = tall ? wholeRows(H - 2 * pad - headH - heroH - 2 * gap, false) : 0
+  const boxH = tall ? wholeRows(H - 2 * edge - headH - heroH - 2 * gap, false) : 0
   return (
-    <div className={`flex flex-col w-full h-full p-[${pad}px] gap-[${gap}px] ${t.page}`}>
-      <div className={`h-[${headH}px] shrink-0 flex flex-col justify-center`}>
+    <div className={`flex flex-col w-full h-full p-[${pad}px] pt-[${edge}px] pb-[${edge}px] gap-[${gap}px] ${t.page}`}>
+      <div className={`h-[${headH}px] shrink-0 flex flex-col justify-center px-[${edge - pad}px]`}>
         <Head t={t} now={now} small={false} />
       </div>
       <div className={`${tall ? `h-[${heroH}px]` : ''} shrink-0 flex flex-col`}>

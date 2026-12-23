@@ -3259,8 +3259,13 @@ static void configure_httpd_defaults(httpd_config_t *config)
      * registration past the cap fails the boot rather than dropping quietly.
      * Each slot is a small struct, so keep real headroom for the next route. */
     config->max_uri_handlers = 48;
+#if CONFIG_SPIRAM
     config->max_open_sockets = 7;
     config->backlog_conn = 8;
+#else
+    config->max_open_sockets = 4;
+    config->backlog_conn = 4;
+#endif
     config->recv_wait_timeout = 5;
     config->send_wait_timeout = 5;
     config->lru_purge_enable = true;

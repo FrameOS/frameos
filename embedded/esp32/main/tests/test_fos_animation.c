@@ -11,6 +11,7 @@
  *
  * (backend/app/tasks/tests/test_esp32_animation.py does exactly that in CI.)
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -204,6 +205,53 @@ static void test_a_scene_start_is_not_a_frame(void)
     CHECK(a.started_us == 0, "stopped: nothing counted");
 }
 
+static void test_a_frame_is_due_when_its_render_said(void)
+{
+    /* A watch face in the Pocket apps layout, 2026-12-21: the face asks for
+     * its next picture at the next second (frameos.setNextSleep), which a
+     * scene in a layout says through the interval (the layout's wait is until
+     * its scene is due), so each render leaves a different one. The next
+     * frame came the interval of the render before after this one: a pass
+     * too early for the scene, then one too late, two frames a second. */
+    fos_animation_t a;
+    memset(&a, 0, sizeof(a));
+    int64_t t = 300 * S;
+    fos_animation_update(&a, true, 0.6, t);
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_update(&a, true, 0.6, t + 160 * MS);
+    fos_animation_render_left(&a, t, -1.0, 0.6);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 440 * MS, "due 0.6 s after it started: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    /* The next render leaves 0.9 s: the frame after it is due then, not 0.6 s
+     * later (the period of the render before). */
+    t += 600 * MS;
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_update(&a, true, 0.9, t + 160 * MS);
+    fos_animation_render_left(&a, t, -1.0, 0.9);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 740 * MS, "due 0.9 s after it started: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    /* A nextSleep of its own beats the interval, 0 included. */
+    t += 900 * MS;
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_render_left(&a, t, 0.25, 0.9);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 90 * MS, "its own sleep: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    fos_animation_render_left(&a, t, 0.0, 0.9);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 0, "a sleep of 0 is at once");
+    /* Neither (no interval, or a NaN): the period frame_done went by. */
+    t += 1 * S;
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_render_left(&a, t, -1.0, 0.0);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 740 * MS, "the period: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    fos_animation_render_left(&a, t, -1.0, NAN);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 740 * MS, "a NaN is no interval");
+    /* Not animating: nothing to pace. */
+    fos_animation_update(&a, false, 0.0, t + 200 * MS);
+    fos_animation_render_left(&a, t, 0.5, 0.5);
+    CHECK(fos_animation_wait_us(&a, t + 200 * MS) == 0, "not active");
+}
+
 static void test_bursts(void)
 {
     /* A finger dragged over a scene that renders on its own render rule:
@@ -377,6 +425,37 @@ static void test_quick_pictures_go_up_fast(void)
     CHECK(fos_pictures_fast(0.0, 98 * s, 100 * s - 1), "just under 2.5 s after it");
     CHECK(!fos_pictures_fast(60.0, 97 * s, 100 * s), "3 s after it");
     CHECK(!fos_pictures_fast(60.0, 0, 1 * s), "no picture yet");
+}
+
+static void test_greys_of_a_picture_that_stays(void)
+{
+    const int64_t ms = 1000, t = 100000 * ms;
+    fos_grey_pace_t p = {0};
+    /* A tap that opens a still scene: the press under the finger is black and
+     * white, the button let go and the scene it opens come with their greys. */
+    CHECK(fos_grey_moving(&p, true, false, 60, t, t + 30 * ms), "under the finger");
+    CHECK(!fos_grey_moving(&p, false, false, 60, t + 100 * ms, t + 150 * ms), "let go");
+    CHECK(!fos_grey_moving(&p, false, false, 3600, t + 100 * ms, t + 500 * ms), "the scene it opened");
+    /* The next tap half a second on is somebody tapping along, one after a pause is not. */
+    CHECK(fos_grey_moving(&p, false, false, 60, t + 900 * ms, t + 1000 * ms), "a letter after a letter");
+    CHECK(fos_grey_moving(&p, false, false, 60, t + 1300 * ms, t + 1400 * ms), "and the next");
+    CHECK(!fos_grey_moving(&p, false, false, 60, t + 4000 * ms, t + 4100 * ms), "after a pause");
+    /* What draws again within a second moves, whoever asked. */
+    CHECK(fos_grey_moving(&p, false, false, 0.05, 0, t + 60000 * ms), "an animation or a glide");
+    CHECK(fos_grey_moving(&p, false, false, 1.0, 0, t + 70000 * ms), "a clock's seconds");
+    CHECK(!fos_grey_moving(&p, false, false, 1.5, 0, t + 80000 * ms), "more than a second");
+    CHECK(!fos_grey_moving(&p, false, false, 0, 0, t + 90000 * ms), "no opinion");
+    CHECK(fos_grey_moving(&p, false, true, 60, 0, t + 99000 * ms), "more input waits");
+
+    /* Greys owed: never under a finger, however long it rests. */
+    int64_t later = t + 3600000 * ms;
+    CHECK(!fos_grey_settles(true, false, t, later, t + 2000 * ms), "a drag that pauses");
+    CHECK(!fos_grey_settles(true, false, t, later, t + 60000 * ms), "for a minute");
+    CHECK(!fos_grey_settles(false, true, t, later, t + 2000 * ms), "a press waits");
+    CHECK(!fos_grey_settles(false, false, t, later, t + 599 * ms), "just let go");
+    CHECK(fos_grey_settles(false, false, t, later, t + 600 * ms), "let go");
+    CHECK(!fos_grey_settles(false, false, t, t + 2900 * ms, t + 2000 * ms), "a picture comes within the second");
+    CHECK(fos_grey_settles(false, false, 0, later, t), "nobody ever touched it");
 }
 
 static void test_the_picture_push_gives_way(void)
@@ -565,12 +644,14 @@ int main(void)
     test_logging_cadence();
     test_a_scene_start_is_not_a_frame();
     test_the_period_is_what_the_scene_asked_for();
+    test_a_frame_is_due_when_its_render_said();
     test_bursts();
     test_a_fast_loop_is_a_burst();
     test_input_hold();
     test_loading_taps();
     test_who_the_input_hold_is_for();
     test_quick_pictures_go_up_fast();
+    test_greys_of_a_picture_that_stays();
     test_the_picture_push_gives_way();
     test_the_backend_link();
     test_a_deploy_downloads_off_the_render_task();

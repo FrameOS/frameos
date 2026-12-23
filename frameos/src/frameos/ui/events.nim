@@ -135,8 +135,11 @@ type
                                 ## (FrameScene.canvasX), for the reports in the frame's pixels
     memo*: UiMemo               ## the last layout's type, for the next one
     partial*, full*: bool       ## since the last render: a handler set signals (and only that) / did not
+    otherAsked*: bool           ## since the last whole get(): something other than a box's onScroll asked
+                                ## for one (another handler, a state change): its scroll layers go first
     motion*: bool               ## the last render drew motion under way (docs/jsx-ui.md "Motion"): the
                                 ## next one is its next frame, the last tree laid out again (app_runtime.get)
+    autoFocused: int            ## the field that said `autoFocus` in the last layout, its key + 1 (0: none)
     heard: seq[(int, float32, float32)] ## where each box with an onScroll was when it last heard
 
   UiTarget* = ref UiTargetObj
@@ -247,6 +250,7 @@ proc fos_ui_scene_at(t: pointer, x, y: float64, hit: pointer): int
 proc fos_ui_cursor_at(t: pointer, x, y: float32, finger: int, local: pointer, held: pointer): int
 proc fos_ui_back_closes(t: pointer): bool
 proc fos_ui_close_for_back(t: pointer): bool
+proc fos_ui_focus(t: pointer, key: int): bool
 proc fos_ui_keys(list: pointer, n: int, key: cint, back, typed, dry: bool): bool
 proc fos_ui_act(t: pointer, i: int, what: cint, text, submit: bool, by: float32, e: pointer): bool
 proc fos_ui_button_key(role, action: cstring, back: pointer, times: pointer): cint
@@ -320,6 +324,15 @@ template eachUi(sceneId: string, t, body: untyped) =
       break
     body
 
+proc pressingScroller*(t: UiTarget): bool =
+  ## A finger on a box that scrolls, not yet moving it (a tap, or a drag about
+  ## to begin).
+  not t.isNil and t.dragKey >= 0 and not t.dragging
+
+proc inMotion*(t: UiTarget): bool =
+  ## A finger scrolling one of its boxes, or a box gliding after one let go.
+  not t.isNil and (t.dragging or t.coasting != 0)
+
 proc uiTarget*(sceneId: string, nodeId: int, create = true): UiTarget =
   ## The target of an app node's UI; nil when it has none and `create` is off.
   for target in targets:
@@ -340,14 +353,16 @@ proc forgetUiTarget*(sceneId: string, nodeId: int, owner: pointer = nil, keepLay
   ## if that app is the one that last drew here: another instance of the scene
   ## may have, and its taps are not this one's to take away. With
   ## `keepLayout` (a system app, whose scene id is the same at every opening:
-  ## docs/system-apps.md) the last layout stays for the next opening, so the
-  ## text it laid out is not laid out again; nothing else does.
+  ## docs/system-apps.md) the text the last layout set in type stays for the
+  ## next opening, so it is not set again; nothing else does, the tree it laid
+  ## out included (`forNextOpening`).
   for i in countdown(targets.high, 0):
     if targets[i].sceneId == sceneId and targets[i].nodeId == nodeId and
         (owner.isNil or targets[i].owner.isNil or targets[i].owner == owner):
       let memo = targets[i].memo
       targets.delete(i)
       if keepLayout:
+        memo.forNextOpening()
         uiTarget(sceneId, nodeId).memo = memo
 
 when not defined(frameosEmbedded):
@@ -463,6 +478,16 @@ proc uiSceneEvent*(sceneId: string) =
   ## button, a scheduled event): its UIs' next render runs get() again.
   eachUi(sceneId, t):
     t.inputOnly = false
+    t.otherAsked = true
+
+proc uiMoving*(sceneIds: openArray[string]): bool =
+  ## Whether a finger is on a box that scrolls in these scenes, or one glides:
+  ## what a frame shows next is the box moving, and work that can wait for it
+  ## to stop waits (single_scene_host's covered scene). A scene no longer
+  ## showing may keep a UI whose finger never lifted: it is not asked.
+  for target in targets:
+    if target.sceneId in sceneIds and (target.inMotion or target.pressingScroller):
+      return true
 
 proc uiTimersPending*(): bool =
   ## Whether a UI is timing something (a key's light, a key held): a host
@@ -524,6 +549,20 @@ proc keyboardAt*(sceneId: string, x, y: float32): bool =
   eachUi(sceneId, t):
     if fos_ui_keyboard_at(t, x, y):
       return true
+
+proc focusNew*(t: UiTarget, regions: var seq[UiRegion]): bool =
+  ## After a layout that left `regions`: a field that says `autoFocus` and did
+  ## not in the layout before takes the keyboard, once. True when it did: the
+  ## UI is to be laid out again, with it.
+  if autoFocused == t.autoFocused:
+    return false
+  t.autoFocused = autoFocused
+  if autoFocused > 0 and t.input.focus != autoFocused:
+    let asked = t.inputOnly
+    swap(t.regions, regions)
+    result = fos_ui_focus(t.c, autoFocused - 1)
+    swap(t.regions, regions)
+    t.inputOnly = asked # no pointer asked: the next render is what it was
 
 proc dismissKeyboard*(sceneId: string, nodeId: int): bool =
   ## The frame's `back` for one UI (a built-in scene's form): what `uiBack`
@@ -1170,6 +1209,12 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
       result = true
   for target in targets:
     if target.sceneId == sceneId and fos_ui_event(target.c, addr e):
+      result = true
+    elif target.sceneId == sceneId and kind == ord(uePointerDown) and target.pressingScroller and not target.input.slow:
+      # A finger on a box that scrolls, on a fast panel: one render of the
+      # last tree (no get()), whose layout makes the box's ring, drawn before
+      # the finger moves (svg_frames.nim scrollLayersIdle).
+      target.inputOnly = true
       result = true
 
 {.pop.}

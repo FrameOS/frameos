@@ -159,13 +159,21 @@ function looks(app: FrameOSApp) {
   }
 }
 
+// The smallest text is so many of the panel's own pixels.
+let panelScale = 1
+const leastText = (px: number) => Math.ceil(px / panelScale)
+
 // The size of everything, from the panel's: 1 on an 800x480 panel, less on a
 // small one, by halves more where a big panel is drawn at its own pixels
 // (render scale 1 on a 13.3" e-paper).
-function unitOf(W: number, H: number) {
+// The frame's scale has divided W and H: shrunk by those, it took back the scale
+// its owner set. So it shrinks by the panel's own size, and grows with the
+// scale for as long as there is room.
+function unitOf(W: number, H: number, scale: number) {
   const short = Math.min(W, H)
   if (short >= 900) return Math.min(3, Math.floor((short / 480) * 2) / 2)
-  return Math.max(0.6, Math.min(1, short / 480))
+  const need = H > W ? [240, 400] : [480, 310]
+  return Math.max(0.6 / scale, Math.min(1, short / 480), Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
 }
 
 // A ringed planet, the scene's icon.
@@ -195,7 +203,7 @@ const linesOf = (text: string, className: string, lead: number, width: number, m
 
 // The note over the picture when the last look failed.
 function Note({ text, u, c, top, left, width }: any) {
-  const size = Math.max(11, Math.round(13 * u))
+  const size = Math.max(leastText(11), Math.round(13 * u))
   return (
     <div className={`absolute top-[${top}px] left-[${left}px] max-w-[${width}px] rounded-[${Math.round(8 * u)}px] px-[${Math.round(10 * u)}px] py-[${Math.round(6 * u)}px] ${c.note}`}>
       <div className={`text-[${size}px] leading-[${Math.round(size * 1.3)}px] line-clamp-2`}>{text}</div>
@@ -204,20 +212,24 @@ function Note({ text, u, c, top, left, width }: any) {
 }
 
 /** The bar along the bottom, measured: its type, its lines and its height. */
-export function captionPlan(p: Apod, W: number, H: number, u: number, round: boolean, line: boolean) {
+export function captionPlan(p: Apod, W: number, H: number, u: number, round: boolean, line: boolean, corner = 0) {
   const short = Math.min(W, H)
   const small = short < 360
-  const title = Math.max(15, Math.round(26 * u))
+  const title = Math.max(leastText(15), Math.round(26 * u))
   const titleLead = Math.round(title * 1.2)
-  const meta = Math.max(11, Math.round(15 * u))
+  const meta = Math.max(leastText(11), Math.round(15 * u))
   const metaLead = Math.round(meta * 1.35)
-  const body = Math.max(12, Math.round(16 * u))
+  const body = Math.max(leastText(12), Math.round(16 * u))
   const bodyLead = Math.round(body * 1.35)
   const pad = Math.max(8, Math.round(14 * u))
   // On a round panel the words stay in the square inside the circle.
   const side = round ? Math.floor((short / 2 - 12) * Math.SQRT2) : 0
-  const insetX = round ? Math.round((W - side) / 2) : pad
-  const bottom = round ? Math.round((H - side) / 2) : pad
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bar's words sit in from its
+  // corners (its ends padded more would cut a watch's credit short).
+  const edge = Math.max(pad, Math.ceil(corner * 0.35))
+  const insetX = round ? Math.round((W - side) / 2) : edge
+  const bottom = round ? Math.round((H - side) / 2) : edge
   const textW = W - insetX * 2
   const titleLines = small || round ? linesOf(p.title, `text-[${title}px] leading-[${titleLead}px] font-bold`, titleLead, textW, 2) : 1
   const explain = line && !!p.explanation && !round
@@ -247,14 +259,16 @@ function Caption({ p, W, k, c }: any) {
 // The page beside (or under) the picture: what it is, its title and date, the
 // explanation as large as the room lets it be (and no smaller than reads from
 // across a room, cut where it must be), and the credit at the end.
-function Page({ p, w, h, u, c, problem }: any) {
-  const pad = Math.max(12, Math.round(22 * u))
+function Page({ p, w, h, u, c, problem, corner = 0 }: any) {
+  // In from the glass's rounded corners (`corner`, docs/scene-guide.md
+  // "Rounded corners") where it has some of them.
+  const pad = Math.max(leastText(12), Math.round(22 * u), Math.ceil(corner * 0.35))
   const inner = w - pad * 2
-  const label = Math.max(11, Math.round(13 * u))
+  const label = Math.max(leastText(11), Math.round(13 * u))
   const labelLead = Math.round(label * 1.4)
-  const titleSize = Math.max(18, Math.round(30 * u))
+  const titleSize = Math.max(leastText(18), Math.round(30 * u))
   const titleLead = Math.round(titleSize * 1.15)
-  const meta = Math.max(12, Math.round(15 * u))
+  const meta = Math.max(leastText(12), Math.round(15 * u))
   const metaLead = Math.round(meta * 1.35)
   const gap = Math.round(12 * u)
   const half = Math.round(gap / 2)
@@ -266,7 +280,7 @@ function Page({ p, w, h, u, c, problem }: any) {
   const room =
     h - pad * 2 - (problemLines ? problemLines * metaLead + gap : 0) - labelLead - half - titleLines * titleLead -
     metaLead - (half + ruleH + gap - half) - (creditLines ? gap + creditLines * metaLead : 0)
-  const sizes = [22, 21, 20, 19, 18, 17, 16, 15, 14].map((s) => Math.max(13, Math.round(s * u)))
+  const sizes = [22, 21, 20, 19, 18, 17, 16, 15, 14].map((s) => Math.max(leastText(13), Math.round(s * u)))
   const body = fitting(p.explanation || '', inner, Math.max(0, room), sizes)
   const bodyLines = Math.min(body.lines, Math.floor(Math.max(0, room) / body.lead))
   return (
@@ -289,8 +303,8 @@ function Page({ p, w, h, u, c, problem }: any) {
 // Before there is any picture: what the scene is, and what happened.
 function Empty({ W, H, u, c, round, error }: any) {
   const icon = Math.round(Math.max(40, Math.min(120, Math.min(W, H) * 0.2)))
-  const title = Math.max(18, Math.round(30 * u))
-  const line = Math.max(12, Math.round(16 * u))
+  const title = Math.max(leastText(18), Math.round(30 * u))
+  const line = Math.max(leastText(12), Math.round(16 * u))
   // The words' width: the circle's middle on a round panel.
   const room = Math.round(round ? Math.min(W, H) * 0.72 : Math.min(W - 48 * u, 560 * u))
   return (
@@ -313,7 +327,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const scale = app.frame.scale || 1
   const now = Date.now()
   const round = context?.round === true
-  const u = unitOf(W, H)
+  panelScale = app.frame.scale || 1
+  const u = unitOf(W, H, panelScale)
   const c = looks(app)
 
   let kept = readKept(app.state.apod)
@@ -342,16 +357,15 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   if (paged && !wide) box = { w: W, h: Math.round(H * share(aspect ? W / aspect / H : 0.5, 0.4, 0.5)) }
   const most = mostPixels(app)
   let plan = planPicture(p, Math.round(box.w * scale), Math.round(box.h * scale), fitMode, most)
-  const caption = paged ? null : captionPlan(p, W, H, u, round, mode !== 'off')
+  const corner = context?.cornerRadius || 0
+  const caption = paged ? null : captionPlan(p, W, H, u, round, mode !== 'off', corner)
   // A picture shown whole goes above the bar where that costs it little of
   // its size (a tall screen), so the bar covers none of it.
-  let resting = false
   if (caption && !plan.fill && aspect && !round) {
     const above = H - caption.height
     if (above > 0 && Math.min(W / aspect, above) >= 0.85 * Math.min(W / aspect, H)) {
       box = { w: W, h: above }
       plan = planPicture(p, Math.round(W * scale), Math.round(above * scale), 'fit', most)
-      resting = true
     }
   }
   const photo = fetchPicture(plan)
@@ -360,20 +374,21 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   // The picture did not come: its words fill the screen, saying why.
   if (!photo.image) {
     const why = /^\d{3}$/.test(photo.error) ? `NASA answered HTTP ${photo.error}` : photo.error
-    return <Page p={p} w={W} h={H} u={u} c={c} problem={`The picture did not load: ${why}. Trying again at the next refresh.`} />
+    return <Page p={p} w={W} h={H} u={u} c={c} corner={corner} problem={`The picture did not load: ${why}. Trying again at the next refresh.`} />
   }
   // A picture that fills covers its box; one shown whole sits in the middle
-  // of it, or on the bar when it rests above it.
+  // of it: of the screen, or of what the bar leaves.
   let place = { x: 0, y: 0, w: box.w, h: box.h }
   if (!plan.fill && aspect) {
     const w = Math.round(Math.min(box.w, box.h * aspect))
     const h = Math.round(w / aspect)
-    place = { x: Math.round((box.w - w) / 2), y: resting ? box.h - h : Math.round((box.h - h) / 2), w, h }
+    place = { x: Math.round((box.w - w) / 2), y: Math.round((box.h - h) / 2), w, h }
   }
   const picture = (
     <img className={`absolute left-[${place.x}px] top-[${place.y}px] w-[${place.w}px] h-[${place.h}px] ${plan.fill ? 'object-cover' : 'object-contain'}`} src={photo.image} />
   )
-  const pad = Math.max(8, Math.round(14 * u))
+  // The note sits in from the glass's rounded corner.
+  const pad = Math.max(8, Math.round(14 * u), Math.ceil(corner * 0.35))
   const noteW = round ? Math.round(Math.min(W, H) * 0.62) : Math.round(Math.min(box.w - pad * 2, 520 * u))
   const noteTop = round ? Math.round(Math.min(W, H) * 0.16) : pad
   const noteLeft = round ? Math.round((W - noteW) / 2) : pad
@@ -384,7 +399,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
       <div className={`relative w-[${W}px] h-[${H}px] bg-black`}>
         {picture}
         <div className={`absolute ${wide ? `left-[${box.w}px] top-0` : `left-0 top-[${box.h}px]`}`}>
-          <Page p={p} w={wide ? W - box.w : W} h={wide ? H : H - box.h} u={u} c={c} />
+          <Page p={p} w={wide ? W - box.w : W} h={wide ? H : H - box.h} u={u} c={c} corner={corner} />
         </div>
         {note}
       </div>

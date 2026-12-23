@@ -917,6 +917,7 @@ proc commandsToShapes(
       t: float32       # Where we are at on the curve from [0, 1]
       step = 1.float32 # How far we want to try to move along the curve
       prev = at
+    let before = shape.len
     while t != 1:
       if step <= epsilon(float32):
         raise newException(PixieError, "Unable to discretize arc")
@@ -944,6 +945,15 @@ proc commandsToShapes(
         prev = next
         t += step
         step = min(step * 2, 1 - t) # Optimistically attempt larger steps
+    # The arc ends where it was told to, not where the angles put it: a few
+    # millionths of a pixel off, the next command started from `to` and left
+    # a segment that short between them, often pointing back along the arc.
+    # A stroke's join then saw two turns about, not the small one there was,
+    # and the corner of a rounded rectangle drawn as one path had a seam
+    # across its stroke or a miter sticking out of it (found with the Watch
+    # faces, 2026-12-21); a closed path ending in an arc was not closed.
+    if shape.len > before:
+      shape[^1] = to
 
   var i: int
   while i < path.commands.len:
@@ -1591,9 +1601,12 @@ template fillCoverageNarrowBody(
           blendNormal(rgb565ToRgbx(data16[idx]), rgbx * coverage))
       inc idx
   of MaskBlend:
+    # A full pixel of an opaque mask leaves the pixel; a translucent mask
+    # scales it there too (upstream pixie 5348cdb).
+    let opaque = rgbx.a == 255
     for i in 0 ..< coverages.len:
       let coverage = coverages[i]
-      if coverage != 255:
+      if coverage != 255 or not opaque:
         data16[idx] = rgbxToRgb565(
           blendMask(rgb565ToRgbx(data16[idx]), rgbx * coverage))
       inc idx
@@ -1625,10 +1638,12 @@ proc fillCoverageGrey(
     masking = blendMode == MaskBlend
     normal = blendMode == NormalBlend
     solid = blendMode == OverwriteBlend or (normal and rgbx.a == 255)
+    # Only an opaque mask leaves a fully covered pixel as it is.
+    keeps = masking and rgbx.a == 255
   image.greyRowStore(image.dataIndex(startX, y)):
     for i in 0 ..< coverages.len:
       let coverage = coverages[i]
-      if coverage == 255 and (solid or masking):
+      if coverage == 255 and (solid or keeps):
         if solid: store(luma) # a full mask leaves the pixel as it is
       elif coverage != 0 and normal:
         store(rgbxToGray8(blendNormal(backdrop(), rgbx * coverage)))
@@ -1671,7 +1686,7 @@ proc blendLineCoverageMask(
 ) {.hasSimd.} =
   for i in 0 ..< len:
     let coverage = coverages[i]
-    if coverage == 255:
+    if coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)
@@ -1953,22 +1968,39 @@ proc fillShapes(
   windingRule: WindingRule,
   blendMode: BlendMode
 ) =
+  template hasCoverage(area: float32): bool =
+    # Whether an edge pixel is covered at all, apart from the paint's alpha
+    # (a transparent overwrite, `clearRect`, still clears what it covers),
+    # rounded as the source's conversion rounds on this backend. From
+    # upstream pixie (a70a34b).
+    when allowSimd and defined(amd64):
+      mm_cvtss_si32(mm_set_ss(area * 255)) != 0
+    else:
+      round(area * 255) != 0
+
   # Figure out the total bounds of all the shapes,
   # rasterize only within the total bounds
   let
     rgbx = color.asRgbx()
+    # A mask clears what it does not cover; every other blend leaves it.
+    clearsUncovered = blendMode == MaskBlend
     segments = shapes.shapesToSegments()
     bounds = computeBounds(segments).snapToPixels()
     startX = max(0, bounds.x.int)
-    startY = max(0, bounds.y.int)
+    startY = clamp(bounds.y.int, 0, image.height)
     pathWidth =
       if startX < image.width:
         min(bounds.w.int, image.width - startX)
       else:
         0
-    pathHeight = min(image.height, (bounds.y + bounds.h).int)
+    pathHeight = clamp((bounds.y + bounds.h).int, 0, image.height)
 
   if pathWidth == 0:
+    if blendMode == MaskBlend:
+      # A mask wholly beside the image still masks: without this the mask
+      # before it survived and a clip off the canvas clipped nothing
+      # (upstream pixie bb0d51d).
+      image.clearUnsafe(0, 0, 0, image.height)
     return
 
   if pathWidth < 0:
@@ -2184,7 +2216,10 @@ proc fillShapes(
                       applyOpacity(vecRgbx, area)
                     else:
                       rgbx * area
-                image.storeEdge(dataIndex, blender(backdrop, source))
+                # An edge pixel the shape does not reach is not written: an
+                # overwrite wrote it transparent (upstream pixie ad3bffd).
+                if hasCoverage(area) or clearsUncovered:
+                  image.storeEdge(dataIndex, blender(backdrop, source))
 
             block: # Right-side partial coverage
               let
@@ -2222,7 +2257,10 @@ proc fillShapes(
                       applyOpacity(vecRgbx, area)
                     else:
                       rgbx * area
-                image.storeEdge(dataIndex, blender(backdrop, source))
+                # An edge pixel the shape does not reach is not written: an
+                # overwrite wrote it transparent (upstream pixie ad3bffd).
+                if hasCoverage(area) or clearsUncovered:
+                  image.storeEdge(dataIndex, blender(backdrop, source))
 
             let
               fillBegin = leftCoverEnd.clamp(0, image.width)
@@ -3824,20 +3862,77 @@ proc fromGlyphCache*(path: Path, transform: Mat3, blendMode = NormalBlend): bool
   ## Whether a fill of the glyph path is drawn from the glyph cache (fillGlyph):
   ## the same pixels wherever a whole pixel moves it. False when the cache
   ## does not apply (off, not a glyph, a transform that is not a translation
-  ## and a uniform scale, a blend it does not do, a glyph too large).
+  ## and a scale the same both ways to an eighth of a pixel over the glyph, a
+  ## blend it does not do, a glyph too large). A UI laid out at a render scale
+  ## rounds its width and height each to a whole pixel, so it is stretched a
+  ## hair more one way (410x502 at 320x392: 1.2813 and 1.2806); held to the
+  ## same scale, every letter of it was filled from its outline.
   if glyphCacheBudget <= 0 or path.glyphFace.isNil or glyphOutliner.isNil:
     return false
   if blendMode notin {NormalBlend, OverwriteBlend} or not transform.isAxisAligned():
     return false
-  let s = transform[0, 0]
-  if abs(transform[1, 1] - s) > 0.0001'f32 * s:
+  let
+    s = transform[0, 0]
+    b = path.bounds
+  if abs(transform[1, 1] - s) * max(abs(b.y), abs(b.y + b.h)) > 0.125'f32:
     return false
-  let b = path.bounds
   (b.w * s + 3) * (b.h * s + 3) <= GlyphMaskMaxPixels.float32
 
 proc glyphPlace*(t: float32): int {.inline, raises: [].} =
   ## Where the glyph cache puts a glyph translated by `t`, in quarter pixels.
   round(t * GlyphSteps).int
+
+proc onWholePixels*(path: Path, transform: Mat3, bounds: var Rect): bool {.raises: [].} =
+  ## Whether `path` under `transform` is lines along the axes alone (moves,
+  ## lines and closes, each line keeping its x or its y), every point on a
+  ## whole pixel: a square box's shape or border ring. Filled, it covers each
+  ## pixel wholly or not at all, so it fills the same pixels moved by whole
+  ## pixels, kept coverage or not (a box moved as pixels, a scroll); `bounds`
+  ## is then exactly the pixels it can cover.
+  if transform[0, 1] != 0 or transform[1, 0] != 0 or path.commands.len == 0:
+    return false
+  var
+    i = 0
+    last, start: Vec2
+    open = false
+    lo = vec2(Inf.float32, Inf.float32)
+    hi = vec2(-Inf.float32, -Inf.float32)
+  while i < path.commands.len:
+    let kind = PathCommandKind(path.commands[i])
+    case kind
+    of Move, Line:
+      if i + 2 >= path.commands.len:
+        return false
+      let p = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      if p.x != round(p.x) or p.y != round(p.y):
+        return false
+      lo = vec2(min(lo.x, p.x), min(lo.y, p.y))
+      hi = vec2(max(hi.x, p.x), max(hi.y, p.y))
+      if kind == Line:
+        if not open or p.x != last.x and p.y != last.y:
+          return false
+      else:
+        if open and last.x != start.x and last.y != start.y:
+          return false
+        start = p
+        open = true
+      last = p
+      i += 3
+    of Close:
+      if not open or last.x != start.x and last.y != start.y:
+        return false
+      last = start
+      inc i
+    else:
+      return false
+  if open and last.x != start.x and last.y != start.y:
+    return false
+  bounds = rect(lo.x, lo.y, max(hi.x - lo.x, 0), max(hi.y - lo.y, 0))
+  true
+
+proc onWholePixels*(path: Path, transform: Mat3): bool {.inline, raises: [].} =
+  var bounds: Rect
+  path.onWholePixels(transform, bounds)
 
 proc isMoving*(path: Path): bool {.inline, raises: [].} =
   ## Whether fills of the path are snapped to quarter pixels (snapMoving):
@@ -3891,6 +3986,87 @@ proc fillGlyph*(
   image.blitGlyph(i, ix, iy, color.asRgbx(), blendMode)
   true
 
+
+proc fillWholePixels(image: Image, path: Path, color: Color, transform: Mat3, rule: WindingRule,
+    blendMode: BlendMode): bool =
+  ## A fill of a path of lines along the axes on whole pixels (onWholePixels:
+  ## a square box, a border ring), drawn as the rasterizer draws a row it
+  ## needs no antialiasing for: every pixel it covers it covers wholly, so each
+  ## row's crossings go to `fillHits` (solid runs stored as runs, a box across
+  ## whole rows of a contiguous image one run) and nothing else is touched. The
+  ## same pixels with no flattening, no partitions, no coverage worked out: a
+  ## desktop's bevels were 57 fills a frame of a window dragged, half a
+  ## millisecond each on an ESP32-S3, for a few hundred pixels. False where it
+  ## does not apply.
+  if blendMode notin {NormalBlend, OverwriteBlend}:
+    return false
+  var bounds: Rect
+  if not path.onWholePixels(transform, bounds):
+    return false
+  let rgbx = color.asRgbx()
+  let
+    y0 = max(bounds.y.int, 0)
+    y1 = min((bounds.y + bounds.h).int, image.height)
+  if y1 <= y0 or bounds.x.int >= image.width or (bounds.x + bounds.w).int <= 0:
+    return true
+  # Its vertical edges: x, the rows they span, and which way they go.
+  var edges: seq[tuple[x, top, bottom, dir: int32]]
+  var
+    i = 0
+    at, start: Vec2
+  template edge(a, b: Vec2) =
+    if a.x == b.x and a.y != b.y:
+      edges.add (int32(a.x), int32(min(a.y, b.y)), int32(max(a.y, b.y)), (if b.y > a.y: 1'i32 else: -1'i32))
+  while i < path.commands.len:
+    let kind = PathCommandKind(path.commands[i])
+    case kind
+    of Move:
+      edge(at, start)
+      start = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      at = start
+      i += 3
+    of Line:
+      let p = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      edge(at, p)
+      at = p
+      i += 3
+    of Close:
+      edge(at, start)
+      at = start
+      inc i
+    else:
+      return false
+  edge(at, start)
+  # A box across whole rows of a contiguous image, opaque: one run, as the
+  # rasterizer fills such a partition (a page's background).
+  if edges.len == 2 and edges[0].top == edges[1].top and edges[0].bottom == edges[1].bottom and
+      min(edges[0].x, edges[1].x) <= 0 and max(edges[0].x, edges[1].x) >= image.width and
+      (blendMode == OverwriteBlend or rgbx.a == 255) and image.isContiguous:
+    let
+      start = image.dataIndex(0, y0)
+      len = image.dataIndex(0, y1) - start
+    if image.format == pfRgb565:
+      fillUnsafe16(image.data16, rgbxToRgb565(rgbx), start, len)
+    elif image.format >= pfGray8:
+      image.fillGrey(rgbxToGray8(rgbx), start, len)
+    else:
+      fillUnsafe(image.data, rgbx, start, len)
+    return true
+  var hits: seq[(Fixed32, int16)]
+  for y in y0 ..< y1:
+    hits.setLen(0)
+    for e in edges:
+      if e.top <= y and y < e.bottom:
+        let at = cast[Fixed32](clamp(e.x.int, 0, image.width) * 256)
+        var k = hits.len
+        hits.add (at, e.dir.int16)
+        while k > 0 and hits[k - 1][0] > at:
+          swap(hits[k - 1], hits[k])
+          dec k
+    if hits.len >= 2:
+      image.fillHits(rgbx, 0, y, hits, hits.len, rule, blendMode)
+  true
+
 proc fillPath*(
   image: Image,
   path: SomePath,
@@ -3927,6 +4103,11 @@ proc fillPath*(
       color.a *= paint.opacity
       var transform = transform
       when path is Path:
+        var whole: bool
+        pathProbe(ppFill):
+          whole = image.fillWholePixels(path, color, transform, windingRule, paint.blendMode)
+        if whole:
+          return
         if coverageCacheBudget > 0:
           path.snapMoving(transform)
         var masked: bool

@@ -20,13 +20,26 @@ proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
 
 proc txt(text: string): SvgNode = SvgNode(text: text)
 
+type ListAt = object
+  ## A layout's display list as a picture of a size (what parseSvg made of
+  ## its SVG): drawn by the list's own rasterizer.
+  list: DisplayList
+  w, h: int
+
+proc parseSvg(list: DisplayList, w, h: int, reuse = false): ListAt = ListAt(list: list, w: w, h: h)
+proc newImage(at: ListAt): Image = at.list.picture(at.w, at.h)
+proc coversOpaque(at: ListAt, w, h: int): bool = at.list.coversOpaque(w, h)
+proc children(list: DisplayList): seq[ShownNode] =
+  ## The list as the SVG nodes the layout drew before (display_list svgOf).
+  list.svgOf.children
+
 proc layoutUi(root: SvgNode, width, height: int, input: UiInput, regions: var seq[UiRegion],
-    memo: UiMemo): SvgNode =
+    memo: UiMemo): DisplayList =
   ## A layout for an input nothing keeps: a copy of it.
   var copy = input
   layout.layoutUi(root, width, height, copy, regions, memo)
 
-proc fillOf(node: SvgNode): string =
+proc fillOf(node: ShownNode): string =
   ## A node's fill as "#rrggbb": the layout gives it as a value (`filled`).
   if not node.filled:
     return node.attr("fill")
@@ -36,7 +49,7 @@ proc fillOf(node: SvgNode): string =
     result.add digits[int(v) shr 4]
     result.add digits[int(v) and 15]
 
-proc rects(svg: SvgNode): seq[(int, int, int, int, string)] =
+proc rects(svg: DisplayList): seq[(int, int, int, int, string)] =
   ## Every background the layout drew: x, y, width, height, fill.
   for node in svg.children:
     if node.tag == "rect":
@@ -231,7 +244,7 @@ suite "ui layout":
     # row came out "Roo…" at every other text size, though the row had room.
     # The text was set into a pixel to spare and centred in it: half a pixel
     # in, its glyphs rounded a pixel wider than its box.
-    proc glyphs(svg: SvgNode): int =
+    proc glyphs(svg: DisplayList): int =
       for node in svg.children:
         if node.tag == "path": inc result
     for size in 12 .. 24:
@@ -327,7 +340,7 @@ suite "ui layout":
     # Text is drawn a glyph at a time (emitGlyphs): the runs, by colour.
     var runs: seq[string]
     var red, struck: int
-    var last: SvgNode
+    var last: ShownNode
     for node in svg.children:
       if node.tag == "path":
         let fill = node.fillOf
@@ -395,7 +408,7 @@ suite "ui layout":
         el("span", "", txt(if on: "1 of 2 on" else: "0 of 2 on")),
         el("div", if on: "p-2 bg-amber-300" else: "p-2 bg-slate-700", el("span", "font-semibold", txt("Lamp"))),
         el("div", "p-2 bg-slate-700", el("span", "", txt("Heating"))))
-    proc paths(svg: SvgNode): seq[SvgNode] =
+    proc paths(svg: DisplayList): seq[ShownNode] =
       for node in svg.children:
         if node.tag == "path": result.add node
     let memo = UiMemo()
@@ -408,8 +421,13 @@ suite "ui layout":
     # A glyph a node, spaces none: the count ("0 of 2 on" -> "1 of 2 on", 6
     # glyphs), Lamp twice (bold, 8), Heating (7).
     check a.len == 21 and b.len == 21
-    check b[0] != a[0]                    # the count: set again
-    for i in 6 ..< 21: check b[i] == a[i] # the labels: the same nodes
+    proc texts(list: DisplayList): seq[DlItem] =
+      for item in list.items:
+        if item.kind == dlText: result.add item
+    let (ta, tb) = (first.texts, second.texts)
+    check ta.len == 3 and tb.len == 3
+    check tb[0] != ta[0]                          # the count: set again
+    check tb[1] == ta[1] and tb[2] == ta[2]       # the labels: the same items
     check b[7].path == b[6].path and b[7].offset.x > b[6].offset.x # bold's second strike, kept too
     # What the memo hands back draws what a layout without it draws.
     let
@@ -426,22 +444,23 @@ suite "ui layout":
     # three layouts ago waits in the memo, and comes back as the very nodes.
     proc status(text: string): SvgNode =
       el("div", "p-2 bg-slate-900 text-white", el("span", "", txt(text)))
-    proc glyphs(svg: SvgNode): seq[SvgNode] =
-      for node in svg.children:
-        if node.tag == "path": result.add node
+    proc glyphs(svg: DisplayList): seq[DlItem] =
+      # Its text: one run of glyphs, kept as one item.
+      for item in svg.items:
+        if item.kind == dlText: result.add item
     let memo = UiMemo()
     var regions: seq[UiRegion]
     let on = layoutUi(status("On"), 200, 60, UiInput(), regions, memo).glyphs
     discard layoutUi(status("Off"), 200, 60, UiInput(), regions, memo)
     discard layoutUi(status("Paused"), 200, 60, UiInput(), regions, memo)
     let back = layoutUi(status("On"), 200, 60, UiInput(), regions, memo).glyphs
-    check on.len == 2 and back.len == 2 and back[0] == on[0] and back[1] == on[1]
+    check on.len == 1 and back.len == 1 and back[0] == on[0] and back[0].glyphs.len == 2
     # Memory short (or a scene gone, utils/memory): the waiting texts go.
     discard layoutUi(status("Off"), 200, 60, UiInput(), regions, memo)
     discard layoutUi(status("Paused"), 200, 60, UiInput(), regions, memo)
     inc waitingTextDrops
     let again = layoutUi(status("On"), 200, 60, UiInput(), regions, memo).glyphs
-    check again.len == 2 and again[0] != on[0]
+    check again.len == 1 and again[0] != on[0]
 
   test "a key pressed in a grid lays out that key alone":
     # The Calculator sample's keypad: every label is measured in the room
@@ -480,7 +499,7 @@ suite "ui layout":
     # relayout boundary): the pressed key and its label alone. 55 before it.
     check layoutsMadeForTest <= 17
     let released = layoutUi(pad(-1), 480, 480, UiInput(), regions, memo)
-    proc drawn(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 480))
+    proc drawn(svg: DisplayList): Image = newImage(parseSvg(svg, 480, 480))
     let (a, b, c) = (drawn(first), drawn(pressed), drawn(released))
     var pressedDiffers, releasedSame = true
     pressedDiffers = false
@@ -509,7 +528,7 @@ suite "ui layout":
         row.children.add el("span", "text-sm", txt(if r == grown: "a label that grew longer" else: "label"))
         row.children.add el("div", "w-6 h-6 bg-red-500")
         result.children.add row
-    proc fresh(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 320))
+    proc fresh(svg: DisplayList): Image = newImage(parseSvg(svg, 480, 320))
     proc same(a, b: Image): bool =
       for y in 0 ..< a.height:
         for x in 0 ..< a.width:
@@ -532,10 +551,10 @@ suite "ui layout":
         # One cell lit, another put out (and once a label back to its
         # size): those and their labels, not the 16 cells, rows and page.
         check made <= 12
-  test "a change in a list that scrolls parses that row alone":
-    # A box that clips is a nested viewport in the SVG, and a list in one (a
-    # to-do list, the switcher's tiles) was parsed whole whenever anything in
-    # it changed: pixie kept parses for the document's own children only.
+  test "a change in a list that scrolls is that row alone":
+    # A box that clips is a group of the display list, and a row that changed
+    # in one (a to-do list, the switcher's tiles) is that row's items, the
+    # rest the same: the damage is the row.
     proc list(done: int): SvgNode =
       result = el("div", "flex flex-col gap-2 p-2 h-full overflow-y-auto bg-slate-900 text-white")
       for i in 0 ..< 12:
@@ -543,22 +562,77 @@ suite "ui layout":
           " p-2 rounded-lg", el("span", "", txt("Item number " & $i)))
     let memo = UiMemo()
     var regions: seq[UiRegion]
-    discard parseSvg(layoutUi(list(-1), 300, 300, UiInput(), regions, memo), 300, 300, reuse = true)
-    discard parseSvg(layoutUi(list(-1), 300, 300, UiInput(), regions, memo), 300, 300, reuse = true)
-    svgNodesParsedForTest = 0
-    let changed = layoutUi(list(3), 300, 300, UiInput(), regions, memo)
-    discard parseSvg(changed, 300, 300, reuse = true)
-    # The viewport and the changed row's box (its label's glyphs are the
-    # same nodes): a handful, where the whole list was some 150.
-    check svgNodesParsedForTest < 20
+    discard layoutUi(list(-1), 300, 300, UiInput(), regions, memo)
     let
-      kept = newImage(parseSvg(changed, 300, 300, reuse = true))
-      fresh = newImage(parseSvg(changed, 300, 300))
+      before = layoutUi(list(-1), 300, 300, UiInput(), regions, memo)
+      changed = layoutUi(list(3), 300, 300, UiInput(), regions, memo)
+    var fresh = 0
+    for item in changed.items:
+      if item notin before.items: inc fresh
+    # The row's box (its label's glyphs are the same run), and the group
+    # around it once more: a handful, where the whole list was some 150.
+    check fresh <= 3
+    var placedA, placedB: Placed
+    before.place(300, 300, placedA)
+    changed.place(300, 300, placedB)
+    let damage = diffLists(before, placedA, before.versionsOf, changed, placedB)
+    check not damage.full and damage.boxes.len == 1
+    check damage.boxes[0].h < 60
+    let
+      kept = changed.picture(300, 300)
+      whole = layoutUi(list(3), 300, 300).picture(300, 300)
     var same = true
     for y in 0 ..< 300:
       for x in 0 ..< 300:
-        if kept[x, y] != fresh[x, y]: same = false
+        if kept[x, y] != whole[x, y]: same = false
     check same
+
+  test "an <svg> in a UI that changed one element is that element's box":
+    # The tree reads an <svg> anew at every render, so it is never the same
+    # item: the whole of it was damage, and a chess board drew all its
+    # squares again at every render (the E1003's Chess puzzle, 75 ms to 1.2 s
+    # a warm render, 2026-12-20). Its elements are compared, as a drawing's.
+    proc board(lit: int): SvgNode =
+      let drawing = SvgNode(tag: "svg", attrs: @[("width", "240"), ("height", "240"), ("viewBox", "0 0 240 240")])
+      for i in 0 ..< 64:
+        let (x, y) = (i mod 8 * 30, i div 8 * 30)
+        let fill = if i == lit: "#f59e0b" elif (i + i div 8) mod 2 == 0: "#eeeed2" else: "#769656"
+        drawing.children.add SvgNode(tag: "rect", attrs: @[("x", $x), ("y", $y), ("width", "30"),
+          ("height", "30"), ("fill", fill)])
+      # Its background is the <svg>'s first element, not a box's: the list's
+      # first paint covers the target only by pixie's answer for the <svg>.
+      drawing.children.insert(SvgNode(tag: "rect", attrs: @[("width", "240"), ("height", "240"),
+        ("fill", "#1e293b")]), 0)
+      el("div", "w-full h-full", drawing)
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    let
+      before = layoutUi(board(-1), 240, 240, UiInput(), regions, memo)
+      changed = layoutUi(board(27), 240, 240, UiInput(), regions, memo)
+    var placedA, placedB: Placed
+    before.place(240, 240, placedA)
+    changed.place(240, 240, placedB)
+    keepingParses:
+      check changed.coversOpaque(240, 240)
+      let damage = diffLists(before, placedA, before.versionsOf, changed, placedB)
+      check not damage.full
+      var area = 0'f32
+      for b in damage.boxes: area += b.w * b.h
+      # One square of 30x30 (and its antialiased edge), not the board's 240x240.
+      check damage.boxes.len >= 1
+      check area < 1600
+      # And drawn so, the kept frame is the whole render's.
+      let kept = before.picture(240, 240)
+      for b in damage.boxes:
+        let r = (x: int(floor(b.x)), y: int(floor(b.y)), w: int(ceil(b.x + b.w)) - int(floor(b.x)),
+          h: int(ceil(b.y + b.h)) - int(floor(b.y)))
+        changed.renderInto(kept.view(r.x, r.y, r.w, r.h), r.x, r.y, placedB, 240, 240)
+      let whole = layoutUi(board(27), 240, 240).picture(240, 240)
+      var same = true
+      for y in 0 ..< 240:
+        for x in 0 ..< 240:
+          if kept[x, y] != whole[x, y]: same = false
+      check same
 
   test "a tree that did not change comes back as the same nodes":
     # React's diff, without its API: the second layout of an equal tree (a
@@ -572,8 +646,8 @@ suite "ui layout":
         result.children.add el("div", "h-6 bg-red-500")
       for i, name in ["Lamp", "Heating", "Fan"]:
         result.children.add card(name, on[i])
-    proc drawn(svg: SvgNode): Image = newImage(parseSvg(svg, 200, 200))
-    proc samePicture(a, b: SvgNode): bool =
+    proc drawn(svg: DisplayList): Image = newImage(parseSvg(svg, 200, 200))
+    proc samePicture(a, b: DisplayList): bool =
       let (x, y) = (drawn(a), drawn(b))
       for j in 0 ..< 200:
         for i in 0 ..< 200:
@@ -584,16 +658,16 @@ suite "ui layout":
     let
       first = layoutUi(panel([false, true, false]), 200, 200, UiInput(), regions, memo)
       again = layoutUi(panel([false, true, false]), 200, 200, UiInput(), regions, memo)
-    check again.children.len == first.children.len
+    check again.items.len == first.items.len
     var same = 0
-    for i in 0 ..< again.children.len:
-      if again.children[i] == first.children[i]: inc same
-    check same == again.children.len
-    # One card changed: its nodes are new, the others' the same objects.
+    for i in 0 ..< again.items.len:
+      if again.items[i] == first.items[i]: inc same
+    check same == again.items.len
+    # One card changed: its items are new, the others' the same objects.
     let flipped = layoutUi(panel([true, true, false]), 200, 200, UiInput(), regions, memo)
     var kept, fresh: int
-    for node in flipped.children:
-      if node in again.children: inc kept else: inc fresh
+    for item in flipped.items:
+      if item in again.items: inc kept else: inc fresh
     check fresh > 0 and kept > fresh
     check samePicture(flipped, layoutUi(panel([true, true, false]), 200, 200))
     # A box above them moves the cards down: drawn where they are now.
@@ -626,7 +700,7 @@ suite "ui layout":
     check memo.source == third
     check third.children[1] == first.children[1]
     check third.children[0] != first.children[0]
-    proc picture(svg: SvgNode): Image = newImage(parseSvg(svg, 200, 120))
+    proc picture(svg: DisplayList): Image = newImage(parseSvg(svg, 200, 120))
     let (a, b) = (picture(drawn), picture(layoutUi(map("Paris"), 200, 120)))
     var same = true
     for y in 0 ..< 120:
@@ -635,7 +709,7 @@ suite "ui layout":
     check same
 
   test "the pointer rebuilds only what it changes":
-    proc keys(memo: UiMemo, pressed: seq[int]): (SvgNode, seq[UiRegion]) =
+    proc keys(memo: UiMemo, pressed: seq[int]): (DisplayList, seq[UiRegion]) =
       var regions: seq[UiRegion]
       let tree = el("div", "flex gap-2 p-2 bg-black",
         el("div", "w-10 h-10 bg-orange-500 active:bg-orange-300", txt("1")),
@@ -644,13 +718,13 @@ suite "ui layout":
     let memo = UiMemo()
     let (a, regions) = keys(memo, @[])
     let (b, _) = keys(memo, @[regions[1].key])
-    check b.children.len == a.children.len
+    check b.items.len == a.items.len
     # [the root's background, key 1's box and label, key 2's]: the pressed
     # key's box is new; the other key comes back as it was.
-    check b.children[1] == a.children[1] and b.children[2] == a.children[2]
-    check b.children[3] != a.children[3]
+    check b.items[1] == a.items[1] and b.items[2] == a.items[2]
+    check b.items[3] != a.items[3]
     let (c, _) = keys(memo, @[])
-    check c.children.len == a.children.len
+    check c.items.len == a.items.len
 
   test "an icon's currentColor is never written into the app's nodes":
     let icon = el("svg", "w-4 h-4", SvgNode(tag: "path", attrs: @[("d", "M0 0h24v24z"), ("fill", "currentColor")]))
@@ -674,7 +748,7 @@ proc input(tag, classes: string, attrs: openArray[(string, string)]): SvgNode =
   for attr in attrs:
     result.attrs.add attr
 
-proc viewports(svg: SvgNode): seq[SvgNode] =
+proc viewports(svg: DisplayList): seq[ShownNode] =
   for node in svg.children:
     if node.tag == "svg": result.add node
 
@@ -862,7 +936,7 @@ suite "fields, clipping and scrolling":
       result.children.add el("span", "text-[#ff0000]", txt("let"))
       result.children.add txt(" x  = ")
       result.children.add el("span", "text-[#0000ff]", txt("1"))
-    proc inks(svg: SvgNode): (bool, bool) =
+    proc inks(svg: DisplayList): (bool, bool) =
       let image = newImage(parseSvg(svg, 240, 60))
       for y in 0 ..< 60:
         for x in 0 ..< 240:
@@ -1123,8 +1197,12 @@ suite "fields, clipping and scrolling":
     state.keyboard = true
     regions.setLen(0)
     let svg = layout.layoutUi(el("div", "bg-slate-900", field), 480, 480, state, regions)
-    let kb = keyboardHeight(480)
+    let kb = keyboardHeight(480, 480)
     check kb > 150 and kb <= 240
+    # Held upright, no key is much taller than wide: the Sticky's 480 x 800 at
+    # 1.25x, a row 44 of a pitch of 38 (it was 60).
+    check keyboardHeight(384, 640) == 4 * 44 + 3 * 5 + 2 * 7
+    check keyboardHeight(800, 480) == kb
     # The UI's page first, over everything, so a key repaints only itself.
     check svg.children[0].tag == "rect" and svg.children[0].attr("height") == "480"
     var keys, letters: int
@@ -1172,7 +1250,7 @@ suite "a held key's accents":
     result.sort(proc (a, b: UiRegion): int = cmp(a.handlers[ueClick], b.handlers[ueClick]))
 
   proc withKeyboard(width, height: int, state: var UiInput, regions: var seq[UiRegion], memo: UiMemo = nil,
-      value = ""): SvgNode =
+      value = ""): DisplayList =
     let field = input("input", "w-full h-[30px] bg-white", {"value": value})
     regions.setLen(0)
     discard layout.layoutUi(el("div", "bg-slate-900", field), width, height, state, regions, memo)
@@ -1401,7 +1479,7 @@ suite "a held key's accents":
     target.input.paper = false
     target.input.slow = false
     target.call = proc(handler: int, name: string, event: JsonNode, hit: UiHit) = discard
-    proc relayout(): SvgNode =
+    proc relayout(): DisplayList =
       # The field shows what was typed, as an app's onChange would make it.
       withKeyboard(480, 480, target.input, target.regions, target.memo, target.input.text)
     discard relayout()
@@ -1945,11 +2023,12 @@ suite "motion":
   proc picture(classes: string, input = UiInput(), memo = UiMemo()): Image =
     var regions: seq[UiRegion]
     newImage(parseSvg(layoutUi(box(classes), 200, 120, input, regions, memo), 200, 120))
-  proc firstGroup(n: SvgNode): SvgNode =
+  proc firstGroup(n: ShownNode): ShownNode =
     if n.tag == "g": return n
     for c in n.children:
       result = firstGroup(c)
       if not result.isNil: return
+  proc firstGroup(list: DisplayList): ShownNode = firstGroup(list.svgOf)
 
   test "translate, scale and rotate move a box about its center":
     let plain = picture("")
@@ -1963,6 +2042,18 @@ suite "motion":
     let turned = layoutUi(box("rotate-90"), 200, 120, UiInput(), regions, UiMemo())
     let g = firstGroup(turned)
     check not g.isNil and g.attr("transform").startsWith("matrix(0 1 -1 0 ")
+
+  test "origin-* is the point a box turns and scales about":
+    let red = rgbx(0xef, 0x44, 0x44, 255)
+    let white = rgbx(255, 255, 255, 255)
+    let fromCorner = picture("scale-150 origin-top-left") # 40..100 about 40
+    check fromCorner[95, 95] == red and fromCorner[35, 35] == white
+    let fromOther = picture("scale-150 origin-bottom-right") # 20..80 about 80
+    check fromOther[25, 25] == red and fromOther[85, 85] == white
+    let fromTop = picture("scale-150 origin-top") # x 30..90 about 60, y 40..100 about 40
+    check fromTop[32, 95] == red and fromTop[60, 35] == white
+    let fromCenter = picture("scale-150 origin-center")
+    check fromCenter[32, 32] == red
 
   test "a transition eases from what was shown to its new value, without another tree":
     let memo = UiMemo()

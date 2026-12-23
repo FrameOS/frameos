@@ -67,7 +67,8 @@ typedef struct {
 static QueueHandle_t s_queue = NULL;
 static bool s_started = false;
 /* The keys this task reads: the configured GPIO keys, then the board's own on
- * its IO expander (fos_board_expander_keys: the AMOLED 1.75's PWR), which no
+ * its IO expander (fos_board_expander_keys: the AMOLED 1.75's PWR) or a GPIO
+ * that reads high (fos_board_extras: the AMOLED 2.06's PWR), which no
  * setting names. Fixed at start, as the config's are: a new gpio_buttons
  * takes a restart. */
 static fos_gpio_button_t s_buttons[FOS_GPIO_BUTTONS_MAX];
@@ -76,6 +77,10 @@ static size_t s_button_count = 0;
  * (fos_board_extras' keys_high); everything above button_level works on the
  * level of a key to ground, 0 while pressed. */
 static bool s_keys_high = false;
+/* The one key of the board's own that reads high while pressed beside keys to
+ * ground (fos_board_extras' high_key_pin: the AMOLED 2.06's PWR), -1 for
+ * none. */
+static int s_high_key_pin = -1;
 
 static bool board_keys_high(void)
 {
@@ -106,6 +111,12 @@ static click_t s_clicked[FOS_GPIO_BUTTONS_MAX];
 static volatile bool s_busy[FOS_GPIO_BUTTONS_MAX];
 #define BUTTON_BUSY_SLACK_MS 100
 static bool s_enabled[FOS_GPIO_BUTTONS_MAX];
+/* The pin the battery read has borrowed (fos_buttons_lend_pin), -1 for none:
+ * written by the task that reads the battery, read by the button task. */
+static int s_lent_pin = -1;
+/* Given back, a key's pull charges what the pad's analog spell let the
+ * divider pull it to: a look before that would be a press. One poll. */
+#define BUTTON_RETURN_SETTLE_MS BUTTON_POLL_MS
 /* The voice keys (docs/voice-chat.md): the keys whose long press the frame's
  * event map binds to `voiceChat` (fos_voice_binding.c; REFRESH on the
  * E1001/E1002 presets), each with its hold. The map is read again whenever
@@ -445,7 +456,11 @@ static void read_expander(void)
 static int button_level(const fos_gpio_button_t *button)
 {
     if (button->pin == FOS_BUTTON_TOUCH_KEY) return fos_touch_key_down() ? 0 : 1;
-    if (!FOS_BUTTON_IS_EXPANDER(button->pin)) return gpio_get_level(button->pin) ^ (s_keys_high ? 1 : 0);
+    if (!FOS_BUTTON_IS_EXPANDER(button->pin)) {
+        /* The board's own key that reads high (fos_board_extras' high_key_pin). */
+        if (button->pin == s_high_key_pin) return gpio_get_level(button->pin) ^ 1;
+        return gpio_get_level(button->pin) ^ (s_keys_high ? 1 : 0);
+    }
     if (s_expander_in < 0) return 1;
     int bit = button->pin - FOS_BUTTON_EXPANDER_BASE;
     return (s_expander_in >> bit) & 1 ? 0 : 1;
@@ -583,9 +598,13 @@ static void buttons_task(void *arg)
         refresh_voice_keys(config);
         read_expander();
         voice_keys_sample(config, now);
+        int lent_pin = __atomic_load_n(&s_lent_pin, __ATOMIC_ACQUIRE);
         for (size_t i = 0; i < s_button_count; i++) {
             if (!s_enabled[i]) continue;
             const fos_gpio_button_t *button = &s_buttons[i];
+            /* Its pin is an ADC input for now (fos_buttons_lend_pin): the
+             * key keeps the level it had. */
+            if (button->pin == lent_pin) continue;
             /* Both edges, as `down` and `up`: the hardware layer a scene can
              * hear as it is, and what the Nim dispatcher makes `press`,
              * `doublePress` and `longPress` out of (frameos/input_state.nim),
@@ -629,6 +648,13 @@ esp_err_t fos_buttons_start(void)
     }
     const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
     s_keys_high = board_keys_high();
+    s_high_key_pin = -1;
+    if (extras && extras->high_key && extras->high_key_pin >= 0 && s_button_count < FOS_GPIO_BUTTONS_MAX) {
+        fos_gpio_button_t *button = &s_buttons[s_button_count++];
+        button->pin = extras->high_key_pin;
+        strlcpy(button->label, extras->high_key, sizeof(button->label));
+        s_high_key_pin = extras->high_key_pin;
+    }
     if (extras && extras->touch_key && s_button_count < FOS_GPIO_BUTTONS_MAX) {
         fos_gpio_button_t *button = &s_buttons[s_button_count++];
         button->pin = FOS_BUTTON_TOUCH_KEY;
@@ -671,6 +697,12 @@ esp_err_t fos_buttons_start(void)
             .pull_down_en = s_keys_high ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
             .intr_type = GPIO_INTR_DISABLE,
         };
+        /* The board's high key has a pull-up and an inverter of its own: no
+         * pull of the chip's on it. */
+        if (button->pin == s_high_key_pin) {
+            gpio.pull_up_en = GPIO_PULLUP_DISABLE;
+            gpio.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        }
         esp_err_t err = gpio_config(&gpio);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "GPIO %d (%s) config failed: %s", button->pin, button->label, esp_err_to_name(err));
@@ -700,7 +732,9 @@ esp_err_t fos_buttons_start(void)
             int written = snprintf(list + used, sizeof(list) - used,
                                    "%s{\"pin\":%d,\"label\":\"%s\",\"wake\":%s}",
                                    used ? "," : "", s_buttons[i].pin, label,
-                                   fos_buttons_pin_can_wake(s_buttons[i].pin) ? "true" : "false");
+                                   s_buttons[i].pin != s_high_key_pin && fos_buttons_pin_can_wake(s_buttons[i].pin)
+                                       ? "true"
+                                       : "false");
             if (written < 0 || (size_t)written >= sizeof(list) - used) break;
             used += (size_t)written;
         }
@@ -937,6 +971,32 @@ static void button_pins(const fos_config_t *config, int *pins, size_t *count)
     *count = n;
 }
 
+bool fos_buttons_lend_pin(int pin)
+{
+    if (!s_started || pin < 0) return false;
+    bool listens = false;
+    for (size_t i = 0; i < s_button_count && !listens; i++) {
+        listens = s_enabled[i] && s_buttons[i].pin == pin;
+    }
+    if (!listens) return false;
+    __atomic_store_n(&s_lent_pin, pin, __ATOMIC_RELEASE);
+    /* A poll that looked at the flag before it was set may still be reading
+     * the pin: two polls for it to finish while the pad is still a key's. */
+    vTaskDelay(pdMS_TO_TICKS(2 * BUTTON_POLL_MS));
+    return true;
+}
+
+void fos_buttons_return_pin(int pin)
+{
+    if (pin < 0 || __atomic_load_n(&s_lent_pin, __ATOMIC_ACQUIRE) != pin) return;
+    /* The input fos_buttons_start made it, without gpio_config's log line
+     * at every battery read. */
+    gpio_set_direction((gpio_num_t)pin, GPIO_MODE_INPUT);
+    gpio_set_pull_mode((gpio_num_t)pin, s_keys_high ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+    vTaskDelay(pdMS_TO_TICKS(BUTTON_RETURN_SETTLE_MS));
+    __atomic_store_n(&s_lent_pin, -1, __ATOMIC_RELEASE);
+}
+
 bool fos_buttons_pin_can_wake(int pin)
 {
     if (pin < 0 || pin > 63) return false;
@@ -1036,6 +1096,27 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     size_t count = 0;
     button_pins(config, pins, &count);
     const bool keys_high = board_keys_high();
+
+    /* A frame locked by keys held together sleeps as soon as the lock's
+     * picture is drawn, and on a quick glass the finger is still on them
+     * (the XTEINK X4 Pro's partial refresh, 1.4 s: it slept with LEFT and
+     * RIGHT down, so neither was armed, and they alone wake a locked frame;
+     * found 2026-12-20). Wait for them to come up, 10 s at most (a reader in
+     * a pocket), as a key with a press still to deliver is waited for. */
+    int64_t lock_wait_start = esp_timer_get_time();
+    for (;;) {
+        bool down = false;
+        for (size_t i = 0; i < count && !down; i++) {
+            down = pins[i] >= 0 && pins[i] < 64 && lock_wake_key(config->gpio_buttons[i].label) &&
+                   gpio_get_level(pins[i]) == (keys_high ? 1 : 0);
+        }
+        if (!down || esp_timer_get_time() - lock_wait_start >= 10 * 1000000LL) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (esp_timer_get_time() - lock_wait_start >= 20000) {
+        ESP_LOGI(TAG, "waited %lld ms for the lock's keys to come up",
+                 (long long)((esp_timer_get_time() - lock_wait_start) / 1000));
+    }
 
     /* A key held down right now would wake the chip the instant it sleeps
      * (any-low, any-high on a board whose keys read high), and keep doing so

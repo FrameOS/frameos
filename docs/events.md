@@ -289,8 +289,9 @@ no filter on a field hears every value of it.
 - `sceneSwitcher {}` — shows the scene switcher (`system/sceneSwitcher`, the
   contract's `scenes.switcher`; [scene-switcher.md](scene-switcher.md)): the
   dispatcher selects it with `state.from`, the scene showing, and while it
-  (or the scene settings) shows selects that scene again, so one binding
-  opens and closes it, and the settings' binding closes it too. Opened
+  shows selects that scene again, so one binding opens and closes it, and the
+  settings' binding closes it too. Over the settings it is the list, the
+  scene behind staying behind. Opened
   by name (`setCurrentScene` to it) it knows no scene it came from, and goes
   back to the list's first. `{stay: true}` (a Home key) never goes back:
   over the settings it is the list, and while the list shows it does nothing.
@@ -302,7 +303,9 @@ no filter on a field hears every value of it.
   values (`state.fields`, `state.values`), read before the switch. While it
   shows it goes back without saving; its Save is a `setCurrentScene` back
   with the values as `state`. Over the switcher it goes back to the scene
-  as well, and `sceneSwitcher` over it goes back unsaved. Where built-in
+  as well, but `{page: "frame"}` (and `{page: "layout"}`, the frame page on
+  its Layout) opens there, and going back from settings
+  opened there is the switcher again. Where built-in
   scenes stay open as windows (a desktop), each scene's settings are an
   instance of their own, `scenes.settingsWindow` and the scene's id, and
   `{page: "frame"}` is the one window of the plain id
@@ -525,7 +528,14 @@ its press, its hold and any pair it makes go nowhere, so the Screen key does
 not turn the screen straight off again and a key held opens no scene list in
 the dark. The dispatcher keeps eight such keys and twelve such touches until
 they lift, as many as the input state follows; one more takes the place of the
-oldest, whose release never came. A press sent from outside (the API, Home Assistant) acts as before. The same holds for a press on the voice chat's
+oldest, whose release never came. A press sent from outside (the API, Home Assistant) acts as before.
+A screen dimmed because nobody used the frame (an ESP32's `dim_after_seconds`,
+[idle-power.md](idle-power.md)) is the same for a press at the frame: the host
+says it dimmed (`EventLoop.dimmed`) and lights the glass at the press, which
+goes nowhere else, the rest of it included, with no `turnOn` (the screen is on);
+anything else goes on as before (an accelerometer's motion lights no glass), and
+the host says when the glass is lit again. Its picture may be a minute old
+(`dim_render_seconds`). The same holds for a press on the voice chat's
 answer drawn across the bottom of an ESP32's panel: the touch driver keeps
 that finger from the dispatcher and the answer comes off
 ([voice-chat.md](voice-chat.md) "Taking the notice off").
@@ -954,7 +964,7 @@ the preview alike. There are two, applied in this order:
   board without one, no double or triple press), generated into the
   firmware's and the SPA's tables, and the owner may add, change or clear it.
   A frame never given one runs its device's: every HyperPixel
-  (`pimoroni.hyperpixel*`) and an Android frame (`android.frame`) takes an edge swipe in from the left as `back`,
+  (`pimoroni.hyperpixel*`), HDMI screen (`framebuffer`, `hdmi.*`; a mouse makes no edge swipe) and an Android frame (`android.frame`) takes an edge swipe in from the left as `back`,
   from the right as `forward`, up from the bottom as the scene switcher and
   down from the top as the frame's settings, and every Inky Impression's A to
   D are the standard's (`frameos/device_event_map.nim`, applied when

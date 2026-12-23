@@ -73,7 +73,9 @@
   `upgrade-stops-fixtures.json` (`upgradeStops.ts`),
   `frame-update-fixtures.json` (`fleetUpdateLogic.ts`),
   `add-frame-fixtures.json` (`adoptFrame.ts` and the rest of Add frame: the
-  doc's section of that name). Change the SPA
+  doc's section of that name), `battery-fixtures.json` (`batteryForecast.ts`:
+  the battery sheet, written by the SPA's functions with `pnpm
+  battery:fixtures`). Change the SPA
   function, its two ports and the corpus together; the SPA's runners are
   `cloud/apps/auth-web/src/test/shared-spa/*-fixtures.test.ts`.
 - A backend's scene and album installs are its own MCP tools
@@ -388,7 +390,7 @@
   hears it; every hardware preset's map is the button standard's
   (docs/buttons.md, below), never written by hand. A Linux frame never given
   a map runs its device's:
-  every HyperPixel's left/right edge swipe is `back`/`forward` (the scene's
+  every HyperPixel's and HDMI screen's left/right edge swipe is `back`/`forward` (the scene's
   own, never a scene switch), up from the bottom
   the scene switcher and down from the top the frame page (as the SenseCAP
   preset does), every Inky Impression's A to D the standard's
@@ -491,13 +493,13 @@
   into every runtime, a system app (above): `frameos/src/system/apps/sceneSwitcher/`,
   every scene on the frame as a tile. The `sceneSwitcher` scene command opens it
   and the dispatcher resolves it (`event_loop.nim` hands it `state.from`;
-  while it or the scene settings show, either command goes back there, but
-  its header's gear, `sceneSettings {page: "frame"}`, opens the frame page,
-  shown only while the frame offers one, `{swap: true}` the list over a
-  scene's settings, and on a desktop the other one always opens beside), never
+  while it shows, either command goes back there, but its header's gear,
+  `sceneSettings {page: "frame"}`, opens the frame page, shown only while the
+  frame offers one; over the settings it is the list, settings opened from the
+  list go back to the list, and on a desktop the other one opens beside), never
   a host. An ESP32 that takes taps and on which nothing was ever picked (no
   remembered scene, none marked `default`) starts on it as the frame's home
-  (`state.home`: no Close, no timeout, back stays; `fos_boot_scene_home`,
+  (`state.home`: no Close, back stays; `fos_boot_scene_home`,
   `openHome`; doc section "The frame's home"). It is a JSX app in the
   system runtime, lists the
   host's scene order through `sceneSwitcherListing`, grouped by category as
@@ -511,7 +513,12 @@
   desktop of windows opens it as its window of every scene, in its theme;
   fast panels get a dark grid, e-paper
   black on white with the keys walking an inverted highlight that the list
-  scrolls to.
+  scrolls to. A tile held opens its menu (doc section "A tile's menu"): the
+  favourites, the list's first group, are the frame's own like its layout
+  choice (state `frame-favourites`, `frameos.frame('favourites')` in
+  `frame_page.nim`, told to no plane), and Update / Remove go through the
+  store's host (`frameos.storeAction`), Show in store through the Scene
+  store's public field `open`.
 - Both built-in scenes are drawn in the layout of the scene they were opened
   from (`state.layout` from the dispatcher, `ownRun` / `builtInRunner` into
   `interpreter.runEvent`; `docs/scene-layouts.md`). A new one goes the same way.
@@ -694,6 +701,49 @@
   `src/lib/scene-zip.ts` (the file beside the shallowest template.json): the
   checks at publish and every reader of a stored zip. A new reader goes
   through it, never its own walk of the entries.
+
+## A field that reads a service key: `docs/scene-guide.md` "Service keys"
+
+- `"settingsKey": "openAI.apiKey"` on an app's field (or a field of a scene
+  that is one app): while it is empty the app reads the account's key in its
+  place, off `app.config` / `app.state`. **The key's value is in the getter
+  alone** (`settingsLinks` / `settingAt` in `app_runtime.nim`, `configOf` in
+  `graph/core.js`), never written into state, a config or a log line. It goes
+  through the app's `settings` list as `getSetting` does, which a save fills
+  (`withAppPermissions`), so grants, tags and what a plane ships know nothing
+  new. A state field of a scene of nodes has none: any code node reads it.
+
+## Service keys: `docs/service-keys.md`, the table `docs/services.json`
+
+- **The services FrameOS knows are one table**, `docs/services.json`: each
+  one's settings group, words and fields. `python3
+  frameos/tools/generate_services.py` writes the copies (the backend, the SPA
+  and with it the cloud, the frame page, both phone apps; the backend suite
+  runs `--check`). Never list a service or its fields by hand. A field only the
+  control plane uses (`openAI.backendApiKey`) is a `planeFields` entry, and no
+  frame or preview is sent one; a settings group that is no service goes on
+  `otherGroups`.
+- **Any other name is a service of the owner's own** (`todoist.token`): a
+  settings group like the known ones on both planes, the wire and the frame,
+  with no code anywhere. Every field of one is a secret: masked, sealed on the
+  cloud, never logged. What may be a name is one rule (`utils/services.ts`,
+  `app/utils/services.py`, the two kits' `Services`), pinned by
+  `docs/service-key-fixtures.json`; the frame has no list, it takes what its
+  plane sends.
+- A form that shows or saves keys draws the cards of `ServiceKeyCards.tsx`
+  (the settings page and the on-device admin), never one of its own.
+
+## A scene reads the service keys it was granted
+
+- The keys a plane sends a frame are one set, every scene's groups together,
+  so each scene is sent with its own list, `origin.settings` (the cloud's
+  `withSceneSettingGrants` off the assignment's grant, the backend's
+  `with_setting_grants` for store scenes), and `getSetting` gives it those
+  alone (`FrameScene.settingGrants`). No list is no bound: the owner's own
+  scenes on a backend, a scene put on the frame by hand, an older plane. A key
+  typed on the frame is every scene's. A new way to send scenes to a frame
+  goes through those two functions, or a store scene reads what another was
+  given.
 
 ## The terminal: `docs/terminal.md`
 
@@ -894,6 +944,13 @@
   it (`store_sweep_behind`), and every long hold of the store lock lets go
   between files or 16 KB pieces (`between`), because a render reads its scene
   file under that lock.
+- **`/state` is LittleFS on a board flashed new and SPIFFS on the ones before
+  it** (README "The state partition's file system"), and only
+  `main/fos_state_fs.c` knows which: ask it for the room (`fos_state_fs_info`,
+  `_has_free`), a file's cost and a wipe, never `esp_spiffs_*` or
+  `esp_littlefs_*` (`test_esp32_state_fs.py`), and call `fos_state_fs_freed`
+  after removing something big. There is no migration yet, so the SPIFFS
+  rules here hold: a change is checked on both.
 - A SPIFFS lookup by name (stat/open/remove/rename) is ~0.5 s on the 32 MB
   boards' 24 MB `/state`: the store lists the directory once to learn its slot
   files (never one lookup a slot: 256 of them were two minutes of a boot),
@@ -902,6 +959,21 @@
   (`fos_scene_store_remove_index` / `_remove_slots`; a wipe calls
   `fos_scene_store_forget`), and never add a stat to a per-change path.
 
+## A push never takes away scenes the cloud does not hold: `docs/cloud-frames.md` "Scenes a push would remove"
+
+- An ESP32's `set_scenes` replaces its whole set, and a frame that came from a
+  backend or its own store holds scenes no push of the cloud carried. One
+  module, `cloud/apps/auth-web/src/lib/own-scenes.ts`, says how many a push
+  would remove: `assignScenesToFrame` refuses it (`frame_has_own_scenes`)
+  until the owner's `replace_own_scenes`, and the hub asks again as it sends.
+  A new way to send a list goes through `assignScenesToFrame`, a preview names
+  what it adds (`add`), a change asked on the frame's own screen is never refused
+  for them and goes beside them (`besideOwnScenes`, `panel-scenes.ts`), and the SPA posts through `postFrameScenes`, which
+  asks. A frame's `scenes_get` answer is its set whole or an error, never an
+  empty list for one it could not send (`fos_scene_store_stream`: a scene in
+  memory at a time). A cloud frame has 250 scenes at most, fewer on an
+  ESP32 whose firmware holds fewer (`maxScenesForFrame`; the SPA's, the flasher's and the MCP's numbers follow).
+
 ## Voice chat: `docs/voice-chat.md` is the contract
 
 - Holding the voice key — the key whose long press the frame's event map
@@ -909,8 +981,9 @@
   (PDM microphone; the E1004 has none), AI (the Action key) on the reTerminal Sticky (PDM
   microphone on the S3's USB pads), the crown (OK) on the Elecrow CrowPanel
   2.01" watch (PDM microphone), BOOT on the CrowPanel Advance 2.8" (PDM
-  microphone behind the GPIO45 switch), KEY1 / BOOT / BOOT / BOOT on the
-  Waveshare PhotoPainter / 13.3E6 / ESP32-S3-RLCD-4.2 / Touch-AMOLED-1.75 (an
+  microphone behind the GPIO45 switch), KEY1 / BOOT / BOOT / BOOT / BOOT on
+  the Waveshare PhotoPainter / 13.3E6 / ESP32-S3-RLCD-4.2 / Touch-AMOLED-1.75
+  / Touch-AMOLED-2.06 (an
   ES7210 codec microphone, `fos_codec.c`, whose ES8311 speaker plays the
   buzzer's notes), AI on the ESP-Mosaico (its one ES8311's own ADC is the
   microphone when no ES7210 answers) — streams speech to the frame's control
@@ -972,7 +1045,7 @@
 
 ## The accelerometer: `docs/accelerometer.md`
 
-- The reTerminal Sticky's LSM6DS3TR-C, the AMOLED 1.75's QMI8658 and the
+- The reTerminal Sticky's LSM6DS3TR-C, the AMOLED 1.75's and 2.06's QMI8658 and the
   ESP-Mosaico's BMI270 (found by its chip id, at either address, its 328-byte
   Bosch program loaded at start: `fos_bmi270_config.h`) are read by one task (`embedded/esp32/main/fos_imu.c`, the chip's axes turned into
   the panel's by `k_board_axes` or `set imu_axes`), and what the readings mean
@@ -1051,6 +1124,11 @@
   `without=sound`): keep the three alike, as `video`'s. `app.frame.sound`
   says the volume and where each kind goes, `app.frame.video` whether
   `frameos.video` plays at all: a scene asks them, never an error's words.
+- The reTerminal Sticky's buzzer is an output for `media` (docs/audio.md
+  "Playing on a buzzer"): the ESP32 player's second output, never a second
+  player. Another board's is a column in `fos_board.c`, set once somebody
+  has listened to it. Its sample interrupt runs while flash is written:
+  nothing in it may call or read flash.
 
 ## Home Assistant: `docs/home-assistant.md`
 
@@ -1251,6 +1329,19 @@
   `frame_command_wire`). A new way to put scene content on a board checks
   `planeKeepsSceneState` / `is_thin_client_frame` first.
 
+## HDMI panels by name: `docs/hdmi-panels.md`
+
+- A device `hdmi.<maker>_<inches>_<size>` is the `framebuffer` device (the
+  frameBuffer driver) with two facts more: the timings a Pi's firmware has to
+  be told, and its glass (round or not). Ask `isHdmiDevice`, never
+  `device == "framebuffer"`. A new panel is a row in `hdmi_panels.nim`, the
+  backend's `HDMI_PANELS` and the SPA's `hdmiPanels.ts`
+  (`test_hdmi_panels.py` holds the three together; then `list_devices.py
+  --cloud-ts`).
+- The timings stand in config.txt between two marks. Setup writes and removes
+  that block for every device (`setupHdmiPanel`) and never touches timings
+  written by hand.
+
 ## The USB disk: `docs/usb-disk.md`
 
 - `USB_DISK` is a panel with no glass: an ESP32-S3 that is a USB stick for a
@@ -1347,13 +1438,18 @@
   `utils/fullScreen.ts`, doc section "Full screen"); the interpreter reads it
   each render pass where it reads `typing`, the layout hears
   `app.frame.fullScreen` and decides (a bare `<yield />`). Never a host's.
+- **A layout may draw a home of its own in the scene list's place** (no
+  `<yield />` over `system/sceneSwitcher`; doc section "A home of its own",
+  `standsIn` in `interpreter.nim`): the keys and `back` are then the
+  runtime's rule there, never a layout's or a host's code, and it stays until
+  something is picked. The sample is `Contents`.
 - `<Scene id>` and `<yield />` are holes in the canvas wherever they can be
   (`seekHoles` in `ui/layout.nim`, `holesOf` in `app_runtime.nim`; a slot with
-  `hole` set): `renderSvgAround` draws the chrome, each scene goes through
+  `hole` set): `renderListAround` draws the chrome, each scene goes through
   `runSceneNodeRender` into a view of the canvas, and a pass the UI has nothing
   to do in never enters it (`renderChrome`, `rhythmVisitChrome`, its own
   `chromeDueAt`). One that cannot be a hole (opacity, something painted over it,
-  a scroller) is a raster image in the UI's SVG tree (`ukImage` +
+  a scroller) is a picture in the UI's display list (`ukImage` +
   `fillSceneImages`), its picture under the panel copy budget
   (`SceneRhythm.embedImage`). A scene's `<Scene>` children live in `sceneNodes`
   under negative keys. Off the ESP32 an `on*` handler on a `<Scene>` is the layout's
@@ -1362,7 +1458,11 @@
   A rectangle of the panel keeps its own damage record in `svg_frames.nim`
   (`takePanelRegion`): a new way to write a rectangle's pixels without a render
   of it takes that record too, or hands the rectangle the record of the buffer
-  it copied from (`restorePanelRegion`, a window that is not due).
+  it copied from (`restorePanelRegion`, a window that is not due). A pass that
+  leaves a UI's chrome around its holes as it is keeps each buffer's record of
+  it (`keepPanelChrome`), one that brings it from another buffer takes that
+  buffer's (`restorePanelChrome`): a new way to keep or bring the chrome across
+  does the same, or the next drag of a window draws the chrome whole.
 - **Windows** (`docs/scene-layouts.md` "Windows"; the `Windows 98`, `Tiling`,
   `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy` and `Commander` samples): on a Pi, an ESP32 and in the browser when the
   page turns it on (`frameos_wasm_set_windowed`; the windowed
@@ -1380,7 +1480,10 @@
   change to one host's windows is a change to the other's. UI drawn over a
   scene takes the pointer there, its tap included (`uiOverScene`,
   `UiRegion.scene`), and windows pace the frame (`windowsOf` in
-  scene_rhythm.nim). Windows, positions and z-order are the layout's own state.
+  scene_rhythm.nim). Windows, positions and z-order are the layout's own state;
+  a window's drag under way is a signal of the desktop's (`dragging`), read by
+  its `Placed` (what it holds a `memo()`), so a press and its moves run no
+  `get()`, and the window's place goes into the state when it is let go.
   A new window opens at the size `ownSize` gives it (the scene's own, else
   800x480: a desktop has no "Window size" of its own any more) where `freeSpot`
   puts it (bare desktop first, then the least overlap), and a desktop of
@@ -1413,10 +1516,23 @@
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
   `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
-  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as SVG
-  nodes**. There is one rasterizer: never paint a UI some other way, or it
-  loses the damage repaint and the background waiver (`utils/svg_frames.nim`).
-  pixie's SVG input is the `SvgNode` tree, markup included (`parseSvgNodes`).
+  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as a
+  display list** (`ui/display_list.nim`, docs/jsx-ui.md "The display list":
+  boxes, glyph runs, pictures, an app's `<svg>` as pixie parses it, between
+  groups that clip and move them; greenfield 4.4). There is one rasterizer:
+  never paint a UI some other way, or it loses the damage repaint and the
+  background waiver (`utils/svg_frames.nim`). **Damage is the items'
+  identity**: what did not change is the same item object (a box taken back,
+  a text set as before, a paint of the same values: `Owned`), so a new item
+  kind or a new way to emit one takes back the last emit's item where it
+  says the same, or every frame repaints it; an item changed in place (a
+  picture a filler gives, a layer's pictures) moves its version on
+  (`setPicture`, `layerVersion`). An absolute box that only moved is
+  emitted where it was, in a group that moves it (`mover`), and its pixels
+  move (`groupMove`): a new reader of where an item is reads it through its
+  groups (`place`, `slots`), never the item's own x and y. pixie's SVG input
+  is the `SvgNode` tree, markup included (`parseSvgNodes`), for an `<svg>` an
+  app draws.
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`
   "The glyph cache", `pixie/paths.nim`): a glyph is kept as its coverage at
   its size and quarter pixel, four bits a pixel, and nothing of its outline
@@ -1513,11 +1629,14 @@
   draw: presses, a drag taken whole, animation, `<img>` in the render, a
   split's interval, the built-in scenes' taps. `paper` (`panelIsPaper`) and
   `color` decide how it looks. Fast is paper's opposite on every panel but
-  one: the Waveshare ESP32-S3-RLCD-4.2's 1-bit reflective LCD is fast and
-  paper (`boardPanelFast`, from the firmware's `fos_display_fast` or a
-  plane's `set_frame` panel name), so never key a speed decision on paper.
-  In the firmware, `fos_display_fast` is the speed (every LCD, that one
-  too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
+  a few: the Waveshare ESP32-S3-RLCD-4.2's 1-bit reflective LCD is fast and
+  paper, and so is the Sticky's e-paper on a waveform that animates (Pulse,
+  Grey partial in its temperatures) (`boardPanelFast`, from the firmware's
+  `fos_display_animates` at every render or a plane's `set_frame` panel
+  name), so never key a speed decision on paper. In the firmware,
+  `fos_display_fast` is the glass's speed (every LCD, that one too, Pulse),
+  `fos_display_animates` what scenes are told and paced by, and
+  `fos_display_is_lcd` the RGB/QSPI frame buffers.
 - **Every app keeps the tree it rendered** (`docs/jsx-ui.md` "Components
   and their state"; `docs/greenfield.md` step 4): its components, in C
   (`js_runtime/jsx_native.nim`: fibers matched by key, else place and
@@ -1527,7 +1646,8 @@
   its first hook, signal or context read). `memo(Component)` is the tree's
   props comparison and `signal()` marks the components that read it: a
   handler that set states and signals alone runs the marked components
-  where they stand, no `get()`. An element is no fiber: it is the node it
+  where they stand, no `get()` (a `frameos.setState` in it asks for a whole
+  `get()`, which reads the scene's state). An element is no fiber: it is the node it
   is read into, matched by its place and what it says (its tag and props
   hashed in C as they are read, `frameos_tree_props`, kept as the node's
   `mark`: `jsx.nim` `treeRead`), and a component's output is kept with a
@@ -1539,14 +1659,30 @@
   for one model; what the UX bench found first is in `docs/greenfield.md`
   4.7). An `<svg>` an app returns, `frameos.draw` and `frameos.measure`
   are drawings, read once by the same reader with no tree (`jsxDrawing`),
-  and so are an app's own tests' calls of `get()` (`treeKept`). One reader,
+  and so are an app's own tests' calls of `get()` (`treeKept`). An `<svg>`
+  get() returns is read against the one a kept frame holds, and pixie takes
+  the elements of the nodes it sees again from that frame's parse (parseSvg
+  `spans` / `previous`): a node the reader made is never changed after, or
+  a parse takes it for what it said before. One reader,
   no second walker: a new attribute goes in `jsx.nim` `element` once, a new
   way into the reader is a drawing or the tree. A kept node says what its
   element said and nothing else, so what a node takes from anywhere else (a
   picture by its ref, a theme's look) runs its component again
   (`CompOut.volatile`, `JsxMemo.themed`): a new one of those gets a mark,
   or a kept node shows the old one. A handler is found through its
-  component at the call (`treeHandler`). Scene code runs wherever the tree
+  component at the call (`treeHandler`), and so is a `ref={...}`, numbered
+  with the handlers in C and in Nim alike (`frameos_tree_props`, `refAttr`):
+  a tree with a ref runs its effects after the layout, its refs given the
+  boxes laid out first, and lays out again what they set before anything is
+  drawn (`treeAfterLayout`, `setRefs`; docs/jsx-ui.md "Refs to elements").
+  A render is a transaction: nothing on the panel or in the kept frames
+  changes until it draws, so one under way is dropped for a press waiting
+  (`renderDropAsked`, an ESP32's `fos_client_press_waiting`; the firmware's
+  `frameos_nim_render_panel` 2), its draw given up mid-way into a buffer not
+  on the glass (`DrawDropped`, the boxes it was drawing kept as the record's
+  `dirty`): a new step between the
+  layout and the draw that writes the panel or a record breaks that, and a
+  new host that can answer the question sets the hook. Scene code runs wherever the tree
   reads props and components: the C holds what it walks, and
   `test_jsx_tree.nim` has the hostile cases, run under ASan when the C
   changes (`-d:useMalloc --passC:-fsanitize=address
@@ -1628,6 +1764,24 @@
   (`deferBackground` + `takeOwedBackground`, as the SVG path does with pixie's
   `coversOpaque`). `test_background_deferral.nim` starts from a canvas holding
   an old frame, so a debt nobody paid shows.
+- **A box that scrolls is a layer while it moves** (`docs/jsx-ui.md` of that
+  name): a ring of its content's rows kept in the canvas's format
+  (`utils/svg_frames.nim` `drawScrollLayer`) while a finger scrolls it or it
+  glides, within the copy budget `scene_rhythm` keeps for its copies and the
+  layers together, refused before allocating (one free block), and let go
+  before a whole `get()` at rest that anything but the box's own `onScroll`
+  asked for (`UiTarget.otherAsked`: a new cause of a whole `get()` sets it),
+  with its app and when render memory is short: a cache never holds memory a
+  scene's next `get()` needs (the UX bench's Browser in a SenseCAP's memory). A new thing the layout fills into its
+  nodes after the layout (a picture, a video, a scene) is filled before the
+  layers draw (`imageFromJsx`), and a new way a layer's content can change
+  without new nodes is a canvas log, or the layer shows the old rows.
+  A frame's copy of a ring is one block where its rows are whole rows of the
+  panel's buffer, and an ESP32 copies such a block by DMA (pixie's
+  `blockCopier`, `fos_dma_copy.c`: PSRAM to PSRAM, 64-byte aligned, 64 KB
+  and up, the render task waiting for it). An image whose columns outside
+  its views may be written over says so (`Image.scratchColumns`, a ring as
+  wide as the panel): never set it on a picture something else shows.
 - **Nothing walks the PSRAM heap.** `heap_caps_get_largest_free_block` holds
   the heap's lock for the whole walk (5–10 ms in a fragmented heap, even on
   core 0), and core 1 waits for it with interrupts masked, the RGB LCD's
@@ -1639,14 +1793,16 @@
 - A frame that stays awake keeps its scene's JS interpreters between renders
   (`settleIdleJsAppRuntimes`; one holding a UI's handlers goes only when an
   allocation failed, and any discard is logged and, if it cost taps, shown on
-  the panel: `reportInterpreterDiscards`), and a whole-frame SVG on an LCD repaints only
-  pixie's damage box (`utils/svg_frames.nim`, keyed on the firmware's write
-  count per buffer): a new writer into an LCD buffer that is not a render in
-  place calls `fos_display_mark_written`. A box that scrolled has its pixels
-  moved instead where that is exactly what drawing gives (pixie's
-  `scrollDamage`, `movedAs`; docs/jsx-ui.md "A box that scrolled moves"):
-  a new kind of element, or a store that depends on the pixel's place (a
-  dither), is one `movedAs` refuses until a test shows it moves exactly.
+  the panel: `reportInterpreterDiscards`), and a whole-frame UI or SVG on an
+  LCD repaints only its damage (`utils/svg_frames.nim`, keyed on the
+  firmware's write count per buffer; a UI's from its display list's items, an
+  app's `<svg>` from pixie's `damageRects`): a new writer into an LCD buffer
+  that is not a render in place calls `fos_display_mark_written`. A box that
+  scrolled has its pixels moved instead where that is exactly what drawing
+  gives (`display_list.nim` `scrollMove`, `movable`; docs/jsx-ui.md "A box
+  that scrolled moves"): a new kind of item, or a store that depends on the
+  pixel's place (a dither), is one `movable` refuses until a test shows it
+  moves exactly.
   Something that draws whole frames from an SVG of its own and forgets what
   the rectangles held keeps the buffers' records
   (`forgetPanelRegions(wholeFrames = false)`, as `drawUi` does): forgotten
@@ -1928,7 +2084,8 @@
 - An SVG that is drawn once and let go is parsed with pixie's `lateData`
   (`renderSvgIntoTarget`, `decodeSvgWithFallback`, `frameos.draw`): a long
   path's commands exist only while it is drawn. A parse kept for its damage
-  (`svg_frames.nim`, `reuse`) is not.
+  (`svg_frames.nim`: an app's `<svg>` drawn whole, a UI's list item of one)
+  is not.
 - **A loaded scene keeps none of its apps' files** (the doc's "What a loaded
   scene keeps"): the scene reader takes a `SceneFiles` (where the scene's
   JSON lives: a file on disk, an ESP32's slot or the preview's payload by id
@@ -1958,6 +2115,12 @@
   the states a resumed handshake skips, so a connection that offers a session
   is stepped by `tls_handshake_resuming`: a new way to offer one goes through
   it, never `mbedtls_ssl_set_session` alone. No connection is kept open.
+- **A body is read through `fos_http_read`** (`components/frameos_nim/include/fos_http_read.h`;
+  a stream through its one door, `stream_read_client`), never
+  `esp_http_client_read` alone: mbedTLS forbids reading a connection again
+  after a fatal error, and ESP-IDF hands an AES operation that found no DMA
+  memory over as a clean close's short read, so the next read broke the PSRAM
+  heap (the SenseCAP's Gallery with internal RAM short, 2026-12-21).
 
 ## Retiring a built-in Nim app: `docs/retired-apps.json` is the contract
 
@@ -2276,6 +2439,9 @@
   Discord, which is no processor: no name and no email address goes into
   one, whatever the cookie banner was answered (`signup-notifications.ts`,
   the scene report route). `admin_url` is how an operator finds out who.
+  The one exception is public already: #new-scenes names a public scene's
+  publisher as its store page does, escaped for Discord
+  (`activity-notifications.ts` `scenePublishedSummary`).
 - What a deleted account leaves behind is listed on the privacy page and
   nothing else may stay: a new table that keeps a person's address or IP
   past `ON DELETE SET NULL` gets a retention in `scripts/db-cleanup.sh` and

@@ -9,8 +9,10 @@ import {
   serviceSettingsResponseBody,
 } from "../../../../../src/lib/frame-service-settings";
 import {
+  SCENE_KEY_GRANTS_FROM,
   computeAndStoreServiceSettingGroups,
   frameServiceSettingsScope,
+  frameSupportsSettingsFrom,
   readServiceSettingGroups,
 } from "../../../../../src/lib/frames";
 import {
@@ -122,6 +124,7 @@ export async function GET(
   const payload = buildServiceSettingsPayload(
     groups,
     planeKeepsSceneState(auth.frame) ? {} : await revealedServiceSettings(db, auth.frame.accountId),
+    { own: frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, auth.frame.frameosVersion) },
   );
   const { body, etag } = serviceSettingsResponseBody(payload);
 

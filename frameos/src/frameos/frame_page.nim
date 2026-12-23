@@ -2,7 +2,8 @@
 ## read and do that is the runtime's own and no host's: where a built-in scene
 ## stays open, the layouts on the frame and the one chosen, a layout's own
 ## settings (or another scene's, picked on the scene's form), the service
-## keys typed on the frame, a scene's settings set from its window. A system app's alone, through the door the frame page's facts
+## keys typed on the frame, a scene's settings set from its window, and the
+## scene list's favourites (system/apps/sceneSwitcher). A system app's alone, through the door the frame page's facts
 ## come through (`frameos.frame`, app_runtime.nim `jsFrame`): operations of
 ## that call, no native of their own. Facts and powers only: every word is
 ## the app's.
@@ -194,6 +195,8 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
       # The settings of the app around the runtime (an Android frame's).
       when not defined(frameosEmbedded):
         discard openAppSettings()
+    of "favourites":
+      answer = favouriteScenes(text)
     else:
       result = false
   except CatchableError:

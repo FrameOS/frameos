@@ -25,6 +25,24 @@ export const piDeviceGroups: DeviceGroup[] = [
         "label": "HDMI / Framebuffer"
       },
       {
+        "value": "hdmi.waveshare_5in0_1080x1080",
+        "label": "Waveshare 5\" 1080x1080 Round LCD (HDMI)",
+        "width": 1080,
+        "height": 1080
+      },
+      {
+        "value": "hdmi.waveshare_7in0_1080x1080",
+        "label": "Waveshare 7\" 1080x1080 Round LCD (HDMI)",
+        "width": 1080,
+        "height": 1080
+      },
+      {
+        "value": "hdmi.waveshare_8in2_1080x1080",
+        "label": "Waveshare 8.2\" 1080x1080 Round LCD (HDMI)",
+        "width": 1080,
+        "height": 1080
+      },
+      {
         "value": "http.upload",
         "label": "HTTP upload"
       },
@@ -555,6 +573,12 @@ export const piDeviceGroups: DeviceGroup[] = [
         "height": 300
       },
       {
+        "value": "waveshare.EPD_4in2yr",
+        "label": "Waveshare 4.2\" (YR) 400x300 Black/White/Yellow/Red",
+        "width": 400,
+        "height": 300
+      },
+      {
         "value": "waveshare.EPD_4in26",
         "label": "Waveshare 4.26\" 800x480 4 Grayscale",
         "width": 800,
@@ -851,6 +875,12 @@ export const piDeviceGroups: DeviceGroup[] = [
         "label": "CO5300 2.16\" AMOLED 480x480 (ESP32 QSPI, Espressif ESP-Mosaico)",
         "width": 480,
         "height": 480
+      },
+      {
+        "value": "amoled.co5300_410x502",
+        "label": "CO5300 2.06\" AMOLED 410x502 (ESP32 QSPI, Waveshare ESP32-S3-Touch-AMOLED-2.06)",
+        "width": 410,
+        "height": 502
       },
       {
         "value": "lcd.gc9309_240x296",
@@ -1164,6 +1194,11 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
     "pictureBytes": 30000
   },
   {
+    "key": "EPD_4in2yr",
+    "label": "PicPak 4.2\" (YR) 400x300 Black/White/Yellow/Red",
+    "pictureBytes": 30000
+  },
+  {
     "key": "EPD_4in26",
     "label": "Waveshare 4.26\" 800x480 4 Grayscale",
     "pictureBytes": 96000
@@ -1292,6 +1327,11 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
     "key": "EPD_7in5_V2",
     "label": "Waveshare 7.5\" (V2) 800x480 Black/White",
     "pictureBytes": 48000
+  },
+  {
+    "key": "EPD_7in5_V2_gray",
+    "label": "Waveshare 7.5\" (V2 GRAY) 800x480 4 Grayscale",
+    "pictureBytes": 96000
   },
   {
     "key": "EPD_7in5b_V2",

@@ -126,6 +126,9 @@ def load() -> tuple[str, Table]:
         own = wave.get("options", {})
         if "stockEvery" in wave:
             raise SystemExit(f"{where}: stockEvery is options.stock_every now")
+        default_panels = wave.get("defaultPanels", [])
+        if not isinstance(default_panels, list) or not set(default_panels) <= set(panels):
+            raise SystemExit(f"{where}: defaultPanels must be some of its panels")
         if index == 0:
             if panels or own or wave.get("credit") or wave.get("warning"):
                 raise SystemExit(f"{where}: the first waveform is the panel's own: no panels, options, credit or warning")
@@ -148,6 +151,8 @@ def load() -> tuple[str, Table]:
             if wave.get("ghostRule") is True:
                 if "stock_every" in own:
                     raise SystemExit(f"{where}: ghostRule or options.stock_every, not both")
+            elif "wear" in own:
+                raise SystemExit(f"{where}: wear is the frame's count of the wear: ghostRule only")
             elif "stock_every" not in own:
                 raise SystemExit(f"{where}: options.stock_every (or ghostRule: true): something clears the ghosts")
             worst = options_text({name: bounds[name]["max"] for name in own})
@@ -170,6 +175,8 @@ def load() -> tuple[str, Table]:
                 "title": wave["title"],
                 "summary": wave["summary"],
                 "panels": list(panels),
+                # The panels that run it where nobody chose a waveform.
+                "defaultPanels": list(default_panels),
                 # Derived, for what read it before the options: 0 for none.
                 "stockEvery": own.get("stock_every", 0),
                 "options": dict(own),
@@ -183,6 +190,9 @@ def load() -> tuple[str, Table]:
     ids = [w["id"] for w in out]
     if len(set(ids)) != len(ids):
         raise SystemExit(f"{SOURCE}: ids must be unique")
+    claimed = [p for w in out for p in w["defaultPanels"]]
+    if len(set(claimed)) != len(claimed):
+        raise SystemExit(f"{SOURCE}: a panel is in two waveforms' defaultPanels")
     default = doc.get("default")
     if default != ids[0]:
         raise SystemExit(f"{SOURCE}: default must be the first waveform ({ids[0]!r})")
@@ -231,6 +241,9 @@ def gen_c(default: str, waves: list[dict]) -> str:
     for w in waves:
         lines.append(f"#define {c_name(w['id'])} {w['code']}")
     lines.append(f"#define EPD_WAVEFORM_COUNT {len(waves)}")
+    lines.append("/* Nobody chose one: the panel's default (EPD_WaveformDefaultForPanel). An")
+    lines.append(" * ESP32 keeps it apart from stock, which somebody may have chosen. */")
+    lines.append("#define EPD_WAVEFORM_UNSET 255")
     lines.append("")
     lines.append("/* The options (docs/epaper-waveforms.md \"Options\"), a place each: the")
     lines.append(" * frame's text names them (`stock_every=100 stock_quiet_ms=1000`). */")
@@ -280,6 +293,17 @@ def gen_c(default: str, waves: list[dict]) -> str:
         cond = " || ".join(f"strcmp(panel, {c_string(p)}) == 0" for p in w["panels"])
         lines.append(f"    if ({cond}) mask |= 1u << {c_name(w['id'])};")
     lines.append("    return mask;")
+    lines.append("}")
+    lines.append("")
+    lines.append("/* The waveform a panel runs where nobody chose one. */")
+    lines.append("static inline int EPD_WaveformDefaultForPanel(const char *panel)")
+    lines.append("{")
+    lines.append(f"    if (panel == NULL) return {c_name(waves[0]['id'])};")
+    for w in waves:
+        if w["defaultPanels"]:
+            cond = " || ".join(f"strcmp(panel, {c_string(p)}) == 0" for p in w["defaultPanels"])
+            lines.append(f"    if ({cond}) return {c_name(w['id'])};")
+    lines.append(f"    return {c_name(waves[0]['id'])};")
     lines.append("}")
     lines.append("")
     lines.append("#endif")
@@ -372,16 +396,18 @@ def gen_nim(default: str, waves: list[dict]) -> str:
 
 
 def page_note(wave: dict) -> str:
-    """The frame page's words under the field: what it does, its warning and
-    whose work it is (the credit shows wherever a waveform is picked)."""
-    note = wave["summary"]
-    if wave["warning"]:
-        note += " " + wave["warning"]
+    """The frame page's words under the field, below the risk: whose work it
+    is first (the credit shows wherever a waveform is picked), then what it
+    does and its warning."""
+    words = []
     credit = wave["credit"]
     if credit["author"]:
         url = credit["url"].removeprefix("https://")
-        note += f" From {credit['work']} by {credit['author']} ({credit['license']}): {url}."
-    return note
+        words.append(f"From {credit['work']} by {credit['author']} ({credit['license']}): {url}.")
+    words.append(wave["summary"])
+    if wave["warning"]:
+        words.append(wave["warning"])
+    return " ".join(words)
 
 
 def gen_python(default: str, waves: list[dict]) -> str:
@@ -420,6 +446,7 @@ def gen_ts(default: str, waves: list[dict]) -> str:
         "  title: string\n"
         "  summary: string\n"
         "  panels: string[]\n"
+        "  defaultPanels: string[]\n"
         "  stockEvery: number\n"
         "  options: Record<string, number>\n"
         "  optionsText: string\n"

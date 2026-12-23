@@ -1,5 +1,6 @@
 package net.frameos.kit.models
 
+import net.frameos.kit.contracts.BatteryMetric
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.get
 import net.frameos.kit.core.int
@@ -87,4 +88,7 @@ data class MetricSample(val raw: Map<String, JsonValue>) {
     val id: String get() = raw["id"].string ?: timestamp
     val timestamp: String get() = raw["timestamp"].string.orEmpty()
     val metrics: Map<String, JsonValue> get() = raw["metrics"].obj.orEmpty()
+
+    /** What the battery model reads of it. */
+    val batteryMetric: BatteryMetric get() = BatteryMetric(timestamp, metrics)
 }

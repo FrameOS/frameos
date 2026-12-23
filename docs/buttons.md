@@ -132,10 +132,11 @@ left by picking a scene, by a swipe, or by its Close. In "Button actions" it is
 | SenseCAP Indicator, Sunton 7", CrowPanel Advance 7.0" | — | — | swipe | swipe; the key held | BUTTON / BOOT |
 | CrowPanel Advance 2.8" | — | — | swipe | swipe | BOOT (held: voice) |
 | AMOLED 1.75" | BOOT (voice) | — | swipe | swipe; PWR held | PWR |
+| AMOLED 2.06" watch | BOOT (voice) | — | swipe | swipe; PWR held | PWR |
 | ESP-Mosaico | AI (Home; the microphone is not used yet) | — | swipe | swipe; BOOT held | BOOT (POWER is the power chip's) |
 | CrowPanel 2.01" watch | the crown pushed (voice) | the crown turned | swipe | the power key; BOOT held; swipe | BOOT |
 | CrowPanel 1.46" rotary | the knob pushed (Home) | the knob turned | swipe | BOOT held, the knob held; swipe | BOOT |
-| Guition 4848S040, every HyperPixel, an Android frame | — | — | swipe | swipe | — |
+| Guition 4848S040, every HyperPixel, an HDMI screen with touch, an Android frame | — | — | swipe | swipe | — |
 | Inky Frame (Pico) | A (the scene's) | B / C | D | E; D held | — |
 | Inky Impression (Pi) | A (Home) | B / C (they point up and down) | D | D held | — |
 
@@ -182,8 +183,9 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   locked, every key, touch, swipe and motion at the frame (origin driver or
   system) goes nowhere unless the frame's map makes it `screenLock`; what is
   sent over the API acts as ever. On an ESP32 a press shows nothing either
-  (the press map is empty) and the voice key held is declined with the dull
-  pair (`fos_screen_locked`, `fos_buttons.c`).
+  (the press map is empty), a tap and a swipe make no sound, and the voice key
+  held is declined with the dull pair (`fos_screen_locked`, `fos_buttons.c`,
+  `fos_touch.c`). The keys click still: two of them unlock.
 - **A locked frame sleeps.** The scene under the lock asks for no picture:
   what its own code dispatches (origin `scene`: a `render`, a state it sets
   from a timer or an answer that came) draws nothing, whatever its interval,
@@ -230,18 +232,27 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   everything, so a kept canvas is never faded twice.
 - **An ESP32 that deep-sleeps does so the moment the lock's picture is
   drawn** (`fos_client.c`): no key or touch at a locked frame keeps it up
-  (`awake_after_input_seconds` is for a frame somebody uses), its animation
-  and fast loop stop, and only the frame's power settings decide the rest (a
-  frame on USB with deep sleep off stays up, idle; a wake check still asks
-  the plane what waited). The lock outlives that sleep: the firmware keeps,
+  (`awake_after_input_seconds` is for a frame somebody uses), and its
+  animation and fast loop stop. **On its cell a locked frame deep-sleeps
+  whatever its power settings say** (`fos_power_decide`, the power line's
+  `"deepSleep": "locked"`): one set to stay connected, locked for the night,
+  ran its cell flat by morning (an XTEINK X4 Pro, 2026-12-19). On USB the
+  settings decide (deep sleep off stays up, idle), and a cable pulled from a
+  locked frame sends it to sleep within five seconds. A wake check still
+  asks the plane what waited. The lock outlives that sleep: the firmware keeps,
   in RTC memory, which rule of the frame's map locked it and the labels of
   that rule's keys (`fos_screen_lock`, the dispatcher's `lockRule`, noted as
   the map emits the lock, and `lockWakes`), arms those keys alone for the
   wake (no touch, no other key: a frame in a pocket is not booted by what
   brushes it), and locks the next runtime by that rule before a key reaches
   it (`frameos_nim_restore_lock`). A map with a second rule that locks has
-  the keys of the one it was locked by wake it, and no other's. A frame none
-  of whose unlock keys can be armed, both held down as it goes to sleep (a
+  the keys of the one it was locked by wake it, and no other's. The keys
+  that locked it are often still down when the picture is drawn (an XTEINK
+  X4 Pro's partial refresh is 1.4 s), and a key down as the chip sleeps
+  cannot be armed: the sleep waits for them to come up, 10 s at most
+  (`fos_buttons_arm_wake`; without the wait the X4 Pro slept with neither
+  armed and nothing at the frame woke it, 2026-12-20). A frame none
+  of whose unlock keys can be armed, both still held after that (a
   frame squeezed in a bag) or on no pin that wakes the chip, is armed as an
   unlocked one is, glass and all (`fos_wake_locked_keys`): its timer alone
   would end that sleep, a day away.
@@ -280,7 +291,7 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   The phone apps' add sheets offer the scene alone: a row added there has no
   marks. A preset's own map says neither: the scene underneath, faded, the
   marks always.
-- The Pocket reader layout says it on its home screen ("Two keys · Up+Down:
+- The Pocket apps layout says it on its home screen ("Two keys · Up+Down:
   lock", on the X4 Pro "Left+Right · press: light · hold: lock"), read off the
   frame's map.
 

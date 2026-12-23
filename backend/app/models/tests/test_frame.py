@@ -4,6 +4,8 @@ from unittest.mock import patch, AsyncMock
 import pytest
 
 from app.models.frame import (
+    get_interpreted_scenes_json,
+    scene_is_from_store,
     Frame,
     delete_frame,
     get_frame_json,
@@ -438,6 +440,17 @@ async def test_get_frame_json_ships_store_scene_settings_only_when_granted(_mock
     frame.scenes.append({"id": "own-2", "nodes": [declare("openAI")]})
     data = get_frame_json(db, frame)
     assert set(data["settings"]) == {"unsplash", "openAI"}
+
+    # ...but the store scene is sent with its own grants, which the runtime
+    # holds it to: the key the owner's scene brought is not its to read. The
+    # row keeps the scene as it was.
+    sent = {scene["id"]: scene for scene in get_interpreted_scenes_json(frame)}
+    from_store = [scene for scene in frame.scenes if scene_is_from_store(scene)]
+    assert from_store
+    for scene in from_store:
+        assert sent[scene["id"]]["origin"] == {**scene["origin"], "settings": ["homeAssistant"]}
+        assert "settings" not in scene["origin"]
+    assert "origin" not in sent["own-2"]
 
 
 @pytest.mark.asyncio

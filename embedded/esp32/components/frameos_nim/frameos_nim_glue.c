@@ -2,6 +2,7 @@
  * Owns NimMain() (one-shot Nim module init), the log hook, and the
  * outbound-HTTP hook the Nim http_client HAL calls into. */
 #include "frameos_nim.h"
+#include "fos_http_read.h"
 #include "fos_log_ring.h"
 #include "fos_heap_walk.h"
 #include "fos_qjs_glue.h"
@@ -30,7 +31,6 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_tls_errors.h"
@@ -90,6 +90,7 @@ extern int fos_nim_set_scene_catalog_impl(const char *index_json);
 extern int fos_nim_load_scene_impl(const char *scene_json);
 extern void fos_nim_drop_scene_impl(void);
 extern void fos_nim_request_fresh_pass_impl(void);
+extern void fos_nim_request_scene_pass_impl(void);
 extern void fos_nim_set_interactive_impl(int on);
 extern void fos_nim_canvas_forget_impl(void);
 extern int fos_nim_chrome_owed_impl(void);
@@ -102,6 +103,7 @@ extern void fos_nim_set_colors_impl(const char *json);
 extern void fos_nim_set_palette_impl(const char *json);
 extern void fos_nim_set_event_map_impl(const char *json);
 extern void fos_nim_restore_lock_impl(int rule, bool touched);
+extern void fos_nim_set_dimmed_impl(bool dimmed);
 extern bool fos_nim_set_keyboard_layout_json_impl(const char *json);
 extern void fos_nim_set_status_info_impl(const fos_status_info_t *info);
 extern void fos_nim_set_portal_screen_impl(const char *ssid, const char *pass, const char *ip);
@@ -113,6 +115,8 @@ extern double fos_nim_next_sleep_impl(void);
 extern bool fos_nim_render_requested_impl(void);
 extern int fos_nim_press_map_impl(uint16_t *boxes, uint8_t *taken, int max_entries);
 extern bool fos_nim_tick_impl(void);
+extern bool fos_nim_idle_pending_impl(void);
+extern bool fos_nim_idle_work_impl(void);
 int fos_nim_next_async_ms_impl(void);
 extern int fos_nim_recover_oom_abort_impl(size_t *js_bytes, int *http_released);
 /* `origin` is the event's FOS_ORIGIN_* bit (main/fos_events_gen.h): who said
@@ -490,6 +494,8 @@ size_t fos_psram_largest_free_block(void)
 /* main/fos_assets_flash.c, absent from a build without it. */
 extern int64_t fos_assets_flash_free_bytes_at(const char *path) __attribute__((weak));
 extern int64_t fos_assets_flash_changes(void) __attribute__((weak));
+/* main/fos_state_fs.c: the state partition's room, whichever file system it has. */
+extern esp_err_t fos_state_fs_info(size_t *total, size_t *used) __attribute__((weak));
 
 /* How many times the assets on the flash changed (fos_assets_flash.h), -1
  * where the assets are not on the flash: utils/font.nim asks the fonts folder
@@ -505,14 +511,14 @@ int64_t fos_vfs_assets_changes(void)
  * partition (it filled the partition, failed, and disabled the disk tier
  * every boot on the generic 8 MB layout). newlib has no statvfs on the
  * ESP-IDF VFS, so the answer comes from the two mounts the firmware makes:
- * the SPIFFS state partition and the FAT SD card at the assets root. -1 for
+ * the state partition and the FAT SD card at the assets root. -1 for
  * anything else — "unknown", and the write itself stays the last check. */
 int64_t fos_vfs_free_bytes(const char *path)
 {
     if (path == NULL || path[0] != '/') return -1;
     if (strncmp(path, "/state", 6) == 0 && (path[6] == '\0' || path[6] == '/')) {
         size_t total = 0, used = 0;
-        if (esp_spiffs_info("state", &total, &used) != ESP_OK) return -1;
+        if (!fos_state_fs_info || fos_state_fs_info(&total, &used) != ESP_OK) return -1;
         return total > used ? (int64_t)(total - used) : 0;
     }
     /* A path on the state partition's files (the internal storage, and the
@@ -1311,6 +1317,14 @@ void frameos_nim_request_fresh_pass(void)
     nim_lock_give();
 }
 
+void frameos_nim_request_scene_pass(void)
+{
+    if (!s_nim_ready) return;
+    if (!nim_lock_take()) return;
+    fos_nim_request_scene_pass_impl();
+    nim_lock_give();
+}
+
 void frameos_nim_set_debug(int enabled)
 {
     if (!s_nim_ready) return;
@@ -1373,6 +1387,14 @@ void frameos_nim_restore_lock(int rule, bool touched)
     if (!s_nim_ready) return;
     if (!nim_lock_take()) return;
     fos_nim_restore_lock_impl(rule, touched);
+    nim_lock_give();
+}
+
+void frameos_nim_set_dimmed(bool dimmed)
+{
+    if (!s_nim_ready) return;
+    if (!nim_lock_take()) return;
+    fos_nim_set_dimmed_impl(dimmed);
     nim_lock_give();
 }
 
@@ -1475,6 +1497,32 @@ bool frameos_nim_tick(void)
     s_nim_oom_jmp_armed = false;
     nim_lock_give();
     return made;
+}
+
+bool frameos_nim_idle_pending(void)
+{
+    if (!s_nim_ready) return false;
+    if (!nim_lock_take_for(0)) return false;
+    bool pending = fos_nim_idle_pending_impl();
+    nim_lock_give();
+    return pending;
+}
+
+bool frameos_nim_idle_work(void)
+{
+    if (!s_nim_ready) return false;
+    if (!nim_lock_take_for(0)) return false;
+    bool more = false;
+    nim_guard_note_free();
+    if (setjmp(s_nim_oom_jmp) == 0) {
+        s_nim_oom_jmp_armed = true;
+        more = fos_nim_idle_work_impl();
+    } else {
+        nim_oom_abort_note("idle work");
+    }
+    s_nim_oom_jmp_armed = false;
+    nim_lock_give();
+    return more;
 }
 
 int frameos_nim_next_async_ms(void)
@@ -2130,6 +2178,8 @@ struct fos_nim_http_stream {
     esp_http_client_handle_t client;
     http_head_t head;
     stream_inflater_t *z;
+    bool ended;   /* the body ended or the connection failed: never read again */
+    int end_code; /* what each read after that answers: 0 the end, -1 cut */
 };
 
 static esp_http_client_handle_t http_open_request(
@@ -2138,6 +2188,7 @@ static esp_http_client_handle_t http_open_request(
     const char *headers, size_t headers_len,
     int timeout_ms, int *out_status, int64_t *out_content_length,
     char *err_buf, size_t err_buf_len, http_head_t *head);
+
 
 /* Where the answer came from is asked for with the caller's buffer: whether
  * it is (no buffer, or no memory for the Location beside it, and it is not). */
@@ -2180,6 +2231,7 @@ fos_nim_http_stream *fos_nim_http_stream_open(
         free(stream);
         return NULL;
     }
+    fos_http_forget_tls_error(stream->client); /* (stream_read_client) */
     return stream;
 }
 
@@ -2211,6 +2263,7 @@ fos_nim_http_stream *fos_nim_http_stream_open_text(
         free(stream);
         return NULL;
     }
+    fos_http_forget_tls_error(stream->client);
     if (stream->head.encoding == HEAD_PLAIN) return stream;
     stream_inflater_t *z = stream->head.encoding == HEAD_OTHER ? NULL
         : heap_caps_calloc(1, sizeof(*z), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -2252,6 +2305,23 @@ static size_t gzip_header_len(const uint8_t *p, size_t len)
     return at <= len ? at : 0;
 }
 
+/* The body off the connection, and never again once it ended or failed
+ * (fos_http_read.h says why): what came before a TLS failure is the body's,
+ * and the reads after it say it was cut. */
+static int stream_read_client(fos_nim_http_stream *stream, char *buf, int len)
+{
+    if (stream->ended) return stream->end_code;
+    int r = esp_http_client_read(stream->client, buf, len);
+    int tls_code = 0;
+    esp_http_client_get_and_clear_last_tls_error(stream->client, &tls_code, NULL);
+    if (tls_code != 0 && r == 0) r = -1;
+    if (r <= 0 || tls_code != 0) {
+        stream->ended = true;
+        stream->end_code = r < 0 || tls_code != 0 ? -1 : 0;
+    }
+    return r;
+}
+
 /* Inflated bytes of the body into `buf`: as fos_nim_http_stream_read. */
 static int stream_inflate(fos_nim_http_stream *stream, uint8_t *buf, size_t len)
 {
@@ -2270,7 +2340,7 @@ static int stream_inflate(fos_nim_http_stream *stream, uint8_t *buf, size_t len)
         if (z->in_at == z->in_len && z->more) {
             /* A gzip header not whole yet stays in front of what comes next. */
             size_t have = z->gzip_header ? z->in_len : 0;
-            int r = esp_http_client_read(stream->client, (char *)z->wire + have, (int)(STREAM_WIRE_BYTES - have));
+            int r = stream_read_client(stream, (char *)z->wire + have, (int)(STREAM_WIRE_BYTES - have));
             if (r <= 0) {
                 z->more = false;
                 r = 0;
@@ -2317,7 +2387,7 @@ int fos_nim_http_stream_read(fos_nim_http_stream *stream, void *buf, size_t len)
     if (stream == NULL || stream->client == NULL || buf == NULL) return -1;
     if (len > (size_t)INT_MAX) len = INT_MAX;
     if (stream->z != NULL) return stream_inflate(stream, buf, len);
-    return esp_http_client_read(stream->client, (char *)buf, (int)len);
+    return stream_read_client(stream, (char *)buf, (int)len);
 }
 
 void fos_nim_http_stream_close(fos_nim_http_stream *stream)
@@ -2553,8 +2623,9 @@ static fos_nim_body_status_t http_spill_remaining(
     }
 
     size_t total = buffered;
+    fos_http_forget_tls_error(client);
     while (ok) {
-        int r = esp_http_client_read(client, (char *)io, FOS_NIM_HTTP_SPILL_IO_BYTES);
+        int r = fos_http_read(client, (char *)io, FOS_NIM_HTTP_SPILL_IO_BYTES);
         if (r < 0) {
             status = FOS_NIM_BODY_READ_FAILED;
             break;
@@ -3253,7 +3324,8 @@ static esp_http_client_handle_t http_open_request(
            (*out_status == 301 || *out_status == 302 || *out_status == 303 ||
             *out_status == 307 || *out_status == 308)) {
         char drain[512];
-        while (esp_http_client_read(client, drain, sizeof(drain)) > 0) {}
+        fos_http_forget_tls_error(client);
+        while (fos_http_read(client, drain, sizeof(drain)) > 0) {}
         if (esp_http_client_set_redirection(client) != ESP_OK) break;
         /* The Location header is attacker-controlled even when the first hop
          * was not: an open redirect on a public host, or a provider-installed
@@ -3425,6 +3497,7 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
      * or the (possibly much smaller) storage cap once it spilled. */
     size_t effective_limit = limit;
 
+    fos_http_forget_tls_error(client);
     while (true) {
         if (cur == NULL || cur_len == cur_cap) {
             if (cur != NULL) {
@@ -3503,7 +3576,7 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
             cur_cap = want;
             cur_len = 0;
         }
-        int r = esp_http_client_read(client, (char *)cur + cur_len, cur_cap - cur_len);
+        int r = fos_http_read(client, (char *)cur + cur_len, cur_cap - cur_len);
         if (r < 0) {
             ESP_LOGW(TAG, "%s %s: response read failed, internal=%u psram=%u",
                      method ? method : "GET", log_url,

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
@@ -33,6 +35,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import net.frameos.kit.contracts.ServiceField
+import net.frameos.kit.contracts.Services
 import net.frameos.kit.core.Account
 import net.frameos.kit.core.ApiError
 import net.frameos.kit.core.JsonValue
@@ -162,57 +166,119 @@ class ServiceKeysModel(private val app: AppModel) : ViewModel() {
         }
     }
 
+    /** Services added here that have no key saved yet. */
+    private var added by mutableStateOf<List<String>>(emptyList())
+
+    /** The name typed for a service FrameOS does not know, null while none is asked for. */
+    var newName by mutableStateOf<String?>(null)
+
+    val shown: List<String> get() = (Services.withKeys(settings) + added).distinct()
+
+    fun fields(service: String): List<ServiceField> {
+        val saved = Services.fields(service, settings)
+        val typed = if (Services.isOwnService(service)) edits[service].orEmpty().keys.sorted() else emptyList()
+        return saved + typed.filter { name -> saved.none { it.name == name } }.map { ServiceField(it, "$service.$it") }
+    }
+
     fun value(group: String, field: String): String = edits[group]?.get(field) ?: settings[group][field].string.orEmpty()
 
     fun edit(group: String, field: String, value: String) {
         edits = edits + (group to edits[group].orEmpty() + (field to value))
     }
 
-    suspend fun save(group: String) {
+    fun add(service: String) {
+        added = added + service
+        newName = null
+    }
+
+    fun addOwn() {
+        val (service, field) = Services.ownKeyName(newName.orEmpty().trim()) ?: return
+        edit(service, field, "")
+        add(service)
+    }
+
+    suspend fun save(group: String) =
+        post(group, settings[group].obj.orEmpty() + edits[group].orEmpty().mapValues { JsonValue.Str(it.value) }, "Saved.")
+
+    /** The keys go; what the control plane keeps in the group for itself stays. */
+    suspend fun remove(service: String) {
+        val names = fields(service).map { it.name }
+        added = added - service
+        if (service in settings) {
+            post(service, settings[service].obj.orEmpty() - names.toSet(), "Removed.")
+        } else {
+            edits = edits - service
+        }
+    }
+
+    private suspend fun post(group: String, values: Map<String, JsonValue>, message: String) {
         val service = app.service ?: return
-        val values = settings[group].obj.orEmpty() + edits[group].orEmpty().mapValues { JsonValue.Str(it.value) }
         app.perform("Save keys") {
             service.saveServiceSettings(group, values)
-            ActionOutcome.done("Saved.")
+            ActionOutcome.done(message)
         }
         edits = edits - group
         load()
     }
 }
 
-/** The SPA's ServicesSettingsForm groups; a backend's AI chat has a key of its own. */
-private fun keyGroups(plane: PlaneKind): List<Triple<String, String, List<Pair<String, String>>>> = listOf(
-    Triple(
-        "openAI", "OpenAI",
-        if (plane == PlaneKind.BACKEND) {
-            listOf("apiKey" to "API key for frames", "backendApiKey" to "API key for AI chat")
-        } else {
-            listOf("apiKey" to "API key for frames")
-        },
-    ),
-    Triple("unsplash", "Unsplash", listOf("accessKey" to "Access key")),
-    Triple("homeAssistant", "Home Assistant", listOf("url" to "URL", "accessToken" to "Access token")),
-    Triple("immich", "Immich", listOf("url" to "URL", "apiKey" to "API key")),
-    Triple("github", "GitHub", listOf("api_key" to "API key")),
-)
-
-/** The account's API keys that scenes may be granted. The iOS app's ServiceKeysView. */
+/** The account's keys that scenes may be granted, a section a service. The iOS app's ServiceKeysView. */
 @Composable
-fun ServiceKeysScreen(app: AppModel, plane: PlaneKind, back: () -> Unit) {
+fun ServiceKeysScreen(app: AppModel, back: () -> Unit) {
     val model: ServiceKeysModel = viewModel { ServiceKeysModel(app) }
-    Page("API keys", back, onRefresh = { model.load() }) {
-        for ((group, title, fields) in keyGroups(plane)) {
-            section("group:$group", title) {
-                for ((field, label) in fields) {
-                    OutlinedTextField(
-                        model.value(group, field), { model.edit(group, field, it) }, Modifier.fillMaxWidth(),
-                        label = { Text(label) }, singleLine = true,
-                    )
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Page("Service keys", back, onRefresh = { model.load() }) {
+        for (service in model.shown) {
+            section(
+                "group:$service", Services.title(service),
+                footer = Services.known.firstOrNull { it.id == service }?.about ?: "A service of your own.",
+            ) {
+                for (field in model.fields(service)) KeyField(model, service, field)
+                if (model.edits[service] != null) {
+                    BusyButton("Save ${Services.title(service)}", kind = ButtonKind.OUTLINED) { model.save(service) }
                 }
-                if (model.edits[group] != null) BusyButton("Save $title", kind = ButtonKind.OUTLINED) { model.save(group) }
+                BusyButton("Remove", kind = ButtonKind.DESTRUCTIVE) { model.remove(service) }
+            }
+        }
+        section(
+            "add",
+            footer = if (model.newName == null) {
+                null
+            } else {
+                "Name the key as the scenes that use it do: the service, a dot and the key, like todoist.token."
+            },
+        ) {
+            Box {
+                TextButton(onClick = { picking = true }) { Text("Add service key") }
+                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                    for (service in Services.known.filter { it.id !in model.shown }) {
+                        DropdownMenuItem(text = { Text(service.title) }, onClick = { picking = false; model.add(service.id) })
+                    }
+                    DropdownMenuItem(text = { Text("Something else") }, onClick = { picking = false; model.newName = "" })
+                }
+            }
+            model.newName?.let { name ->
+                OutlinedTextField(
+                    name, { model.newName = it }, Modifier.fillMaxWidth(), label = { Text("todoist.token") }, singleLine = true,
+                )
+                TextButton(onClick = { model.addOwn() }, enabled = Services.ownKeyName(name.trim()) != null) { Text("Add") }
+            }
+        }
+        section("aiChat", "AI chat", footer = "The key the AI that writes scenes uses. It is never sent to a frame.") {
+            KeyField(model, "openAI", ServiceField("backendApiKey", "OpenAI API key"))
+            if (model.edits["openAI"]?.containsKey("backendApiKey") == true) {
+                BusyButton("Save AI chat", kind = ButtonKind.OUTLINED) { model.save("openAI") }
             }
         }
     }
+}
+
+@Composable
+private fun KeyField(model: ServiceKeysModel, service: String, field: ServiceField) {
+    OutlinedTextField(
+        model.value(service, field.name), { model.edit(service, field.name, it) }, Modifier.fillMaxWidth(),
+        label = { Text(field.label) }, singleLine = true,
+    )
 }
 
 /**

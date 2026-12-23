@@ -34,6 +34,7 @@ static struct {
     int logs;
     char log[256];
     bool speaker;
+    bool buzzer_plays;
     bool codec_mic;
     esp_err_t save_result;
 } n;
@@ -57,6 +58,7 @@ esp_err_t fos_config_save(void)
     return n.save_result;
 }
 bool fos_codec_has_speaker(void) { return n.speaker; }
+bool fos_buzzer_plays(void) { return n.buzzer_plays; }
 bool fos_codec_has_mic(void) { return n.codec_mic; }
 void fos_cloud_request_state(void) { n.reports++; }
 void fos_buzzer_click_down(void) { n.ticks++; }
@@ -165,6 +167,11 @@ static void test_outputs(void)
     /* A buffer too small says so. */
     CHECK(fos_sound_outputs_json(buf, 40) == -1);
 
+    /* A buzzer good enough for sounds (the Sticky's) is where media goes. */
+    reset(100, false);
+    n.buzzer_plays = true;
+    CHECK(fos_sound_outputs_json(buf, sizeof(buf)) > 0 && strstr(buf, "\"media\":true") != NULL);
+
     /* An LED that follows the notes is no output: nothing heard. */
     reset(100, false);
     s_config.buzzer_pin = -1;
@@ -182,6 +189,10 @@ static void test_facts_and_inputs(void)
     CHECK(facts.volume == 40 && facts.muted == 1 && facts.microphone_off == 0);
     CHECK(strcmp(facts.feedback, "buzzer") == 0 && strcmp(facts.media, "") == 0 && strcmp(facts.record, "") == 0);
     CHECK(fos_sound_inputs_json(buf, sizeof(buf)) == 2 && strcmp(buf, "[]") == 0);
+    /* One that plays sounds too. */
+    n.buzzer_plays = true;
+    fos_sound_facts(&facts);
+    CHECK(strcmp(facts.feedback, "buzzer") == 0 && strcmp(facts.media, "buzzer") == 0);
     /* A codec: its speaker plays both, its ADC hears. */
     reset(70, false);
     n.speaker = true;

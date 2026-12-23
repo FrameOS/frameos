@@ -89,6 +89,7 @@ export {
   INKY_GPIO_BUTTONS,
   configuredGpioButtonsForDevice,
 } from '../../../../utils/deviceGpioButtons'
+import { ESP32_PANEL_CHOICES } from '../../../../utils/esp32PanelChoices'
 
 export const ESP32_XIAO_PIN_LAYOUT: Esp32PinLayout = {
   rst: 5,
@@ -294,6 +295,16 @@ export const ESP32_WAVESHARE_AMOLED_1_75_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayou
   pwr: -1,
   det: -1,
 }
+// The Waveshare ESP32-S3-Touch-AMOLED-2.06's TF slot: a 1-bit SD bus, CLK2,
+// CMD1, D0 3, no chip select. Mirrors EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS.
+export const ESP32_WAVESHARE_AMOLED_2_06_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayout = {
+  cs: -1,
+  sck: 2,
+  miso: 3,
+  mosi: 1,
+  pwr: -1,
+  det: -1,
+}
 // The Elecrow CrowPanel 2.01" watch's GC9309 is wired by the firmware's own
 // board table too (components/frameos_display/lcd_qspi_amoled.c): no EPD pins.
 export const ESP32_ELECROW_CROWPANEL_WATCH_2IN01_PIN_LAYOUT: Esp32PinLayout = {
@@ -314,6 +325,18 @@ export const ESP32_XTEINK_X4_PIN_LAYOUT: Esp32PinLayout = {
   busy: 6,
   sck: 8,
   mosi: 10,
+  pwr: -1,
+}
+
+// Mirrors EMBEDDED_PICPAK_PINS.
+export const ESP32_PICPAK_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 10,
+  dc: 8,
+  cs: 9,
+  cs2: -1,
+  busy: 20,
+  sck: 6,
+  mosi: 3,
   pwr: -1,
 }
 
@@ -555,12 +578,27 @@ export interface Esp32HardwarePresetConfig {
   sdCardAssets?: Esp32SdCardAssets
   /** A carrier board for many panels: `device` is only the default, and picking another keeps the preset. */
   panelSelectable?: boolean
-  /** The panels the board can have, for a short pick (the flasher's): the
-   * XTEINK X4 Pro's glass by batch, `device` the one that asks it. */
+  /** The panels the board can have, when that is a short list: picking one of
+   * them keeps the preset, and the flashers offer these. The XTEINK X4 Pro's
+   * glass by batch, `device` the one that asks it; a 7.5" V2 in four grays. */
   panelChoices?: { device: string; label: string }[]
+  /** What the flashers say under that pick. */
+  panelHint?: string
   /** The rotation the board is held at, set when the preset is picked: the
    * Sticky's 3.97" panel is landscape, and the board stands portrait. */
   rotate?: number
+}
+
+/** Whether a board keeps its preset with this panel: its own, one of its choices, or any on a carrier board. */
+export function esp32PresetTakesPanel(
+  config: Pick<Esp32HardwarePresetConfig, 'device' | 'panelSelectable' | 'panelChoices'>,
+  device: string
+): boolean {
+  return (
+    device === config.device ||
+    config.panelSelectable === true ||
+    (config.panelChoices ?? []).some((choice) => choice.device === device)
+  )
 }
 
 // Mirrors EMBEDDED_HARDWARE_PRESETS in backend/app/tasks/embedded_firmware.py
@@ -614,7 +652,8 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
   trmnl_og_diy_kit: {
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
+    ...ESP32_PANEL_CHOICES.trmnl_og_diy_kit,
     flashSize: '8MB',
     psramMB: 8,
     pins: ESP32_XIAO_EPAPER_DRIVER_BOARD_PIN_LAYOUT,
@@ -635,21 +674,24 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     psramMB: 0,
     pins: ESP32_XTEINK_X4_PIN_LAYOUT,
   },
+  // 16 MB of its 32 MB flash: a C3 reads past 16 MB only on the flash
+  // chips ESP-IDF knows (embeddedFlashImage.ts).
+  picpak: {
+    label: 'PicPak (4.2" color ESP32-C3)',
+    platform: EMBEDDED_ESP32_C3,
+    device: 'waveshare.EPD_4in2yr',
+    flashSize: '16MB',
+    psramMB: 0,
+    pins: ESP32_PICPAK_PIN_LAYOUT,
+  },
   // The X4's glass on an S3 with PSRAM: a standalone frame. Its controller
   // depends on the batch, and the firmware asks it which (EPD_4in26_X4PRO).
   xteink_x4_pro: {
     label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
     device: 'waveshare.EPD_4in26_X4PRO',
-    // The controller goes by batch; the firmware asks it, and one named
-    // here wins over what it answers.
     panelSelectable: true,
-    panelChoices: [
-      { device: 'waveshare.EPD_4in26_X4PRO', label: 'Ask the screen at boot (recommended)' },
-      { device: 'waveshare.EPD_4in26', label: 'SSD1677' },
-      { device: 'waveshare.EPD_4in26_UC8179', label: 'UC8179' },
-      { device: 'waveshare.EPD_4in26_UC8279', label: 'UC8279' },
-    ],
+    ...ESP32_PANEL_CHOICES.xteink_x4_pro,
     flashSize: '16MB',
     psramMB: 8,
     rotate: 270,
@@ -744,6 +786,22 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       mountPath: '/srv/assets',
     },
   },
+  // Its AMOLED is wired by the firmware's own board table too: no EPD pins.
+  waveshare_esp32_s3_touch_amoled_2_06: {
+    label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 (2.06" AMOLED watch)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'amoled.co5300_410x502',
+    flashSize: '32MB',
+    psramMB: 8,
+    pins: ESP32_WAVESHARE_AMOLED_1_75_PIN_LAYOUT,
+    sdCardAssets: {
+      enabled: true,
+      preset: 'waveshare_esp32_s3_touch_amoled_2_06',
+      pins: ESP32_WAVESHARE_AMOLED_2_06_SD_CARD_PIN_LAYOUT,
+      maxFrequencyKHz: 20000,
+      mountPath: '/srv/assets',
+    },
+  },
   waveshare_esp32_s3_rlcd_4_2: {
     label: 'Waveshare ESP32-S3-RLCD-4.2 (4.2" reflective LCD)',
     platform: EMBEDDED_ESP32_S3,
@@ -804,7 +862,8 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
   seeed_reterminal_e1001: {
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
+    ...ESP32_PANEL_CHOICES.seeed_reterminal_e1001,
     flashSize: '32MB',
     psramMB: 8,
     pins: ESP32_SEEED_RETERMINAL_E10XX_PIN_LAYOUT,

@@ -10,6 +10,9 @@
       "type": "image"
     }
   ],
+  "settings": [
+    "todoist"
+  ],
   "permissions": [],
   "events": [
     "sendTicks"

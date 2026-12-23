@@ -1,18 +1,22 @@
-// Which account-level service settings the cloud persists (the
-// account_settings table), and with which fields. Derived from the preview
-// settings groups so the two lists cannot drift: what the wasm preview can
-// consume is exactly what an account may store — frameOS{apiKey},
-// github{api_key}, homeAssistant{url,accessToken}, immich{url,apiKey},
-// openAI{apiKey}, unsplash{accessKey}. Everything else the shared settings
-// form knows (SSH keys, build environment, deploy defaults, PostHog, ...) is
-// backend-only and never reaches the database here.
+// Which account-level settings the cloud persists (the account_settings
+// table), and with which fields: the services of docs/services.json with
+// those of their own fields the cloud uses (the AI chat's key and model), any
+// service of the owner's own (docs/service-keys.md), and SSH keys. Everything
+// else the shared settings form knows (build environment, deploy defaults,
+// PostHog, ...) is backend-only and never reaches the database here.
 
 import { and, eq, sql } from "drizzle-orm";
 import { accountSettings, type createDb } from "@frameos-cloud/db";
 import { reportError } from "./log";
-import { previewSettingsGroups } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
+import { KNOWN_SERVICES } from "../../../../../frontend/src/generated/services.gen";
 import { decryptSecret, encryptSecret } from "./secrets";
 import { isMaskedSettingValue, maskSettingValue } from "./setting-mask";
+import {
+  isOwnService,
+  MAX_OWN_KEYS,
+  MAX_OWN_KEYS_BYTES,
+  ownKeyName,
+} from "../../../../../frontend/src/utils/services";
 
 export { isMaskedSettingValue, maskSettingValue } from "./setting-mask";
 
@@ -35,23 +39,16 @@ export { isMaskedSettingValue, maskSettingValue } from "./setting-mask";
 // migration could do that: the key is not in Postgres.
 // ---------------------------------------------------------------------------
 
-// Which storable fields are NOT secrets: server URLs and model tuning. Every
-// other storable field is a credential and is sealed. Listing the exceptions
-// rather than the secrets means a new key added to a group is sealed unless
-// somebody says otherwise (a test pins the resulting list).
-const plainAccountSettingsFields: ReadonlyMap<string, ReadonlySet<string>> =
-  new Map([
-    ["homeAssistant", new Set(["url"])],
-    ["immich", new Set(["url"])],
-    ["openAI", new Set(["chatModel", "chatReasoningEffort"])],
-  ]);
-
+// Every field of a service of the owner's own is a credential, and of a known
+// one those the table calls secret (a test pins the resulting list).
 export function isSecretSettingField(group: string, field: string): boolean {
-  const allowed = storableAccountSettingsFields.get(group);
-  if (!allowed?.has(field)) {
-    return false;
+  if (isOwnService(group)) {
+    return true;
   }
-  return !plainAccountSettingsFields.get(group)?.has(field);
+  const known = KNOWN_SERVICES.find(({ id }) => id === group);
+  return [...(known?.fields ?? []), ...(known?.planeFields ?? [])].some(
+    ({ name, secret }) => name === field && secret === true,
+  );
 }
 
 const sealedPrefix = "enc:";
@@ -197,7 +194,7 @@ function openStoredGroup(
     !value ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    !storableAccountSettingsFields.has(group)
+    !(storableAccountSettingsFields.has(group) || isOwnService(group))
   ) {
     return { masked: value, revealed: value };
   }
@@ -227,6 +224,46 @@ function openStoredGroup(
     }
   }
   return { masked, revealed, ...(reseal ? { reseal } : {}) };
+}
+
+/** The owner's own keys are more, together, than a frame takes. */
+export class OwnKeysTooLargeError extends Error {}
+
+function checkOwnKeysFit(groups: Record<string, unknown>) {
+  const sealed = Object.entries(groups)
+    .filter(([group]) => isOwnService(group))
+    .flatMap(([, fields]) => Object.values(fields as Record<string, string>));
+  const bytes = (value: string) => {
+    try {
+      return Buffer.byteLength(openSettingValue(value));
+    } catch {
+      return 0; // sealed with a key that is gone: absent, as every reader has it
+    }
+  };
+  if (
+    sealed.length > MAX_OWN_KEYS ||
+    sealed.reduce((total, value) => total + bytes(value), 0) > MAX_OWN_KEYS_BYTES
+  ) {
+    throw new OwnKeysTooLargeError();
+  }
+}
+
+// A service of the owner's own as posted: valid names, strings, nothing
+// empty. null when it is not one.
+function filterOwnService(service: string, value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const keys: Record<string, string> = {};
+  for (const [field, key] of Object.entries(value)) {
+    if (!ownKeyName(`${service}.${field}`) || typeof key !== "string") {
+      return null;
+    }
+    if (key.trim()) {
+      keys[field] = key.trim();
+    }
+  }
+  return keys;
 }
 
 // The raw sealed rows, for the write path: a masked value posted back means
@@ -262,7 +299,7 @@ export async function sealAccountSettingsForWrite(
   const stored = await storedRawGroups(db, accountId);
   const sealed: FilteredAccountSettings = {};
   for (const [group, value] of Object.entries(settings)) {
-    if (group === "ssh_keys" || !storableAccountSettingsFields.has(group)) {
+    if (group === "ssh_keys") {
       sealed[group] = value;
       continue;
     }
@@ -286,6 +323,9 @@ export async function sealAccountSettingsForWrite(
       fields[field] = sealSettingValue(fieldValue);
     }
     sealed[group] = fields;
+  }
+  if (Object.keys(sealed).some(isOwnService)) {
+    checkOwnKeysFit({ ...stored, ...sealed });
   }
   return sealed;
 }
@@ -363,23 +403,12 @@ export const storableAccountSettingsFields: ReadonlyMap<
   string,
   ReadonlySet<string>
 > = new Map(
-  Object.values(previewSettingsGroups)
-    .map((group): [string, Set<string>] => [
-      group.key,
-      new Set(group.fields.map((field) => field.path[1])),
-    ])
-    .map(([key, fields]) => {
-      // The account's own OpenAI key + model tuning for AI chat in the
-      // workspace. Storable but deliberately NOT in previewSettingsGroups
-      // (the wasm preview has no use for them) and NOT device-deliverable
-      // (frame-service-settings.ts) — they must never reach a frame.
-      if (key === "openAI") {
-        fields.add("backendApiKey");
-        fields.add("chatModel");
-        fields.add("chatReasoningEffort");
-      }
-      return [key, fields];
-    }),
+  KNOWN_SERVICES.map(({ id, fields, planeFields = [] }) => [
+    id,
+    // The plane's own fields are storable but NOT device-deliverable
+    // (frame-service-settings.ts): they must never reach a frame.
+    new Set([...fields, ...planeFields.filter(({ cloud }) => cloud)].map(({ name }) => name)),
+  ]),
 );
 
 export type FilteredAccountSettings = Record<
@@ -408,6 +437,14 @@ export function filterAccountSettings(payload: Record<string, unknown>):
         return { error: filtered.error };
       }
       settings.ssh_keys = { keys: filtered.keys };
+      continue;
+    }
+    if (isOwnService(group)) {
+      const keys = filterOwnService(group, value);
+      if (!keys) {
+        return { error: "invalid_settings" };
+      }
+      settings[group] = keys;
       continue;
     }
     const allowedFields = storableAccountSettingsFields.get(group);

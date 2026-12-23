@@ -23,7 +23,8 @@ export function get(app, context) {
     throw new Error(`Error fetching image from Unsplash: ${m}`)
   }
 
-  const key = str(frameos.getSetting('unsplash', 'accessKey'))
+  // getSetting: a FrameOS before 2026.12.8 leaves a settingsKey field empty.
+  const key = str(app.config.accessKey || frameos.getSetting('unsplash', 'accessKey'))
   if (!key) return noKey(app, context, w, h)
   const o = c.orientation
   const orientation = o === 'auto' ? (h > w ? 'portrait' : w > h ? 'landscape' : 'squarish') : o === 'any' ? '' : o

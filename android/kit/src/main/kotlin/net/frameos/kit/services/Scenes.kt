@@ -222,9 +222,10 @@ suspend fun FrameOsService.installPreview(frame: Frame): ActionOutcome {
         scenes = listOf(JsonValue.Obj(content - "eventMap" - "layout" - "origin")),
         extra = mapOf("preview_from_frame" to jsonObject("frame_id" to frame.id, "scene_id" to sceneId)),
     ) ?: throw ApiError(0, "The scene could not be saved to your scenes.")
+    val services = grantableServices()
     val row = buildMap {
         put("scene_id", JsonValue.Str(storeId))
-        put("granted_settings_groups", JsonValue.of(serviceSettingGroups))
+        put("granted_settings_groups", JsonValue.of(services))
         content["eventMap"].nonNull?.let { put("event_maps", jsonObject(sceneId to it)) }
         content["layout"].nonNull?.let { put("layouts", jsonObject(sceneId to it)) }
     }

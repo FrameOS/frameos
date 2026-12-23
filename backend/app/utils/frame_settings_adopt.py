@@ -41,6 +41,7 @@ from app.utils.epaper_waveform import (
     EPAPER_WAVEFORM_IDS,
     device_config_epaper_waveform,
     device_config_epaper_waveform_options,
+    epaper_waveform_default_for_device,
     epaper_waveform_options_text,
 )
 from app.utils.render_scale import MAX_RENDER_SCALE, normalize_render_scale
@@ -128,7 +129,8 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
         config["autoRotate"] = auto_rotate
     wave = log.get("epaperWaveform")
     if (isinstance(wave, str) and wave in EPAPER_WAVEFORM_IDS
-            and wave != (device_config_epaper_waveform(device_config) or "stock")):
+            and wave != (device_config_epaper_waveform(device_config)
+                         or epaper_waveform_default_for_device(frame.device))):
         config.pop("epaper_waveform", None)
         config["epaperWaveform"] = wave
     # The waveform's options: text, at most the contract's 128 characters, kept

@@ -1,6 +1,8 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import ConfigDict, RootModel, BaseModel
+from pydantic import ConfigDict, RootModel, BaseModel, model_validator
+
+from app.utils.services import clean_own_service
 
 
 class SettingsResponse(RootModel):
@@ -9,11 +11,13 @@ class SettingsResponse(RootModel):
 
 class SettingsUpdateRequest(BaseModel):
     """The groups `POST /api/settings` stores — exactly the ones the settings
-    form and its helpers post (frontend/src/types.tsx `FrameOSSettings`).
-    Anything else is a 422: the row store used to take any key, so a stray
-    field became a permanent, unreadable, unremovable settings row."""
+    form and its helpers post (frontend/src/types.tsx `FrameOSSettings`), and
+    a service of the owner's own, a group of its keys (app/utils/services.py;
+    one with none left is removed). Anything else is a 422: the row store used
+    to take any key, so a stray field became a permanent, unreadable,
+    unremovable settings row."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="allow")
 
     defaults: Optional[Dict[str, Any]] = None
     homeAssistant: Optional[Dict[str, Any]] = None
@@ -29,6 +33,12 @@ class SettingsUpdateRequest(BaseModel):
     buildEnvironment: Optional[Dict[str, Any]] = None
     buildHost: Optional[Dict[str, Any]] = None
     modalSandbox: Optional[Dict[str, Any]] = None
+
+    @model_validator(mode="after")
+    def _own_services(self) -> "SettingsUpdateRequest":
+        for service, fields in (self.model_extra or {}).items():
+            clean_own_service(service, fields)
+        return self
 
     def to_dict(self) -> Dict[str, Any]:
         return self.model_dump(exclude_unset=True)

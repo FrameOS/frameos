@@ -188,6 +188,9 @@ describe('stations', () => {
     expect(playable(HIFI, 320)).toBe(true)
     expect(playable(HIFI, 128)).toBe(false)
     expect(playable(UNMEASURED, 128)).toBe(true)
+    // An ESP32 plays no AAC.
+    expect(playable({ ...HIFI, bitrate: 64 }, 320)).toBe(true)
+    expect(playable({ ...HIFI, bitrate: 64 }, 128)).toBe(false)
     const kept = stationsOf(STATIONS, 128).map((each) => each.n)
     expect(kept).not.toContain(HIFI.name)
     expect(stationsOf(STATIONS, 128).map((each) => each.b)).toEqual([128, 0])
@@ -294,7 +297,7 @@ describe('the directory', () => {
 
   it('asks for what each list shows, never a broken station or one over the rate', () => {
     expect(searchPath({ kind: 'votes', arg: '' }, 320)).toBe('/json/stations/search?order=votes&reverse=true&hidebroken=true&bitrateMax=320&limit=40')
-    expect(searchPath({ kind: 'clicks', arg: '' }, 128)).toContain('order=clickcount&reverse=true&hidebroken=true&bitrateMax=128')
+    expect(searchPath({ kind: 'clicks', arg: '' }, 128)).toContain('order=clickcount&reverse=true&hidebroken=true&bitrateMax=128&codec=MP3&limit=40')
     expect(searchPath({ kind: 'genre', arg: 'Hip Hop' }, 320)).toContain('tag=hip%20hop&tagExact=true&order=clickcount')
     expect(searchPath({ kind: 'country', arg: 'de' }, 320)).toContain('countrycode=DE&order=clickcount')
     expect(searchPath({ kind: 'country', arg: 'Germany' }, 320)).toContain('country=Germany&order=clickcount')
@@ -719,6 +722,14 @@ describe('frames that play nothing', () => {
     expect(themeOf(app).look).toBe('high')
   })
 
+  it("plays on a buzzer that is the frame's output for media", () => {
+    directory()
+    const { audio } = speaker()
+    const app = piApp(tunedTo(JAZZ[0]), { fast: false, paper: true, color: false, embedded: true, sound: { volume: 60, muted: false, feedback: 'buzzer', media: 'buzzer' } })
+    when(NOW, () => get(app, makeContext()))
+    expect(audio.calls.length > 0).toBe(true)
+  })
+
   it('says a speaker is missing, and that a local stream needs Local network access', () => {
     directory()
     speaker({ state: 'error', error: 'Local network access is off for this frame', live: false })
@@ -726,5 +737,21 @@ describe('frames that play nothing', () => {
     expect(words(when(NOW, () => get(lan, makeContext())))).toContain("this frame's Local network access is off")
     const quiet = piApp(tunedTo(JAZZ[0]), { ...PI, sound: { volume: 60, muted: false, feedback: '', media: '' } })
     expect(words(when(NOW, () => get(quiet, makeContext())))).toContain('No speaker is connected')
+  })
+})
+
+describe('glass', () => {
+  it('keeps its buttons clear of the rounded corners of a watch, and no further in on square glass', () => {
+    directory()
+    speaker()
+    const watch = { ...PI, width: 410, height: 502, cornerRadius: 114 }
+    const square = when(NOW, () => get(piApp({}, watch), makeContext()))
+    const rounded = when(NOW, () => get(piApp({}, watch), makeContext({ cornerRadius: 114 })))
+    // Math.ceil(114 * 0.35): 40 px in from every edge, where the page keeps 12 on square glass.
+    expect(square.props.className).toContain('p-[12px]')
+    expect(rounded.props.className).toContain('p-[40px]')
+    const playing = when(NOW, () => get(piApp(tunedTo(JAZZ[0]), watch), makeContext({ cornerRadius: 114 })))
+    expect(words(playing)).toContain(JAZZ[0].name)
+    expect(playing.props.className).toContain('p-[40px]')
   })
 })

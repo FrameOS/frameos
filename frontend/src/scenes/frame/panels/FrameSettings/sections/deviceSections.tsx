@@ -40,6 +40,7 @@ import {
   EMBEDDED_DEFAULT_MAX_HTTP_RESPONSE_BYTES,
   esp32HardwarePresetConfig,
   esp32PinLayoutsEqual,
+  esp32PresetTakesPanel,
   esp32RecommendedPinLayout,
   normalizeEsp32PinLayout,
 } from '../esp32Hardware'
@@ -219,9 +220,7 @@ export function DeviceSettingsSection(): JSX.Element {
                     const currentPins = frameForm.device_config?.pins
                     const currentPresetConfig = esp32HardwarePresetConfig(embeddedHardwarePreset)
                     const nextHardwarePreset =
-                      currentPresetConfig &&
-                      nextDevice !== currentPresetConfig.device &&
-                      !currentPresetConfig.panelSelectable
+                      currentPresetConfig && !esp32PresetTakesPanel(currentPresetConfig, nextDevice)
                         ? 'custom'
                         : embeddedHardwarePreset
                     const platform = frameForm.embedded?.platform

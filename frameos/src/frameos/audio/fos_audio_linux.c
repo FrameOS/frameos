@@ -800,7 +800,7 @@ bool fos_audio_tone(const uint16_t *hz, const uint16_t *ms, int count)
 
 /* ------------------------------------------------------------ players */
 
-static pid_t spawn_ffmpeg(const char *const *argv, int *out_fd, int *err_fd)
+static pid_t spawn_ffmpeg(char *const *argv, int *out_fd, int *err_fd)
 {
     int po[2] = {-1, -1}, pe[2] = {-1, -1};
     pid_t pid = -1;
@@ -829,7 +829,7 @@ static pid_t spawn_ffmpeg(const char *const *argv, int *out_fd, int *err_fd)
     posix_spawnattr_setsigmask(&attr, &none);
     posix_spawnattr_setsigdefault(&attr, &defaults);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    if (posix_spawnp(&pid, argv[0], &actions, &attr, (char *const *)argv, environ) != 0) pid = -1;
+    if (posix_spawnp(&pid, argv[0], &actions, &attr, argv, environ) != 0) pid = -1;
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
 done:
@@ -1009,7 +1009,7 @@ static fos_audio_player_t *player_run(fos_audio_player_t *p)
     return p;
 }
 
-fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
+fos_audio_player_t *fos_audio_player_start(char *const *argv, const char *key, int source_kind,
                                            fos_sound_kind_t kind, uint32_t share_q16, bool paused)
 {
     if (argv == NULL || argv[0] == NULL) return NULL;
@@ -1428,7 +1428,7 @@ int fos_audio_inputs(fos_sound_input_t *out, int max)
 
 /* ------------------------------------------------------- the recordings */
 
-static pid_t spawn_encoder(const char *const *argv, int *in_fd)
+static pid_t spawn_encoder(char *const *argv, int *in_fd)
 {
     int pi[2] = {-1, -1};
     pid_t pid = -1;
@@ -1453,7 +1453,7 @@ static pid_t spawn_encoder(const char *const *argv, int *in_fd)
     posix_spawnattr_setsigmask(&attr, &none);
     posix_spawnattr_setsigdefault(&attr, &defaults);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    if (posix_spawnp(&pid, argv[0], &actions, &attr, (char *const *)argv, environ) != 0) pid = -1;
+    if (posix_spawnp(&pid, argv[0], &actions, &attr, argv, environ) != 0) pid = -1;
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
 done:
@@ -1633,7 +1633,7 @@ end:
 }
 
 fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,
-                                             const char *const *encoder_argv, unsigned rate, unsigned channels,
+                                             char *const *encoder_argv, unsigned rate, unsigned channels,
                                              double max_seconds, int gain_db)
 {
     if (key == NULL || (encoder_argv == NULL && path == NULL)) return NULL;

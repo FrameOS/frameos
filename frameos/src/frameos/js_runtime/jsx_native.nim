@@ -63,7 +63,7 @@ int frameos_tree_effects(JSContext *ctx, JSValueConst tree, int *ran);
 int32_t frameos_tree_block(JSContext *ctx, JSValueConst tree, FosFiber *f, int32_t nth);
 void frameos_tree_set_handlers(JSContext *ctx, JSValueConst tree, FosFiber *f, JSValue fns, int32_t count);
 int frameos_tree_broken(JSValueConst tree, int set);
-uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSValueConst type, JSValueConst props, JSValue *fns, int32_t *nfns);
+uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSValueConst type, JSValueConst props, JSValue *fns, int32_t *nfns, const JSAtom *drawing);
 #endif
 """
   ## The tree's two structs, for this module's C and for the reader's
@@ -839,15 +839,18 @@ void frameos_tree_set_handlers(JSContext *ctx, JSValueConst tree, FosFiber *f, J
 }
 
 /* What an element (its tag and props) says, hashed, as jsx.nim's element()
-   reads it (own enumerable names in their order; not children, key or ref;
-   null and undefined say nothing), its handlers (on + a capital) numbered
+   reads it (own enumerable names in their order; not children or key;
+   null and undefined say nothing), its handlers (on + a capital) and its ref numbered
    into the output's list of the component at f as element() numbers them:
    in *fns at *nfns on, each taking its block (frameos_tree_block). Odd; its
    bit 2 says the element has a look (a theme dresses it). 0 when the props
    say what a hash cannot (an object: a picture by its ref, points={[...]}; a
-   <Scene>), and then nothing is numbered: element() reads them. */
+   <Scene>), and then nothing is numbered: element() reads them. With no tree,
+   `drawing` (the names children and look): an element of a drawing, which has
+   no handlers or refs (element() reads none: a function says nothing), its
+   key hashed with the rest, and no look (0: read in full). */
 uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSValueConst type, JSValueConst props,
-                            JSValue *fns, int32_t *nfns) {
+                            JSValue *fns, int32_t *nfns, const JSAtom *drawing) {
   JSPropertyEnum *tab;
   uint32_t count;
   size_t n;
@@ -867,18 +870,48 @@ uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSVa
   }
   int32_t first = *nfns;
   int dressed = 0;
-  FosTree *t = fos_tree(tree);
-  for (uint32_t i = 0; t && i < count && h; i++) {
+  FosTree *t = drawing ? NULL : fos_tree(tree);
+  int named = t || drawing;
+  JSAtom kids = t ? t->children : named ? drawing[0] : 0, keyName = t ? t->key : 0;
+  for (uint32_t i = 0; named && i < count && h; i++) {
     /* A name by its atom: one name is one atom while it is in use, and
        the elements' names are the app's code's. */
     JSAtom atom = tab[i].atom;
-    if (atom == t->children || atom == t->key || atom == t->ref) continue;
-    if (atom == t->look) dressed = 1;
+    if (atom == kids || atom == keyName) continue;
+    if (!t && atom == drawing[1]) {
+      h = 0;
+      continue;
+    }
+    if (t && atom == t->ref) {
+      /* ref={r} (useRef's object, or a function): numbered with the handlers,
+         as element() numbers it, and the box the layout gives the node is set
+         on it (jsx.nim treeRefs). Anything else is no ref. */
+      JSValue v = JS_GetProperty(ctx, props, atom);
+      if (JS_IsException(v)) {
+        h = 0;
+      } else if (JS_IsObject(v)) {
+        int32_t nth = *nfns;
+        if (frameos_tree_block(ctx, tree, f, nth) >= 0) {
+          if (JS_IsUndefined(*fns)) *fns = JS_NewArray(ctx);
+          if (JS_IsObject(*fns) && JS_SetPropertyUint32(ctx, *fns, (uint32_t)nth, JS_DupValue(ctx, v)) >= 0) {
+            (*nfns)++;
+            h = fos_mix(h, 0x60000ull + (uint64_t)nth);
+          }
+        }
+      }
+      JS_FreeValue(ctx, v);
+      continue;
+    }
+    if (t && atom == t->look) dressed = 1;
     h = fos_mix(h, 0x50000ull + atom);
     JSValue v = JS_GetProperty(ctx, props, atom);
     if (JS_IsException(v)) {
       h = 0;
     } else if (JS_IsFunction(ctx, v)) {
+      if (!t) {
+        JS_FreeValue(ctx, v);
+        continue;
+      }
       const char *name = JS_AtomToCString(ctx, atom);
       int handler = name && name[0] == 'o' && name[1] == 'n' && name[2] >= 'A' && name[2] <= 'Z';
       JS_FreeCString(ctx, name);
@@ -915,7 +948,7 @@ uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSVa
     }
     JS_FreeValue(ctx, v);
   }
-  if (!t) h = 0;
+  if (!named) h = 0;
   for (uint32_t i = 0; i < count; i++) JS_FreeAtom(ctx, tab[i].atom);
   js_free(ctx, tab);
   if (!h) *nfns = first; /* element() numbers them: the same slots, again */
@@ -1332,7 +1365,7 @@ proc treeBlock*(ctx: ptr JSContext, tree: JSValueConst, f: ptr FosFiber, nth: ci
 proc treeSetHandlers*(ctx: ptr JSContext, tree: JSValueConst, f: ptr FosFiber, fns: JSValue, count: cint) {.importc: "frameos_tree_set_handlers", nodecl.}
 proc treeBroken*(tree: JSValueConst, mark: cint): bool {.importc: "frameos_tree_broken", nodecl.}
 proc treeProps*(ctx: ptr JSContext, tree: JSValueConst, f: ptr FosFiber, kind, props: JSValueConst, fns: var JSValue,
-    nfns: var int32): uint64 {.importc: "frameos_tree_props", nodecl.}
+    nfns: var int32, drawing: ptr JSAtom = nil): uint64 {.importc: "frameos_tree_props", nodecl.}
   ## What an element (its tag `kind` and its props) says, hashed, its
   ## handlers numbered into `fns` from `nfns` on (as element() numbers them);
   ## 0 where a hash cannot say it (an object, a look, a `<Scene>`), and then

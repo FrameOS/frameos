@@ -9,7 +9,7 @@ server" below).
 
 Reference hardware: ESP32-S3 module with 8MB flash and 8MB+ octal PSRAM.
 The default 8MB profile supports OTA updates with two 3520K app slots and a
-1M SPIFFS state partition for scenes/user data. FrameOS also ships explicit
+1M state partition for scenes/user data. FrameOS also ships explicit
 4MB, 16MB, and 32MB profiles. The 4MB profile has no OTA support because it
 uses a single app slot to leave room for the firmware and state partition.
 
@@ -58,6 +58,8 @@ main/                     boot orchestration + platform modules
                           console's `set`, both planes' pushes, the change log line, the hello's
                           report, walked by one loop each (host-tested)
   fos_scenes.c            /state scene store: a whole set as changes, combined payload, per-scene split, OOM-restart mark, wipe
+  fos_state_fs.c          the state partition's file system, LittleFS or SPIFFS: mount, room, wipe
+  fos_state_usage.c       what LittleFS has in use without a walk of it, and a file's cost there (host-tested)
   fos_slot_cache.c        the scene files read last, kept in PSRAM so a switch skips the SPIFFS lookup (host-tested)
   fos_scene_state.c       scene state across deep sleep: one JSON file per scene under /state (host-tested)
   fos_commands.c          the backend's command queue: pulled once per pass and on a nudge, acked by id;
@@ -133,7 +135,8 @@ main/tests/               host tests for the IDF-free modules (plain `cc`, no ID
                           (test_esp32_lan_access.py: fos_lan_access + fos_panel_draw), SD probe, board,
                           power, wake, panic note, battery-filter, version, Wi-Fi network order, OTA download, LCD splash and loading mark,
                           slot cache, refresh queue, TLS session table (test_esp32_tls_sessions.py), login
-                          throttle (test_esp32_http_gate.py), certificate dates (test_esp32_tls_dates.py)
+                          throttle (test_esp32_http_gate.py), a thin client's log lines to its backend
+                          (test_esp32_stub_log.py: fos_stub_log.c), certificate dates (test_esp32_tls_dates.py)
                           (lcd_loading.c) and scene-event (contract table +
                           fos_events.c dispatch) tests run from the backend's
                           pytest suite (backend/app/tasks/tests/test_esp32_*.py, which also
@@ -335,10 +338,11 @@ or the preset dropdown in the frontends — the authoritative table is
 | `trmnl_og` | C3 | EPD_7in5_V2 7.5" mono | TRMNL OG; battery GPIO3 ÷2 |
 | `trmnl_bwry` | C3 | EPD_7in5yr 7.5" BWRY | TRMNL BWRY; battery GPIO3 ÷2 |
 | `esp32_c3_042_oled` | C3 | OLED_SSD1306_72x40 0.42" OLED (I2C) | HW-675 / 01Space C3 dev board; SDA5/SCL6 as mosi/sck, BOOT GPIO9; thin client, 4 MB |
-| `trmnl_og_diy_kit` | S3 | EPD_7in5_V2 | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
+| `trmnl_og_diy_kit` | S3 | EPD_7in5_V2_gray 7.5" four grays, or black and white (`set panel EPD_7in5_V2`, below) | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `trmnl_4in26_diy_kit` | S3 | EPD_4in26 4.26" | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `xteink_x4` | C3 | EPD_4in26 4.26" | XTEINK X4 reader; TF shares EPD SPI, SD assets off; battery GPIO0 ÷2 |
-| `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit; a finger that slides between it and the glass is one thing, `fos_touch_key_t`); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low; its INT is held low while a report waits, no pulse a report: `fos_touch_irq_held`; the gauge at 0x63 is not probed for an AXS5106L), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21, which the S3 heartbeat leaves alone here) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display, LEFT and RIGHT pressed together; off by default). No deep sleep: the rails are not held through it |
+| `picpak` | C3 | EPD_4in2yr 4.2" BWRY | PicPak mini album (not run on one by FrameOS yet: see "The PicPak" below); its one key and the battery share GPIO2 (×1.45); LED GPIO21; 16 MB of its 32 MB flash |
+| `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit; a finger that slides between it and the glass is one thing, `fos_touch_key_t`); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low; its INT is held low while a report waits, no pulse a report: `fos_touch_irq_held`; the gauge at 0x63 is not probed for an AXS5106L), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21, which the S3 heartbeat leaves alone here) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display, LEFT and RIGHT pressed together; off by default). GPIO1 is held high through a deep sleep and a restart (`fos_board_rail_t.keep`): let go, the board powers itself off on its cell, and only USB brings it back (a locked X4 Pro, 2026-12-20) |
 
 Board facts worth knowing before reading a schematic (from the Waveshare docs),
 for the two Spectra boards most of the bench work runs on:
@@ -412,7 +416,7 @@ for the two Spectra boards most of the bench work runs on:
   — the Sunton's GT911 answered its first read and every read after the
   console came up timed out (`i2c.master: I2C software timeout`, 2026-11-22).
 | `seeed_reterminal_sticky` | S3 | EPD_3in97 3.97" four-grey (asks the glass: SSD1677, or SSD2677 on the boards from November 2026, `EPD_3in97_SSD2677`; `set panel` names one) | reTerminal Sticky, 32MB flash, 8MB PSRAM (renders on-device); panel power GPIO47; keys AI (GPIO4), UP (5), DOWN (6): UP/DOWN held walk the scenes, AI held talks; 4 kHz buzzer GPIO48; PDM mic 19/20/38; GT911 touch panel (`touch_pins`); I2C 1/0 with the PCF8563 clock, SHT40, LSM6DS3TR-C IMU and the BQ27220 fuel gauge (no battery divider); BQ25616 charger enabled through GPIO39 (low); TF socket on the panel bus (CS8, MISO12, power 10, detect 11); deep-sleeps on battery |
-| `seeed_reterminal_e1001` | S3 | EPD_7in5_V2 7.5" mono | reTerminal E1001, 32MB flash; battery GPIO1 ÷2, switch GPIO21; TF socket on the panel bus (MISO8, CS14, detect 15, power 16); green LED GPIO6 (lit low); I2C 19/20 (PCF8563 clock, SHT40) + 39/40 (SY6974B charger); PDM mic 42/41/38 |
+| `seeed_reterminal_e1001` | S3 | EPD_7in5_V2_gray 7.5" four grays, or black and white (`set panel EPD_7in5_V2`) | reTerminal E1001, 32MB flash; battery GPIO1 ÷2, switch GPIO21; TF socket on the panel bus (MISO8, CS14, detect 15, power 16); green LED GPIO6 (lit low); I2C 19/20 (PCF8563 clock, SHT40) + 39/40 (SY6974B charger); PDM mic 42/41/38 |
 | `seeed_reterminal_e1002` | S3 | EPD_7in3e 7.3" Spectra | reTerminal E1002, 32MB flash; the same peripherals as the E1001 |
 | `seeed_reterminal_e1003` | S3 | EPD_10in3 10.3" sixteen greys (IT8951, E1003 tuning) | reTerminal E1003, 32MB flash, 8MB PSRAM — renders on-device on an 8-bit luma canvas (2.5 MiB); the IT8951 answers on MISO GPIO8 (`dc` slot), panel power GPIO11 (`pwr`), controller power GPIO21 (`cs2`); battery GPIO1 ÷2, switch GPIO40; TF socket on the panel bus (power 39); green LED GPIO16 (lit low); I2C 19/20 with the clock, the SHT40, the charger and the GT911 touch panel (INT 2, reset 48); PDM mic 42/41/38; deep-sleeps on battery, and a touch on the glass or a key wakes it (its GT911 kept up through the sleep with VDD_SPI, "Wake on touch") |
 | `seeed_reterminal_e1004` | S3 | EPD_13in3e 13.3" Spectra (T133A01 tuning) | reTerminal E1004, 32MB flash, 8MB PSRAM — renders on-device on the 16-bit canvas; TF socket as the E1001/E1002; green LED GPIO48 (lit high); I2C 19/20 carries the clock, the sensor AND the charger (39/40 is its J2 header); no microphone |
@@ -429,10 +433,11 @@ for the two Spectra boards most of the bench work runs on:
 | `sunton_esp32_8048s070` | S3 | LCD_EK9716_800x480 7" IPS LCD (RGB, 16-bit colour) | Sunton (GUITION) ESP32-8048S070, 16MB flash, 8MB PSRAM (renders on-device); the LCD's wiring is the driver's board table (no SPI init, no IO expander), chosen by the preset or, without one, by the panel alone (`set panel LCD_EK9716_800x480`), backlight GPIO2, no EPD pins; the BOOT key GPIO0 (pressed: the screen off or on, twice: the scene switcher; a swipe in from the left or right edge: `back` or `forward`, up from the bottom: the scene switcher, down from the top: the frame's settings); GT911 touch on the chip's I2C 19/20 (the pads are claimed from the USB-Serial/JTAG PHY first, `fos_usb_pads.c`, and the console then offers no USB-Serial/JTAG channel), reset GPIO38, polled (its interrupt line is behind an unpopulated R17); microSD on its own SPI bus (CS10/SCK12/MISO13/MOSI11); USB is a CH340 on UART0 |
 | `elecrow_crowpanel_advance_7` | S3 | LCD_SC7277_800x480 7" IPS LCD (RGB, 16-bit colour) | Elecrow CrowPanel Advance 7.0" (hardware V1.2), ESP32-S3-WROOM-1-N16R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the glass takes no init, its wiring the RGB driver's board table (`lcd_st7701s_rgb.c`: B GPIO21/47/48/45/38, G GPIO9-14, R GPIO7/17/18/3/46, DE42 VSYNC41 HSYNC40 PCLK39, falling edge, 21 MHz: 51 frames a second; at 12 MHz, 29, it flickered); the STC8H1K28 coprocessor at 0x30 on SDA15/SCL16 holds the GT911's reset and the backlight: `fos_board_i2c_writes` sends it 0x19 (touch out of reset) and 0x10 (backlight on) when the bus opens, and the backlight goes off and on through it (0x05 / 0x10, `fos_board_i2c_backlight`); the GT911 (polled, as Elecrow's driver has it: its INT on GPIO1 does not move) and the BM8563 clock (a PCF8563) on the same bus; BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher); the edges swipe. The DIP-switch-muxed microphone, speaker and TF slot are not driven; a V1.3+ board's coprocessor takes other commands (untried) |
 | `elecrow_crowpanel_advance_2in8` | S3 | LCD_ST7789_320x240 2.8" IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel Advance 2.8" (hardware V1.2), ESP32-S3-WROOM-1-N16R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the ST7789 keeps its own picture and is sent only what changed, on one SPI lane at 80 MHz through the watch's driver (`lcd_qspi_amoled.c`: CS40, SCLK42, MOSI39, D/C41, no reset line, so a software reset; MADCTL 0xA0 for its landscape, inverted colours); the backlight on GPIO38 through a transistor, dimmable (`set brightness`, `dim_after`); the FocalTech FT6336U at 0x38 on SDA15/SCL16 (INT 47, reset 48) reports the glass in portrait, so its axes are swapped and x mirrored (`FOS_BOARD_TOUCH_ACROSS`); the LMD3526 PDM microphone on clock 9 / data 10 through an SGM3799 switch that GPIO45 high turns from the wireless header to it (`micPwrPin`); the passive buzzer on GPIO8 (4 kHz); the TF slot on CS7/SCK5/MISO4/MOSI6; BOOT GPIO0 (pressed: the screen off and on; twice: the scene switcher; held: voice chat); the edges swipe. No clock chip and no coprocessor on this size (its STC8G only lights the charge LEDs); the cell has no divider to an ADC. Not driven: the NS4168 I2S speaker amplifier (GPIO11-13, mute GPIO21) and the wireless module header. |
-| `espressif_esp_mosaico` | S31 | AMOLED_CO5300_480x480 2.16" square AMOLED (QSPI, 16-bit color) | Espressif ESP-Mosaico V1.2, ESP32-S31NRV32, 16MB flash, 32MB PSRAM (renders on-device, its own image, `esp32-s31-generic`); the CO5300 of the AMOLED 1.75's driver with a board row of its own (`lcd_qspi_amoled.c`: CS50, SCLK42, D0-D3 36/51/35/9, reset 44); the board's 3.3 V switch (GPIO60 low) and the power chip's line (GPIO57) are the firmware's (`fos_board_rails`); keys AI (GPIO7: pressed the Action, held it talks) and BOOT (GPIO61: pressed the screen off or on, held the scene switcher), POWER the SAM8108 power chip's; the edges swipe; CST9220 touch (0x5a, INT 6, no reset line), the ES8311 codec (0x19; `codec_pins` mclk=54,bclk=37,ws=49,din=40,dout=52,pa=45: its DAC the speaker, its own ADC the one microphone), the BMI270 accelerometer (0x69) and the BQ27220 gauge on SDA56/SCL3; USB-C is the USB OTG port (see the ESP32-S31 above). On hardware: the flash, the console, the panel, Wi-Fi, taps, the keys, the gauge, the BMI270 (+1 g on its z lying face up) and the codec (`beep` heard through `mic`); the accelerometer's x and y map is Espressif's (`fos_imu.c`), not yet tilted on the bench |
+| `espressif_esp_mosaico` | S31 | AMOLED_CO5300_480x480 2.16" square AMOLED (QSPI, 16-bit color) | Espressif ESP-Mosaico V1.2, ESP32-S31NRV32, 16MB flash, 32MB PSRAM (renders on-device, its own image, `esp32-s31-generic`); the CO5300 of the AMOLED 1.75's driver with a board row of its own (`lcd_qspi_amoled.c`: CS50, SCLK42, D0-D3 36/51/35/9, reset 44); the glass's corners are rounded off 76 px round (`fos_display_corners`: scenes hear `cornerRadius`, and the switcher, the settings, the status screen, the keyboard and a list's scroll bar keep clear of them); the board's 3.3 V switch (GPIO60 low) and the power chip's line (GPIO57) are the firmware's (`fos_board_rails`); keys AI (GPIO7: pressed the Action, held it talks) and BOOT (GPIO61: pressed the screen off or on, held the scene switcher), POWER the SAM8108 power chip's; the edges swipe; CST9220 touch (0x5a, INT 6, no reset line), the ES8311 codec (0x19; `codec_pins` mclk=54,bclk=37,ws=49,din=40,dout=52,pa=45: its DAC the speaker, its own ADC the one microphone), the BMI270 accelerometer (0x69) and the BQ27220 gauge on SDA56/SCL3, which keeps its cell's profile in RAM: Espressif's firmware loads it at every start, and so does FrameOS when the gauge reports another Design Capacity (`bq27220_profile` in `fos_board.c`, Espressif's fixed-EDV profile for the 65 mAh cell; `fos_gauge_load_profile`), or once the cell has run flat the gauge counts against TI's defaults and a full charge read 13 % (`i2c` prints the capacity it counts against); USB-C is the USB OTG port (see the ESP32-S31 above). On hardware: the flash, the console, the panel, Wi-Fi, taps, the keys, the gauge, the BMI270 (+1 g on its z lying face up) and the codec (`beep` heard through `mic`); the accelerometer's x and y map is Espressif's (`fos_imu.c`), not yet tilted on the bench |
 | `waveshare_esp32_s3_touch_amoled_1_75` | S3 | AMOLED_CO5300_466x466 1.75" round AMOLED (QSPI, 16-bit colour) | Waveshare ESP32-S3-Touch-AMOLED-1.75 and its -B (the same board in a case), ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the CO5300 keeps its own picture and is sent only the rectangle that changed (`lcd_qspi_amoled.c`: CS12, SCLK38, D0-D3 GPIO4-7, reset 39), so a flash write never tears it and there is no "Updating" screen; only the circle is glass (`fos_display_round`: the switcher, the settings, the keyboard, the edge swipes and the loading mark keep inside it, and with no frame page on a round panel it sets up through the hotspot like an e-paper board); BOOT GPIO0 (held: voice chat) and PWR on the TCA9554 expander's P4 (`fos_board_expander_keys`, no setting names it; pressed: the screen off or on, twice: the scene switcher); the edges swipe; CST9217 touch (0x5a, INT 11, reset 40, read on its interrupt alone), the ES8311 speaker and ES7210 microphones (MCLK42, BCLK9, WS45, DIN10, DOUT8, PA46), the AXP2101 gauge, the PCF85063 clock and the QMI8658 accelerometer (`imu`) all on SDA15/SCL14; TF slot in SPI mode (CS41/SCK2/MISO3/MOSI1) |
+| `waveshare_esp32_s3_touch_amoled_2_06` | S3 | AMOLED_CO5300_410x502 2.06" AMOLED with rounded corners (QSPI, 16-bit color) | Waveshare ESP32-S3-Touch-AMOLED-2.06 (the watch), ESP32-S3R8, 32MB flash, 8MB PSRAM (renders on-device, the generic image `esp32-s3-32mb`); the CO5300 of the 1.75 at 410x502, its picture starting 22 columns in (`lcd_qspi_amoled.c`: CS12, SCLK11, D0-D3 GPIO4-7, reset 8), sent only the rectangle that changed; the glass cuts its corners at a radius of 114 px (`panel_shape.nim`, `context.cornerRadius`); BOOT GPIO0 (held: voice chat) and PWR, which reads high on GPIO10 while it is down (`fos_board_extras` `high_key`, no setting names it; pressed: the screen off or on, held: the scene switcher; held six seconds the AXP2101 turns the watch off); the edges swipe; FT3168 touch (0x38, INT 38, reset 9; GPIO38 is no RTC pad, so a touch never wakes it from a deep sleep: BOOT does), the ES8311 speaker and the ES7210's two microphones (MCLK16, BCLK41, WS45, DIN42, DOUT40, PA46), the AXP2101 gauge, the PCF85063 clock and the QMI8658 accelerometer (`imu`) all on SDA15/SCL14; the vibration motor on GPIO18 (`fos_board_extras` `motor_pin`) runs with every note the speaker plays, a tap's click and a scene's `frameos.tone()` alike; TF slot on the SDMMC host, one bit wide, as Waveshare's BSP has it (CLK2, CMD1, D0 GPIO3; `cs=-1`) |
 | `waveshare_esp32_s3_rlcd_4_2` | S3 | RLCD_ST7305_400x300 4.2" reflective LCD, black/white | Waveshare ESP32-S3-RLCD-4.2, ESP32-S3-WROOM-1-N16R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the ST7305 on the EPD SPI module (`rlcd_st7305.c`: SCK11, MOSI12, CS40, D/C5, reset 41, its TE line GPIO6 in the busy slot, not read), no backlight, drawn as a 1-bit panel that is fast (an LCD: `fos_display_fast`, `app.frame.fast`, a scene under a second animates) and paper by its look: every picture is written whole (15 KB) with no waveform to wait for, and the controller forgets it at a reset, so no picture hash is kept over a reboot; BOOT GPIO0 (held: voice) and KEY GPIO18 (Next, held: the scenes walk), the two together Back; ES8311 speaker and ES7210 microphones on I2S (MCLK16, BCLK9, WS45, DIN10, DOUT8, amplifier GPIO46); I2C 13/14 with the PCF85063 clock (its SHTC3 is not read); TF slot as a 1-bit SD bus (CLK38, CMD21, D0 39); 18650 battery on GPIO4 ÷3. Unverified on hardware |
-| `elecrow_crowpanel_watch_2in01` | S3 | LCD_GC9309_240x296 2.01" IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel 2.01" watch, ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the GC9309 keeps its own picture and is sent only the rectangle that changed, on one SPI lane at 80 MHz (`lcd_qspi_amoled.c`, the AMOLED's driver: CS9, SCLK7, MOSI8, D/C10, reset 6, backlight 13); the board's rails GPIO47 high and GPIO40 low (`fos_board_rails`); BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher) and the crown: pressed OK (GPIO18, held: voice chat), turned NEXT / PREV presses (GPIO19 leads for NEXT, GPIO20, `fos_board_encoder_pins`); the power key is HOME and opens the scene switcher (its STC8G1K08 power chip flips GPIO14 while the key is down, `fos_board_toggle_key`: a flip after 400 ms of quiet is one press); the edges swipe; AXS5106L touch (0x63, FocalTech's registers, INT 2, reset 5) and the PCF8563 clock on SDA4/SCL3; LMD3526 PDM microphone (clock 12, data 11); the vibration motor (GPIO45) plays the buzzer's notes, the I2S speaker is not driven; LED GPIO16 (lit high); battery GPIO1 behind 100k / 137k |
+| `elecrow_crowpanel_watch_2in01` | S3 | LCD_GC9309_240x296 2.01" IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel 2.01" watch, ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the GC9309 keeps its own picture and is sent only the rectangle that changed, on one SPI lane at 80 MHz (`lcd_qspi_amoled.c`, the AMOLED's driver: CS9, SCLK7, MOSI8, D/C10, reset 6, backlight 13); the glass's corners are rounded off 66 px round (`fos_display_corners`, as the ESP-Mosaico's); the board's rails GPIO47 high and GPIO40 low (`fos_board_rails`); BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher) and the crown: pressed OK (GPIO18, held: voice chat), turned NEXT / PREV presses (GPIO19 leads for NEXT, GPIO20, `fos_board_encoder_pins`); the power key is HOME and opens the scene switcher (its STC8G1K08 power chip flips GPIO14 while the key is down, `fos_board_toggle_key`: a flip after 400 ms of quiet is one press); the edges swipe; AXS5106L touch (0x63, FocalTech's registers, INT 2, reset 5) and the PCF8563 clock on SDA4/SCL3; LMD3526 PDM microphone (clock 12, data 11); the vibration motor (GPIO45) plays the buzzer's notes, the I2S speaker is not driven; LED GPIO16 (lit high); battery GPIO1 behind 100k / 137k |
 | `elecrow_crowpanel_rotary_1in46` | S3 | LCD_ST77961_360x360 1.46" round IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel 1.46" rotary, ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the ST77961 keeps its own picture and is sent only the rectangle that changed, on one SPI lane at 80 MHz (`lcd_qspi_amoled.c`, the watch's driver: CS9, SCLK10, MOSI11, D/C3, reset 14, backlight 46); only the circle is glass (`fos_display_round`); the LCD's supply GPIO1 high (`fos_board_rails`); BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher) and the knob: pressed OK (GPIO41), turned NEXT / PREV presses (Elecrow's B GPIO42 leads for NEXT, A GPIO45, `fos_board_encoder_pins`). The press is the whole glass pushed down on the knob, so a press is also a tap wherever the finger lands: a scene sees both, and to press OK without tapping anything, push on a spot with nothing to tap; the edges swipe; CST816T touch (0x15 on its own SDA6/SCL7, INT 5, reset 13; told to stay awake and pull INT for every report); power LED GPIO40 (lit low). Not driven: the eight-LED ring (GPIO48, supply GPIO17); not read: the cell (its divider is on GPIO18, an ADC2 pin) |
 
 - **Seeed reTerminal Sticky** — an ESP32-S3R8 (8 MB PSRAM, 32 MB flash), so
@@ -458,9 +463,14 @@ for the two Spectra boards most of the bench work runs on:
   USB-Serial/JTAG channel and says so on the wire. The
   cell has no divider: the BQ27220 fuel gauge (0x55 on the sensor bus)
   answers `fos_battery_read` with its own voltage and state of charge, and
-  its discharge flag is the power decision's "on battery" (`fos_gauge.c`),
+  its current is the power decision's "on battery" (`fos_gauge_on_input`),
   so the frame deep-sleeps on the cell and stays awake on USB like the
-  E-series with their charger. The charger is a BQ25616 with no bus, strapped
+  E-series with their charger. Not its discharge flag alone: DSG is the
+  gauge's DISCHARGE mode, which a frame idling on its radio (under the
+  gauge's 60 mA) never enters, and such a frame took itself for plugged in
+  and stayed up overnight (2026-12-19). Just after a wake from a sleep on
+  the cell, a reading with no current either way is still the cell: the
+  gauge may still report the sleep. The charger is a BQ25616 with no bus, strapped
   for 4.2 V and 555 mA, and it charges only while EN_BAT_CHGn (GPIO39) is
   low. Left alone the pin reads high (it is the S3's MTCK, with a pull-up out
   of reset per the datasheet, against the board's 100 kΩ to ground) and the
@@ -700,6 +710,39 @@ for the two Spectra boards most of the bench work runs on:
   scope (`fos_assets_use_storage`; `fos_http.c`'s `IN_ASSET_STORAGE`,
   `fos_cloud.c`'s `ws_handle_asset_verb`), so the rest of `fos_assets.c` is
   unchanged; a storage the frame lacks is `storage_unavailable`.
+
+**The PicPak** (the `picpak` preset; not run on one by FrameOS yet): a 4.2"
+mini photo album on an ESP32-C3 with no PSRAM, so a thin client. Everything
+below is the open-picpak project's reading of the stock firmware and the
+board (https://github.com/gottz/open-picpak, `documentation/device.md`).
+
+- The glass is a 400×300 black/white/yellow/red e-paper (panel ID 0x060401,
+  Good Display's GDEY042F51 class), `EPD_4in2yr`: two bits a pixel like the
+  TRMNL BWRY's, its rows sent bottom first (its gate scan runs that way),
+  one full refresh of about 19 s and no partial one. SPI on SCK6/MOSI3,
+  CS9, DC8, RST10, BUSY20 (low while busy), at 4 MHz (`frameos_display.c`).
+- The one key is GPIO2 (pressed low), and GPIO2 is also the battery's ADC1_CH2
+  behind a divider that the stock firmware multiplies by 1.45. The ADC takes
+  the pad's input and pull away, so `fos_battery.c` borrows the pin from the
+  key for each read (`fos_buttons_lend_pin`), as the stock firmware does: the
+  key keeps its level for that read, about a tenth of a second, and a press
+  that starts and ends inside it is lost. The stock firmware also wakes on the
+  key, so an idle key reads high over the divider; how low the cell may go
+  before it does not is not known.
+- The status LED is GPIO21 (the C3's U0TXD), lit high. The LSM6DS3TR-C
+  accelerometer shares the panel's SPI bus (its INT1 on GPIO5), and no FrameOS
+  driver reads one there yet.
+- The flash is 32 MB, of which the stock firmware uses 16 MB. A C3 reads
+  flash past 16 MB only through ESP-IDF's 4-byte commands, which it has for
+  some chips alone, so every flasher writes a C3 with 32 MB the 16 MB layout
+  (`layoutFlashSize` in `frontend/src/scenes/workspace/embeddedFlashImage.ts`).
+- To flash it, hold the key while plugging USB in: the ROM's download mode on
+  the C3's USB-Serial/JTAG (303A:1001). Back up the stock firmware first
+  (`esptool.py read_flash 0 0x1000000 picpak-stock.bin`): FrameOS replaces it,
+  and the stock app's BLE pairing with it.
+- open-picpak saw the board brown out at the Wi-Fi radio's peak above
+  ~14 dBm on a weak supply. If one resets as it joins, that is the first thing
+  to look at.
 
 The TRMNL X (10.3" 1872×1404 parallel e-ink over EPDIY/FastEPD) is not yet
 supported — it needs a parallel display driver class this component does not
@@ -1275,8 +1318,9 @@ Sticky, a timer wake reached its scene 3.1 s after the reset instead of
   `fos_assets_sd.c`);
 - the accelerometer sleeps too (`fos_imu_sleep`, power-down instead of 104 Hz
   all night).
-What is left of a wake's boot is SPIFFS: mounting `/state` (1.0 s) and reading
-the scene's file (1.2 s with its parse).
+What is left of such a wake's boot is SPIFFS: mounting `/state` (1.0 s) and
+reading the scene's file (1.2 s with its parse). A board whose `/state` is
+LittleFS has neither ("The state partition's file system").
 
 **Wake on button (2026.8.42).** Right before `esp_deep_sleep` every
 registered `gpio_buttons` pin that sits on a wake-capable pad — an RTC IO
@@ -1764,9 +1808,18 @@ timer and channel: the CrowPanel 2.01" watch's GPIO13, the CrowPanel 1.46"
 rotary's GPIO46), `brightness` (NVS,
 percent 5..100, default 100) is the glass's level, and after `dim_after`
 seconds without a tap, a key or a turn of the crown (NVS, 0 = never, the
-default) it goes down to `dim_brightness` (percent 0..100, default 10; 0 is
-dark) until the next one, which brings it back at once and still does what it
-does. The console's `set brightness|dim_after|dim_brightness <n>`, a backend's
+default) it goes down to `dim_brightness` (percent 0..100, default 10) until
+the next one, which brings it back at once and does nothing else (the
+dispatcher's rule for a dimmed screen, docs/events.md "Display power": the
+wait tells it the dim, `frameos_nim_set_dimmed`, and the press under the
+finger is neither shaded nor clicked). 0 is
+the screen off, as `turnOff` turns it off, on a frame that runs its scene
+itself: the wait sends the runtime's `turnOff` (`wait_brightness`), nothing
+renders while it is dark (a watch's clock drew every second for a black glass,
+half of every second of its processor), and the touch or key that wakes it
+only wakes it, the dispatcher's rule for a dark screen. The dim counts from
+the last input or from the screen coming on, whichever is later, so a screen
+the schedule or a plane turned on stays up for `dim_after` too. The console's `set brightness|dim_after|dim_brightness <n>`, a backend's
 `brightness` / `dimAfterSeconds` / `dimBrightness` (device_config, Power),
 the cloud's `brightness` / `dim_after_seconds` / `dim_brightness`. Live, no
 restart: the render task looks every wait slice (a second at most, and in an
@@ -1778,6 +1831,23 @@ now. Other panels ignore it. The frame page has it too (Brightness, a bar to
 drag and a step down and up: docs/scene-settings.md), set on the glass as the
 finger moves and saved when it lifts (a Pi's page sets its backlight the same
 way where it has levels, `/sys/class/backlight`).
+
+Dimmed above 0, a frame that runs its scene itself can draw less too:
+`dim_render` (NVS, seconds 0..3600, 0 the default) has it draw at most once
+every that many seconds, at the local clock's whole ones, while the glass is
+dimmed: 60 draws a watch face that ticks every second on the minute
+(`fos_power_dim_paced_ms`, host-tested: the boundary the scene's own next
+render falls in, never one that has begun, 100 ms past it so a clock drawn
+then reads the new minute), with no animation in between. The input that
+brightens the glass brings the scene's own pace back at once (the dim's end
+renders). 0 leaves a dimmed screen drawing as it did, so a screen dimmed at
+night is no different unless the owner asks. The console's `set dim_render
+<n>`, a backend's `dimRenderSeconds` (Power, "Draw while dimmed"), the cloud's
+`dim_render_seconds` (2026.12.8+). A scene can tell: `app.frame.dimmed` is
+true while the glass is dimmed (false while lit, undefined where the firmware
+does not set the glass's level), read from `fos_client_dimmed`, and a scene
+that read it once is drawn again whenever the dim comes or goes. The Watch
+faces sample leaves its seconds out then and asks for the next minute itself.
 
 ### Before a restart
 
@@ -1844,8 +1914,8 @@ as a feature of a paid plan.
 
 ### The accelerometer
 
-The reTerminal Sticky (LSM6DS3TR-C at 0x6a), the AMOLED 1.75 (QMI8658 at
-0x6b) and the ESP-Mosaico (BMI270 at 0x69: found by its chip id at 0x68 or
+The reTerminal Sticky (LSM6DS3TR-C at 0x6a), the AMOLED 1.75 and 2.06
+(QMI8658 at 0x6b) and the ESP-Mosaico (BMI270 at 0x69: found by its chip id at 0x68 or
 0x69 on any board, Bosch's 328-byte program written to it at start from
 `fos_bmi270_config.h`, then 100 Hz at ±4 g, and a soft reset is its sleep)
 are read by `fos_imu.c`'s task while the frame is awake, 50 times a
@@ -2387,6 +2457,53 @@ and twice for a free object id), so the first set that needs 70 new slots
 spends 75 s creating them; they are emptied and kept after that, and opening
 one is milliseconds.
 
+### The state partition's file system
+
+`/state` is LittleFS or SPIFFS, whichever the partition holds, and
+`main/fos_state_fs.c` alone knows which: everything else asks it for the room,
+a file's cost or a collection, and never calls `esp_spiffs_*` or
+`esp_littlefs_*`. The boot looks for LittleFS's superblock, then tries SPIFFS,
+and a partition with neither (a new board, an erased one) is made LittleFS. A
+frame in the field keeps its SPIFFS and its scenes: nothing converts one yet.
+The partition table is the same for both (its subtype still says `spiffs`,
+which neither LittleFS nor an update reads). `status` on the console says
+`state_fs: littlefs` or `spiffs`.
+
+Why: a SPIFFS mount and lookup walk the whole partition. On the reTerminal
+Sticky's 24 MB `/state` (a bench firmware, medians of ten wakes from deep
+sleep, 2026-11-29) the mount went from 1,092 ms to 21, and the picture was on
+the panel after 2.51 s instead of 5.03.
+
+To give a board LittleFS, flash it with its flash erased first, which takes
+its scenes and its settings with it, or erase the state partition alone and
+send the scenes again. Its offset and size are the layout's
+(`partitions*.csv`); on the 8 MB one:
+
+```bash
+esptool.py --chip esp32s3 erase_region 0x6f0000 0x100000
+```
+
+**Firmware from before LittleFS formats such a partition** (it mounts SPIFFS
+or makes it), so a board taken back to one loses its scenes.
+
+What differs on LittleFS:
+
+- The scene slots lie in a folder of their own, `/state/s`: LittleFS writes a
+  folder's listing again as a whole when it is full of changes, and a few
+  hundred slots beside the small files that change often made that half a
+  second to a second.
+- An asset's folder is a folder, made by `mkdir` or by the first file written
+  below it, and there are no `.k` markers.
+- There is nothing to collect before a write (`fos_spiffs_gc.c`).
+- LittleFS keeps no count of what is in use, and counting walks every file
+  (0.4 s on that board, at every boot and check-in). So the last count is kept
+  in RTC memory, through a deep sleep, and each block erased since is added:
+  the figure is never under the truth, a removal (`fos_state_fs_freed`) or
+  1/64 of the partition written has it counted again, and "no room" is only
+  ever said after a count (`fos_state_usage.c`, host-tested against LittleFS).
+- Its asserts are out of the image: a file system that is not what it should
+  be fails the call, or the mount, which makes it anew.
+
 ### One scene at a time
 
 A scene can be read, added, replaced or removed on its own (`main/fos_scene_store.c`,
@@ -2457,10 +2574,10 @@ Indicator lost 29 scenes so, its `/state` 89 % full, 2026-12-18); a whole set
 is taken, as it names every scene.
 
 **How much room there is.** `usb_api scene-list` and `GET .../scenes` report
-`storage`: `stateTotalBytes` and `stateUsedBytes` (the SPIFFS partition,
-`esp_spiffs_info`), `scenesBytes` and `sceneCount`, and `sceneBytes`, each
+`storage`: `stateTotalBytes` and `stateUsedBytes` (`fos_state_fs_info`), `scenesBytes` and `sceneCount`, and `sceneBytes`, each
 scene's footprint by id; the index keeps each file's own `bytes`. Every figure
-is in SPIFFS's own units: the pages a file takes, data and index alike, at the
+is in the file system's own units, 4 KB blocks on LittleFS (a scene of 512
+bytes or fewer takes none) and on SPIFFS the pages a file takes, data and index alike, at the
 data a page carries (`fos_spiffs_footprint.c`, checked against IDF's SPIFFS in
 `test_fos_spiffs_gc.c`), so the scenes and the used figure add up. On a 1 MB
 partition (256-byte pages) a 30 KB scene takes about 31 KB; a scene that is
@@ -2843,7 +2960,7 @@ Pico's position too.
 ## OTA
 
 The default 8MB flash profile has an A/B OTA partition table: two 3520K app
-slots (about 3.44MiB each) and a 1M `/state` SPIFFS partition at the end of
+slots (about 3.44MiB each) and a 1M `/state` partition at the end of
 flash for scenes and other user data. The current size-tuned firmware fits in
 either OTA slot, so devices update over the air instead of only USB/browser
 flashing the merged image.
@@ -2914,7 +3031,7 @@ panel is picked at runtime from the configured panel name, so switching panels
 is `set panel EPD_13in3e` on the serial console (or the setup portal dropdown,
 which lists the whole table) followed by a restart — no rebuild. Panels whose
 symbols collide with a newer variant of the same family are excluded
-(`EPD_7in5_V2_gray`, `EPD_4in2b_V2_old`, `EPD_7in5b_V2_old`), as is the
+(`EPD_4in2b_V2_old`, `EPD_7in5b_V2_old`), as is the
 12.48" multi-controller stack; the IT8951's `EPD_10in3`, the SSD1306 OLED and
 the two RGB LCDs (`LCD_ST7701S_480x480`, `LCD_EK9716_800x480`) are hand-written
 drivers in the component (`EXTRA_PANELS` in the generator).
@@ -2922,6 +3039,16 @@ drivers in the component (`EXTRA_PANELS` in the generator).
 set it from the frame's device) only chooses the boot-time default panel.
 Published release images remain per flash-size profile, but one generic image
 now covers all panels.
+
+**The 7.5" V2 in four grays** (`EPD_7in5_V2_gray`): the same UC8179 glass as
+`EPD_7in5_V2` on its own four-gray waveform, two bits a pixel. Every update is
+a full refresh, as this firmware's black and white is on this glass. The
+TRMNL DIY kit and the reTerminal E1001 start on it; the waveform is only in
+glass made after October 2023, so an older one takes black and white, from the
+panel list of the frame's settings and of both flashers or `set panel
+EPD_7in5_V2` and a restart. A frame already set up in black and white keeps
+it. Any other board with this glass takes `set panel EPD_7in5_V2_gray`.
+Unverified on hardware.
 
 ### The USB disk
 

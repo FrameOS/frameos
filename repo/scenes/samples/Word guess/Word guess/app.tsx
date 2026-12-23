@@ -487,8 +487,18 @@ export function get(app, context) {
   const wideOnly = ui.W >= ui.H * 1.15
   const side = wideOnly && (sideKeyW >= 26 || game.done)
   const wide = wideOnly && !side
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"), stacked: the header pads its
+  // ends, and the keyboard (or the result), whose bottom corners are keys,
+  // sits in from both edges; where the header's ends leave it too little
+  // room (a watch) it sits in from both edges too.
+  const r = wideOnly ? 0 : context.cornerRadius || 0
+  const ends = Math.max(ui.pad, Math.ceil(r * 0.6))
+  const inset = Math.max(ui.pad, Math.ceil(r * 0.35))
+  const cramped = r > 0 && ui.W - 2 * ends < 300
+  const headW = ui.W - 2 * (cramped ? inset : ends)
   // The stacked and wide layouts' sizes.
-  const kbW = ui.W - ui.pad * 2
+  const kbW = ui.W - inset * 2
   const keyW = (kbW - gap * 9) / 10
   const keyH = wide
     ? Math.round(Math.min(keyW * 1.1, ui.H * 0.12))
@@ -499,7 +509,7 @@ export function get(app, context) {
   const wideTitle = Math.max(16, Math.min(ui.big, Math.floor(wideColW / 6)))
   // The month in full where the line has room for it.
   const optionsW = Math.round(ui.text * 4.9)
-  const noteRoom = wide ? wideColW : (side ? sideW : kbW) - optionsW - ui.gap
+  const noteRoom = wide ? wideColW : (side ? sideW : headW) - optionsW - ui.gap
   const when = new Date()
   const month = MONTHS[when.getMonth()]
   const long = `Daily · ${when.getDate()} ${month}`
@@ -511,7 +521,7 @@ export function get(app, context) {
   if (room) return roundPage(app, ui, t, room, game, stats)
   const openOptions = () => frameos.remember('page', 'options')
   const header = (
-    <div className={`flex items-center gap-[${ui.gap}px] w-full`}>
+    <div className={`flex items-center gap-[${ui.gap}px] ${r ? `w-[${headW}px]` : 'w-full'}`}>
       <div className="flex-1 min-w-0 flex flex-col">
         <span className={`text-[${ui.big}px] font-bold leading-tight`}>Word guess</span>
         <Note ui={ui} t={t} />
@@ -564,18 +574,20 @@ export function get(app, context) {
   // would get too small.
   const resultH = (full: boolean) =>
     ui.title * 1.25 + ui.big * 1.25 + ui.small * 1.2 + ui.button + ui.gap * 3 + (full ? 6 * (Math.round(ui.small * 1.35) + 4) + ui.gap : 0)
+  const top = cramped ? inset : ui.pad
   const tileFor = (below: number) =>
-    Math.floor(Math.min((ui.H - ui.pad * 2 - ui.button - below - ui.gap * 3 - gap * 5) / 6, (ui.W - ui.pad * 2 - gap * 4) / 5, ui.W / 7))
+    Math.floor(Math.min((ui.H - top - inset - ui.button - below - ui.gap * 3 - gap * 5) / 6, (ui.W - ui.pad * 2 - gap * 4) / 5, ui.W / 7))
   const full = game.done && tileFor(resultH(true)) >= Math.max(36, ui.H * 0.06)
   const tile = tileFor(game.done ? resultH(full) : keysH)
+  const result = <Result app={app} ui={ui} t={t} game={game} stats={stats} compact={!full} />
   return (
-    <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] items-center ${t.page}`}>
+    <div className={`flex flex-col w-full h-full px-[${ui.pad}px] pt-[${top}px] pb-[${inset}px] gap-[${ui.gap}px] items-center ${t.page}`}>
       {header}
       <div className="flex-1 flex items-center justify-center">
         <Grid t={t} tile={tile} gap={gap} />
       </div>
       {game.done
-        ? <Result app={app} ui={ui} t={t} game={game} stats={stats} compact={!full} />
+        ? r ? <div className={`w-[${kbW}px]`}>{result}</div> : result
         : <Keyboard t={t} width={kbW} keyH={keyH} text={Math.round(Math.min(keyH * 0.45, ui.W / 20))} gap={gap} />}
     </div>
   )

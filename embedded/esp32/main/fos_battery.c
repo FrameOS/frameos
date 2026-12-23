@@ -1,6 +1,7 @@
 #include "fos_battery.h"
 
 #include "fos_battery_filter.h"
+#include "fos_buttons.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
@@ -26,7 +27,14 @@ static const char *TAG = "fos_battery";
 
 static bool s_present = false;
 static float s_divider = 2.0f;
+static int8_t s_gpio = -1;
 static int8_t s_enable_gpio = -1;
+/* The pin is a key's too (the PicPak's GPIO2: its one key and its divider's
+ * ADC1_CH2). The ADC takes the pad's digital input and pull away, and with
+ * them the key, which would read as held: every read borrows the pin from
+ * the buttons (fos_buttons_lend_pin) and gives it back, as the PicPak's stock
+ * firmware does (open-picpak's device.md, "Battery sense"). */
+static bool s_key_pin = false;
 static adc_oneshot_unit_handle_t s_adc = NULL;
 static adc_channel_t s_channel;
 static adc_cali_handle_t s_cali = NULL; /* NULL = fall back to linear estimate */
@@ -57,7 +65,13 @@ void fos_battery_init(int8_t gpio, float divider, int8_t enable_gpio)
         return;
     }
     s_divider = divider > 0.1f ? divider : 2.0f;
+    s_gpio = gpio;
     s_enable_gpio = enable_gpio;
+    s_key_pin = false;
+    const fos_config_t *config = fos_config();
+    for (size_t i = 0; i < config->gpio_button_count && !s_key_pin; i++) {
+        s_key_pin = config->gpio_buttons[i].pin == gpio;
+    }
     if (s_lock == NULL) s_lock = xSemaphoreCreateMutex();
     if (enable_gpio >= 0) {
         /* Off between reads, the way Seeed's Battery_Monitor example does it:
@@ -89,7 +103,12 @@ void fos_battery_init(int8_t gpio, float divider, int8_t enable_gpio)
         .atten = ADC_ATTEN_DB_12, /* full-scale ~0..3.1V at the pin */
         .bitwidth = ADC_BITWIDTH_DEFAULT,
     };
-    if (adc_oneshot_config_channel(s_adc, s_channel, &chan_cfg) != ESP_OK) {
+    /* The channel's setup makes the pad analog (and the buttons started
+     * first): a key's pin is lent for it and given back. */
+    bool lent = s_key_pin && fos_buttons_lend_pin(gpio);
+    esp_err_t channel_err = adc_oneshot_config_channel(s_adc, s_channel, &chan_cfg);
+    if (lent) fos_buttons_return_pin(gpio);
+    if (channel_err != ESP_OK) {
         ESP_LOGE(TAG, "adc_oneshot_config_channel failed");
         adc_oneshot_del_unit(s_adc);
         s_adc = NULL;
@@ -110,8 +129,9 @@ void fos_battery_init(int8_t gpio, float divider, int8_t enable_gpio)
 #endif
 
     s_present = true;
-    ESP_LOGI(TAG, "battery sensing on GPIO %d (ADC1 ch %d, divider %.2f, cali %s, enable GPIO %d)",
-             gpio, (int)s_channel, s_divider, s_cali ? "yes" : "no", (int)enable_gpio);
+    ESP_LOGI(TAG, "battery sensing on GPIO %d (ADC1 ch %d, divider %.2f, cali %s, enable GPIO %d%s)",
+             gpio, (int)s_channel, s_divider, s_cali ? "yes" : "no", (int)enable_gpio,
+             s_key_pin ? ", a key's pin" : "");
 }
 
 /* A board whose cell has no divider but a fuel gauge (the reTerminal
@@ -130,11 +150,19 @@ bool fos_battery_present(void) { return s_present || fos_gauge_present(); }
  * divider stops after two rounds, so the healthy case stays cheap. */
 static int sample_raw_locked(void)
 {
+    /* A key's pin (s_key_pin): its input and pull off while the ADC reads,
+     * which is what the channel's setup left it as, and the divider let
+     * settle without the pull. */
+    bool lent = s_key_pin && fos_buttons_lend_pin(s_gpio);
+    if (lent) {
+        gpio_set_direction((gpio_num_t)s_gpio, GPIO_MODE_DISABLE);
+        gpio_set_pull_mode((gpio_num_t)s_gpio, GPIO_FLOATING);
+    }
     if (s_enable_gpio >= 0) {
         /* Seeed: enable, wait for the divider to settle, read. */
         gpio_set_level(s_enable_gpio, 1);
-        vTaskDelay(pdMS_TO_TICKS(BATTERY_SETTLE_MS));
     }
+    if (s_enable_gpio >= 0 || lent) vTaskDelay(pdMS_TO_TICKS(BATTERY_SETTLE_MS));
 
     fos_battery_burst_t burst;
     fos_battery_burst_reset(&burst);
@@ -152,6 +180,7 @@ static int sample_raw_locked(void)
     }
 
     if (s_enable_gpio >= 0) gpio_set_level(s_enable_gpio, 0);
+    if (lent) fos_buttons_return_pin(s_gpio);
     return fos_battery_burst_value(&burst);
 }
 

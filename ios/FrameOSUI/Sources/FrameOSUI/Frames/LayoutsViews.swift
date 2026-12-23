@@ -4,7 +4,7 @@ import SwiftUI
 // A frame's layouts (docs/scene-layouts.md), as the SPA's Layouts settings
 // have them (layoutsSection.tsx, SceneSettings' Layout select): one layout
 // for every scene or each its own, a layout's settings for the scenes that
-// wear it, and the starters to add one from.
+// wear it, and the starters to add more from.
 
 private let differentLayouts = "\u{1}different"
 
@@ -41,7 +41,7 @@ struct FrameLayoutsSection: View {
 
     var body: some View {
         Section {
-            Picker("Layout", selection: Binding {
+            Picker("Default layout", selection: Binding {
                 model.commonLayoutId ?? differentLayouts
             } set: { id in
                 guard id != differentLayouts else { return }
@@ -214,44 +214,91 @@ struct LayoutSettingsView: View {
 }
 
 /// The starters (docs/scene-layouts.md "Starters"): the repo's layout samples.
+/// Any number are ticked and added together, one of them the default if wanted.
 struct LayoutStartersView: View {
     @Environment(\.dismiss) private var dismiss
-    let add: (LayoutStarter) async -> Void
+    /// The frame's scenes wear no layout: the first one ticked goes on them.
+    let wearsNone: Bool
+    let add: ([LayoutStarter], LayoutStarter?) async -> Void
+    /// By name, in the order ticked.
+    @State private var ticked: [String] = []
+    @State private var chosen: String?
+
+    /// The default's name, "" to leave what the scenes wear.
+    var defaultName: String {
+        if let chosen, ticked.contains(chosen) { return chosen }
+        return wearsNone ? ticked.first ?? "" : ""
+    }
 
     var body: some View {
         List {
             ForEach(LayoutStarters.groups) { group in
                 Section {
-                    ForEach(group.items) { starter in
-                        AsyncButton {
-                            await add(starter)
-                            dismiss()
-                        } label: {
-                            HStack(alignment: .top, spacing: 12) {
-                                starterImage(starter)
-                                    .frame(width: 96, height: 72)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(starter.name).font(.body.weight(.medium)).foregroundStyle(.primary)
-                                    Text(starter.description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    ForEach(group.items) { starter in row(starter) }
                 } header: {
                     Text(group.kind == "desktops" ? "Multi app layouts" : "Single app layouts")
-                } footer: {
-                    if group.id == LayoutStarters.groups.last?.id {
-                        Text("Added to this frame. You can change its settings, or which scenes wear it, afterwards.")
-                    }
                 }
             }
         }
         .readableWidth()
+        .safeAreaInset(edge: .bottom) {
+            if !ticked.isEmpty { addBar }
+        }
         .navigationTitle("New layout")
         .inlineTitle()
+    }
+
+    func row(_ starter: LayoutStarter) -> some View {
+        let on = ticked.contains(starter.name)
+        return Button {
+            if on { ticked.removeAll { $0 == starter.name } } else { ticked.append(starter.name) }
+        } label: {
+            HStack(spacing: 12) {
+                starterImage(starter)
+                    .frame(width: 96, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(starter.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                    Text(starter.description).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The default among the ticked and the button that adds them, always in
+    /// reach of a long list.
+    var addBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Default layout")
+                Spacer()
+                Picker("Default layout", selection: Binding { defaultName } set: { chosen = $0 }) {
+                    if !wearsNone { Text("Leave as it is").tag("") }
+                    ForEach(ticked, id: \.self) { name in Text(name).tag(name) }
+                }
+                .labelsHidden()
+            }
+            Text("Drawn around every scene. You can change it, or any one scene's, afterwards.")
+                .font(.caption).foregroundStyle(.secondary)
+            AsyncButton {
+                let starters = ticked.compactMap { name in LayoutStarters.all.first { $0.name == name } }
+                await add(starters, starters.first { $0.name == defaultName })
+                dismiss()
+            } label: {
+                Text(ticked.count == 1 ? "Add 1 layout" : "Add \(ticked.count) layouts")
+                    .frame(maxWidth: .infinity).fontWeight(.semibold)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding()
+        .background(.bar)
     }
 
     @ViewBuilder func starterImage(_ starter: LayoutStarter) -> some View {

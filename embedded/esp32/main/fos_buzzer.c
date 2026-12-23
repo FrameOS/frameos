@@ -11,7 +11,9 @@
 #include "driver/ledc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "soc/soc.h"
 
+#include "fos_board.h"
 #include "fos_codec.h"
 #include "fos_config.h"
 #include "fos_restart.h"
@@ -82,6 +84,72 @@ static int s_refused_pin = -1; /* said why once; quiet until the pin changes */
 static fos_buzzer_note_t s_notes[FOS_BUZZER_NOTES_MAX];
 static size_t s_note_count = 0;
 static size_t s_note_next = 0;
+/* fos_buzzer_lend: a sound has the PWM, and this hears the notes. */
+static void (*s_lent)(uint32_t freq_hz) = NULL;
+
+/* The board's vibration motor (fos_board_extras' motor_pin): on with every
+ * note that sounds, whatever the volume (a muted watch still ticks, as a
+ * phone in silent mode vibrates), off at a rest and after the last note. A
+ * coin motor hardly turns in a click's 14 ms, so a pulse runs MOTOR_MIN_MS at
+ * least; a long note is one buzz of MOTOR_MAX_MS, not a drone. Its own timer
+ * ends a pulse; everything about it runs under s_lock. */
+#define MOTOR_MIN_MS 30
+#define MOTOR_MAX_MS 600
+static int s_motor_pin = -1;
+static bool s_motor_on = false;
+static int64_t s_motor_on_us = 0;
+/* When the pulse running ends: a stop that waited on s_lock while a new pulse
+ * started finds it later than now and leaves that one running. */
+static int64_t s_motor_until_us = 0;
+static esp_timer_handle_t s_motor_timer = NULL;
+
+static void motor_set_locked(bool on)
+{
+    gpio_set_level((gpio_num_t)s_motor_pin, on ? 1 : 0);
+    s_motor_on = on;
+    if (on) s_motor_on_us = esp_timer_get_time();
+}
+
+/* A note starts (freq_hz 0: a rest, or the end of the notes). Under s_lock. */
+static void motor_note_locked(uint32_t freq_hz, uint32_t duration_ms)
+{
+    if (s_motor_pin < 0 || !s_motor_timer) return;
+    if (freq_hz != 0) {
+        uint32_t run = duration_ms < MOTOR_MIN_MS ? MOTOR_MIN_MS : duration_ms > MOTOR_MAX_MS ? MOTOR_MAX_MS : duration_ms;
+        esp_timer_stop(s_motor_timer);
+        motor_set_locked(true);
+        s_motor_until_us = s_motor_on_us + (int64_t)run * 1000;
+        esp_timer_start_once(s_motor_timer, (uint64_t)run * 1000);
+    } else if (s_motor_on && esp_timer_get_time() - s_motor_on_us >= (int64_t)MOTOR_MIN_MS * 1000) {
+        /* Shorter than that, the pulse's own timer stops it. */
+        esp_timer_stop(s_motor_timer);
+        motor_set_locked(false);
+    }
+}
+
+static void motor_stop(void *arg)
+{
+    (void)arg;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_motor_on && esp_timer_get_time() >= s_motor_until_us - 1000) motor_set_locked(false);
+    xSemaphoreGive(s_lock);
+}
+
+static void motor_init(void)
+{
+    const fos_board_extras_t *board = fos_board_extras(fos_config()->hardware_preset);
+    int pin = board ? board->motor_pin : -1;
+    if (pin < 0) return;
+    const esp_timer_create_args_t args = {
+        .callback = motor_stop,
+        .name = "fos_motor",
+    };
+    if (esp_timer_create(&args, &s_motor_timer) != ESP_OK) return;
+    gpio_reset_pin((gpio_num_t)pin);
+    gpio_set_direction((gpio_num_t)pin, GPIO_MODE_OUTPUT);
+    gpio_set_level((gpio_num_t)pin, 0);
+    s_motor_pin = pin;
+}
 
 /* A pin the chip reserves or the board already uses for something else: a
  * PWM on a button's pull-up or the panel's SPI lines would break the thing it
@@ -113,6 +181,19 @@ static bool pin_in_use(const fos_config_t *config, int pin)
     return false;
 }
 
+/* The buzzer's timer. */
+static bool set_timer(ledc_timer_bit_t bits, uint32_t freq_hz)
+{
+    ledc_timer_config_t timer = {
+        .speed_mode = BUZZER_MODE,
+        .duty_resolution = bits,
+        .timer_num = BUZZER_TIMER,
+        .freq_hz = freq_hz,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    return ledc_timer_config(&timer) == ESP_OK;
+}
+
 /* Point the channel at `pin`, letting go of the previous one. Under s_lock.
  * True when there is a buzzer to drive. */
 static bool attach(int pin)
@@ -138,14 +219,7 @@ static bool attach(int pin)
     }
 
     if (!s_timer_ready) {
-        ledc_timer_config_t timer = {
-            .speed_mode = BUZZER_MODE,
-            .duty_resolution = BUZZER_RESOLUTION,
-            .timer_num = BUZZER_TIMER,
-            .freq_hz = TIMER_START_HZ,
-            .clk_cfg = LEDC_AUTO_CLK,
-        };
-        if (ledc_timer_config(&timer) != ESP_OK) return false;
+        if (!set_timer(BUZZER_RESOLUTION, TIMER_START_HZ)) return false;
         s_timer_ready = true;
         s_freq_hz = TIMER_START_HZ;
     }
@@ -176,7 +250,10 @@ static void start_note_locked(const fos_buzzer_note_t *note)
     /* A board with a speaker instead of a buzzer (the Waveshare codec
      * boards, fos_codec.c) plays the same note there. */
     fos_codec_tone(note->freq_hz);
-    if (s_pin >= 0) {
+    motor_note_locked(note->freq_hz, note->duration_ms);
+    if (s_lent) {
+        s_lent(note->freq_hz);
+    } else if (s_pin >= 0) {
         /* The frame's volume and mute (docs/audio.md), read at every note: a
          * piezo has no sample to scale, so the duty is the one whose
          * fundamental has the volume's gain, half (the loudest) at 100. */
@@ -200,8 +277,10 @@ static void start_note_locked(const fos_buzzer_note_t *note)
 /* Quiet and dark: the end of a sequence. Under s_lock. */
 static void stop_all_locked(void)
 {
-    if (s_pin >= 0) ledc_stop(BUZZER_MODE, BUZZER_CHANNEL, 0);
+    if (s_lent) s_lent(0);
+    else if (s_pin >= 0) ledc_stop(BUZZER_MODE, BUZZER_CHANNEL, 0);
     fos_codec_tone(0);
+    motor_note_locked(0, 0);
     fos_led_set(false);
     s_note_count = s_note_next = 0;
 }
@@ -231,6 +310,7 @@ static void loading_tap(void *arg);
 static void quiet_for_restart(void)
 {
     if (s_pin >= 0) ledc_stop(BUZZER_MODE, BUZZER_CHANNEL, 0);
+    if (s_motor_pin >= 0) gpio_set_level((gpio_num_t)s_motor_pin, 0);
 }
 
 void fos_buzzer_init(void)
@@ -260,6 +340,7 @@ void fos_buzzer_init(void)
         .name = "fos_loading",
     };
     if (esp_timer_create(&loading_args, &s_loading_timer) != ESP_OK) s_loading_timer = NULL;
+    motor_init();
 }
 
 void fos_buzzer_play(const fos_buzzer_note_t *notes, size_t count)
@@ -269,10 +350,10 @@ void fos_buzzer_play(const fos_buzzer_note_t *notes, size_t count)
     int pin = fos_config()->buzzer_pin;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     /* The sequence runs for the buzzer, for the speaker that stands in for
-     * one, for the LED that follows it, or for all; with none there is
-     * nothing to time. */
+     * one, for the LED or the motor that follow it, or for all; with none
+     * there is nothing to time. */
     bool buzzer = attach(pin);
-    if (buzzer || fos_codec_has_speaker() || fos_led_present()) {
+    if (buzzer || fos_codec_has_speaker() || fos_led_present() || s_motor_pin >= 0) {
         esp_timer_stop(s_stop_timer); /* a sound already playing: start over */
         s_note_count = 0;
         for (size_t i = 0; i < count; i++) {
@@ -282,6 +363,48 @@ void fos_buzzer_play(const fos_buzzer_note_t *notes, size_t count)
         s_note_next = 0;
         if (s_note_count > 0) start_note_locked(&s_notes[s_note_next++]);
         else stop_all_locked();
+    }
+    xSemaphoreGive(s_lock);
+}
+
+bool fos_buzzer_plays(void)
+{
+    const fos_config_t *config = fos_config();
+    return config->buzzer_pin >= 0 && fos_board_buzzer_plays(config->hardware_preset) && !fos_codec_has_speaker();
+}
+
+bool fos_buzzer_lend(unsigned bits, void (*tone)(uint32_t freq_hz), int *channel)
+{
+    if (!s_lock || !tone) return false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool lent = false;
+    if (!s_lent && attach(fos_config()->buzzer_pin)) {
+        esp_timer_stop(s_stop_timer);
+        stop_all_locked();
+        lent = set_timer((ledc_timer_bit_t)bits, APB_CLK_FREQ >> bits);
+        if (lent) {
+            /* The driver starts the channel once; the borrower then changes
+             * its duty alone. */
+            ledc_set_duty(BUZZER_MODE, BUZZER_CHANNEL, 0);
+            ledc_update_duty(BUZZER_MODE, BUZZER_CHANNEL);
+            *channel = BUZZER_CHANNEL;
+            s_lent = tone;
+        } else {
+            set_timer(BUZZER_RESOLUTION, s_freq_hz);
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return lent;
+}
+
+void fos_buzzer_take_back(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_lent) {
+        s_lent(0);
+        s_lent = NULL;
+        if (s_pin >= 0) ledc_stop(BUZZER_MODE, BUZZER_CHANNEL, 0);
+        set_timer(BUZZER_RESOLUTION, s_freq_hz);
     }
     xSemaphoreGive(s_lock);
 }
@@ -321,7 +444,7 @@ static uint32_t tone_hz(void)
 
 bool fos_buzzer_sounds(void)
 {
-    return fos_config()->buzzer_pin >= 0 || fos_codec_has_speaker() || fos_led_present();
+    return fos_config()->buzzer_pin >= 0 || fos_codec_has_speaker() || fos_led_present() || s_motor_pin >= 0;
 }
 
 /* The one gate of Tap and click sounds (fos_config.h): every press sound

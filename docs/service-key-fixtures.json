@@ -1,0 +1,28 @@
+{
+  "about": "Which names a service key of the owner's own may have (docs/service-keys.md). Replayed by backend/app/utils/tests/test_services.py and cloud/apps/auth-web/src/test/shared-spa/service-keys.test.ts.",
+  "names": [
+    { "name": "todoist.token", "service": "todoist", "field": "token" },
+    { "name": "my_plex2.api_key", "service": "my_plex2", "field": "api_key" },
+    { "name": "todoist", "service": null },
+    { "name": "todoist.", "service": null },
+    { "name": ".token", "service": null },
+    { "name": "todoist.token.more", "service": null },
+    { "name": "to doist.token", "service": null },
+    { "name": "to-doist.token", "service": null },
+    { "name": "2do.token", "service": null },
+    { "name": "todoist.__proto__", "service": null },
+    { "name": "constructor.token", "service": null },
+    { "name": "todoist.constructor", "service": null },
+    { "name": "openAI.apiKey", "service": null },
+    { "name": "openai.apiKey", "service": null },
+    { "name": "homeassistant.token", "service": null },
+    { "name": "custom.token", "service": "custom", "field": "token" },
+    { "name": "schedule.token", "service": null },
+    { "name": "ssh_keys.private", "service": null },
+    { "name": "buildHost.sshKey", "service": null },
+    { "name": "defaults.wifiPassword", "service": null },
+    { "name": "posthog.key", "service": null },
+    { "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.token", "service": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "field": "token" },
+    { "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.token", "service": null }
+  ]
+}

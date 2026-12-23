@@ -670,15 +670,19 @@ proc uncompressStreamZlib*(
 
 proc inflateToString(
   b: var BitStreamReader, zlib: bool, expected: int,
-  dict: ptr UncheckedArray[uint8] = nil, dictLen = 0
+  dict: ptr UncheckedArray[uint8] = nil, dictLen = 0, limit = 0
 ): string {.raises: [PixieError].} =
   ## The whole output in one string. `expected`, when known, sizes it once,
   ## and an output smaller than the window is inflated in a buffer of its own
-  ## size instead of the 64 KB one (a font block is 2 KB).
+  ## size instead of the 64 KB one (a font block is 2 KB). `limit`, when
+  ## known, is the most the output may be: a stream that says more is
+  ## refused before it is kept, not after it filled memory.
   var output = newStringOfCap(max(expected, 0))
   let onData = proc (data: openArray[uint8]) {.gcsafe, raises: [PixieError].} =
     if data.len > 0:
       let at = output.len
+      if limit > 0 and data.len > limit - at:
+        raise newException(PixieError, "Compressed data is longer than it says")
       output.setLen(at + data.len)
       copyMem(output[at].addr, data[0].unsafeAddr, data.len)
   let bufLen =
@@ -691,17 +695,18 @@ proc inflateToString(
   move output
 
 proc uncompressZlib*(
-  segments: openArray[InflateSegment], expected = 0
+  segments: openArray[InflateSegment], expected = 0, limit = 0
 ): string {.raises: [PixieError].} =
   ## A zlib stream split across segments (a PNG's IDAT chunks), uncompressed
-  ## into one string; `expected` is the output's length when known.
+  ## into one string; `expected` is the output's length when known, `limit`
+  ## the most it may be.
   var total = 0
   for segment in segments:
     total += segment.len
   if total < 6:
     failStream()
   var b = initBitStreamReader(segments)
-  inflateToString(b, true, expected)
+  inflateToString(b, true, expected, limit = limit)
 
 proc uncompressDeflate*(
   src: pointer, len: int, expected = 0, dict: pointer = nil, dictLen = 0

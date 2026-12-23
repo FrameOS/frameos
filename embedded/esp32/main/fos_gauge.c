@@ -12,11 +12,21 @@ void fos_gauge_decode(uint16_t voltage_mv, uint16_t soc, int16_t current_ma, uin
      * reports no charge: the caller's "no battery" path, not 0 %. */
     out->pct = out->present && voltage_mv > 0 && soc <= 100 ? (int)soc : -1;
     out->current_ma = current_ma;
-    out->discharging = out->present && (status & FOS_GAUGE_STATUS_DSG) != 0;
+    /* DSG is the gauge's DISCHARGE mode, not every current out of the cell
+     * (FOS_GAUGE_DEAD_BAND_MA): the current says the rest. */
+    out->discharging = out->present &&
+                       ((status & FOS_GAUGE_STATUS_DSG) != 0 || current_ma <= -FOS_GAUGE_DEAD_BAND_MA);
     out->full = out->present && (status & FOS_GAUGE_STATUS_FC) != 0;
     /* Charging is current flowing into the cell. The DSG flag alone is not
      * the inverse: a full cell on USB neither charges nor discharges. */
-    out->charging = out->present && current_ma > 0;
+    out->charging = out->present && current_ma >= FOS_GAUGE_DEAD_BAND_MA;
+}
+
+bool fos_gauge_on_input(const fos_gauge_status_t *g, bool may_be_asleep_on_cell)
+{
+    if (g->discharging) return false;
+    if (g->charging || g->input_seen) return true;
+    return !may_be_asleep_on_cell;
 }
 
 /* REG01: [6:5] 0 standby, 1 charging, 2 discharging; [2:0] 0 trickle,
@@ -41,6 +51,7 @@ void fos_gauge_decode_axp2101(uint8_t status1, uint8_t status2, uint8_t vbat_h, 
      * limit tops up from the cell and reads "discharging" for a moment, and
      * that frame is still on its desk, not on battery. */
     out->discharging = out->present && !vbus_good;
+    out->input_seen = out->present && vbus_good;
     out->charging = out->present && vbus_good &&
                     AXP2101_STATUS2_DIRECTION(status2) == AXP2101_DIRECTION_CHARGING;
     out->full = out->present && vbus_good && AXP2101_STATUS2_CHARGE_STATE(status2) == AXP2101_CHARGE_DONE;
@@ -63,6 +74,28 @@ void fos_gauge_decode_cw2017(uint8_t vcell_h, uint8_t vcell_l, uint8_t soc, bool
 bool fos_gauge_cw2017_running(uint8_t version)
 {
     return (version & 0xFD) == 0x0D;
+}
+
+uint8_t fos_bq27220_block_sum(const uint8_t *block)
+{
+    uint8_t sum = (uint8_t)(block[0] + block[1]);
+    for (unsigned i = 0; i < block[2]; i++) sum = (uint8_t)(sum + block[3 + i]);
+    return (uint8_t)(0xFF - sum);
+}
+
+/* Design Capacity, in CEDV Profile 1 (the BQ27220 TRM, table 3-2). */
+#define BQ27220_DM_DESIGN_CAPACITY 0x929Fu
+
+int fos_bq27220_profile_design(const uint8_t *profile)
+{
+    for (const uint8_t *b = profile; b && b[2]; b += 3 + b[2]) {
+        unsigned at = b[0] | (unsigned)b[1] << 8;
+        if (at <= BQ27220_DM_DESIGN_CAPACITY && BQ27220_DM_DESIGN_CAPACITY + 2 <= at + b[2]) {
+            const uint8_t *v = b + 3 + (BQ27220_DM_DESIGN_CAPACITY - at);
+            return v[0] << 8 | v[1];
+        }
+    }
+    return -1;
 }
 
 #ifdef ESP_PLATFORM
@@ -305,4 +338,160 @@ esp_err_t fos_gauge_read(fos_gauge_status_t *out)
     if (strcmp(fos_config()->hardware_preset, "seeed_reterminal_sticky") == 0) out->current_ma /= 10;
     return ESP_OK;
 }
+
+#define BQ27220_CMD_FULL_CHARGE_CAPACITY 0x12
+#define BQ27220_CMD_DESIGN_CAPACITY 0x3C
+
+esp_err_t fos_gauge_bq27220_capacity(uint16_t *design, uint16_t *full)
+{
+    if (!fos_i2c_present(FOS_I2C_BQ27220)) return ESP_ERR_NOT_FOUND;
+    esp_err_t err = read_word(BQ27220_CMD_DESIGN_CAPACITY, design);
+    return err == ESP_OK ? read_word(BQ27220_CMD_FULL_CHARGE_CAPACITY, full) : err;
+}
+
+#if CONFIG_IDF_TARGET_ESP32S31
+/* Writing a BQ27220's profile, the way Espressif's driver does
+ * (esp-iot-solution, components/sensors/battery_fuel_gauge/bq27220,
+ * Apache-2.0) and the TRM (SLUUBD4A) section 2 says. OperationStatus():
+ * the security mode in bits 2:1 (3 sealed, 2 unsealed, 1 full access),
+ * INITCOMP bit 5, CFGUPDATE bit 10. */
+#define BQ_OPERATION_STATUS 0x3A
+#define BQ_SELECT 0x3E   /* MACDataSelect: a data memory address, then its bytes */
+#define BQ_DATA_SUM 0x60 /* MACDataSum, then MACDataLen */
+#define BQ_SEC_MASK (3u << 1)
+#define BQ_SEC_FULL (1u << 1)
+#define BQ_SEC_SEALED (3u << 1)
+#define BQ_INITCOMP (1u << 5)
+#define BQ_CFGUPDATE (1u << 10)
+
+/* A Control() subcommand, and the 10 ms the gauge wants before the next. */
+static void bq_control(uint16_t subcommand)
+{
+    const uint8_t word[2] = {(uint8_t)subcommand, (uint8_t)(subcommand >> 8)};
+    fos_i2c_write(FOS_I2C_BQ27220, 0x00, word, sizeof(word));
+    vTaskDelay(pdMS_TO_TICKS(10));
+}
+
+/* OperationStatus() & mask == want, asked twice a second (a standard
+ * command's limit) for `ms` at most. */
+static esp_err_t bq_wait(uint16_t mask, uint16_t want, int ms)
+{
+    for (int waited = 0;; waited += 500) {
+        uint16_t status = 0;
+        esp_err_t err = read_word(BQ_OPERATION_STATUS, &status);
+        if (err == ESP_OK && (status & mask) == want) return ESP_OK;
+        if (waited >= ms) return err != ESP_OK ? err : ESP_ERR_TIMEOUT;
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+
+/* The unseal keys (TI's, which the Mosaico's gauge keeps), sent only while
+ * it is sealed: sent to an unsealed gauge they count as wrong full-access
+ * keys and lock it out for seconds. */
+static esp_err_t bq_unseal(void)
+{
+    for (int tries = 0;; tries++) {
+        uint16_t status = 0;
+        esp_err_t err = read_word(BQ_OPERATION_STATUS, &status);
+        if (err != ESP_OK) return err;
+        if ((status & BQ_SEC_MASK) != BQ_SEC_SEALED) return ESP_OK;
+        if (tries == 6) return ESP_ERR_INVALID_STATE;
+        if (tries) vTaskDelay(pdMS_TO_TICKS(500));
+        bq_control(0x0414);
+        bq_control(0x3672);
+    }
+}
+
+/* One block into the data memory: its address and bytes, then the checksum
+ * and the length that commit them. */
+static esp_err_t bq_write_block(const uint8_t *block)
+{
+    uint8_t frame[2 + 13];
+    if (block[2] > 13) return ESP_ERR_INVALID_SIZE;
+    memcpy(frame, block, 2);
+    memcpy(frame + 2, block + 3, block[2]);
+    esp_err_t err = fos_i2c_write(FOS_I2C_BQ27220, BQ_SELECT, frame, 2 + block[2]);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    const uint8_t commit[2] = {fos_bq27220_block_sum(block), (uint8_t)(block[2] + 4)};
+    if (err == ESP_OK) err = fos_i2c_write(FOS_I2C_BQ27220, BQ_DATA_SUM, commit, sizeof(commit));
+    vTaskDelay(pdMS_TO_TICKS(10));
+    return err;
+}
+
+/* The block as the gauge holds it, against the profile's. Only the address
+ * is read until the gauge echoes it: a longer read before the block is in
+ * moves the gauge on to the next one (Espressif's driver). */
+static esp_err_t bq_check_block(const uint8_t *block)
+{
+    unsigned address = block[0] | (unsigned)block[1] << 8;
+    uint8_t got[2 + 13];
+    if (block[2] > 13) return ESP_ERR_INVALID_SIZE;
+    esp_err_t err = fos_i2c_write(FOS_I2C_BQ27220, BQ_SELECT, block, 2);
+    for (int i = 0; err == ESP_OK && i < 20; i++) {
+        vTaskDelay(1);
+        err = fos_i2c_read(FOS_I2C_BQ27220, BQ_SELECT, got, 2);
+        if (err != ESP_OK || (got[0] | (unsigned)got[1] << 8) != address) continue;
+        err = fos_i2c_read(FOS_I2C_BQ27220, BQ_SELECT, got, 2 + block[2]);
+        if (err != ESP_OK) break;
+        if ((got[0] | (unsigned)got[1] << 8) == address) {
+            return memcmp(got + 2, block + 3, block[2]) == 0 ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+        }
+        err = fos_i2c_write(FOS_I2C_BQ27220, BQ_SELECT, block, 2);
+    }
+    return err != ESP_OK ? err : ESP_ERR_TIMEOUT;
+}
+
+static esp_err_t bq_write_profile(const uint8_t *profile)
+{
+    uint16_t status = 0;
+    esp_err_t err = read_word(BQ_OPERATION_STATUS, &status);
+    /* Somebody else's update under way: leave it be. */
+    if (err == ESP_OK && (status & BQ_CFGUPDATE)) err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) err = bq_unseal();
+    if (err != ESP_OK) return err;
+    bq_control(0xFFFF);
+    bq_control(0xFFFF);
+    err = bq_wait(BQ_SEC_MASK, BQ_SEC_FULL, 2000);
+    bool updating = false;
+    if (err == ESP_OK) {
+        bq_control(0x0090); /* ENTER_CFG_UPDATE: a second, says the TRM */
+        updating = true;
+        vTaskDelay(pdMS_TO_TICKS(1100));
+        err = bq_wait(BQ_CFGUPDATE, BQ_CFGUPDATE, 2000);
+    }
+    for (const uint8_t *b = profile; err == ESP_OK && b[2]; b += 3 + b[2]) err = bq_write_block(b);
+    for (const uint8_t *b = profile; err == ESP_OK && b[2]; b += 3 + b[2]) err = bq_check_block(b);
+    if (err == ESP_OK) {
+        bq_control(0x0091); /* EXIT_CFG_UPDATE_REINIT: gauging starts again on the profile */
+        err = bq_wait(BQ_CFGUPDATE | BQ_INITCOMP, BQ_INITCOMP, 3000);
+        updating = err != ESP_OK;
+    }
+    if (updating) {
+        bq_control(0x0092); /* EXIT_CFG_UPDATE, the profile not taken */
+        bq_wait(BQ_CFGUPDATE, 0, 2000);
+    }
+    /* Sealed again, as the maker's firmware leaves it. */
+    bq_control(0x0030);
+    esp_err_t sealed = bq_wait(BQ_SEC_MASK, BQ_SEC_SEALED, 2000);
+    return err != ESP_OK ? err : sealed;
+}
+
+void fos_gauge_load_profile(void)
+{
+    const fos_board_extras_t *board = fos_board_extras(fos_config()->hardware_preset);
+    if (!board || !board->bq27220_profile || !fos_i2c_present(FOS_I2C_BQ27220)) return;
+    int want = fos_bq27220_profile_design(board->bq27220_profile);
+    uint16_t design = 0, soc = 0;
+    if (read_word(BQ27220_CMD_DESIGN_CAPACITY, &design) != ESP_OK || design == want) return;
+    ESP_LOGW("fos_gauge", "bq27220: design capacity %u mAh, not the cell's %d: loading its profile", design, want);
+    esp_err_t err = bq_write_profile(board->bq27220_profile);
+    if (err == ESP_OK) err = read_word(BQ27220_CMD_DESIGN_CAPACITY, &design);
+    if (err == ESP_OK) err = read_word(FOS_GAUGE_CMD_STATE_OF_CHARGE, &soc);
+    if (err == ESP_OK) {
+        ESP_LOGI("fos_gauge", "bq27220: profile loaded, design capacity %u mAh, %u%%", design, soc);
+    } else {
+        ESP_LOGE("fos_gauge", "bq27220: profile not loaded: %s", esp_err_to_name(err));
+    }
+}
+#endif
 #endif /* ESP_PLATFORM */

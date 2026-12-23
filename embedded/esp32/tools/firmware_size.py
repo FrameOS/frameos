@@ -100,10 +100,11 @@ GROUP_RULES: list[tuple[str, Any]] = [
         lambda a, p: a in {"libc.a", "libm.a", "libnewlib.a", "libstdc++.a", "libgcc.a", "libcxx.a"},
     ),
     (
-        "Storage (SPIFFS / FatFS / SD / NVS)",
+        "Storage (SPIFFS / LittleFS / FatFS / SD / NVS)",
         lambda a, p: a
         in {
             "libspiffs.a",
+            "libjoltwallet__littlefs.a",
             "libfatfs.a",
             "libsdmmc.a",
             "libnvs_flash.a",

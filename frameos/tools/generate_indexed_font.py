@@ -136,15 +136,20 @@ def inflate(packed: bytes, dictionary: bytes) -> bytes:
 
 def kerning_tables(font: TTFont, gid: dict[str, int]):
     """pixie's pair positioning subtables, in its order and with its rules:
-    lookups of type 2 with an x advance, only nonzero entries, and only the
-    subtables that kept any (opentype.nim `parseLookup`)."""
+    lookups of type 2 (or 9, an extension standing for one) with an x
+    advance, only nonzero entries, and only the subtables that kept any
+    (opentype.nim `parseLookup`)."""
     tables = []
     if "GPOS" not in font:
         return tables
     for lookup in font["GPOS"].table.LookupList.Lookup:
-        if lookup.LookupType != 2:
+        if lookup.LookupType == 2:
+            subtables = lookup.SubTable
+        elif lookup.LookupType == 9:
+            subtables = [t.ExtSubTable for t in lookup.SubTable if t.ExtensionLookupType == 2]
+        else:
             continue
-        for table in lookup.SubTable:
+        for table in subtables:
             if not (getattr(table, "ValueFormat1", 0) & 0x4):
                 continue
             coverage = [gid[name] for name in table.Coverage.glyphs]

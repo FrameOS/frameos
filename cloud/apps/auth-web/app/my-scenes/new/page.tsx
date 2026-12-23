@@ -67,7 +67,7 @@ export default async function NewScenePage({
       initialPrompt={prompt}
       loginUrl={new URL("/login", getCloudBaseUrl()).toString()}
       myScenesUrl={getMyScenesUrl()}
-      settingsUrl={`${getAccountSettingsUrl("services")}#settings-openai`}
+      settingsUrl={`${getAccountSettingsUrl("services")}#settings-ai-chat`}
     />
   );
 }

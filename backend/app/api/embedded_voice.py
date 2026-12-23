@@ -82,6 +82,7 @@ from app.utils.voice_chat import (
     VoiceTurnResult,
     image_sources_for_settings,
     no_voice_progress,
+    own_screen_name,
     transcribe_and_answer,
     voice_scenes,
     voice_chat_id,
@@ -266,6 +267,8 @@ async def api_embedded_device_voice(
         active_scene_id = await _active_scene_id(
             redis, frame, [*(frame.scenes or []), *([preview_scene] if preview_scene else [])]
         )
+        # The scene list or the settings, when the frame shows one of those.
+        own_screen = own_screen_name(await _active_scene_id(redis, frame, built_in=True))
         # Only reads until the turn is over. A write here (the first turn's
         # chat was made here) opens SQLite's write lock and holds it through the
         # transcription and the model, and every other writer, the frame's own
@@ -483,7 +486,8 @@ async def api_embedded_device_voice(
             )
 
         context_block = voice_frame_context(
-            frame, active_scene_id, frame_context_block(frame), image_sources, permissions, preview=preview_info, now=now
+            frame, active_scene_id, frame_context_block(frame), image_sources, permissions, preview=preview_info, now=now,
+            own_screen=own_screen,
         )
         if screen_digest is not None:
             context_block += "\n" + screen_context_block(screen_digest, screen_scene)

@@ -49,17 +49,19 @@ proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
 
 proc txt(text: string): SvgNode = SvgNode(text: text)
 
-proc drawUi(canvas: Image, root: SvgNode): SvgNode =
+proc drawUi(canvas: Image, root: SvgNode): DisplayList =
   var input: UiInput
   var regions: seq[UiRegion]
   result = layoutUi(root, canvas.width, canvas.height, input, regions)
-  parseSvg(result, canvas.width, canvas.height).renderInto(canvas)
+  result.renderInto(canvas)
 
-proc images(svg: SvgNode): seq[SvgNode] =
+proc images(svg: ShownNode): seq[ShownNode] =
   for node in svg.children:
     if node.tag == "image" and not node.image.isNil:
       result.add node
     result.add node.images()
+
+proc images(list: DisplayList): seq[ShownNode] = list.svgOf.images
 
 const line = "Hi 😀 the 🎉 party"
 

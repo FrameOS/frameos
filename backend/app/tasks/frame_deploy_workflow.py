@@ -25,6 +25,7 @@ from app.models.frame import (
     normalize_reboot_crontab,
     record_successful_deploy,
     update_frame,
+    with_setting_grants,
 )
 from app.utils.frame_secrets import deployed_frame_snapshot
 from app.models.log import new_log as log
@@ -1126,7 +1127,8 @@ class FrameDeployWorkflow:
         # As this firmware reads them: one that predates a retired Nim app's
         # replacement gets the Nim keyword (utils/retired_apps.py).
         scenes = scenes_for_embedded_runtime(
-            frame.scenes if isinstance(frame.scenes, list) else [], frame_runtime_version(frame)
+            with_setting_grants(frame, frame.scenes if isinstance(frame.scenes, list) else []),
+            frame_runtime_version(frame),
         )
         payload = json.dumps(scenes, separators=(",", ":")).encode("utf-8")
         await log(

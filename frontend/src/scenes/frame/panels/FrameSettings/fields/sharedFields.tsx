@@ -405,16 +405,11 @@ export function EpaperWaveformField(): JSX.Element | null {
           />
           {picked.code !== 0 ? (
             // At the owner's own risk, said right under the choice, before
-            // anything else about the waveform (as the frame's page does).
-            <p className="text-sm font-bold text-red-500" role="alert" data-testid="epaper-waveform-risk">
-              {EPAPER_WAVEFORM_RISK}
-            </p>
-          ) : null}
-          <p className="frameos-muted text-xs">{picked.summary}</p>
-          {picked.code !== 0 ? (
+            // anything else about the waveform, and whose work it is right
+            // after (as the frame's page does).
             <>
-              <p className="text-xs font-semibold text-amber-600" role="alert">
-                {picked.warning}
+              <p className="text-sm font-bold text-red-500" role="alert" data-testid="epaper-waveform-risk">
+                {EPAPER_WAVEFORM_RISK}
               </p>
               <p className="frameos-muted text-xs" data-testid="epaper-waveform-credit">
                 From{' '}
@@ -425,8 +420,17 @@ export function EpaperWaveformField(): JSX.Element | null {
                 <a className="frameos-link" href={picked.credit.authorUrl} target="_blank" rel="noopener noreferrer">
                   {picked.credit.author}
                 </a>{' '}
-                ({picked.credit.license}). {appliedNote}
+                ({picked.credit.license}).
               </p>
+            </>
+          ) : null}
+          <p className="frameos-muted text-xs">{picked.summary}</p>
+          {picked.code !== 0 ? (
+            <>
+              <p className="text-xs font-semibold text-amber-600" role="alert">
+                {picked.warning}
+              </p>
+              <p className="frameos-muted text-xs">{appliedNote}</p>
             </>
           ) : null}
         </div>

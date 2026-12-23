@@ -74,7 +74,7 @@ return {
       var w = Math.max(1, Math.round(r[2])), h = Math.max(1, Math.round(r[3]))
       S.room = r
       S.context = {
-        __proto__: outer, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false,
+        __proto__: outer, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false, cornerRadius: 0,
         loopIndex: i, loopKey: (outer.loopKey || ".") + "/" + i,
       }
       try {

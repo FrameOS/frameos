@@ -11,7 +11,7 @@ import { groupByStoreShelf, storeKindOf } from '../../../frontend/src/utils/stor
 // enrolls, so they are its scenes like any other from the first minute.
 
 /** Mirrors maxScenesPerFrame (cloud/apps/auth-web/src/lib/frame-scenes.ts). */
-export const MAX_STARTER_SCENES = 20
+export const MAX_STARTER_SCENES = 250
 
 export interface StarterScene {
   /** The store's scene id. */

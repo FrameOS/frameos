@@ -5,7 +5,7 @@
 ## page with its sections, run as every host runs it.
 ## FRAMEOS_SETTINGS_PREVIEWS=<dir> also writes the pictures.
 
-import std/[json, options, os, sequtils, strutils, times]
+import std/[json, math, options, os, sequtils, strutils, times]
 import pixie
 import pixie/fileformats/svg
 import frameos/channels
@@ -25,7 +25,6 @@ import frameos/scene_store_hooks
 import frameos/frame_service_keys
 import frameos/js_runtime/runtime
 import frameos/ui/theme
-from frameos/apps import CloudServiceSettingsFields
 from frameos/events import settingsWindowId
 from frameos/epaper_waveforms_gen import EpaperWaveformRisk
 import system/apps
@@ -846,6 +845,59 @@ check "nothing_to_set":
   image.preview("settings-empty")
   doAssert "This scene has no settings." in texts(pageTree())
 
+check "glass_with_rounded_corners_keeps_the_form_and_the_keyboard_clear_of_them":
+  # The ESP-Mosaico's AMOLED (76 px corners), the CrowPanel watch's IPS
+  # (66 px on 240x296) and the Waveshare 2.06" watch's AMOLED (114 px on
+  # 410x502): Cancel and Save where the glass is at their top, the
+  # rows and the keyboard's keys clear of the corners, the end of the list too.
+  for (device, w, h, radius) in [("amoled.co5300_480x480", 480, 480, 76), ("lcd.gc9309_240x296", 240, 296, 66),
+      ("amoled.co5300_410x502", 410, 502, 114)]:
+    let config = FrameConfig(width: w, height: h, device: device, scalingMode: "cover", settings: %*{},
+      saveAssets: %*false)
+    var fields = newJArray()
+    var values = newJObject()
+    for i in 0 ..< 12:
+      fields.add %*{"name": "f" & $i, "label": "Field " & $i, "type": "string", "placeholder": "", "secret": false}
+      values["f" & $i] = %("value " & $i)
+    let scene = opened(config, %*{"from": "scenes/weather", "fields": fields, "values": values})
+    proc clear(where: string) =
+      for r in target().regions:
+        if r.handlers[ueClick] - 1 == KeyBase or r.visible[0] >= r.visible[2] or r.visible[1] >= r.visible[3]:
+          continue # the keyboard's own box (a tap between its keys), or scrolled out of sight
+        if r.handlers[ueClick] == 0 and r.field == 0 and r.handlers[uePointerDown] == 0:
+          continue # nothing a touch does anything to
+        if r.visible[3] >= float32(h - 1) and r.y + r.h > r.visible[3]:
+          continue # cut by the bottom edge while the list is scrolled part way
+        if r.y < float32(h div 6) and r.w >= r.h:
+          # The header's buttons are pills: each round end inside the arc.
+          let half = r.h / 2
+          for cx in [r.x + half, r.x + r.w - half]:
+            let kx = clamp(cx, radius.float32, float32(w - radius))
+            let ky = clamp(r.y + half, radius.float32, float32(h - radius))
+            doAssert hypot(cx - kx, r.y + half - ky) + half <= radius.float32 + 1,
+              where & ": a button's end reaches a corner " & $r
+          continue
+        for (x, y) in [(r.visible[0], r.visible[1]), (r.visible[2] - 1, r.visible[1]),
+            (r.visible[0], r.visible[3] - 1), (r.visible[2] - 1, r.visible[3] - 1)]:
+          let dx = min(int(x), w - 1 - int(x))
+          let dy = min(int(y), h - 1 - int(y))
+          doAssert dx >= cornerCut(radius, dy), where & ": a region reaches a corner at " & $(x, y) & " " & $r
+    var image = scene.drawSized(w, h)
+    image.preview("settings-corners-" & $w & "x" & $h)
+    clear(device & ": the form")
+    scene.scrollTo(10000, w, h)
+    image = scene.drawSized(w, h)
+    image.preview("settings-corners-" & $w & "x" & $h & "-end")
+    clear(device & ": the end of the form")
+    scene.scrollTo(0, w, h)
+    discard scene.drawSized(w, h)
+    scene.tap(regionWith(1000))
+    image = scene.drawSized(w, h)
+    doAssert target().input.keyboard
+    image.preview("settings-corners-" & $w & "x" & $h & "-keyboard")
+    clear(device & ": the keyboard")
+    letGo()
+
 check "a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass":
   # The HyperPixel 2.1" Round: only the circle inscribed in its 480x480 shows
   # and takes a touch. Every region the form hit-tests and every pixel it
@@ -921,7 +973,7 @@ check "a_field_may_be_called_anything":
 check "the_page_follows_the_frames_scale":
   # The frame's render scale, as its scenes have it: at 1.5 the page is laid
   # out on 320 px and drawn half as large again; the pointer is divided back.
-  # It stops at 3/4 and at a layout of 320 px, so it can always be set back.
+  # It stops at 3/4 and at a layout of 160 px: every step offered draws larger.
   proc atScale(scale: float): FrameScene =
     let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch",
       scalingMode: "cover", settings: %*{}, saveAssets: %*false, renderScale: scale)
@@ -951,11 +1003,30 @@ check "the_page_follows_the_frames_scale":
   let lit = regionWith(1)
   doAssert image[int(lit.x + 4), int(lit.y + lit.h / 2)] == sky
   scene.send("close", %*{})
-  for (asked, drawn) in [(0.25, 0.75), (4.0, 1.5)]:
+  for (asked, drawn) in [(0.25, 0.75), (2.0, 2.0), (3.0, 3.0), (4.0, 3.0)]:
     scene = atScale(asked)
     discard scene.draw()
     doAssert abs(target().scale - drawn) < 0.01, $asked & " drew at " & $target().scale
     scene.send("close", %*{})
+  # A 800x480 panel both ways up: Back, Save and the Scale field are on it at
+  # every step, so the page can always set the scale back.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: %*{"rotate": 0, "renderScale": 0, "version": "2026.12.8"}
+  for (w, h) in [(800, 480), (480, 800)]:
+    for asked in [1.5, 2.0, 2.5, 3.0]:
+      let at = $asked & " on " & $w & "x" & $h
+      let config = FrameConfig(width: w, height: h, device: "waveshare.EPD_3in97", scalingMode: "cover",
+        settings: %*{}, saveAssets: %*false, renderScale: asked)
+      scene = opened(config, %*{"from": "scenes/weather", "opened": "frame"})
+      scene.state["section"] = %SDisplay
+      discard scene.drawSized(w, h)
+      doAssert abs(target().scale - asked) < 0.02, at & " drew at " & $target().scale
+      for r in [regionWith(0), regionWith(1), target().regions.filterIt(it.field == 4)[0]]:
+        doAssert r.x >= 0 and (r.x + r.w) * target().scale <= w.float + 1 and r.y * target().scale < h.float,
+          at & ": " & $r.x & " + " & $r.w
+      scene.send("close", %*{})
+      letGo() # one page at a time, as on a frame
+  frameSettingsRead = nil
 
 var appSettingsAsked = 0
 proc countAppSettings() {.nimcall, gcsafe, raises: [].} =
@@ -1463,30 +1534,30 @@ check "the_frame_page":
   scene.tap(regionWith(0))
   doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
   doAssert actions == @["open", "scan"], $actions
-  # Display: 90° and 1.5×, its two select boxes.
+  # Display: Scale first, then Rotation, its two select boxes: 90° and 1.5×.
   scene.openSection(SDisplay)
   image = scene.draw()
   image.preview("settings-frame-display")
-  scene.tap(target().regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[1])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()
-  scene.scrollToEnd()
-  scene.tap(target().regions.filterIt(it.field == 4)[^1])
+  scene.scrollTo(0)
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   image = scene.draw()
   image.preview("settings-frame-scale")
   # Every scale the control plane offers, on 480 px too: Automatic, 0.25,
-  # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, in a list that scrolls to the last.
+  # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, in a list that scrolls to the last.
   doAssert target().regions.anyIt(it.scrollY > 0), "the list scrolls"
   scene.scrollToEnd()
   let scales = target().regions
-  for option in 7 .. 9:
+  for option in 7 .. 9: # 2, 2.5, 3
     doAssert scales.anyIt(it.handlers[ueClick] == OptionBase + option + 1), "no option " & $option
   proc labels(node: SvgNode): seq[string] =
     if node.isNil: return
     result.add node.text
     for child in node.children: result.add labels(child)
-  doAssert "4\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "3\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   scene.tap(regionWith(OptionBase + 6))
   image = scene.draw()
   image.preview("settings-frame-changed")
@@ -1501,9 +1572,9 @@ check "the_frame_page":
   discard scene.draw()
   # Save hands over what was picked, as it is too: the host applies what
   # differs from what it has (fos_frame_settings.c, frame_settings_linux.nim).
-  scene.scrollToEnd()
+  scene.scrollTo(0)
   let boxes = target().regions.filterIt(it.field == 4)
-  scene.tap(boxes[^1]) # the scale, the last select box
+  scene.tap(boxes[0]) # the scale, the first select box
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 0)) # Automatic, as it is
   discard scene.draw()
@@ -1512,7 +1583,7 @@ check "the_frame_page":
   discard scene.draw()
   # An edit Back leaves is let go: nothing saved, nothing kept for later.
   scene.scrollTo(0)
-  scene.tap(target().regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[1])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 2)) # 180°
   doAssert scene.state["frameValues"]{"rotate"}.getStr() == "180", $scene.state["frameValues"]
@@ -1728,6 +1799,15 @@ check "the_frame_page_links_a_control_plane":
   facts["link"]["qr"] = %"https://cloud.example.com/device?user_code=ABCD-1234"
   words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Change address" in words and "Cloud address" notin words, words
+  # Its buttons and the code are on the panel whole, whatever the size: held
+  # upright the words go under the QR code, not beside it.
+  for (w, h) in [(480, 800), (384, 640), (320, 533), (800, 480), (533, 320),
+                 (480, 480), (1200, 1600)]:
+    let picture = page.drawSized(w, h)
+    picture.preview("settings-frame-cloud-code-" & $w & "x" & $h)
+    for label in ["Cancel", "Change address"]:
+      let box = withText(label)
+      doAssert box.x >= 0 and box.x + box.w <= w.float32, label & " at " & $w & "x" & $h & ": " & $box.x & "+" & $box.w
   discard scene.draw()
   scene.tap(regionWith(20000 + 11))
   words = texts(page.tree(480, 480, false, "", info = facts))
@@ -1921,8 +2001,18 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   scene.tap(regionWith(1))
   doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, $scene.wornLayout.settings
   doAssert savedLayoutState("layouts/bar") == %*{"seconds": true}, $savedLayoutState("layouts/bar")
-  doAssert chosenLayout() == "" and applied.len == 0 and edits().len == 0
-  doAssert scene.state["section"].getInt() == SLayout, "the section stays up after its Save"
+  doAssert chosenLayout() == "" and applied.len == 0 and edits().isNil
+  doAssert scene.state["section"].getInt() == -1, "a layout saved is done with: the list"
+  # And back to what the install says: saved as well, on the layout at once.
+  for on in [false, true]:
+    scene.openSection(SLayout)
+    discard scene.draw()
+    scene.tap(regionWith(2002))
+    discard scene.draw()
+    scene.tap(regionWith(1))
+    doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": on}, $scene.wornLayout.settings
+    doAssert savedLayoutState("layouts/bar") == %*{"seconds": on}, $savedLayoutState("layouts/bar")
+  scene.openSection(SLayout)
   # Another layout picked: its settings in their place before anything is
   # saved, what was changed of the last one's let go. A field may be called as
   # the select is, and one the panel cannot edit is left out.
@@ -1948,7 +2038,13 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   doAssert chosenLayout() == "layouts/desk"
   doAssert savedLayoutState("layouts/desk") == %*{"clock": false}, $savedLayoutState("layouts/desk")
   doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, "not the one it wore"
-  doAssert applied.len == 0 and scene.state["section"].getInt() == SLayout
+  doAssert applied.len == 0 and scene.state["section"].getInt() == -1
+  # With nothing to save, Save leaves the page the same.
+  scene.openSection(SLayout)
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert scene.state["section"].getInt() == -1 and chosenLayout() == "layouts/desk"
+  scene.openSection(SLayout)
   # One that cannot be read, no layout and each scene's own have none.
   # (Chosen on the frame now, "As each scene says" is the list's first.)
   for row in [4, 1, 0]:
@@ -2007,6 +2103,18 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   safe.tap(regionWith(0))
   doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, "back to the scene: " & $sent
   safe.send("close", %*{})
+  # Opened straight on Layout (`{page: "layout"}`, the Contents' title): Back
+  # and Save there leave for where it was opened from, not the page's list.
+  for button in [0, 1]:
+    let straight = newSettings(frameConfig)
+    straight.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+      "opened": "layout"}})
+    doAssert straight.state["page"].getStr() == "frame" and straight.state["section"].getInt() == SLayout, $straight.state
+    discard straight.draw()
+    sent.setLen(0)
+    straight.tap(regionWith(button))
+    doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, $button & " leaves: " & $sent
+    straight.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsAction = nil
   frameSettingsApply = nil
@@ -2550,8 +2658,11 @@ check "the_frame_page_offers_an_experimental_waveform":
   discard scene.draw()
   doAssert "Waveform\nStock\n" in words(), words()
   doAssert "The panel's own waveforms" in words() and "Bootdsc" notin words(), words()
-  # Rotation, Waveform, Scale: the second; Fastwave its second choice.
-  scene.tap(boxes()[1])
+  # Scale first, then Rotation, then Waveform: the third; Fastwave its second choice.
+  block:
+    let said = words()
+    doAssert said.find("Scale\n") < said.find("Rotation\n") and said.find("Rotation\n") < said.find("Waveform\n"), said
+  scene.tap(boxes()[2])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()
@@ -2570,6 +2681,10 @@ check "the_frame_page_offers_an_experimental_waveform":
   doAssert "From Fastwave e-ink driver by Bootdsc (Apache-2.0): github.com/bootdsc/Fastwave-Eink-Driver." in words(),
     words()
   doAssert "Experimental." in words() and "A new waveform restarts the frame." in words(), words()
+  # Whose work it is comes first, right under the risk, before what it does.
+  let said = words()
+  doAssert said.find(EpaperWaveformRisk) < said.find("From Fastwave e-ink driver") and
+    said.find("From Fastwave e-ink driver") < said.find("Black and white updates"), said
   # At the owner's own risk, in bold: red on an LCD's dark page and on paper
   # with color, black on black and white.
   proc classOf(node: SvgNode, text: string): string =
@@ -3071,7 +3186,8 @@ check "the_frame_page_types_service_keys":
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: %*{"rotate": 0, "renderScale": 0, "version": "2026.11.25"}
   let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch", scalingMode: "cover",
-    saveAssets: %*false, settings: %*{"homeAssistant": {"url": "http://ha.local:8123", "accessToken": "plane-token"}})
+    saveAssets: %*false, settings: %*{"homeAssistant": {"url": "http://ha.local:8123", "accessToken": "plane-token"},
+      "todoist": {"token": "plane-token"}})
   let scene = newSettings(config)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
@@ -3092,15 +3208,15 @@ check "the_frame_page_types_service_keys":
     scene.draw().writeFile(previews / "settings-service-keys-end.png")
   doAssert scene.state{"page"}.getStr() == "keys", $scene.state
   let form = scene.state["pageForm"]
-  # Every key a plane may send, so a frame with no plane can have each one.
-  doAssert form["fields"].len == CloudServiceSettingsFields.len
-  for (group, name) in CloudServiceSettingsFields:
-    doAssert ("['" & group & "', '" & name & "', '") in AppSource, group & "." & name
+  # Every service FrameOS knows (docs/services.json), the owner's own that was
+  # sent, and the two fields to name another.
+  doAssert form["fields"].elems.mapIt(it["name"].getStr())[^4 .. ^1] ==
+    @["FrameOS Gallery API key", "todoist.token", "Another service", "Its key"], $form["fields"]
   doAssert form["values"] == %*{"OpenAI API key": "sk-typed"}, $form["values"]
   for field in form["fields"].elems:
-    let placeholder = field["placeholder"].getStr()
+    let placeholder = field{"placeholder"}.getStr()
     case field["name"].getStr()
-    of "Home Assistant access token": doAssert placeholder == "Saved (type to change)" and field["secret"].getBool()
+    of "Home Assistant access token", "todoist.token": doAssert placeholder == "Saved (type to change)" and field["secret"].getBool()
     of "Home Assistant URL": doAssert placeholder == "http://ha.local:8123" and field{"secret"}.isNil
     of "Unsplash access key": doAssert placeholder == "Not set" and field["secret"].getBool()
     else: discard
@@ -3125,11 +3241,29 @@ check "the_frame_page_types_service_keys":
   discard scene.draw()
   block:
     var changed = scene.state["pageForm"].copy()
-    changed["values"]["GitHub API key"] = %"gh"
-    changed["edited"] = %*{"GitHub API key": true}
+    changed["values"]["GitHub personal access token"] = %"gh"
+    changed["edited"] = %*{"GitHub personal access token": true}
     scene.state["pageForm"] = changed
   scene.tap(regionWith(0))
   doAssert kept.len == 1 and scene.state{"page"}.getStr() == "frame", $kept
+  # Another service: a name that is none, or a known one's, stays on the page.
+  for (name, key, saves) in [("todoist", "k", false), ("openai.key", "k", false), ("hue.key", "", false), ("hue.key", " h1 ", true)]:
+    discard scene.draw()
+    if scene.state{"page"}.getStr() != "keys":
+      scene.scrollTo(0)
+      discard scene.draw()
+      scene.tap(regionWith(RowOf + SKeys))
+      discard scene.draw()
+    var changed = scene.state["pageForm"].copy()
+    changed["values"]["Another service"] = %name
+    changed["values"]["Its key"] = %key
+    changed["edited"] = %*{"Another service": true, "Its key": true}
+    scene.state["pageForm"] = changed
+    discard scene.draw()
+    scene.tap(regionWith(1))
+    doAssert (kept.len == 2) == saves and (scene.state["page"].getStr() == "frame") == saves, name & $kept
+    doAssert saves or scene.state["pageForm"]{"problem"}.getBool(), name
+  doAssert parseJson(kept[1])["hue"] == %*{"key": "h1"}, kept[1]
   frameSettingsRead = nil
   serviceKeysLoad = nil
   serviceKeysSave = nil

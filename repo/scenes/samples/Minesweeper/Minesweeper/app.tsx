@@ -474,8 +474,16 @@ export function get(app, context) {
   const side = !room && ui.W >= ui.H * 1.15
   const tall = !room && !side && ui.H > ui.W * 1.25
   const sideW = Math.round(Math.max(ui.W * 0.26, ui.text * 9))
-  const areaW = room ? room.side : side ? ui.W - sideW - ui.pad * 3 : ui.W - ui.pad * 2
-  const areaH = room ? room.side - Math.round(ui.button * 0.5) : side ? ui.H - ui.pad * 2 : ui.H - ui.pad * 2 - (ui.gap + ui.button) * (tall ? 2 : 1)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the board sits in from the
+  // corners, the bar under it pads its ends, and where that leaves the bar
+  // too little room for the counter (a watch) the counter goes over the board.
+  const r = context.cornerRadius || 0
+  const ends = Math.max(ui.pad, Math.ceil(r * 0.6))
+  const counterUp = r > 0 && !room && !side && !tall && ui.W - 2 * ends < 280
+  const counterH = counterUp ? Math.round(ui.big * 1.5) : 0
+  const areaW = room ? room.side : side ? ui.W - sideW - ui.pad * 3 : ui.W - 2 * Math.max(ui.pad, Math.ceil(r * 0.35))
+  const areaH = room ? room.side - Math.round(ui.button * 0.5) : side ? ui.H - ui.pad * 2 : ui.H - ui.pad * 2 - (ui.gap + ui.button) * (tall ? 2 : 1) - (counterUp ? counterH + ui.gap : 0)
 
   // A new game when there is none or the settings changed.
   const key = keyOf(settings)
@@ -592,12 +600,13 @@ export function get(app, context) {
   const sliders = Math.round(ui.text * 1.3)
   const counterW = Math.round(ui.big * 1.1) + Math.round(ui.gap * 0.6) + ui.big * 1.15 * 0.62 * String(game.mines).length + gap
   const pairW = fitWidth('Open', ui.text) + fitWidth('Flag', ui.text) + ui.text * 1.1 + 6
-  const narrow = counterW + pairW + fitWidth('New', ui.text) + ui.button + gap * 4 > ui.W - ui.pad * 2
+  const narrow = (counterUp ? 0 : counterW) + pairW + fitWidth('New', ui.text) + ui.button + gap * 4 > ui.W - 2 * ends
   return (
     <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] ${t.page}`}>
+      {counterUp ? <div className={`flex items-center h-[${counterH}px] px-[${ends - ui.pad}px]`}>{counter}</div> : null}
       <div className="flex-1 flex items-center justify-center">{board}</div>
-      <div className={`flex items-center gap-[${gap}px]`}>
-        <div className={`pr-[${gap}px]`}>{counter}</div>
+      <div className={`flex items-center gap-[${gap}px] ${r ? `px-[${ends - ui.pad}px]` : ''}`}>
+        {counterUp ? null : <div className={`pr-[${gap}px]`}>{counter}</div>}
         {over ? <div className="flex-1 min-w-0"><SideResult ui={ui} t={t} /></div> : narrow ? <FlagToggle ui={ui} t={t} app={app} /> : modeButtons()}
         {newButton}
         <Button ui={ui} className={`w-[${ui.button}px] ${t.button}`} onClick={openOptions}>

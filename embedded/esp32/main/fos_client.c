@@ -22,6 +22,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "nvs.h"
@@ -231,6 +232,20 @@ RTC_DATA_ATTR static time_t s_next_render_due;
  * cell reading and the confirmation streaks that keep one bad ADC burst
  * from switching deep sleep off or parking the frame for six hours. */
 RTC_DATA_ATTR static fos_power_state_t s_power_state;
+/* The gauge's last word on the input (fos_gauge_on_input): -1 none since a
+ * cold boot, 0 the cell, 1 USB. Kept through a deep sleep, so the first
+ * reading after it knows the sleep began on the cell. */
+RTC_DATA_ATTR static int8_t s_gauge_input = -1;
+
+/* USB in or not, by the fuel gauge (a board with no charger to ask). */
+static bool gauge_on_input(const fos_gauge_status_t *gauge)
+{
+    bool asleep = s_gauge_input == 0 && esp_reset_reason() == ESP_RST_DEEPSLEEP &&
+                  esp_timer_get_time() < (int64_t)FOS_GAUGE_STALE_AFTER_WAKE_MS * 1000;
+    bool on_input = fos_gauge_on_input(gauge, asleep);
+    s_gauge_input = on_input ? 1 : 0;
+    return on_input;
+}
 
 /* Rendering on the server (docs/server-rendering.md, fos_render_pull.h). The
  * picture the last pull put on the panel, so a wake asks for it with
@@ -571,7 +586,7 @@ static void log_metrics_sample(void)
     fos_gauge_status_t gauge;
     if (!charger_known && fos_gauge_present() && fos_gauge_read(&gauge) == ESP_OK && gauge.present) {
         memset(&charger, 0, sizeof(charger));
-        charger.usb_power = !gauge.discharging;
+        charger.usb_power = gauge_on_input(&gauge);
         charger.charging = gauge.charging;
         charger.charge_done = gauge.full;
         charger_known = true;
@@ -834,15 +849,18 @@ static bool should_keep_packed_snapshot(size_t len)
     return largest_psram >= len && free_psram >= len + FOS_SNAPSHOT_MIN_PSRAM_AFTER_COPY;
 }
 
+/* Set by any task, taken by the render task right before it renders: what a
+ * render was asked for beyond its time (frameos_nim_request_*_pass). */
+static bool s_render_fresh = false;
+static bool s_render_scene = false;
+
 void fos_client_render_now(void)
 {
+    __atomic_store_n(&s_render_scene, true, __ATOMIC_SEQ_CST);
     if (s_events) {
         xEventGroupSetBits(s_events, RENDER_NOW_BIT);
     }
 }
-
-/* Set by any task, taken by the render task right before it renders. */
-static bool s_render_fresh = false;
 
 void fos_client_render_fresh(void)
 {
@@ -878,6 +896,10 @@ void fos_client_wake_for_events(void)
  * after it comes back on renders at once. A panel with nothing to switch
  * (e-paper) keeps rendering; the scene still heard the event. */
 static bool s_display_dark = false;
+/* When the screen last came on from dark: the idle dim counts from it too, so
+ * a screen turned on by the schedule, a plane or HTTP is not dark again at
+ * once because nobody touched it (fos_client_apply_brightness). */
+static int64_t s_screen_on_us = 0;
 
 static void display_power(bool on)
 {
@@ -891,9 +913,17 @@ static void display_power(bool on)
     snprintf(line, sizeof(line), "{\"event\":\"display\",\"source\":\"esp32\",\"power\":\"%s\"}",
              on ? "on" : "off");
     frameos_nim_log_hook(line);
-    if (on && was_dark) fos_client_render_now();
+    if (on && was_dark) {
+        s_screen_on_us = esp_timer_get_time();
+        fos_client_render_now();
+    }
     /* Back at the level it should have now: the press that woke it is input. */
     if (on) fos_client_apply_brightness();
+}
+
+bool fos_client_screen_dark(void)
+{
+    return s_display_dark;
 }
 
 void fos_client_set_display_power(int on)
@@ -918,6 +948,8 @@ static int64_t s_asked_us = 0;
 static int64_t s_render_began_us = 0;
 /* When the last rendered picture went to the panel (fos_pictures_fast). */
 static int64_t s_last_picture_us = 0;
+/* Whether pictures move, for a waveform that draws greys late (fos_grey_moving). */
+static fos_grey_pace_t s_grey_pace;
 /* How long a render a finger asked for takes from its pass's start to the
  * panel's update call, smoothed (fos_glass_lead_note): glass_slot_wait
  * starts one that far ahead of the glass. */
@@ -963,6 +995,11 @@ bool fos_client_input_pending(void)
 {
     return input_queued() ||
            (s_last_input_us != 0 && esp_timer_get_time() - s_last_input_us < 250000);
+}
+
+bool fos_client_press_waiting(void)
+{
+    return !s_render_parked && (fos_touch_press_pending() || fos_buttons_pending() || fos_bt_pending());
 }
 
 /* An event from HTTP, the cloud or the console is somebody using the frame as
@@ -1016,18 +1053,81 @@ void fos_client_screen_locked(bool locked)
 /* The glass's brightness (the settings `brightness`, `dim_after_seconds`,
  * `dim_brightness`; fos_power_brightness): looked at in every wait slice, a
  * second at most, and at once on input, and sent only when the level changes,
- * so dimming costs no render. A screen turned off stays off. */
+ * so dimming costs no render. A screen turned off stays off.
+ *
+ * Dimmed to 0 the screen is off, as `turnOff` turns it off: a black glass
+ * that drew a picture every second (a clock's second hand: half of every
+ * second of a watch's processor, at 240 MHz) only spent its battery. So where
+ * this frame runs its scene, a level of 0 is owed to the wait as a `turnOff`
+ * from the runtime (`system`), sent from outside any dispatch
+ * (wait_brightness): nothing renders while it is dark, and the touch or key
+ * that wakes it is the dispatcher's rule for a dark screen, which turns it on
+ * and goes nowhere else (fos_dispatch.c), so no tap lands on a button nobody
+ * saw. Rendered on the server, the level goes to 0 as before. */
 static int s_brightness_pct = -1; /* applied, percent; -1: never set */
+static bool s_dark_owed = false;
+/* At the dim level (app.frame.dimmed, and dim_render_seconds' pace), on a
+ * glass whose level this firmware sets; and whether a scene ever read it. */
+static bool s_dimmed = false;
+static bool s_dimmed_asked = false;
+
+int fos_client_dimmed(void)
+{
+    s_dimmed_asked = true;
+    if (s_brightness_pct < 0) return -1;
+    return s_dimmed ? 1 : 0;
+}
 
 void fos_client_apply_brightness(void)
 {
     if (s_display_dark) return;
     const fos_config_t *config = fos_config();
-    int pct = fos_power_brightness(config->brightness, config->dim_after_sec, config->dim_brightness,
-                                   esp_timer_get_time() - s_last_input_us);
+    int64_t since = s_last_input_us > s_screen_on_us ? s_last_input_us : s_screen_on_us;
+    int64_t idle_us = esp_timer_get_time() - since;
+    int pct = fos_power_brightness(config->brightness, config->dim_after_sec, config->dim_brightness, idle_us);
+    /* The dim came or went: a scene that reads it (app.frame.dimmed) is drawn
+     * again now, in its other look, and so is one the frame drew on the clock
+     * while dimmed (dim_render_seconds), whose own pace is back. Nothing else
+     * changes: a screen dimmed at night draws as it did. */
+    bool dimmed = s_brightness_pct >= 0 && fos_power_dimmed(config->dim_after_sec, idle_us);
+    if (dimmed != s_dimmed) {
+        s_dimmed = dimmed;
+        if (renders_locally(config) && (s_dimmed_asked || (!dimmed && config->dim_render_sec > 0))) {
+            fos_client_render_now();
+        }
+    }
+    /* Dimmed to off: the wait turns the screen off at the level it has, which
+     * comes back with it. */
+    if (fos_power_dims_off(pct, s_brightness_pct, renders_locally(config))) {
+        s_dark_owed = true;
+        return;
+    }
     if (pct != s_brightness_pct && fos_display_brightness((uint8_t)(pct * 255 / 100)) == ESP_OK) {
         s_brightness_pct = pct;
     }
+}
+
+/* What the dispatcher was told of the dim (frameos_nim_set_dimmed). */
+static bool s_dimmed_told = false;
+
+/* The wait's: the level of the slice, the dim told to the dispatcher, and the
+ * screen off if it dimmed to 0. Told from here, never from inside a Nim call
+ * (the brightness is set from one, a `turnOn`'s): the dispatcher keeps the
+ * input at the frame that brightens a dimmed glass from the scene, so it
+ * hears of the dim as it starts, in the slice it does, and lights it again
+ * itself at that input (process_input_events lights the glass, then the tick
+ * gates the input, the dispatcher's flag still up). A dim ended otherwise (a
+ * setting, the screen turned on) is told here in the next slice. */
+static void wait_brightness(void)
+{
+    fos_client_apply_brightness();
+    if (s_dimmed != s_dimmed_told && renders_locally(fos_config())) {
+        frameos_nim_set_dimmed(s_dimmed);
+        s_dimmed_told = s_dimmed;
+    }
+    if (!s_dark_owed) return;
+    s_dark_owed = false;
+    if (!s_display_dark) fos_events_dispatch(FOS_ORIGIN_SYSTEM, FOS_EVENT_TURN_OFF, "{}");
 }
 
 int fos_client_brightness_now(void)
@@ -1639,6 +1739,9 @@ int fos_client_press_taken(int wire_x, int wire_y)
 int fos_client_press_find(int wire_x, int wire_y, int box[4])
 {
     if (!fos_display_present()) return -1;
+    /* A dimmed glass: the touch only lights it (the dispatcher's rule), so
+     * nothing under it is shaded or clicks. Read off the render task. */
+    if (__atomic_load_n(&s_dimmed, __ATOMIC_RELAXED) && renders_locally(fos_config())) return 0;
     int x, y;
     wire_to_panel(wire_x, wire_y, &x, &y);
     /* A scene that runs here: the map its last render left
@@ -1950,7 +2053,7 @@ static bool read_answer(esp_http_client_handle_t client, uint8_t *into, size_t n
 {
     size_t got = 0;
     while (got < n) {
-        int r = esp_http_client_read(client, (char *)into + got, (int)(n - got));
+        int r = fos_http_read(client, (char *)into + got, (int)(n - got));
         if (r <= 0) return false;
         got += (size_t)r;
     }
@@ -1969,7 +2072,7 @@ static bool read_fosb_payload(esp_http_client_handle_t client, pull_inflater_t *
     bool more = true;
     for (;;) {
         if (in_at == in_len && more) {
-            int r = esp_http_client_read(client, (char *)chunk, PULL_WIRE_CHUNK);
+            int r = fos_http_read(client, (char *)chunk, PULL_WIRE_CHUNK);
             if (r <= 0) {
                 more = false;
                 r = 0;
@@ -2059,7 +2162,7 @@ static bool usb_disk_take_file(esp_http_client_handle_t client, remote_pull_t *p
         got = whole ? room : 0;
     } else {
         int r;
-        while (got < room && (r = esp_http_client_read(client, (char *)bytes + got, (int)(room - got))) > 0) {
+        while (got < room && (r = fos_http_read(client, (char *)bytes + got, (int)(room - got))) > 0) {
             got += (size_t)r;
         }
         /* In chunks, the last one says it is the last. An answer with neither
@@ -2164,7 +2267,11 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
         .url = url,
         .timeout_ms = 60000,
         .crt_bundle_attach = esp_crt_bundle_attach,
+#if CONFIG_SPIRAM
         .buffer_size = 4096,
+#else
+        .buffer_size = 1024,
+#endif
         .event_handler = remote_pull_header,
         .user_data = pull,
     };
@@ -2210,7 +2317,7 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
     if (pull->outcome == FOS_RENDER_PULL_REFUSED) {
         /* `{"error": "not_server_rendered" | "cloud_rendered_frame_quota_exceeded", …}` */
         char text[192];
-        int read = esp_http_client_read(client, text, sizeof(text) - 1);
+        int read = fos_http_read(client, text, sizeof(text) - 1);
         text[read > 0 ? read : 0] = '\0';
         cJSON *answer = cJSON_Parse(text);
         const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(answer, "error"));
@@ -2251,7 +2358,7 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
     if (header.version == 1) {
         size_t received = 0;
         while (received < buf_len) {
-            int r = esp_http_client_read(client, (char *)buf + received, buf_len - received);
+            int r = fos_http_read(client, (char *)buf + received, buf_len - received);
             if (r <= 0) break;
             received += r;
         }
@@ -3449,6 +3556,7 @@ static bool repaint_snapshot(bool with_notice)
         /* Only the notice's rows differ from the glass: a panel with a
          * partial waveform updates those, as after a tap. */
         mark = record_mark_into(copy, width, height, format);
+        fos_display_set_moving(false);
         esp_err_t err = fos_display_update(copy, len, true, fos_input_hold_engaged(&s_input_hold), NULL);
         s_last_refresh_skipped = false;
         if (err == ESP_OK) {
@@ -3858,6 +3966,20 @@ static void show_portal_screen(void)
     if (!shown) fos_status_screen_show_portal(ssid, psk, ip);
 }
 
+static uint32_t s_renders_dropped = 0; /* renders a press came during (render_once's code 2) */
+/* The next render logs in full (below, with the burst's rules). */
+static bool s_loud_next;
+static uint32_t s_renders_dropped_told = 0; /* ... as the last summary line said */
+
+/* The renders dropped for a press since the last summary line (`render:burst`,
+ * `render:animation`), which says them: a quiet frame logs none of its own. */
+static unsigned long renders_dropped_since(void)
+{
+    uint32_t n = s_renders_dropped - s_renders_dropped_told;
+    s_renders_dropped_told = s_renders_dropped;
+    return (unsigned long)n;
+}
+
 static esp_err_t render_once(bool quiet)
 {
     fos_config_t *config = fos_config();
@@ -3985,8 +4107,14 @@ static esp_err_t render_once(bool quiet)
         s_charging_told = FOS_CHARGING_NOT_ASKED;
         /* Somebody asked for this render: every scene inside the current
          * one runs, also those not yet due (frameos/scene_rhythm.nim). */
+        const bool scene_asked = __atomic_exchange_n(&s_render_scene, false, __ATOMIC_SEQ_CST);
         if (__atomic_exchange_n(&s_render_fresh, false, __ATOMIC_SEQ_CST)) {
             frameos_nim_request_fresh_pass();
+        } else if (scene_asked) {
+            /* The firmware's own ask: the scene showing alone. In a layout it
+             * waited out its interval, and a link's code came up five minutes
+             * after it was asked for (a Sticky, 2026-12-23). */
+            frameos_nim_request_scene_pass();
         }
         /* Someone tapping: a UI's chrome due only by its clock waits (below). */
         frameos_nim_set_interactive(fos_display_supports_partial() && fos_input_hold_engaged(&s_input_hold));
@@ -4010,7 +4138,27 @@ static esp_err_t render_once(bool quiet)
         if (target && target_len == buf_len) {
             buf = target;
             in_panel = true;
-            err = frameos_nim_render_panel(buf, buf_len, format, generation) == 0 ? ESP_OK : ESP_FAIL;
+            int code = frameos_nim_render_panel(buf, buf_len, format, generation);
+            if (code == 2) {
+                /* A press, a release or a key came while it ran (fos_client_press_waiting):
+                 * the runtime drew nothing, so nothing is shown and the next pass, at
+                 * once, answers it (docs/jsx-ui.md "A render dropped for a tap"). */
+                fos_display_release_render_target();
+                if (render_mhz > wait_mhz) fos_cpu_set_mhz(wait_mhz);
+                s_renders_dropped++;
+                if (s_events) xEventGroupSetBits(s_events, SCENE_RENDER_BIT);
+                if (!quiet) {
+                    /* Its `started` line is on the console: the render that
+                     * answers the press is logged in full in its place, so a
+                     * scene's first picture still says it was drawn (a bench
+                     * and a deploy wait for its render:done), even when the
+                     * swipe that opened it drops it with its own release. */
+                    s_loud_next = true;
+                    fos_log_ring_printf("render #%lu dropped for a press", (unsigned long)render_attempt);
+                }
+                return ESP_OK;
+            }
+            err = code == 0 ? ESP_OK : ESP_FAIL;
         } else {
             if (target) fos_display_release_render_target();
             /* The picture packed in the canvas (main.c canvas_holds_panel_picture)
@@ -4165,6 +4313,9 @@ static esp_err_t render_once(bool quiet)
             bool fast = fos_input_hold_engaged(&s_input_hold) ||
                         fos_pictures_fast(local_render ? fos_scene_interval_snap(frameos_nim_scene_interval()) : 0.0,
                                           s_last_picture_us, picture_us);
+            fos_display_set_moving(fos_grey_moving(
+                &s_grey_pace, fos_touch_finger_down(), input_queued(),
+                local_render ? fos_scene_interval_snap(frameos_nim_scene_interval()) : 0.0, s_asked_us, picture_us));
             tl_update_us = esp_timer_get_time();
             wake_mark_stop();
             err = fos_display_update(buf, buf_len, strcmp(showing_id, s_refresh_scene_id) == 0, fast,
@@ -4559,10 +4710,16 @@ static bool s_quiet = false;
 /* Somebody asked for a render while an animation ran (a cloud or HTTP
  * render, a scene switch): that frame logs in full, so its render:done and
  * the cloud's render announce do not wait for the next ten seconds. */
-static bool s_loud_next = false;
+static bool s_loud_next = false; /* declared above render_once */
 /* The pass about to start renders because the scene asked (SCENE_RENDER_BIT)
  * and nothing else did: a frame of a burst (fos_animation.h). */
 static bool s_scene_render = false;
+/* The wait that ended just now delivered what was queued on a fast panel:
+ * the pass it starts does not look again. Moves that came meanwhile (a finger
+ * reports every 10 ms, a move's handler takes ~9 ms on an ESP32-S3) wait,
+ * folded into one, for the next frame: delivered at the pass's start as
+ * well, every frame of a drag ran two moves' handlers. */
+static bool s_input_served = false;
 /* Right before esp_deep_sleep: the chips the firmware powered up at boot and
  * the PMIC keeps powered through the ESP32's sleep go dark — the
  * PhotoPainter's panel supply, its audio codec and microphone ADC (bias and
@@ -4594,11 +4751,14 @@ static bool s_pass_deep_sleep = false;
 /* The pass would deep-sleep but for a press or tap in the last
  * `awake_input` seconds: its wait ends when that window does. */
 static bool s_pass_sleep_held_by_input = false;
+/* The pass would deep-sleep but for a sound playing or a recording: it waits
+ * the scene's own interval, and its wait ends when the sound does. */
+static bool s_pass_sleep_held_by_sound = false;
 /* What the last pass knew of the power source: 1 USB, 0 the cell, -1 not known. */
 static int s_pass_usb_power = -1;
 
 /* The charger, where the board has one (fos_charger.c), else the fuel gauge's
- * discharge flag (the reTerminal Sticky): USB in means not on battery,
+ * current (the reTerminal Sticky, fos_gauge_on_input): USB in means not on battery,
  * whatever the divider reads of a charging cell. False when neither says. */
 static int s_gauge_ma = 0; /* the last reading's: negative is out of the cell */
 static bool power_source_read(fos_charger_status_t *charger)
@@ -4611,7 +4771,7 @@ static bool power_source_read(fos_charger_status_t *charger)
     fos_gauge_status_t gauge;
     if (fos_gauge_present() && fos_gauge_read(&gauge) == ESP_OK && gauge.present) {
         memset(charger, 0, sizeof(*charger));
-        charger->usb_power = !gauge.discharging;
+        charger->usb_power = gauge_on_input(&gauge);
         charger->charging = gauge.charging;
         charger->charge_done = gauge.full;
         s_gauge_ma = gauge.current_ma;
@@ -4640,7 +4800,9 @@ static bool usb_left_while_waiting(const fos_config_t *config)
     s_idle_draw_ma = !charger.usb_power && s_gauge_ma < 0 ? -s_gauge_ma : 0;
     fos_wifi_set_on_battery(!charger.usb_power);
     if (s_charging_told != FOS_CHARGING_NOT_ASKED && s_charging_told != s_battery_charging) fos_client_render_now();
-    return config->deep_sleep_on_battery && s_pass_usb_power == 1 && !charger.usb_power;
+    /* A locked screen sleeps on the cell whatever the setting says
+     * (fos_power_decide). */
+    return (config->deep_sleep_on_battery || fos_screen_locked) && s_pass_usb_power == 1 && !charger.usb_power;
 }
 static int s_pass_battery_pct = -1;
 
@@ -4675,11 +4837,11 @@ static void log_animation(const char *status, bool logged_frame)
         snprintf(line, sizeof(line),
                  "{\"event\":\"render:animation\",\"source\":\"esp32\",\"status\":\"%s\","
                  "\"frames\":%lu,\"seconds\":%.1f,\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,"
-                 "\"periodMs\":%lu,\"jsKB\":%u,\"freePsramKB\":%u,\"largestPsramKB\":%u}",
+                 "\"periodMs\":%lu,\"dropped\":%lu,\"jsKB\":%u,\"freePsramKB\":%u,\"largestPsramKB\":%u}",
                  status, (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
                  (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
                  (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms,
-                 (unsigned long)stats.period_ms,
+                 (unsigned long)stats.period_ms, renders_dropped_since(),
                  (unsigned)(frameos_nim_js_runtime_bytes() / 1024),
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
                  psram_largest_kb_for_log());
@@ -4703,10 +4865,10 @@ static void finish_burst(void)
     char line[256];
     snprintf(line, sizeof(line),
              "{\"event\":\"render:burst\",\"source\":\"esp32\",\"frames\":%lu,\"seconds\":%.1f,"
-             "\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu}",
+             "\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,\"dropped\":%lu}",
              (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
              (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
-             (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms);
+             (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms, renders_dropped_since());
     frameos_nim_log_hook(line);
     if (owed) {
         char scene_id[128];
@@ -4818,7 +4980,7 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
             ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE, slice)
             : xEventGroupClearBits(s_events, signals); /* the bits before the clear */
         if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
-        fos_client_apply_brightness();
+        wait_brightness();
         bool nim = renders_locally(config);
         /* A nudge: the link task's pull while it has the round trips, this
          * task's otherwise and for the voice relay, whose release expects
@@ -4831,12 +4993,18 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
             process_input_events();
             deliver_deferred_events();
             fos_schedule_tick();
+            /* A frame asked for by what was just delivered: now, not after
+             * the next wait, which would deliver the next move first. */
+            bits |= xEventGroupClearBits(s_events, SCENE_RENDER_BIT) & SCENE_RENDER_BIT;
         }
         if (bits & RENDER_NOW_BIT) s_loud_next = true;
         bool due = !armed || (bits & (FRAME_DUE_BIT | RENDER_NOW_BIT | SCENE_RENDER_BIT)) != 0 ||
                    (nim && frameos_nim_render_requested()) ||
                    fos_animation_wait_us(&s_anim, esp_timer_get_time()) == 0;
-        if (due && !render_held()) break;
+        if (due && !render_held()) {
+            s_input_served = nim && fos_display_fast();
+            break;
+        }
     }
     if (armed) esp_timer_stop(s_frame_timer);
 }
@@ -5131,8 +5299,21 @@ static void client_task(void *arg)
                 force_render = true;
                 s_scene_render = true;
             }
+            /* The wall-clock schedule, on every pass: a frame that deep-sleeps
+             * reaches none of the waits that tick it, so its entries were
+             * stored at every wake and never fired. The minutes the sleep
+             * covered catch up here (fos_schedule.c keeps its cursor through
+             * the sleep), before the queued switch is applied: an entry's
+             * setCurrentScene only queues one, and applied after it this
+             * pass drew the scene being left, then held the sleep for a
+             * second pass and a second refresh. A check-in wake draws what
+             * fired; a locked screen only a switch (as above: its wakes are
+             * its keys, and a refresh for each would be the lock's picture
+             * again). Rendered on the server, remote_input_pass ticks. */
+            if (fos_schedule_tick() && !fos_screen_locked) force_render = true;
             fos_scenes_apply_pending_selection();
-            process_input_events();
+            if (!s_input_served) process_input_events();
+            s_input_served = false;
             /* A press that dispatched `setCurrentScene` (a scene's next/prev
              * button) only queued the switch. Apply it now, so this pass
              * renders the scene it asked for: after a button wake the frame
@@ -5243,6 +5424,7 @@ static void client_task(void *arg)
                 .deep_sleep = config->deep_sleep,
                 .deep_sleep_on_battery = config->deep_sleep_on_battery,
                 .usb_power = charger_known ? (charger.usb_power ? 1 : 0) : -1,
+                .locked = fos_screen_locked,
             };
             fos_power_decision_t power;
             fos_power_decide(&power_in, &s_power_state, &power);
@@ -5285,14 +5467,18 @@ static void client_task(void *arg)
              * it decided changes, not every second with a reading a few
              * millivolts off the last one. */
             static int s_power_logged_decision = -1;
-            int power_decision = (!deep_sleep_now ? 0 : config->deep_sleep ? 1 : battery_critical ? 2 : 3) |
+            /* Asleep for the lock alone: a frame set to stay connected
+             * that was put away (fos_power_decide). */
+            bool lock_sleeps = deep_sleep_now && !config->deep_sleep && !battery_critical &&
+                               !config->deep_sleep_on_battery;
+            int power_decision = (!deep_sleep_now ? 0 : config->deep_sleep ? 1 : battery_critical ? 2 : lock_sleeps ? 128 : 3) |
                                  (power.on_battery ? 4 : 0) | (power.suspect ? 8 : 0) |
                                  (charger_known ? 16 : 0) | (charger_known && charger.usb_power ? 32 : 0) |
                                  (charger_known && charger.charging ? 64 : 0);
             bool power_line_due = !fos_animation_steady(&s_anim, power_now_us) ||
                                   power_decision != s_power_logged_decision;
             if (power_line_due && (config->deep_sleep || config->deep_sleep_on_battery || power.suspect ||
-                                   power.critical)) {
+                                   power.critical || fos_screen_locked)) {
                 s_power_logged_decision = power_decision;
                 char line[256];
                 size_t used = (size_t)snprintf(
@@ -5300,7 +5486,7 @@ static void client_task(void *arg)
                     "{\"event\":\"power\",\"source\":\"esp32\",\"deepSleep\":\"%s\","
                     "\"onBattery\":%s,\"wakeCheckSeconds\":%lu",
                     !deep_sleep_now ? "off" : config->deep_sleep ? "always"
-                                      : battery_critical ? "critical" : "battery",
+                                      : battery_critical ? "critical" : lock_sleeps ? "locked" : "battery",
                     power.on_battery ? "true" : "false",
                     (unsigned long)config->wake_check_sec);
                 if (fos_battery_present() && used < sizeof(line) - 96) {
@@ -5327,7 +5513,9 @@ static void client_task(void *arg)
             }
             s_pass_battery_critical = battery_critical;
             s_pass_deep_sleep = deep_sleep_now;
-            s_pass_sleep_held_by_input = power.deep_sleep && !deep_sleep_now;
+            s_pass_sleep_held_by_sound =
+                power.deep_sleep && !power.critical && sounding && !input_keeps_awake() && !mark_owed;
+            s_pass_sleep_held_by_input = power.deep_sleep && !deep_sleep_now && !s_pass_sleep_held_by_sound;
             s_pass_usb_power = power_in.usb_power;
             /* On USB the IT8951 is never put in standby between taps: its
              * first waveform after one is 300 ms longer. */
@@ -5556,9 +5744,16 @@ static void client_task(void *arg)
         if (battery_critical && interval < FOS_BATTERY_CRITICAL_SLEEP_SEC) {
             interval = FOS_BATTERY_CRITICAL_SLEEP_SEC;
         }
+        /* Dimmed, a frame set to draw on the clock (dim_render_seconds) draws
+         * at its whole ones and no faster: no animation, and the wait below
+         * runs to the boundary the scene's own time falls in
+         * (fos_power_dim_paced_ms). A touch or press brightens it, and the
+         * dim's end draws at once (fos_client_apply_brightness). */
+        bool dim_paced = own_scene && s_dimmed && !s_display_dark && !deep_sleep_now && config->dim_render_sec > 0;
 
         /* A scene that asks for frames faster than once a second, on an LCD
-         * (the RLCD's 1-bit glass too: fos_display_fast): paced in
+         * (the RLCD's 1-bit glass too: fos_display_fast) or an e-paper on
+         * the grey partial (fos_display_animates): paced in
          * microseconds from here, the whole-second sleep below skipped
          * (fos_animation.h). */
         /* Not under a locked screen: the scene sleeps there, whatever its
@@ -5571,9 +5766,9 @@ static void client_task(void *arg)
         if (own_scene && s_asked_next_s > 0.0 && s_asked_next_s < 1.0 &&
             !(pace > 0.0 && pace <= s_asked_next_s))
             pace = s_asked_next_s;
-        bool animate = renders_locally(config) && !fos_screen_locked &&
+        bool animate = renders_locally(config) && !fos_screen_locked && !dim_paced &&
                        !battery_critical && !s_render_paused_for_memory &&
-                       fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now);
+                       fos_animation_wanted(pace, fos_display_animates(), deep_sleep_now);
         if (fos_animation_update(&s_anim, animate, pace, esp_timer_get_time())) {
             if (s_anim.active) {
                 log_animation("start", false);
@@ -5584,17 +5779,14 @@ static void client_task(void *arg)
         }
         /* The same scene on e-paper: the whole-second loop below renders it
          * every pass, and its frames are a burst's (fos_animation.h). */
-        fos_animation_set_loop(&s_anim, renders_locally(config) && !battery_critical && !fos_screen_locked &&
+        fos_animation_set_loop(&s_anim, renders_locally(config) && !battery_critical && !fos_screen_locked && !dim_paced &&
                                             !s_render_paused_for_memory && !deep_sleep_now &&
                                             fos_animation_fast_loop(scene_interval, s_anim.active));
         if (s_anim.active) {
             if (rendered) {
-                /* logic/nextSleepDuration, in the animation's own units. */
-                double next_sleep = frameos_nim_next_sleep();
-                if (next_sleep >= 0.0) {
-                    if (next_sleep > 7 * 86400.0) next_sleep = 7 * 86400.0;
-                    fos_animation_asked(&s_anim, cycle_start, (int64_t)(next_sleep * 1000000.0));
-                }
+                /* logic/nextSleepDuration, else the interval this render
+                 * left, in the animation's own units. */
+                fos_animation_render_left(&s_anim, cycle_start, frameos_nim_next_sleep(), pace);
             }
             /* Core 1 is the render task's and the refill interrupt's; a frame
              * slower than the panel never blocks, so let the idle task run
@@ -5606,6 +5798,14 @@ static void client_task(void *arg)
 
         int64_t sleep_decided_us = esp_timer_get_time();
         uint32_t sleep_ms = compute_sleep_ms(interval, due_at_us);
+        if (dim_paced) {
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            int64_t utc_ms = (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+            int64_t local_ms = utc_ms + (int64_t)local_offset_minutes_at(tv.tv_sec) * 60000;
+            int64_t day_ms = ((local_ms % 86400000) + 86400000) % 86400000;
+            sleep_ms = fos_power_dim_paced_ms(sleep_ms, day_ms, config->dim_render_sec);
+        }
         if (deep_sleep_now && rendered) {
             /* A pass that outlasted its interval rests as long as it ran
              * (fos_wake_rest_ms) instead of rebooting into the next render. */
@@ -5705,6 +5905,14 @@ static void client_task(void *arg)
                 force_render = true;
                 continue;
             }
+        }
+        /* A sound or a recording this pass's render started (an alarm in a
+         * scene's get()) holds the sleep as one already playing does: the
+         * pass decided before its render. */
+        if (deep_sleep_now && !battery_critical && (fos_player_keeps_awake() || fos_record_active())) {
+            deep_sleep_now = false;
+            s_pass_deep_sleep = false;
+            s_pass_sleep_held_by_sound = true;
         }
         uint32_t keep_awake_s = keep_awake_remaining_seconds();
         bool local = renders_locally(config);
@@ -5918,6 +6126,7 @@ static void client_task(void *arg)
              * logs are on the wire and the panel is parked — nothing renders
              * or sounds after this. */
             deep_sleep_power_down();
+            fos_wifi_leave();
             esp_deep_sleep((uint64_t)chunk * 1000000ULL);
         }
         if (deep_sleep_now && fos_display_present() && keep_awake_s > 0) {
@@ -5953,6 +6162,8 @@ static void client_task(void *arg)
             time_t due = fos_wifi_time_synced() && s_next_render_due > 1000000000 ? s_next_render_due : 0;
             fos_cloud_checkin_open((uint32_t)(wait_ms / 1000), (int64_t)due, false, input_hold_on());
         }
+        /* When a wait below last ran out its ticks (fos_wake_idle_rests). */
+        int64_t idle_slept_us = esp_timer_get_time();
         do {
             /* 50 ms while a button is busy: its `press` is due 350 ms after
              * the tap and its `longPress` 1 s into the hold, while it is still
@@ -5964,6 +6175,9 @@ static void client_task(void *arg)
             /* The pulses that settle the last picture (the pulse waveform):
              * the next as soon as the glass is free, a tick apart. */
             if (fos_display_pulses_due()) max_slice = 1;
+            /* The grey partial's settle and rest, a second or so off: on time. */
+            uint32_t grey_ms = fos_display_grey_due_ms(esp_timer_get_time());
+            if (grey_ms < max_slice) max_slice = grey_ms;
             /* A JS app's timer (docs/async-js.md) is run by the tick below,
              * on time: the slice ends when it is due. A request's answer
              * wakes the wait itself (fos_js_io.c). */
@@ -5988,7 +6202,9 @@ static void client_task(void *arg)
              * 580 ms a tap landing meanwhile would wait out, and the press's
              * own picture is on its way. Neither is the clean and the park. */
             bool touching = fos_touch_finger_down() || input_queued();
-            if (frameos_nim_available() && !touching && fos_display_settle_due(esp_timer_get_time())) {
+            int64_t now_us = esp_timer_get_time();
+            bool still = fos_grey_settles(fos_touch_finger_down(), input_queued(), s_last_input_us, wait_until_us, now_us);
+            if (frameos_nim_available() && !touching && fos_display_settle_due(now_us, still)) {
                 settle_panel(false);
             }
             /* What the check after a tap's waveform found outside its render's
@@ -6007,12 +6223,27 @@ static void client_task(void *arg)
                 if (stock_ms < max_slice) max_slice = stock_ms;
             }
             if (!touching) fos_display_park_if_idle(esp_timer_get_time());
-            fos_client_apply_brightness();
-            EventBits_t bits = xEventGroupWaitBits(
-                s_events, RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT | SCENE_RENDER_BIT |
-                    LINK_BIT | RESTART_NOTICE_BIT,
-                pdTRUE, pdFALSE,
-                fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS));
+            wait_brightness();
+            /* A box that scrolls has rows to draw before they come into sight
+             * (a finger on it, or the way it moved): the wait polls, and each
+             * empty poll draws a slice, so a tap still goes first. */
+            bool idle_work = renders_locally(config) && frameos_nim_idle_pending();
+            /* Whatever keeps the passes coming (that poll, a bit set again at
+             * every pass), a loop that has not slept for 50 ms sleeps a tick:
+             * the idle task on this core and what shares it get their turn. */
+            if (fos_wake_idle_rests(esp_timer_get_time(), idle_slept_us)) {
+                vTaskDelay(1);
+                idle_slept_us = esp_timer_get_time();
+            }
+            const EventBits_t waited = RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT |
+                                       SCENE_RENDER_BIT | LINK_BIT | RESTART_NOTICE_BIT;
+            TickType_t ticks =
+                idle_work ? 0 : fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS);
+            /* The wait returns the whole group, START_RENDER_LOOP_BIT (set
+             * for good) included: what woke it is the bits it waits for. */
+            EventBits_t bits = xEventGroupWaitBits(s_events, waited, pdTRUE, pdFALSE, ticks) & waited;
+            if (bits == 0 && ticks > 0) idle_slept_us = esp_timer_get_time();
+            if (fos_wake_idle_work_due(idle_work, bits, waited, input_queued())) frameos_nim_idle_work();
             if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
             /* A cloud check-in through its queue (or out of time) closes
              * here, so the socket is down well before the next pull. */
@@ -6068,6 +6299,13 @@ static void client_task(void *arg)
                  * evaluated on the render task, like every Nim call. */
                 if (fos_schedule_tick()) want_render = true;
                 if (frameos_nim_render_requested()) scene_asked = true;
+                /* What that input asked for (fos_events.c turns the runtime's
+                 * ask into SCENE_RENDER_BIT) is this pass's, not the next
+                 * wait's: that wait returned at once with the finger's next
+                 * move, delivered it too, and only then drew. Two moves'
+                 * handlers a frame, ~9 ms each, were half of a drag's frame
+                 * on a SenseCAP Indicator (2026-12-20). */
+                if ((xEventGroupClearBits(s_events, SCENE_RENDER_BIT) & SCENE_RENDER_BIT) != 0) scene_asked = true;
                 /* Input handled, and nothing to draw: its loading mark, begun
                  * in case the handler took long, goes. */
                 if (s_input_mark_open && !scene_asked && !want_render) {
@@ -6110,6 +6348,12 @@ static void client_task(void *arg)
             if (lan_access_panel_changed()) want_render = true;
             /* Unplugged: the next pass now, which reads the cell and sleeps. */
             if (usb_left_while_waiting(config)) wait_until_us = esp_timer_get_time();
+            /* Awake for a sound alone, and it ended: the next pass now, which
+             * sleeps. */
+            if (s_pass_sleep_held_by_sound && !fos_player_keeps_awake() && !fos_record_active()) {
+                s_pass_sleep_held_by_sound = false;
+                wait_until_us = esp_timer_get_time();
+            }
             if (render_held() && esp_timer_get_time() >= wait_until_us) {
                 /* The interval ran out under the hold: that render is owed
                  * to the release too. */
@@ -6151,6 +6395,7 @@ static void client_task(void *arg)
                     s_render_owed = false;
                     s_scene_render = !want_render;
                     if (scene_asked && !want_render && nim) glass_slot_wait();
+                    s_input_served = nim && fos_display_fast();
                     force_render = true;
                     break;
                 }

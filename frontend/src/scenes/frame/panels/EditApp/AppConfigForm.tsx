@@ -21,6 +21,8 @@ import {
 import { booleanFieldValue } from '../../../../utils/booleanField'
 import { fieldValueText, isMarkdownEntry, type AppConfigEntry } from '../../../../utils/appConfigForm'
 import { selectFieldOptions, selectOptionsFromText, selectOptionsToText } from '../../../../utils/selectOptions'
+import { ownKeyName, ownKeyNames } from '../../../../utils/services'
+import { settingsLogic } from '../../../settings/settingsLogic'
 import { settingsDetails } from '../secretSettings'
 import { ShowIfEditor, type ShowIfConditions } from '../Fields/ShowIfEditor'
 import { appConfigFormLogic } from './appConfigFormLogic'
@@ -215,6 +217,65 @@ function seqBound(text: string): string | number {
   return trimmed !== '' && /^-?\d+$/.test(trimmed) ? parseInt(trimmed) : trimmed
 }
 
+const SETTINGS_KEYS = Object.values(settingsDetails).flatMap(({ title, fields }) =>
+  fields.map(({ label, path, secret }) => ({ value: path.join('.'), label: `${title}: ${label}`, secret: !!secret }))
+)
+
+function isSecretSettingsKey(settingsKey: string): boolean {
+  return SETTINGS_KEYS.some(({ value, secret }) => secret && value === settingsKey)
+}
+
+const OTHER_KEY = 'other'
+
+/** The services every frame knows, then the owner's own keys where the settings are loaded (the editor alone has none). */
+function settingsKeyOptions(): { value: string; label: string }[] {
+  return [
+    { value: '', label: 'Nothing' },
+    ...SETTINGS_KEYS.map(({ value, label }) => ({ value, label })),
+    ...ownKeyNames(settingsLogic.findMounted()?.values.savedSettings).map((name) => ({ value: name, label: name })),
+    { value: OTHER_KEY, label: 'Another key...' },
+  ]
+}
+
+/** `settingsKey` is "" while a key's name is still to be typed. */
+function SettingsKeyInput({
+  value,
+  onChange,
+}: {
+  value: string | undefined
+  onChange: (settingsKey: string | undefined, secret: boolean) => void
+}): JSX.Element {
+  const options = settingsKeyOptions()
+  const listed = value === undefined || (value !== '' && options.some((option) => option.value === value))
+  return (
+    <div className="space-y-2">
+      <Select
+        value={listed ? (value ?? '') : OTHER_KEY}
+        options={options}
+        onChange={(next) =>
+          next === OTHER_KEY
+            ? onChange('', true)
+            : onChange(next || undefined, isSecretSettingsKey(next) || ownKeyName(next) !== null)
+        }
+      />
+      {!listed ? (
+        <>
+          <TextInput
+            aria-label="Name of the key"
+            placeholder="todoist.token"
+            value={value}
+            onChange={(name) => onChange(name.trim(), true)}
+          />
+          <p className={value && !ownKeyName(value) ? 'text-xs text-red-500' : 'frameos-muted text-xs'}>
+            A service and a key, like todoist.token. Whoever uses the scene saves theirs under that name in Settings,
+            Service keys.
+          </p>
+        </>
+      ) : null}
+    </div>
+  )
+}
+
 function DefaultValueInput({ field, onChange }: { field: AppConfigField; onChange: (value: unknown) => void }) {
   const text = fieldValueText(field.value)
   if (field.type === 'boolean') {
@@ -343,6 +404,17 @@ function FieldEditor({
           onChange={(secret) => update({ secret: secret || undefined })}
         />
       </div>
+      {field.type === 'string' || field.type === 'text' ? (
+        <Row
+          label="When empty, use"
+          hint="A key from your settings. Its group is added to the app's Settings when you save."
+        >
+          <SettingsKeyInput
+            value={field.settingsKey}
+            onChange={(settingsKey, secret) => update({ settingsKey, ...(secret ? { secret: true } : {}) })}
+          />
+        </Row>
+      ) : null}
       <Row label="Show only if" compound>
         <ShowIfEditor
           value={field.showIf as ShowIfConditions | undefined}
@@ -610,7 +682,7 @@ function SettingsSection({ logicProps }: { logicProps: EditAppLogicProps }): JSX
           />
         ))}
       </div>
-      <Row label="Other settings" hint="Comma separated names of other settings groups.">
+      <Row label="Other services" hint="Comma separated names, like todoist.">
         <ListInput
           value={custom}
           onChange={(others) =>

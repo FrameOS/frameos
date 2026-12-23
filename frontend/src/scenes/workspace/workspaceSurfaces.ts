@@ -1,5 +1,6 @@
 import { isCloudMode } from '../../utils/cloudMode'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
+import { isHdmiDevice } from '../../utils/hdmiPanels'
 
 // Defined here rather than in workspaceLogic (which re-exports it) so this
 // module imports nothing beyond two zero-import mode probes: the cloud app's
@@ -362,20 +363,15 @@ export const allowedFrameSettingsSections: Record<WorkspaceMode, readonly string
  * renders": the backend owns all of it, and the on-device admin never mounts
  * this page at all (urls.settings() routes it to the frame's own settings
  * panel instead). On the cloud the page is the account's "Service keys"
- * page (globalSettingsLayouts: one page per section), and this is the list
- * of services that page edits — the storable groups of the cloud's
- * /api/settings (account-settings.ts) — plus the SSH keys page's section.
+ * page (globalSettingsLayouts: one page per section), and these are its
+ * sections, plus the SSH keys page's.
  */
 export const allowedGlobalSettingsSections: Record<WorkspaceMode, readonly string[] | null> = {
   backend: null,
   frameAdmin: null,
   cloud: [
-    'settings-gallery',
-    'settings-openai',
-    'settings-home-assistant',
-    'settings-github',
-    'settings-immich',
-    'settings-unsplash',
+    'settings-services',
+    'settings-ai-chat',
     // Public keys for the SD card builder (the cloud stores no private keys).
     'settings-ssh',
   ],
@@ -752,7 +748,7 @@ export const displayPowerDevices: readonly string[] = [
 ]
 
 export function deviceSupportsDisplayPower(device?: string | null): boolean {
-  return typeof device === 'string' && displayPowerDevices.includes(device)
+  return typeof device === 'string' && (displayPowerDevices.includes(device) || isHdmiDevice(device))
 }
 
 /**
@@ -769,6 +765,7 @@ export function deviceSwitchesDisplay(device?: string | null): boolean {
     device === 'lcd.ek9716_800x480' ||
     device === 'lcd.sc7277_800x480' ||
     device === 'amoled.co5300_466x466' ||
+    device === 'amoled.co5300_410x502' ||
     device === 'lcd.gc9309_240x296' ||
     device === 'lcd.st77961_360x360' ||
     device === 'lcd.st7789_320x240'

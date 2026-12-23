@@ -16,6 +16,9 @@ import {
   deviceScenesImportable,
   deviceScenesImportSummary,
   deviceScenesOffer,
+  deviceScenesOfferDetail,
+  ownScenesHint,
+  ownScenesQuestion,
   type CloudDeviceScenes,
   type CloudDeviceScenesImportResult,
 } from "../../../../../../frontend/src/utils/cloudDeviceScenes";
@@ -33,6 +36,7 @@ vi.mock("../../../../../../frontend/src/utils/apiFetch", async (importOriginal) 
 });
 
 import { framesModel } from "../../../../../../frontend/src/models/framesModel";
+import { addCloudFrameStoreScene } from "../../../../../../frontend/src/utils/cloudFrameApi";
 
 type CloudTestWindow = Window & {
   FRAMEOS_APP_CONFIG?: { cloudMode: boolean };
@@ -246,4 +250,71 @@ describe("the import flow in framesModel", () => {
     await waitFor(() => expect(framesModel.values.cloudDeviceScenes["9103"]).toBeNull());
     expect(framesModel.values.cloudDeviceScenesBusy["9103"]).toBeUndefined();
   });
+});
+
+describe("a frame whose own scenes the cloud does not hold", () => {
+  it("is never called empty", () => {
+    expect(ownScenesHint(133, null)).toMatch(/^This frame has 133 scenes of its own\./);
+    expect(ownScenesHint(133, null)).toMatch(/once the frame has sent a copy/);
+    expect(ownScenesHint(133, report())).not.toMatch(/once the frame has sent a copy/);
+    expect(ownScenesHint(1, null)).toMatch(/^This frame has 1 scene of its own\. .*hold it, so it is not listed/);
+  });
+
+  it("asks before any leave the frame, and says what is lost", () => {
+    const push = ownScenesQuestion({ count: 133 });
+    expect(push.confirmLabel).toBe("Remove 133 scenes");
+    expect(push.message).toMatch(/no copy here to bring back/);
+    const fits = ownScenesQuestion({ count: 33, fits: 100, max: 250, saved: 100, unsaved: 33 });
+    expect(fits.message).toMatch(/^100 scenes are saved in your account now\. 100 would stay on the frame, .* 33 would be removed from it\./);
+    expect(fits.message).toMatch(/33 scenes could not be saved\. They have no copy in your account and would be lost\./);
+    expect(fits.message).not.toMatch(/can have/);
+    const full = ownScenesQuestion({ count: 13, fits: 32, max: 32, saved: 45, unsaved: 0 });
+    expect(full.message).toMatch(/This frame can have 32 scenes here\./);
+    expect(full.message).not.toMatch(/lost/);
+    expect(deviceScenesOfferDetail(report({ scene_count: 133 }))).toMatch(/sent back to the frame/);
+    expect(deviceScenesOfferDetail(report({ scene_count: 256 }))).toMatch(/you are asked before any leave the frame/);
+    expect(deviceScenesOfferDetail(report())).toMatch(/sent back to the frame/);
+  });
+
+  it("sums up the scenes that did not fit in one line", () => {
+    const lines = deviceScenesImportSummary(
+      outcome({
+        imported: Array.from({ length: 93 }, (_, index) => ({
+          assigned: false,
+          device_scene_id: `d${index}`,
+          name: `Scene ${index}`,
+          not_assigned_reason: "frame_full",
+          scene_id: `s${index}`,
+          version: 1,
+        })),
+        reused: [],
+      }),
+    );
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe(
+      "93 scenes are not on the frame, which has as many as it can. They are saved in your account.",
+    );
+  });
+
+  for (const answer of [true, false]) {
+    it(`${answer ? "sends the push again on a yes" : "sends nothing more on a no"}`, async () => {
+      const bodies: unknown[] = [];
+      apiFetchMock.mockImplementation(async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as { replace_own_scenes?: boolean };
+        bodies.push(body);
+        return body.replace_own_scenes
+          ? new Response(JSON.stringify({ ok: true }))
+          : new Response(JSON.stringify({ count: 133, error: "frame_has_own_scenes" }), { status: 409 });
+      });
+      vi.spyOn(window, "confirm").mockReturnValue(answer);
+      const install = addCloudFrameStoreScene("frame-1", "store-1");
+      if (answer) {
+        await expect(install).resolves.toEqual({ alreadyAssigned: false });
+        expect(bodies).toEqual([{ scene_id: "store-1" }, { replace_own_scenes: true, scene_id: "store-1" }]);
+      } else {
+        await expect(install).rejects.toThrow("Nothing was changed: the frame keeps its own scenes.");
+        expect(bodies).toHaveLength(1);
+      }
+    });
+  }
 });

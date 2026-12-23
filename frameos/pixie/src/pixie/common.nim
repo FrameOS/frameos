@@ -25,6 +25,11 @@ var
     ## on the caller. A job runs on a task the Nim runtime knows nothing
     ## about: plain values and pointers, no allocation, nothing that raises.
   rowsWorkers*: int32 = 1 ## how many workers a job gets, for its per-worker scratch
+  blockCopier*: proc(dst, src: pointer, bytes: csize_t): bool {.cdecl, gcsafe, raises: [].}
+    ## A host with a faster way to copy a block of pixel rows sets this once
+    ## at start (FrameOS on an ESP32: fos_dma_copy.c, a DMA copy between two
+    ## pictures in PSRAM). False: not taken, the caller copies. nil: always
+    ## the caller. See `copyPixelRows`.
 
 proc runRows*(fn: RowsProc, ctx: pointer, rows, blockRows: int, shared: bool) {.raises: [].} =
   ## `fn` over rows [0, rows): shared between the workers when the host has
@@ -172,6 +177,11 @@ type
                         ## fraction of one step before rounding, so smooth
                         ## gradients survive quantisation for a later
                         ## error-diffusion pass. See rgbxToRgb565Dithered.
+    scratchColumns*: bool ## an owner whose columns outside the views made of
+                          ## it are nobody's (FrameOS's scroll layer rings): a
+                          ## block copy may write them (`copyPixelRows`).
+                          ## Beside the format and ditherStores, in what was
+                          ## padding: there are many images.
     storage: seq[ColorRGBX] ## owned pixels; empty for a view or a 565 image
     storage16: seq[uint16]  ## owned 565 pixels; empty for a view, an RGBX
                             ## image, or a 565 image over a borrowed buffer
@@ -280,6 +290,11 @@ template data8*(image: Image): ptr UncheckedArray[uint8] =
 
 template dataIndex*(image: Image, x, y: int): int =
   image.origin + image.stride * y + x
+
+proc ownerOf*(image: Image): Image {.inline.} =
+  ## The image whose pixels `image` is a view of, or `image` itself when it
+  ## owns them: where in it the view sits is `origin` against `stride`.
+  if image.root.isNil: image else: image.root
 
 template isRgbx*(image: Image): bool =
   image.format == pfRgbx
@@ -514,6 +529,10 @@ template byteSize*(image: Image): int =
   (if image.format == pfGray4: ((image.width + 1) div 2) * image.height
    else: image.width * image.height * image.bytesPerPixel)
 
+proc bufferBytes*(image: Image): int =
+  ## The bytes of the buffer the image owns, or of the owner it views.
+  if image.root.isNil: image.byteSize else: image.root.byteSize
+
 template requireRgbx*(image: Image, what: string) =
   ## Guard for operations that are only defined on an RGBA image — the ones
   ## whose meaning is the alpha channel. Raising is the honest answer: a 565
@@ -588,6 +607,67 @@ proc copyPixelRow*(dst: Image, dstIndex: int, src: Image, srcIndex, count: int) 
     copyGray4Levels(dst.pixels8, dstIndex, src.pixels8, srcIndex, count)
   elif count > 0:
     copyMem(dst.pixelAddr(dstIndex), src.pixelAddr(srcIndex), count * dst.bytesPerPixel)
+
+type RowCopy = object
+  dst, src: ptr UncheckedArray[uint8]
+  dstStride, srcStride, rowBytes: int
+
+proc copyRows(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [].} =
+  let job = cast[ptr RowCopy](ctx)
+  for r in first ..< last:
+    copyMem(job.dst[r * job.dstStride].addr, job.src[r * job.srcStride].addr, job.rowBytes)
+
+proc copyPixelRows*(dst: Image, x, y: int, src: Image, sx, sy, width, rows: int) {.raises: [].} =
+  ## `rows` rows of `width` pixels from (`sx`, `sy`) of `src` to (`x`, `y`) of
+  ## `dst`, the same format. Where the rows are whole rows of both buffers,
+  ## back to back, they are one block, which a host's `blockCopier` may take;
+  ## other rows enough to matter are shared between the host's workers
+  ## (`rowsRunner`: an ESP32's second core, where the first shares its time
+  ## with an RGB panel's refills).
+  if width <= 0 or rows <= 0:
+    return
+  if dst.format == pfGray4:
+    for r in 0 ..< rows:
+      dst.copyPixelRow(dst.dataIndex(x, y + r), src, src.dataIndex(sx, sy + r), width)
+    return
+  let bpp = dst.bytesPerPixel
+  let copier = blockCopier
+  if width == dst.stride and width == src.stride and rows > 1:
+    if not copier.isNil and copier(dst.pixelAddr(dst.dataIndex(x, y)), src.pixelAddr(src.dataIndex(sx, sy)),
+        csize_t(width * rows * bpp)):
+      return
+  elif rows > 1 and not copier.isNil and dst.stride == src.stride and (dst.stride - width) * 8 <= dst.stride:
+    # Rows a little narrower than the buffers', at the same column of both
+    # (a box that scrolls in a layout's window, its ring as wide as the
+    # panel): the whole rows are one block if the source's columns around
+    # them are scratch, given the destination's own pixels there first, so
+    # the block puts back what was there.
+    let
+      owner = if src.root.isNil: src else: src.root
+      stride = dst.stride
+      di = dst.dataIndex(x, y)
+      si = src.dataIndex(sx, sy)
+      col = di mod stride
+    if owner.scratchColumns and si mod stride == col and si - col >= 0 and
+        si - col + rows * stride <= owner.width * owner.height and di - col >= 0:
+      let
+        d = cast[ptr UncheckedArray[uint8]](dst.pixelAddr(di - col))
+        s = cast[ptr UncheckedArray[uint8]](src.pixelAddr(si - col))
+        rowBytes = stride * bpp
+        left = col * bpp
+        right = (col + width) * bpp
+      for r in 0 ..< rows:
+        let at = r * rowBytes
+        if left > 0:
+          copyMem(s[at].addr, d[at].addr, left)
+        if right < rowBytes:
+          copyMem(s[at + right].addr, d[at + right].addr, rowBytes - right)
+      if copier(d, s, csize_t(rows * rowBytes)):
+        return
+  var job = RowCopy(dst: cast[ptr UncheckedArray[uint8]](dst.pixelAddr(dst.dataIndex(x, y))),
+    src: cast[ptr UncheckedArray[uint8]](src.pixelAddr(src.dataIndex(sx, sy))),
+    dstStride: dst.stride * bpp, srcStride: src.stride * bpp, rowBytes: width * bpp)
+  runRows(copyRows, job.addr, rows, 16, shared = rows * width * bpp >= 64 * 1024)
 
 proc fillGray4*(image: Image, luma: uint8, start, len: int) {.raises: [].}
 
@@ -894,6 +974,34 @@ proc newImage565Over*(
   result.origin = 0
   result.format = pfRgb565
   result.pixels16 = cast[ptr UncheckedArray[uint16]](buffer)
+
+proc newImageAligned*(format: PixelFormat, width, height, align: int): Image {.raises: [PixieError].} =
+  ## A new image (pfRgbx or pfRgb565) whose pixels start at an address that is
+  ## a multiple of `align` bytes (a power of two, at most 256): what a DMA
+  ## asks of a buffer it reads or writes (`blockCopier`).
+  if width <= 0 or height <= 0:
+    raise newException(PixieError, "Image width and height must be > 0")
+  if align <= 0 or align > 256 or (align and (align - 1)) != 0:
+    raise newException(PixieError, "An alignment is a power of two up to 256")
+  result = Image()
+  result.width = width
+  result.height = height
+  result.stride = width
+  result.origin = 0
+  result.format = format
+  case format
+  of pfRgb565:
+    result.storage16 = newSeq[uint16](width * height + align div 2)
+    let base = cast[uint](result.storage16[0].addr)
+    let skip = int((uint(align) - (base and uint(align - 1))) and uint(align - 1)) div 2
+    result.pixels16 = cast[ptr UncheckedArray[uint16]](result.storage16[skip].addr)
+  of pfRgbx:
+    result.storage = newSeq[ColorRGBX](width * height + align div 4)
+    let base = cast[uint](result.storage[0].addr)
+    let skip = int((uint(align) - (base and uint(align - 1))) and uint(align - 1)) div 4
+    result.pixels = cast[ptr UncheckedArray[ColorRGBX]](result.storage[skip].addr)
+  else:
+    raise newException(PixieError, "newImageAligned makes RGBX and 565 pictures")
 
 proc newImageOver*(
   width, height: int, buffer: pointer

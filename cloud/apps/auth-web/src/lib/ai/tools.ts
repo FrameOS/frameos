@@ -38,7 +38,7 @@ import type { ResponsesToolDefinition } from "./openai";
 import { retireAppsInScenes, withRetiredAppsReplaced } from "../retired-apps";
 import { formatLintIssues, lintScenes, type LintIssue } from "./scene-lint";
 import { sceneAppKey, sceneEdges, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
-import { currentSceneAssignments, maxScenesPerFrame } from "../frame-scenes";
+import { currentSceneAssignments, maxScenesForFrame } from "../frame-scenes";
 import {
   declaredServiceSettingGroups,
   enqueueFrameCommand,
@@ -1131,9 +1131,9 @@ async function proposeSceneInstall(ctx: ToolContext, args: JsonObject): Promise<
 
   const existing = await currentSceneAssignments(ctx.db, frame.id);
   const alreadyAssigned = existing.some((entry) => entry.sceneId === sceneId);
-  if (!alreadyAssigned && existing.length >= maxScenesPerFrame) {
+  if (!alreadyAssigned && existing.length >= maxScenesForFrame(frame)) {
     return JSON.stringify({
-      error: `A frame can hold at most ${maxScenesPerFrame} scenes; this one already has ${existing.length}. Ask the user which scene to remove.`,
+      error: `A frame can hold at most ${maxScenesForFrame(frame)} scenes; this one already has ${existing.length}. Ask the user which scene to remove.`,
     });
   }
 

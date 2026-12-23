@@ -887,7 +887,7 @@ that was 20 KB from where the runtime was made, which is however far down the
 first scene's start was. A user's Agenda in a layout then drew
 `SyntaxError: stack overflow` in place of the calendar after the update to
 2026.12.3. Measured on an E1002 (8 MB, one shared runtime), the Agenda sample in
-the Pocket reader layout (then "reTerminal Sticky"), bytes from where the runtime was made:
+the Pocket apps layout (then "reTerminal Sticky"), bytes from where the runtime was made:
 
 | | 2026.12.2 | 2026.12.3 |
 | --- | ---: | ---: |
@@ -952,6 +952,26 @@ HTTPS steadily (#1217); nobody has measured a check-in on a board. On one:
 console), and the lowest `min_ever_free` across a day of them, then set the
 floors from that and write it here.
 
+### IRAM is not DRAM on a classic ESP32 (2026-12-21, measured in the build)
+
+#1473 turned off `CONFIG_ESP_WIFI_IRAM_OPT` and `CONFIG_ESP_WIFI_RX_IRAM_OPT`
+on the classic ESP32 for more internal RAM. Built both ways (ESP-IDF 5.5.4,
+`ci_build_image.sh` for `esp32`), the static IRAM went from 100,735 to 74,963
+bytes and the static DRAM stayed at 57,036 bytes. What IRAM the code leaves
+goes to the heap as `MALLOC_CAP_INTERNAL | MALLOC_CAP_EXEC | MALLOC_CAP_32BIT`
+(`components/heap/port/esp32/memory_layout.c`): a word-aligned allocation may
+have it, a `malloc`, mbedTLS and a task stack may not. So it shows in
+`heap_caps_get_free_size(MALLOC_CAP_INTERNAL)` and not in the 8-bit internal
+heap that a TLS session or the picture needs, and the options cost Wi-Fi time
+for nothing a thin client could use: they are back on. The same change cut the
+event, tcpip and timer task stacks below ESP-IDF's (2304 to 2048, 3072 to 2560
+and 3584 to 2560) without a measurement across a Wi-Fi drop, a DHCP renewal or
+the portal, which is where the event task's handler (`fos_wifi.c`) and the
+tcpip task's NVS writes (`CONFIG_LWIP_DHCP_RESTORE_LAST_IP`) run: they are
+back to ESP-IDF's too. What saves 8-bit internal RAM there is what #1473 also
+did: the picture pull's 1 KB receive buffer (`pull_remote_bitmap`), four
+sockets for the frame's own HTTP server and four open files on `/state`.
+
 ## The scene showing keeps its interpreters (2026-11-23)
 
 The hardware bench's reTerminal E1004 (8 MB PSRAM, a 3.84 MB 565 canvas that
@@ -989,7 +1009,12 @@ one only by the smallest scenes. Two things made it every render:
   path does not), so a scene that only draws an SVG met the 2 MB floor too.
   Left as it is: with the rule below it no longer decides anything for the
   scene showing, and the same flag clears pixie's caches before the raster
-  on a board that is short.
+  on a board that is short. A UI's display list does not ask it
+  (`renderListIntoTarget`, 2026-12-20): it decodes nothing, and on the
+  Advance 7.0" around an 800x480 desktop with a window, short at every
+  render, the glyph cache went every frame and a window drag drew its text
+  again in 98 ms of 27 glyphs. A fill a list cannot have still lets go and
+  tries again (`imageFromJsx`).
 
 `settleIdleJsAppRuntimes` is now given the scene showing and the layout it
 wears (`single_scene_host.residentScenes`), and keeps their interpreters
@@ -1191,6 +1216,38 @@ error is named for what it is where the exception is read
 (`jsExceptionDetails` in `js_runtime/runtime.nim`: no message, no stack
 string, an `InternalError`; one a script throws has its stack), so the log
 says `out of memory` and whose ceiling it was as for any other.
+
+## A TLS read after a failure broke the heap (2026-12-21)
+
+The full bench of greenfield step 4's last state rebooted the SenseCAP
+Indicator in its soak: `assert failed` in TLSF's `malloc` (the PSRAM heap's
+own control block broken), in pixie's JPEG decoder, while the Gallery's
+photo came over HTTPS. Just before it: `esp-aes: Failed to allocate memory`,
+the board's internal RAM at 23 KB with a 7 KB block after three rounds of
+every scene. mbedTLS keeps its records in PSRAM and the S3's AES works by
+DMA, so each operation on a record takes a bounce buffer of internal RAM,
+which it did not get.
+
+The failed operation is no crash by itself. Its error is a raw -1, and
+ESP-IDF's transport takes -1 for a connection the server closed cleanly
+(`ERR_TCP_TRANSPORT_CONNECTION_CLOSED_BY_FIN`), so `esp_http_client_read`
+handed over what it had as a short read, and the stream read again: a second
+`mbedtls_ssl_read` on a context mbedTLS says must not be read after a fatal
+error. With ESP-IDF's dynamic record buffers that read broke the PSRAM heap,
+or faulted in lwIP freeing a Wi-Fi receive buffer at address 4. A debug
+image that fails one small DMA-capable allocation on a countdown
+(`heap_caps_aligned_alloc` wrapped) reproduced both on the first tries:
+the heap checked whole right after the failed read and broken right after
+the next.
+
+Every body is now read through `fos_http_read`
+(`components/frameos_nim/include/fos_http_read.h`), and a stream through one
+door (`stream_read_client`): a read that met a TLS failure, which esp-tls
+captures, ends the body there, and the connection is never read again. The
+same countdown, failed at six places of the download, then left the board
+running: one TLS read error each, the heap whole after it, the Gallery's
+render ended as usual and the next ones after it. Plain HTTP captures nothing
+and reads as before.
 
 ## Boot and render costs
 

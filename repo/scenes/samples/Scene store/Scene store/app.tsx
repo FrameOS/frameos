@@ -1,4 +1,5 @@
-// The FrameOS scene store, on the frame. Scenes | Layouts, each filed by
+// The FrameOS scene store, on the frame. Latest | Scenes | Layouts: Latest is
+// everything in the store, the newest first, a list; the other two are filed by
 // category: a wide window lists the categories down its left side, always on
 // the screen, beside the category picked (Featured first), and a narrow one
 // shows them as its front, a grid of tiles as the scenes in them are, a
@@ -25,7 +26,13 @@
 // each was scrolled) is the private `spot` field, kept on disk: preview a
 // scene, come back to the store, and it opens on the same spot, drawn from
 // what it showed before any answer comes back. Pages already seen are kept
-// with frameos.remember. Only the rows near what shows are built.
+// with frameos.remember. Only the rows near what shows are built. Another
+// scene opens it on one store scene's page with the public field `open` (that
+// scene's store id, read once and cleared): the scene list's Show in store.
+//
+// A tile's corner says what the frame holds of the scene: a green check for
+// one it has, a yellow arrow for one with an update, the play mark for the
+// one being previewed.
 //
 // The scenes on the frame that have a newer version in the store are the
 // frame's control plane's to say (frameos.store().updates): an Updates entry
@@ -77,7 +84,18 @@ let query = null // the search field's text while it is edited
 let searchOpen = false
 let confirmDelete = ''
 let sideShown = false // the categories down the side (a wide window): no front to go back to
-let scrolls = null // { front, list, side }: where the scroll boxes are
+let scrolls = null // { front, list, latest, side }: where the scroll boxes are
+// What the page's scroll box shows, and whether it stands in its second place.
+// A box is moved when its scrollTop changes and is known by its place in the
+// tree, so another list opened in the same place at the same 0 kept the last
+// one's scroll: what opens stands in the other place (docs/jsx-ui.md
+// "scrollTop").
+let shown = ''
+let moved = false
+const showsNow = (what) => {
+  if (what !== shown) moved = !moved
+  shown = what
+}
 // What the grid's last get() built: its rows `from` to `to` of `rows`, and the
 // pages it holds. A scroll that stays inside them asks for no get() (its
 // onScroll returns false): the frame scrolls the tree it has.
@@ -87,6 +105,7 @@ let openScene = () => {}
 
 const WORDS = {
   offline: 'The frame is offline.',
+  no_latest: 'This store cannot list its newest scenes yet.',
   store_unavailable: 'The store did not answer. Try again in a moment.',
   plane_unavailable: 'The control plane did not answer. Try again in a moment.',
   plane_update_required: 'Installing from the frame needs a newer version of its control plane.',
@@ -101,6 +120,8 @@ const WORDS = {
   invalid_scene: 'The store no longer offers this scene.',
   scene_not_assigned: 'This scene is not on the frame any more.',
   already_assigned: 'This scene is on the frame already.',
+  frame_has_own_scenes:
+    'This frame has scenes its control plane does not hold, and this would remove them. Import them there first.',
   last_scene: 'A frame keeps at least one scene.',
   no_room: 'Not enough memory on the frame for that.',
   scenes_payload_too_large: 'This scene is too large for the frame.',
@@ -199,6 +220,7 @@ const isLayoutShelf = (slug, spot) =>
 function paramsFor(view, look, page, limit, needShelves) {
   const parts = []
   if (view.q) parts.push('q=' + encode(view.q))
+  else if (view.tab === 'latest') parts.push('sort=latest')
   else if (view.cat && view.cat !== 'featured') parts.push('category=' + encode(view.cat))
   else {
     // Featured: one page the store picks (what it featured, then each
@@ -212,7 +234,7 @@ function paramsFor(view, look, page, limit, needShelves) {
   // What this frame cannot run is not offered at all: what needs a fast
   // screen on a slow one (e-paper), a program or a video on an ESP32, a
   // sound on an ESP32 with no speaker to play it (docs/audio.md "ESP32": a
-  // codec's speaker plays), and a recording on an ESP32 with no microphone.
+  // codec's speaker plays, and some boards' buzzer), and a recording on an ESP32 with no microphone.
   // Never what a Pi has plugged in now: a USB microphone or a speaker can
   // come any minute, and a scene that needs one says when none is there.
   const without = [
@@ -234,18 +256,31 @@ function paramsFor(view, look, page, limit, needShelves) {
 function kept(key) {
   if (pages.has(key)) return pages.get(key)
   const page = frameos.recall('p:' + key)
-  if (!page || !Array.isArray(page.scenes)) return null
+  if (!page || !Array.isArray(page.scenes) || unsorted(key, page)) return null
   pages.set(key, page)
   return page
 }
 
 function keep(key, answer, look) {
-  const page = { at: Date.now(), more: !!answer.more, scenes: answer.scenes.slice(0, CHUNK), categories: answer.categories }
+  const before = pages.get(key)
+  const page = { at: Date.now(), more: !!answer.more, sort: answer.sort, scenes: answer.scenes.slice(0, CHUNK), categories: answer.categories }
   pages.set(key, page)
   frameos.remember('p:' + key, page)
   const ages = frameos.recall('ages') || {}
   if (!Object.keys(ages).length) frameos.remember('pages', null)
   ages[key] = page.at
+  // A first page that changed (a new scene on top) has moved every page after
+  // it on: those are asked again.
+  const rest = key.replace(/(^|&)page=1(?=&|$)/, '$1page=')
+  if (before && rest !== key && before.scenes.map((s) => s.id).join() !== page.scenes.map((s) => s.id).join()) {
+    const [head, tail] = rest.split('page=')
+    for (const old of Object.keys(ages)) {
+      if (old === key || !old.startsWith(head + 'page=') || !old.endsWith(tail)) continue
+      delete ages[old]
+      pages.delete(old)
+      frameos.remember('p:' + old, null)
+    }
+  }
   const keys = Object.keys(ages)
   if (keys.length > look.kept) {
     keys.sort((a, b) => ages[a] - ages[b])
@@ -267,6 +302,55 @@ const failedRecently = (key) => {
 }
 
 const answered = (answer) => answer && Array.isArray(answer.scenes)
+// A store from before `sort=latest` answers it with its most downloaded first,
+// and says no `sort`: not shown as the newest.
+const unsorted = (key, answer) => key.includes('sort=latest') && answer.sort !== 'latest'
+
+// One store scene's own row ({id, name, category, version, ...}, as a listing
+// has it), for a page opened by its id (the public field `open`): kept while
+// this interpreter lives, asked in the render where `env.sync`, else off it.
+// {scene} once it is in, {error} when the store said no.
+const rows = new Map()
+const STORE_ID = /^[0-9a-f-]{36}$/i
+function sceneRow(id, env) {
+  const key = 's:' + id
+  if (rows.has(id)) return { scene: rows.get(id) }
+  const error = failedRecently(key)
+  if (error) return { error }
+  if (asking.has(key)) return {}
+  const url = `${env.base}/api/store/device/scenes/${id}${env.facts && env.facts.version ? '?version=' + encode(env.facts.version) : ''}`
+  const take = (answer) => {
+    if (!answer || answer.id !== id || typeof answer.name !== 'string') return false
+    rows.set(id, answer)
+    return true
+  }
+  const codeOf = (status) => (status === 404 ? 'invalid_scene' : status === 429 ? 'rate_limited' : 'store_unavailable')
+  if (env.sync) {
+    let code = 'store_unavailable'
+    try {
+      const response = frameos.httpRequest(url, { timeoutMs: 15000 })
+      code = codeOf(response.status)
+      if (response.status === 200 && response.body && take(JSON.parse(response.body))) return { scene: rows.get(id) }
+    } catch (e) {
+      // the words below
+    }
+    failures.set(key, { at: Date.now(), code })
+    return { error: code }
+  }
+  asking.add(key)
+  fetch(url, { timeoutMs: 15000 })
+    .then((r) => (r.ok ? r.json() : Promise.reject(codeOf(r.status))))
+    .then((answer) => {
+      if (!take(answer)) throw 'store_unavailable'
+      failures.delete(key)
+    })
+    .catch((e) => failures.set(key, { at: Date.now(), code: typeof e === 'string' ? e : 'store_unavailable' }))
+    .finally(() => {
+      asking.delete(key)
+      frameos.dispatch('render')
+    })
+  return {}
+}
 
 // A page of the store, off the render; the scene draws again when it is in.
 function fetchListing(url, key, look) {
@@ -275,6 +359,7 @@ function fetchListing(url, key, look) {
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status === 429 ? 'rate_limited' : 'store_unavailable')))
     .then((answer) => {
       if (!answered(answer)) throw 'store_unavailable'
+      if (unsorted(key, answer)) throw 'no_latest'
       failures.delete(key)
       keep(key, answer, look)
     })
@@ -306,7 +391,9 @@ function listing(spot, params, env, ask) {
         const response = frameos.httpRequest(url, { timeoutMs: 15000 })
         if (response.status === 429) code = 'rate_limited'
         const answer = response.status === 200 && response.body ? JSON.parse(response.body) : null
-        if (answered(answer)) {
+        if (answered(answer) && unsorted(key, answer)) {
+          code = 'no_latest'
+        } else if (answered(answer)) {
           keep(key, answer, env.look)
           page = pages.get(key)
           code = ''
@@ -382,11 +469,13 @@ function lookOf(frame, context) {
   // (app.frame's size is already over it), not here; one twice that size or
   // more at render scale 1 (a 13.3" e-paper) twice as large here, so its
   // whole panel is used, not its corner.
+  // Smaller by the panel's own pixels, not by the size told, which the scale
+  // has divided: shrunk by that, it took back part of that scale.
   // (Its short and long sides: what app.frame says of a turned frame
   // differs between runtimes, the sides do not.)
   const panelShort = Math.min(panelWidth || width, panelHeight || height)
   const panelLong = Math.max(panelWidth || width, panelHeight || height)
-  zoom = panelShort >= 900 ? 2 : Math.max(0.75, Math.min(1, Math.round(Math.sqrt(panelShort / 480) * 4) / 4))
+  zoom = panelShort >= 900 ? 2 : Math.max(0.75 / (frame.scale || 1), Math.min(1, Math.round(Math.sqrt((panelShort * (frame.scale || 1)) / 480) * 4) / 4, panelShort / 280))
   if (!room && (Math.min(width, height) < panelShort - 2 || Math.max(width, height) < panelLong - 2)) zoom = Math.min(zoom, 1)
   return {
     ink,
@@ -402,8 +491,8 @@ function lookOf(frame, context) {
     // the microphone off: one that is only off is offered), or a runtime
     // from before its recordings. A Pi never is: see `without` above.
     deaf: embedded && (frame.sound ? frame.sound.record === '' && frame.sound.microphoneOff === false : true),
-    // An ESP32 that plays no media: no codec's speaker (app.frame.sound's
-    // media is "speaker" where one plays), or a runtime from before. A Pi
+    // An ESP32 that plays no media: no codec's speaker nor a buzzer that
+    // can (app.frame.sound's media says which), or a runtime from before. A Pi
     // plays wherever it has an output.
     silent: embedded && !(frame.sound && frame.sound.media),
     embedded,
@@ -492,12 +581,30 @@ function updatesOf(facts) {
   )
 }
 
-// What the frame holds of a store scene: installed (and how old), previewed.
+// What the frame holds of a store scene: installed (and how old: the listing
+// has a newer version, or the plane says it has one), previewed.
 function standing(scene, facts) {
   if (!facts) return {}
   const mine = (facts.installed || []).find((row) => row.store === scene.id)
   const preview = facts.preview && facts.preview.store === scene.id ? facts.preview : null
-  return { mine, preview, newer: !!mine && mine.v < scene.version }
+  const listed = !!mine && (mine.v < scene.version || (updatesOf(facts) || []).some((row) => row.store === scene.id))
+  return { mine, preview, newer: listed }
+}
+
+// A tile's mark at its corner, in the colors a phone's app store says the same
+// with: green for a scene the frame holds, yellow for one with an update, the
+// accent for one being previewed; ink alone on e-paper.
+function markTone(look, mark) {
+  if (look.ink || !mark || mark === PLAY) return look.accent
+  return mark === UP ? 'bg-[#facc15] text-[#1c1917]' : 'bg-[#16a34a] text-white'
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+// "2026-12-21" as "21 December", with its year when that is not this one.
+function dayOf(added) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(added || '')
+  if (!m || !MONTHS[m[2] - 1]) return ''
+  return `${Number(m[3])} ${MONTHS[m[2] - 1]}${Number(m[1]) === new Date().getFullYear() ? '' : ' ' + m[1]}`
 }
 
 const letterOf = (name) => (name || '?').trim().charAt(0).toUpperCase()
@@ -513,12 +620,21 @@ function shapeOf(look, tile) {
   return { w: tile, pictures, box, boxH, h: (pictures ? 4 : 8) + boxH + 6 + 30 + 4 }
 }
 
+// A row of Latest, as wide as the page: the picture (its icon where the grid
+// has icons) with what is said of the scene to its right.
+function rowShapeOf(look, width) {
+  const pictures = look.fast
+  const box = pictures ? Math.round(Math.min(PICTURE, width * 0.32)) : ICON
+  const boxH = pictures ? Math.round((box * 3) / 4) : box
+  return { w: width, pictures, box, boxH, h: Math.max(boxH, 72) + 8, row: true }
+}
+
 // A scene in the grid: its picture (the cover's thumbnail, decoded at the size
 // it is drawn, on its category's color until it is in) with its icon as a
 // badge, or its icon on that color where there is no picture or no room for
 // pictures, else its first letter;
 // its name under it, and a mark at the corner for what the frame holds of it.
-function Tile({ look, scene, base, facts, shape }) {
+function Tile({ look, scene, base, facts, shape, spot }) {
   const { mine, preview, newer } = standing(scene, facts)
   return (
     <TileView
@@ -526,6 +642,7 @@ function Tile({ look, scene, base, facts, shape }) {
       scene={scene}
       thumb={shape.pictures ? coverFor(base, scene, coverPixels(look, shape.box)) : ''}
       mark={preview ? PLAY : newer ? UP : mine ? CHECK : ''}
+      tone={markTone(look, preview ? PLAY : newer ? UP : mine ? CHECK : '')}
       w={shape.w}
       h={shape.h}
       box={shape.box}
@@ -533,23 +650,25 @@ function Tile({ look, scene, base, facts, shape }) {
       pictures={shape.pictures}
       hue={hueOf(look, scene.category)}
       press={look.press}
-      accent={look.accent}
       pageColor={look.pageColor}
       z={zoom}
+      muted={look.muted}
+      row={!!shape.row}
+      info={shape.row ? [dayOf(scene.added), shelfTitle(spot, scene.category), scene.by].filter(Boolean).join(' · ') : ''}
     />
   )
 }
 
 // The tile itself, from plain values only, so that memo() finds it the same
 // render after render (its tap made inside, as memo() wants).
-const TileView = remembered(({ scene, thumb, mark, w, h, box, boxH, pictures, hue, press, accent, pageColor }) => {
+const TileView = remembered(({ scene, thumb, mark, tone, w, h, box, boxH, pictures, hue, press, pageColor, muted, row, info }) => {
   const icon = iconOf(scene)
   // Pictures nearly square in the corners, icons as an app's.
   const r = pictures ? 4 : 12
   return (
     <div
       look="option"
-      className={`flex flex-col items-center gap-[${px(6)}] w-[${px(w)}] h-[${px(h)}] pt-[${px(pictures ? 4 : 8)}] rounded-[${px(10)}] shrink-0 ${press}`}
+      className={`flex ${row ? `gap-[${px(14)}]` : `flex-col gap-[${px(6)}] pt-[${px(pictures ? 4 : 8)}]`} items-center w-[${px(w)}] h-[${px(h)}] rounded-[${px(10)}] shrink-0 ${press}`}
       onClick={() => openScene(scene)}
     >
       <div className={`relative w-[${px(box)}] h-[${px(boxH)}] shrink-0`}>
@@ -568,12 +687,20 @@ const TileView = remembered(({ scene, thumb, mark, w, h, box, boxH, pictures, hu
           </div>
         ) : null}
         {mark ? (
-          <div className={`absolute -right-1 -top-1 flex items-center justify-center w-[${px(20)}] h-[${px(20)}] rounded-full ${accent}`}>
-            <Glyph d={mark} size={13} stroke={mark === PLAY ? 0 : 3} />
+          <div className={`absolute -right-1 -top-1 flex items-center justify-center w-[${px(22)}] h-[${px(22)}] rounded-full ${tone}`}>
+            <Glyph d={mark} size={14} stroke={mark === PLAY ? 0 : 3} />
           </div>
         ) : null}
       </div>
-      <span className={`w-full px-[${px(4)}] text-[${px(12)}] leading-[${px(15)}] text-center line-clamp-2`}>{scene.name}</span>
+      {row ? (
+        <div className={`flex flex-col flex-1 min-w-0 gap-[${px(3)}]`}>
+          <span className={`text-[${px(16)}] leading-[${px(20)}] font-bold truncate`}>{scene.name}</span>
+          <span look="muted" className={`text-[${px(12)}] leading-[${px(15)}] truncate ${muted}`}>{info}</span>
+          {scene.about ? <span className={`text-[${px(13)}] leading-[${px(16)}] line-clamp-2`}>{scene.about}</span> : null}
+        </div>
+      ) : (
+        <span className={`w-full px-[${px(4)}] text-[${px(12)}] leading-[${px(15)}] text-center line-clamp-2`}>{scene.name}</span>
+      )}
     </div>
   )
 })
@@ -596,7 +723,7 @@ function gridWants(y) {
 const Gap = ({ height }) => (height > 0 ? <div className={`h-[${px(height)}] shrink-0`} /> : null)
 
 // `items` in rows of `cols` tiles; a missing one (still loading) a placeholder.
-function Rows({ look, items, cols, shape, base, facts, from = 0, to }) {
+function Rows({ look, items, cols, shape, base, facts, spot, from = 0, to }) {
   const rows = []
   const last = Math.min(to == null ? Math.ceil(items.length / cols) : to, Math.ceil(items.length / cols))
   for (let r = from; r < last; r++) {
@@ -604,9 +731,9 @@ function Rows({ look, items, cols, shape, base, facts, from = 0, to }) {
       <div className={`flex gap-[${px(GAP)}] h-[${px(shape.h)}] shrink-0`}>
         {items.slice(r * cols, r * cols + cols).map((scene) =>
           scene ? (
-            Tile({ look, scene, base, facts, shape })
+            Tile({ look, scene, base, facts, shape, spot })
           ) : (
-            <div className={`flex flex-col items-center w-[${px(shape.w)}] pt-[${px(shape.pictures ? 4 : 8)}] shrink-0`}>
+            <div className={`flex flex-col ${shape.row ? 'justify-center' : `items-center pt-[${px(shape.pictures ? 4 : 8)}]`} w-[${px(shape.w)}] shrink-0`}>
               <div className={`w-[${px(shape.box)}] h-[${px(shape.boxH)}] rounded-[${px(shape.pictures ? 4 : 12)}] ${look.placeholder}`} />
             </div>
           )
@@ -669,7 +796,8 @@ function shelfTitle(spot, slug) {
 }
 
 // What is open below the store's front: a search, a category, or nothing.
-const listTitle = (spot) => (spot.q ? `Results for "${spot.q}"` : spot.cat ? shelfTitle(spot, spot.cat) : '')
+const onLatest = (spot) => spot.tab === 'latest' && !spot.q
+const listTitle = (spot) => (spot.q ? `Results for "${spot.q}"` : onLatest(spot) ? 'Latest' : spot.cat ? shelfTitle(spot, spot.cat) : '')
 
 // The categories, in the side panel or on a narrow front: on Scenes Featured
 // and the scenes' shelves, on Layouts the layouts' (their slugs until the
@@ -880,6 +1008,14 @@ function Detail({ look, spot, facts, base, hasHost, room, save }) {
       <span look="muted" className={`text-[${px(14)}] ${look.muted} truncate`}>
         {[scene.by || 'FrameOS', shelfTitle(spot, scene.category), `version ${scene.version}`].filter(Boolean).join(' · ')}
       </span>
+      {mine && !preview ? (
+        <div className={`flex items-center gap-[${px(6)}] text-[${px(14)}] font-bold`}>
+          <div className={`flex items-center justify-center w-[${px(20)}] h-[${px(20)}] rounded-full shrink-0 ${markTone(look, newer ? UP : CHECK)}`}>
+            <Glyph d={newer ? UP : CHECK} size={13} stroke={3} />
+          </div>
+          <span>{newer ? 'An update is ready' : 'On this frame'}</span>
+        </div>
+      ) : null}
       {scene.about ? <span className={`text-[${px(15)}] leading-snug line-clamp-5`}>{scene.about}</span> : null}
       {isLayout ? <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{layoutLine(facts, spot, scene, mine, preview)}</span> : null}
       {mine && newer ? (
@@ -927,22 +1063,47 @@ function getInRoom(app, frame, context) {
   const sync = !hasHost || !look.fast || !!facts.previewOnly
   const env = { base, facts, look, sync }
   const spot = readSpot(app)
-  spot.tab = spot.tab === 'layouts' ? 'layouts' : 'scenes'
+  if (spot.tab !== 'layouts' && spot.tab !== 'latest') spot.tab = 'scenes'
+  if (spot.tab === 'latest') spot.cat = ''
   spot.page = Math.max(1, spot.page || 1)
-  if (!scrolls) scrolls = { front: 0, list: 0, side: 0, ...(spot.scroll || {}) }
+  if (!scrolls) scrolls = { front: 0, list: 0, latest: 0, side: 0, ...(spot.scroll || {}) }
   const save = () => {
-    spot.scroll = { front: scrolls.front, list: scrolls.list, side: scrolls.side }
+    spot.scroll = { ...scrolls }
     saveSpot(app, spot)
   }
   // A wide window lists the categories down its left side, always there: it
-  // has no front of its own, and opens on its tab's first category.
-  const side = look.wide
+  // has no front of its own, and opens on its tab's first category. Latest has
+  // no categories: its grid takes the whole width.
+  const side = look.wide && spot.tab !== 'latest'
   sideShown = side
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header's first row and the
+  // footers in by `ends`, and the page short of the bottom corners where no
+  // footer is under it.
+  const corner = roundRoom(frame, context) ? 0 : (context && context.cornerRadius) || 0
+  const ends = Math.max(Math.round(PAD * zoom), Math.ceil(corner * 0.6))
+  const under = Math.ceil(corner * 0.35)
   // Updates where the plane says what has them (no plane: a spot from before
   // goes back to the categories).
   const updates = updatesOf(facts)
   if (spot.cat === 'updates' && !planeLists(facts)) spot.cat = ''
   if (side && !spot.cat && !spot.q) spot.cat = shelvesOf(spot)[0].slug
+  // Opened on one scene's page: the public field `open`, a store scene's id
+  // (the scene list's "Show in store"), read once and cleared. Its page shows
+  // once the store has said what the scene is.
+  const wanted = typeof app.state.open === 'string' ? app.state.open.trim() : ''
+  if (wanted) {
+    frameos.setState('open', '')
+    if (STORE_ID.test(wanted) && !(spot.detail && spot.detail.id === wanted)) {
+      confirmDelete = ''
+      spot.detail = { id: wanted, pending: true }
+    }
+  }
+  let opening = null
+  if (spot.detail && spot.detail.pending) {
+    opening = sceneRow(spot.detail.id, env)
+    if (opening.scene) spot.detail = opening.scene
+  }
   // A layout being tried: once the frame holds it (the preview is in), every
   // scene wears it, this store too; the host shows the store again in it.
   const tried = spot.tried
@@ -969,6 +1130,7 @@ function getInRoom(app, frame, context) {
     scrolls.list = 0
     query = null
     searchOpen = false
+    shown = ''
     // Updates are on both sides: the side open stays.
     const tab = slug === 'updates' ? spot.tab : isLayoutShelf(slug, spot) ? 'layouts' : 'scenes'
     go({ cat: slug, q: '', page: 1, detail: null, tab })
@@ -978,20 +1140,23 @@ function getInRoom(app, frame, context) {
     query = null
     searchOpen = false
     scrolls.list = 0
+    shown = ''
     go({ q: text, cat: text ? '' : spot.cat, page: 1, detail: null })
   }
 
   const width = look.width / zoom
   const height = look.height / zoom
-  const level = spot.detail ? 2 : spot.q || spot.cat ? 1 : 0
+  const latest = onLatest(spot)
+  const level = spot.detail ? 2 : spot.q || spot.cat || latest ? 1 : 0
+  showsNow(spot.detail ? 'scene ' + spot.detail.id : spot.q ? 'search ' + spot.q : latest ? 'latest' : 'shelf ' + spot.cat)
   const listed = level >= 1 ? spot : null
   const status = statusLine(facts, spot, spot.detail)
   // What the header shows as the store's front: the front itself, or, beside
   // the side panel, always (the way back from a scene is the pane's).
-  const front = level === 0 || side
+  const front = level === 0 || side || (latest && level === 1)
 
   // The header: the way back (saying where it goes), what shows, and search.
-  const narrowFront = level === 0 && !look.wide
+  const narrowFront = front && level < 2 && !look.wide
   const searching = searchOpen || !!spot.q
   const searchField = (
     <div look="field" className={`flex items-center gap-[${px(8)}] h-[${px(38)}] px-[${px(12)}] rounded-[${px(10)}] ${look.field} ${look.wide ? `w-[${px(220)}] shrink-0` : 'flex-1 min-w-0'}`}>
@@ -1000,6 +1165,7 @@ function getInRoom(app, frame, context) {
         className={`flex-1 min-w-0 h-[${px(38)}] text-[${px(15)}] bg-transparent`}
         value={query == null ? spot.q || '' : query}
         placeholder="Search the store"
+        autoFocus={searchOpen}
         onChange={(e) => {
           query = e.target.value
         }}
@@ -1011,7 +1177,7 @@ function getInRoom(app, frame, context) {
   )
   const tabs = (
     <div className={`flex gap-[${px(4)}] ${look.wide ? '' : 'flex-1'}`}>
-      {[['scenes', 'Scenes'], ['layouts', 'Layouts']].map(([id, words]) => (
+      {[['latest', 'Latest'], ['scenes', 'Scenes'], ['layouts', 'Layouts']].map(([id, words]) => (
         <div
           look={spot.tab === id ? 'selected' : 'button'}
           className={`flex items-center justify-center h-[${px(34)}] px-[${px(14)}] rounded-[${px(9)}] text-[${px(14)}] font-bold ${look.wide ? '' : 'flex-1'} ${spot.tab === id ? look.accent : `${look.soft} ${look.press}`}`}
@@ -1019,10 +1185,12 @@ function getInRoom(app, frame, context) {
             if (spot.tab === id) return
             scrolls.front = 0
             scrolls.list = 0
+            scrolls.latest = 0
             scrolls.side = 0
+            shown = ''
             // Beside the side panel, the tab's first category.
-            if (side) go({ tab: id, cat: shelvesOf({ ...spot, tab: id })[0].slug, q: '', page: 1, detail: null })
-            else go({ tab: id })
+            if (look.wide && id !== 'latest') go({ tab: id, cat: shelvesOf({ ...spot, tab: id })[0].slug, q: '', page: 1, detail: null })
+            else go({ tab: id, cat: '', q: '', page: 1, detail: null })
           }}
         >
           {words}
@@ -1033,7 +1201,7 @@ function getInRoom(app, frame, context) {
   const backTo = level === 2 ? listTitle(spot) || 'Store' : 'Store'
   const header = (
     <div look="bar" className={`flex flex-col gap-[${px(8)}] px-[${px(PAD)}] pt-[${px(8)}] pb-[${px(6)}] shrink-0`}>
-      <div className={`flex items-center gap-[${px(10)}] h-[${px(38)}]`}>
+      <div className={`flex items-center gap-[${px(10)}] h-[${px(38)}] px-[${ends - Math.round(PAD * zoom)}px]`}>
         {front ? (
           <div className={`flex items-center justify-center w-[${px(32)}] h-[${px(32)}] rounded-[${px(9)}] shrink-0 ${look.accent}`}>
             <Glyph d={BAG} size={18} />
@@ -1048,7 +1216,7 @@ function getInRoom(app, frame, context) {
             <span className={`text-[${px(14)}] font-bold truncate`}>{backTo}</span>
           </div>
         )}
-        {front ? (
+        {front && look.wide && width < 720 ? null : front ? (
           <span className={`text-[${px(18)}] font-bold whitespace-nowrap`}>Scene store</span>
         ) : level === 1 ? (
           <span className={`flex-1 min-w-0 text-[${px(18)}] font-bold truncate`}>{listTitle(spot)}</span>
@@ -1083,10 +1251,11 @@ function getInRoom(app, frame, context) {
   const paneHead = side && level >= 1 ? HEAD : 0
   const room = paneWidth - PAD * 2
   const least = look.fast ? PICTURE : TILE
-  const cols = Math.max(2, Math.floor((room + GAP) / (least + GAP)))
-  const shape = shapeOf(look, Math.floor((room - GAP * (cols - 1)) / cols))
+  // Latest is a list: a scene a row.
+  const cols = latest ? 1 : Math.max(2, Math.floor((room + GAP) / (least + GAP)))
+  const shape = latest ? rowShapeOf(look, room) : shapeOf(look, Math.floor((room - GAP * (cols - 1)) / cols))
   const rowHeight = shape.h + GAP
-  const footerHeight = !look.fast && level === 1 ? 46 : status ? 30 : 0
+  const footerHeight = (!look.fast && level === 1 ? 46 : status ? 30 : 0) || under / zoom
   const bodyHeight = Math.max(rowHeight, height - headerHeight - footerHeight - paneHead)
   const needShelves = !spot.shelves
   // E-paper's page: the grid on its screen.
@@ -1135,6 +1304,7 @@ function getInRoom(app, frame, context) {
       })}
     </div>
   ) : null
+  const place = moved ? <div className="h-0 shrink-0" /> : null
   const page = (body, footer) =>
     side ? (
       <div look="page" className={`flex flex-col w-full h-full ${look.bg} ${look.text}`}>
@@ -1158,20 +1328,22 @@ function getInRoom(app, frame, context) {
                 <span className={`flex-1 min-w-0 text-[${px(17)}] font-bold truncate`}>{listTitle(spot)}</span>
               </div>
             ) : null}
+            {place}
             {body}
-            {footer || null}
+            {footer || (under ? <div className={`h-[${under}px] shrink-0`} /> : null)}
           </div>
         </div>
       </div>
     ) : (
       <div look="page" className={`flex flex-col w-full h-full ${look.bg} ${look.text}`}>
         {header}
+        {place}
         {body}
-        {footer || null}
+        {footer || (under ? <div className={`h-[${under}px] shrink-0`} /> : null)}
       </div>
     )
   const statusBar = status ? (
-    <div className={`flex items-center h-[${px(30)}] px-[${px(PAD)}] shrink-0`}>
+    <div className={`flex items-center h-[${px(30)}] px-[${ends}px] shrink-0`}>
       <span className={`flex-1 min-w-0 text-[${px(13)}] truncate ${look.accentText}`}>{status}</span>
     </div>
   ) : null
@@ -1196,7 +1368,7 @@ function getInRoom(app, frame, context) {
       scrollTop={Math.round(scrolls[which] * zoom)}
       onScroll={(e) => {
         scrolls[which] = Math.max(0, Math.round(e.scrollTop / zoom))
-        return which === 'list' && gridWants(scrolls.list)
+        return which !== 'front' && gridWants(scrolls[which])
       }}
     >
       {children}
@@ -1206,6 +1378,15 @@ function getInRoom(app, frame, context) {
 
   if (level === 2) {
     saveSpot(app, spot)
+    if (spot.detail.pending) {
+      return page(
+        opening && opening.error ? (
+          trouble(opening.error, retry('s:' + spot.detail.id))
+        ) : (
+          <div className={`flex items-center justify-center flex-1 text-[${px(15)}] ${look.muted}`}>Loading…</div>
+        )
+      )
+    }
     // Beside the side panel, laid out for the pane's width.
     const paneLook = side ? { ...look, width: paneWidth * zoom, wide: paneWidth >= 560 } : look
     return page(<Detail look={paneLook} spot={spot} facts={facts} base={base} hasHost={hasHost} room={bodyHeight} save={save} />)
@@ -1217,7 +1398,7 @@ function getInRoom(app, frame, context) {
     return page(
       scroller('list', <Updates look={look} spot={spot} facts={facts} rows={updates} save={save} />),
       line ? (
-        <div className={`flex items-center h-[${px(30)}] px-[${px(PAD)}] shrink-0`}>
+        <div className={`flex items-center h-[${px(30)}] px-[${ends}px] shrink-0`}>
           <span className={`flex-1 min-w-0 text-[${px(13)}] truncate ${look.accentText}`}>{line}</span>
         </div>
       ) : null
@@ -1253,7 +1434,7 @@ function getInRoom(app, frame, context) {
             else if (e.direction === 'right') turn(-1)
           }}
         >
-          <Rows look={look} items={loading ? Array(pageCols).fill(null) : scenes} cols={pageCols} shape={pageShape} base={base} facts={facts} />
+          <Rows look={look} items={loading ? Array(pageCols).fill(null) : scenes} cols={pageCols} shape={pageShape} base={base} facts={facts} spot={spot} />
         </div>
       )
     const arrow = (by, on) => (
@@ -1267,7 +1448,7 @@ function getInRoom(app, frame, context) {
     )
     return page(
       body,
-      <div className={`flex items-center justify-between h-[${px(46)}] px-[${px(PAD)}] shrink-0`}>
+      <div className={`flex items-center justify-between h-[${px(46)}] px-[${ends}px] shrink-0`}>
         <span className={`flex-1 min-w-0 text-[${px(13)}] truncate ${look.accentText}`}>{status}</span>
         <div className={`flex items-center gap-[${px(6)}]`}>
           {arrow(-1, spot.page > 1)}
@@ -1282,17 +1463,26 @@ function getInRoom(app, frame, context) {
     // A category, Featured or a search: one grid that scrolls, its pages
     // fetched as the end comes near: every page down to a screen below what
     // shows, at once (a spot opened again far down asks for them together).
-    const [top, bottom] = near('list')
-    const wantRows = Math.ceil((scrolls.list + bodyHeight * 1.25) / rowHeight)
+    // Pages above what is built are not asked for, nor needed: a page there is
+    // one after is a full one, so its place is known (an ESP32 keeps few pages).
+    const list = latest ? 'latest' : 'list'
+    const [top, bottom] = near(list)
+    const wantRows = Math.ceil((scrolls[list] + bodyHeight * 1.25) / rowHeight)
     const wantPages = Math.max(1, Math.ceil((wantRows * cols) / CHUNK))
+    const firstPage = needShelves ? 1 : Math.max(1, Math.floor((Math.floor(Math.max(0, top) / rowHeight) * cols) / CHUNK) + 1)
     const scenes = []
     let more = true
     let waiting = false
     let first = null
     for (let p = 1; more && p <= 40; p++) {
       const params = paramsFor(listed, look, p, CHUNK, needShelves && p === 1)
-      const state = listing(spot, params, env, p <= wantPages)
-      if (p === 1) first = { error: state.error, key: keyOf(params) }
+      const state = listing(spot, params, env, p >= firstPage && p <= wantPages)
+      if (!first) first = { error: state.error, key: keyOf(params) }
+      if (!state.page && p < firstPage) {
+        scenes.push(...Array(CHUNK).fill(null))
+        first = null
+        continue
+      }
       if (!state.page) {
         waiting = !state.error
         for (let q = p + 1; q <= wantPages; q++) listing(spot, paramsFor(listed, look, q, CHUNK, false), env, true)
@@ -1302,7 +1492,7 @@ function getInRoom(app, frame, context) {
       more = state.page.more
     }
     saveSpot(app, spot)
-    if (!scenes.length && first.error) return page(trouble(first.error, retry(first.key)), statusBar)
+    if (!scenes.some(Boolean) && first && first.error) return page(trouble(first.error, retry(first.key)), statusBar)
     if (!scenes.length && !waiting) {
       return page(
         <div className={`flex items-center justify-center flex-1 text-[${px(16)}] ${look.muted}`}>{spot.q ? 'No scenes match that.' : 'Nothing here yet.'}</div>,
@@ -1318,10 +1508,10 @@ function getInRoom(app, frame, context) {
     built = { from, to, rows, rowHeight, bodyHeight, cols, pages: Math.ceil(scenes.length / CHUNK), more }
     return page(
       scroller(
-        'list',
+        list,
         <div className={`flex flex-col gap-[${px(GAP)}] px-[${px(PAD)}] pt-[${px(PAD_TOP)}] pb-[${px(PAD)}]`}>
           <Gap height={from * rowHeight - GAP} />
-          <Rows look={look} items={items} cols={cols} shape={shape} base={base} facts={facts} from={from} to={to} />
+          <Rows look={look} items={items} cols={cols} shape={shape} base={base} facts={facts} spot={spot} from={from} to={to} />
           <Gap height={(rows - to) * rowHeight - GAP} />
         </div>
       ),
@@ -1448,7 +1638,7 @@ export function onEvent(app, context) {
     return false
   }
   confirmDelete = ''
-  if (scrolls) spot.scroll = { front: scrolls.front, list: scrolls.list, side: scrolls.side }
+  if (scrolls) spot.scroll = { ...scrolls }
   saveSpot(app, spot)
   return true
 }

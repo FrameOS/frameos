@@ -331,7 +331,7 @@ describe("validateSceneZip transparency rejection", () => {
     expect(layout.ok && layout.value.sceneCategory).toBe("layouts");
     // One made for a device is on Device layouts, whatever it says; a scene
     // that says it is for a device is still a scene.
-    for (const sample of ["reTerminal layout", "Pocket reader layout"]) {
+    for (const sample of ["reTerminal layout", "Pocket apps layout"]) {
       const made = pack(
         readRepoScenes(join(__dirname, `../../../../../repo/scenes/samples/${sample}/scenes.json`)),
       );

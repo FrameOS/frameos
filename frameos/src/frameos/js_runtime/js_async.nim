@@ -898,97 +898,79 @@ proc attrNum(node: SvgNode, name: string, default: float32): float32 =
 proc meets(view: UrlView, x, y, width, height: float32): bool {.inline.} =
   not (x + width < view[0] or x > view[2] or y + height < view[1] or y > view[3])
 
-proc fillUrlImagesIn(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
-    node: SvgNode, scale: float32, blocking: bool, view, seen: UrlView, shown: var seq[int]): bool {.discardable.} =
-  ## `view`: what is near the screen, `seen`: what is on it, both in the
-  ## node's coordinates. The kept pictures that show go in `shown`. True when
-  ## what a node in it draws changed: its parse and its ancestors' go (pixie's
-  ## parseSvg keeps a parse per node at any depth).
-  let url = node.attr("image-url")
-  if url.len > 0:
-    let
-      x = node.attrNum("x", 0)
-      y = node.attrNum("y", 0)
-      width = node.attrNum("width", 0)
-      height = node.attrNum("height", 0)
-    if not view.meets(x, y, width, height):
-      # Out of sight and not near it: fetched when a scroll brings it close,
-      # and drawn as nothing until then (a picture it had stays).
-      if node.image.isNil and node.tag != "g":
-        node.tag = "g"
-        node.forgetParse()
-        return true
-      return
-    let
-      w = max(1, round(width * scale).int)
-      h = max(1, round(height * scale).int)
-      fit = case node.attr("preserveAspectRatio")
-        of "none": fitStretch
-        of "xMidYMid meet": fitContain
-        else: fitCover
-      onScreen = seen.meets(x, y, width, height)
-      image = runtime.urlImage(owner, context, url, w, h, fit, blocking, onScreen)
-      tag = if image.isNil: "g" else: "image"
-    if onScreen and not image.isNil:
-      let at = runtime.findUrlImage(url, w, h, fit)
-      if at >= 0 and runtime.urlImages[at].state == uiReady:
-        shown.add runtime.urlImages[at].id
-    if node.image != image or node.tag != tag:
-      node.image = image
-      node.tag = tag
-      node.forgetParse()
-      return true
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.} # a display list's items read by their kind (ui/display_list.nim)
+
+proc fillUrlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
+    item: DlItem, x, y: float32, scale: float32, blocking: bool, view, seen: UrlView, shown: var seq[int]) =
+  ## A picture's `<img src="https://…">` at (x, y), its box's corner in the
+  ## coordinates `view` (what is near the screen) and `seen` (what is on it)
+  ## are in. The kept pictures that show go in `shown`.
+  let
+    width = item.w
+    height = item.h
+  if not view.meets(x, y, width, height):
+    # Out of sight and not near it: fetched when a scroll brings it close,
+    # and drawn as nothing until then (a picture it had stays).
     return
-  var inner = view
-  var innerSeen = seen
-  if node.tag == "svg" and node.attr("viewBox").len > 0:
-    # A box that clips or scrolls (ui/layout.nim `viewport`): the part of the
-    # view it shows, and a screen of itself around that, in its coordinates.
-    let parts = node.attr("viewBox").replace(",", " ").splitWhitespace()
-    let
-      x = node.attrNum("x", 0)
-      y = node.attrNum("y", 0)
-      w = node.attrNum("width", 0)
-      h = node.attrNum("height", 0)
-    var box: array[4, float32]
-    var ok = parts.len == 4 and w > 0 and h > 0
-    if ok:
-      for i in 0 .. 3:
-        try: box[i] = parseFloat(parts[i]).float32
-        except ValueError: ok = false
-    if ok and box[2] > 0 and box[3] > 0:
-      let
-        sx = box[2] / w
-        sy = box[3] / h
-        left = max(view[0], x) - w
-        top = max(view[1], y) - h
-        right = min(view[2], x + w) + w
-        bottom = min(view[3], y + h) + h
-      inner = [box[0] + (left - x) * sx, box[1] + (top - y) * sy,
-        box[0] + (right - x) * sx, box[1] + (bottom - y) * sy]
-      let
-        sLeft = max(seen[0], x)
-        sTop = max(seen[1], y)
-        sRight = min(seen[2], x + w)
-        sBottom = min(seen[3], y + h)
-      innerSeen = [box[0] + (sLeft - x) * sx, box[1] + (sTop - y) * sy,
-        box[0] + (sRight - x) * sx, box[1] + (sBottom - y) * sy]
+  let
+    w = max(1, round(width * scale).int)
+    h = max(1, round(height * scale).int)
+    fit = case item.fit
+      of 0: fitStretch
+      of 1: fitContain
+      else: fitCover
+    onScreen = seen.meets(x, y, width, height)
+    image = runtime.urlImage(owner, context, item.url, w, h, fit, blocking, onScreen)
+  if onScreen and not image.isNil:
+    let at = runtime.findUrlImage(item.url, w, h, fit)
+    if at >= 0 and runtime.urlImages[at].state == uiReady:
+      shown.add runtime.urlImages[at].id
+  item.setPicture(image)
+
+proc fillUrlImagesIn(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
+    list: DisplayList, scale: float32, blocking: bool, view, seen: UrlView, shown: var seq[int]) =
+  ## Each `<img src="https://…">` of the list given its picture where it is
+  ## near the screen: `view` what is near it, `seen` what is on it, in the
+  ## UI's coordinates; inside a box that clips or scrolls, the part of the
+  ## view it shows and a screen of itself around that, in its coordinates.
+  var
+    stack: seq[tuple[view, seen: UrlView]]
+    inner = view
+    innerSeen = seen
+  for item in list.items:
+    case item.kind
+    of dlOpen:
+      stack.add (inner, innerSeen)
+      if item.clip.w > 0 and item.clip.h > 0 and item.m[0, 0] == 1 and item.m[1, 1] == 1 and
+          item.m[0, 1] == 0 and item.m[1, 0] == 0:
+        # A box that clips or scrolls (ui/layout.nim `openItem`): its content's
+        # coordinates are its parent's moved by its scroll.
+        let
+          (x, y, w, h) = (item.clip.x, item.clip.y, item.clip.w, item.clip.h)
+          (dx, dy) = (item.m[2, 0], item.m[2, 1])
+          left = max(inner[0], x) - w
+          top = max(inner[1], y) - h
+          right = min(inner[2], x + w) + w
+          bottom = min(inner[3], y + h) + h
+        let was = innerSeen
+        inner = [left - dx, top - dy, right - dx, bottom - dy]
+        innerSeen = [max(was[0], x) - dx, max(was[1], y) - dy, min(was[2], x + w) - dx, min(was[3], y + h) - dy]
+      else:
+        # Moved, scaled or turned (motion): every picture in it, as before.
+        inner = UrlViewAll
+        innerSeen = UrlViewAll
+    of dlClose:
+      if stack.len > 0:
+        (inner, innerSeen) = stack.pop()
+    of dlPicture:
+      if item.url.len > 0:
+        runtime.fillUrlImage(owner, context, item, item.x, item.y, scale, blocking, inner, innerSeen, shown)
     else:
-      inner = UrlViewAll
-      innerSeen = UrlViewAll
-  elif node.attr("transform").len > 0:
-    # Moved, scaled or turned (the layout does so only to an inline <svg>,
-    # which holds no <img>): every picture in it, as before.
-    inner = UrlViewAll
-    innerSeen = UrlViewAll
-  for child in node.children:
-    if runtime.fillUrlImagesIn(owner, context, child, scale, blocking, inner, innerSeen, shown):
-      result = true
-  if result:
-    node.forgetParse()
+      discard
 
 proc fillUrlImages(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
-    node: SvgNode, scale: float32, blocking: bool) =
+    list: DisplayList, scale: float32, blocking: bool) =
   ## The layout's `<img src="https://…">`s (ui/layout.nim `image-url`), each
   ## given its picture at the size it was laid out at, in panel pixels;
   ## nothing drawn where there is none yet. Only the pictures that show, or
@@ -997,13 +979,13 @@ proc fillUrlImages(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
   ## a long page's every picture at once pushed each other out of the kept
   ## ones (docs/async-js.md).
   let
-    w = node.attrNum("width", 0)
-    h = node.attrNum("height", 0)
+    w = list.width
+    h = list.height
     view = if w > 0 and h > 0: [-w, -h, 2 * w, 2 * h] else: UrlViewAll
     seen = if w > 0 and h > 0: [0'f32, 0, w, h] else: UrlViewAll
   inc runtime.urlPass
   var shown: seq[int]
-  runtime.fillUrlImagesIn(owner, context, node, scale, blocking, view, seen, shown)
+  runtime.fillUrlImagesIn(owner, context, list, scale, blocking, view, seen, shown)
   # The pictures that show are the newest of the kept, after those only
   # near: when room is needed, what is off the screen goes first.
   for id in shown:
@@ -1011,3 +993,6 @@ proc fillUrlImages(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     if at >= 0 and at < runtime.keptImageIds.high:
       runtime.keptImageIds.delete(at)
       runtime.keptImageIds.add(id)
+
+when defined(frameosEmbedded):
+  {.pop.}

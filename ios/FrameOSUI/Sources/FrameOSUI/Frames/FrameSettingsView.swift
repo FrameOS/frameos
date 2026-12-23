@@ -30,6 +30,12 @@ struct FrameSettingsView: View {
                 }
 
                 Section {
+                    if keys.contains("render_scale") {
+                        Picker("Render scale", selection: doubleBinding("render_scale", frame, fallback: 0)) {
+                            Text("Automatic").tag(0.0)
+                            ForEach([1.0, 1.5, 2.0, 3.0], id: \.self) { Text("\($0.formatted())×").tag($0) }
+                        }
+                    }
                     if keys.contains("rotate") {
                         Picker("Rotation", selection: intBinding("rotate", frame, fallback: 0)) {
                             ForEach([0, 90, 180, 270], id: \.self) { Text("\($0)°").tag($0) }
@@ -41,12 +47,6 @@ struct FrameSettingsView: View {
                             Text("Cover").tag("cover")
                             Text("Stretch").tag("stretch")
                             Text("Center").tag("center")
-                        }
-                    }
-                    if keys.contains("render_scale") {
-                        Picker("Render scale", selection: doubleBinding("render_scale", frame, fallback: 0)) {
-                            Text("Automatic").tag(0.0)
-                            ForEach([1.0, 1.5, 2.0, 3.0, 4.0], id: \.self) { Text("\($0.formatted())×").tag($0) }
                         }
                     }
                     if keys.contains("flip") {
@@ -227,6 +227,13 @@ struct FrameSettingsView: View {
                         let chosen = EpaperWaveforms.waveform(picked.wrappedValue)
                         if !chosen.isStock {
                             Text(EpaperWaveforms.risk).font(.callout).bold().foregroundStyle(.red)
+                            // Whose work it is, right under the risk.
+                            if let url = URL(string: chosen.credit.url) {
+                                Link(chosen.credit.work, destination: url)
+                            }
+                            if let author = URL(string: chosen.credit.authorUrl) {
+                                Link("by \(chosen.credit.author)", destination: author)
+                            }
                             // The frame alone reads the options: one text field, nothing checked here.
                             let options = epaperWaveformOptionsBinding(frame, service)
                             VStack(alignment: .leading, spacing: 4) {
@@ -239,12 +246,6 @@ struct FrameSettingsView: View {
                                         if kept != typed { options.wrappedValue = kept }
                                     }
                                 Text(EpaperWaveforms.optionsHelp(of: chosen)).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let url = URL(string: chosen.credit.url) {
-                                Link(chosen.credit.work, destination: url)
-                            }
-                            if let author = URL(string: chosen.credit.authorUrl) {
-                                Link("by \(chosen.credit.author)", destination: author)
                             }
                         }
                     } header: {

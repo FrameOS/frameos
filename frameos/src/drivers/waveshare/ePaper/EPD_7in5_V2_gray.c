@@ -102,119 +102,115 @@ static void EPD_WaitUntilIdle(void)
 function :	Turn On Display
 parameter:
 ******************************************************************************/
-static void EPD_7IN5_V2_TurnOnDisplay(void)
+static void EPD_7IN5_V2_GRAY_TurnOnDisplay(void)
 {	
     EPD_SendCommand(0x12);			//DISPLAY REFRESH
     DEV_Delay_ms(100);	        //!!!The delay here is necessary, 200uS at least!!!
     EPD_WaitUntilIdle();
 }
 
+static const DEV_SequenceOps EPD_Ops = { EPD_SendCommand, EPD_SendData, EPD_WaitUntilIdle };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
 ******************************************************************************/
-UBYTE EPD_7IN5_V2_Init(void)
+UBYTE EPD_7IN5_V2_GRAY_Init(void)
 {
     EPD_Reset();
-    EPD_SendCommand(0x01);			//POWER SETTING
-	EPD_SendData(0x07);
-	EPD_SendData(0x07);    //VGH=20V,VGL=-20V
-	EPD_SendData(0x3f);		//VDH=15V
-	EPD_SendData(0x3f);		//VDL=-15V
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01,        //POWER SETTING
+            0x07,
+            0x07,                //VGH=20V,VGL=-20V
+            0x3f,                //VDH=15V
+            0x3f),               //VDL=-15V
 
-	//Enhanced display drive(Add 0x06 command)
-	EPD_SendCommand(0x06);			//Booster Soft Start 
-	EPD_SendData(0x17);
-	EPD_SendData(0x17);   
-	EPD_SendData(0x28);		
-	EPD_SendData(0x17);	
+        //Enhanced display drive(Add 0x06 command)
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x28, 0x17), //Booster Soft Start
 
-	EPD_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100); 
-	EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x04),       //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
 
-	EPD_SendCommand(0X00);			//PANNEL SETTING
-	EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+        SEQ_COMMAND(0X00,        //PANNEL SETTING
+            0x1F),               //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-	EPD_SendCommand(0x61);        	//tres			
-	EPD_SendData(0x03);		//source 800
-	EPD_SendData(0x20);
-	EPD_SendData(0x01);		//gate 480
-	EPD_SendData(0xE0);  
+        SEQ_COMMAND(0x61,        //tres
+            0x03,                //source 800
+            0x20,
+            0x01,                //gate 480
+            0xE0),
 
-	EPD_SendCommand(0X15);		
-	EPD_SendData(0x00);		
+        SEQ_COMMAND(0X15, 0x00),
 
-    /*
+        /*
         If the screen appears gray, use the annotated initialization command
     */
-    EPD_SendCommand(0X50);			
-	EPD_SendData(0x10);
-	EPD_SendData(0x07);
-	// EPD_SendCommand(0X50);			
-	// EPD_SendData(0x10);
-	// EPD_SendData(0x17);
-    // EPD_SendCommand(0X52);			
-	// EPD_SendData(0x03);
+        SEQ_COMMAND(0X50, 0x10, 0x07),
+        // EPD_SendCommand(0X50);
+        // EPD_SendData(0x10);
+        // EPD_SendData(0x17);
+        // EPD_SendCommand(0X52);
+        // EPD_SendData(0x03);
 
-	EPD_SendCommand(0X60);			//TCON SETTING
-	EPD_SendData(0x22);
+        SEQ_COMMAND(0X60, 0x22), //TCON SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 	
     return 0;
 }
 
-UBYTE EPD_7IN5_V2_Init_Fast(void)
+UBYTE EPD_7IN5_V2_GRAY_Init_Fast(void)
 {
     EPD_Reset();
-    EPD_SendCommand(0X00);			//PANNEL SETTING
-    EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X00,  //PANNEL SETTING
+            0x1F),         //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    /*
+        /*
         If the screen appears gray, use the annotated initialization command
     */
-    EPD_SendCommand(0X50);			
-	EPD_SendData(0x10);
-	EPD_SendData(0x07);
-    // EPD_SendCommand(0X50);		
-	// EPD_SendData(0x10);
-	// EPD_SendData(0x17);
-    // EPD_SendCommand(0X52);		
-	// EPD_SendData(0x03);
+        SEQ_COMMAND(0X50, 0x10, 0x07),
+        // EPD_SendCommand(0X50);
+        // EPD_SendData(0x10);
+        // EPD_SendData(0x17);
+        // EPD_SendCommand(0X52);
+        // EPD_SendData(0x03);
 
-    EPD_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100); 
-	EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x04), //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
 
-    //Enhanced display drive(Add 0x06 command)
-    EPD_SendCommand(0x06);			//Booster Soft Start 
-    EPD_SendData (0x27);
-    EPD_SendData (0x27);   
-    EPD_SendData (0x18);		
-    EPD_SendData (0x17);		
+        //Enhanced display drive(Add 0x06 command)
+        SEQ_COMMAND(0x06, 0x27, 0x27, 0x18, 0x17), //Booster Soft Start
 
-    EPD_SendCommand(0xE0);
-    EPD_SendData(0x02);
-    EPD_SendCommand(0xE5);
-    EPD_SendData(0x5A);
+        SEQ_COMMAND(0xE0, 0x02),
+        SEQ_COMMAND(0xE5, 0x5A),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 	
     return 0;
 }
 
-UBYTE EPD_7IN5_V2_Init_Part(void)
+UBYTE EPD_7IN5_V2_GRAY_Init_Part(void)
 {
     EPD_Reset();
 
-	EPD_SendCommand(0X00);			//PANNEL SETTING
-	EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
-	
-	EPD_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100); 
-	EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
-	
-	EPD_SendCommand(0xE0);
-	EPD_SendData(0x02);
-	EPD_SendCommand(0xE5);
-	EPD_SendData(0x6E);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00,  //PANNEL SETTING
+	        0x1F),         //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+
+	    SEQ_COMMAND(0x04), //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+
+	    SEQ_COMMAND(0xE0, 0x02),
+	    SEQ_COMMAND(0xE5, 0x6E),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_Ops);
 	
     return 0;
 }
@@ -222,31 +218,27 @@ UBYTE EPD_7IN5_V2_Init_Part(void)
 /*
     The feature will only be available on screens sold after 24/10/23
 */
-UBYTE EPD_7IN5_V2_Init_4Gray(void)
+UBYTE EPD_7IN5_V2_GRAY_Init_4Gray(void)
 {
     EPD_Reset();
 
-	EPD_SendCommand(0X00);			//PANNEL SETTING
-	EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00,  //PANNEL SETTING
+	        0x1F),         //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    EPD_SendCommand(0X50);			
-	EPD_SendData(0x10);
-	EPD_SendData(0x07);
-	
-	EPD_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100); 
-	EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
-	
-    EPD_SendCommand(0x06);			//Booster Soft Start 
-    EPD_SendData (0x27);
-    EPD_SendData (0x27);   
-    EPD_SendData (0x18);		
-    EPD_SendData (0x17);		
+	    SEQ_COMMAND(0X50, 0x10, 0x07),
 
-	EPD_SendCommand(0xE0);
-	EPD_SendData(0x02);
-	EPD_SendCommand(0xE5);
-	EPD_SendData(0x5F);
+	    SEQ_COMMAND(0x04), //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+
+	    SEQ_COMMAND(0x06, 0x27, 0x27, 0x18, 0x17), //Booster Soft Start
+
+	    SEQ_COMMAND(0xE0, 0x02),
+	    SEQ_COMMAND(0xE5, 0x5F),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_Ops);
 	
     return 0;
 }
@@ -255,12 +247,12 @@ UBYTE EPD_7IN5_V2_Init_4Gray(void)
 function :	Clear screen
 parameter:
 ******************************************************************************/
-void EPD_7IN5_V2_Clear(void)
+void EPD_7IN5_V2_GRAY_Clear(void)
 {
     UWORD Width, Height;
-    Width =(EPD_7IN5_V2_WIDTH % 8 == 0)?(EPD_7IN5_V2_WIDTH / 8 ):(EPD_7IN5_V2_WIDTH / 8 + 1);
-    Height = EPD_7IN5_V2_HEIGHT;
-    UBYTE image[EPD_7IN5_V2_WIDTH / 8] = {0x00};
+    Width =(EPD_7IN5_V2_GRAY_WIDTH % 8 == 0)?(EPD_7IN5_V2_GRAY_WIDTH / 8 ):(EPD_7IN5_V2_GRAY_WIDTH / 8 + 1);
+    Height = EPD_7IN5_V2_GRAY_HEIGHT;
+    UBYTE image[EPD_7IN5_V2_GRAY_WIDTH / 8] = {0x00};
 
     UWORD i;
     EPD_SendCommand(0x10);
@@ -281,15 +273,15 @@ void EPD_7IN5_V2_Clear(void)
         EPD_SendData2(image, Width);
     }
     
-    EPD_7IN5_V2_TurnOnDisplay();
+    EPD_7IN5_V2_GRAY_TurnOnDisplay();
 }
 
-void EPD_7IN5_V2_ClearBlack(void)
+void EPD_7IN5_V2_GRAY_ClearBlack(void)
 {
     UWORD Width, Height;
-    Width =(EPD_7IN5_V2_WIDTH % 8 == 0)?(EPD_7IN5_V2_WIDTH / 8 ):(EPD_7IN5_V2_WIDTH / 8 + 1);
-    Height = EPD_7IN5_V2_HEIGHT;
-    UBYTE image[EPD_7IN5_V2_WIDTH / 8] = {0x00};
+    Width =(EPD_7IN5_V2_GRAY_WIDTH % 8 == 0)?(EPD_7IN5_V2_GRAY_WIDTH / 8 ):(EPD_7IN5_V2_GRAY_WIDTH / 8 + 1);
+    Height = EPD_7IN5_V2_GRAY_HEIGHT;
+    UBYTE image[EPD_7IN5_V2_GRAY_WIDTH / 8] = {0x00};
 
     UWORD i;
     EPD_SendCommand(0x10);
@@ -310,18 +302,18 @@ void EPD_7IN5_V2_ClearBlack(void)
         EPD_SendData2(image, Width);
     }
     
-    EPD_7IN5_V2_TurnOnDisplay();
+    EPD_7IN5_V2_GRAY_TurnOnDisplay();
 }
 
 /******************************************************************************
 function :	Sends the image buffer in RAM to e-Paper and displays
 parameter:
 ******************************************************************************/
-void EPD_7IN5_V2_Display(UBYTE *blackimage)
+void EPD_7IN5_V2_GRAY_Display(UBYTE *blackimage)
 {
     UDOUBLE Width, Height;
-    Width =(EPD_7IN5_V2_WIDTH % 8 == 0)?(EPD_7IN5_V2_WIDTH / 8 ):(EPD_7IN5_V2_WIDTH / 8 + 1);
-    Height = EPD_7IN5_V2_HEIGHT;
+    Width =(EPD_7IN5_V2_GRAY_WIDTH % 8 == 0)?(EPD_7IN5_V2_GRAY_WIDTH / 8 ):(EPD_7IN5_V2_GRAY_WIDTH / 8 + 1);
+    Height = EPD_7IN5_V2_GRAY_HEIGHT;
 	
     EPD_SendCommand(0x10);
     for (UDOUBLE j = 0; j < Height; j++) {
@@ -337,21 +329,23 @@ void EPD_7IN5_V2_Display(UBYTE *blackimage)
     for (UDOUBLE j = 0; j < Height; j++) {
         EPD_SendData2((UBYTE *)(blackimage+j*Width), Width);
     }
-    EPD_7IN5_V2_TurnOnDisplay();
+    EPD_7IN5_V2_GRAY_TurnOnDisplay();
 }
 
-void EPD_7IN5_V2_Display_Part(UBYTE *blackimage,UDOUBLE x_start, UDOUBLE y_start, UDOUBLE x_end, UDOUBLE y_end)
+void EPD_7IN5_V2_GRAY_Display_Part(UBYTE *blackimage,UDOUBLE x_start, UDOUBLE y_start, UDOUBLE x_end, UDOUBLE y_end)
 {
     UDOUBLE Width, Height;
     Width =((x_end - x_start) % 8 == 0)?((x_end - x_start) / 8 ):((x_end - x_start) / 8 + 1);
     Height = y_end - y_start;
 
-    EPD_SendCommand(0x50);
-	EPD_SendData(0xA9);
-	EPD_SendData(0x07);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x50, 0xA9, 0x07),
 
-	EPD_SendCommand(0x91);		//This command makes the display enter partial mode
-	EPD_SendCommand(0x90);		//resolution setting
+        SEQ_COMMAND(0x91), //This command makes the display enter partial mode
+        SEQ_COMMAND(0x90), //resolution setting
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 	EPD_SendData (x_start/256);
 	EPD_SendData (x_start%256);   //x-start    
 
@@ -369,91 +363,46 @@ void EPD_7IN5_V2_Display_Part(UBYTE *blackimage,UDOUBLE x_start, UDOUBLE y_start
     for (UDOUBLE j = 0; j < Height; j++) {
         EPD_SendData2((UBYTE *)(blackimage+j*Width), Width);
     }
-    EPD_7IN5_V2_TurnOnDisplay();
+    EPD_7IN5_V2_GRAY_TurnOnDisplay();
 }
 
-void EPD_7IN5_V2_Display_4Gray(const UBYTE *Image)
+/* FrameOS: a gray's two bits go one to each plane, inverted: its low bit to
+ * 0x10, its high bit to 0x13 (white 3 is 0 and 0, black 0 is 1 and 1). The
+ * vendor's bytes, sent a row at a time instead of a byte at a time. A NULL
+ * picture is white. */
+static void EPD_SendPlane_4Gray(UBYTE Reg, const UBYTE *Image, UBYTE Shift)
 {
-    UDOUBLE i,j,k;
-    UBYTE temp1,temp2,temp3;
+    UBYTE row[EPD_7IN5_V2_GRAY_WIDTH / 8] = {0x00};
+    UDOUBLE i, j, k;
 
-    // old  data
-    EPD_SendCommand(0x10);
-    for(i=0; i<48000; i++) {
-        temp3=0;
-        for(j=0; j<2; j++) {
-            temp1 = Image[i*2+j];
-            for(k=0; k<2; k++) {
-                temp2 = temp1&0xC0;
-                if(temp2 == 0xC0)
-                    temp3 |= 0x00;
-                else if(temp2 == 0x00)
-                    temp3 |= 0x01; 
-                else if(temp2 == 0x80)
-                    temp3 |= 0x01; 
-                else //0x40
-                    temp3 |= 0x00; 
-                temp3 <<= 1;
-
-                temp1 <<= 2;
-                temp2 = temp1&0xC0 ;
-                if(temp2 == 0xC0) 
-                    temp3 |= 0x00;
-                else if(temp2 == 0x00) 
-                    temp3 |= 0x01;
-                else if(temp2 == 0x80)
-                    temp3 |= 0x01; 
-                else    //0x40
-                    temp3 |= 0x00;	
-                if(j!=1 || k!=1)
-                    temp3 <<= 1;
-
-                temp1 <<= 2;
-            }
-
-        }
-        EPD_SendData(temp3);
-        // printf("%x",temp3);
-    }
-
-    EPD_SendCommand(0x13);   //write RAM for black(0)/white (1)
-    for(i=0; i<48000; i++) {             //5808*4  46464
-        temp3=0;
-        for(j=0; j<2; j++) {
-            temp1 = Image[i*2+j];
-            for(k=0; k<2; k++) {
-                temp2 = temp1&0xC0 ;
-                if(temp2 == 0xC0)
-                    temp3 |= 0x00;//white
-                else if(temp2 == 0x00)
-                    temp3 |= 0x01;  //black
-                else if(temp2 == 0x80)
-                    temp3 |= 0x00;  //gray1
-                else //0x40
-                    temp3 |= 0x01; //gray2
-                temp3 <<= 1;
-
-                temp1 <<= 2;
-                temp2 = temp1&0xC0 ;
-                if(temp2 == 0xC0)  //white
-                    temp3 |= 0x00;
-                else if(temp2 == 0x00) //black
-                    temp3 |= 0x01;
-                else if(temp2 == 0x80)
-                    temp3 |= 0x00; //gray1
-                else    //0x40
-                    temp3 |= 0x01;	//gray2
-                if(j!=1 || k!=1)
-                    temp3 <<= 1;
-
-                temp1 <<= 2;
+    EPD_SendCommand(Reg);
+    for(j=0; j<EPD_7IN5_V2_GRAY_HEIGHT; j++) {
+        if(Image != NULL) {
+            for(i=0; i<sizeof(row); i++) {
+                UWORD pixels = (UWORD)~((Image[0] << 8) | Image[1]) >> Shift;
+                UBYTE plane = 0;
+                for(k=0; k<8; k++)
+                    plane |= ((pixels >> (2 * k)) & 1) << k;
+                row[i] = plane;
+                Image += 2;
             }
         }
-        EPD_SendData(temp3);
-        // printf("%x",temp3);
+        EPD_SendData2(row, sizeof(row));
     }
+}
 
-    EPD_7IN5_V2_TurnOnDisplay();
+void EPD_7IN5_V2_GRAY_Display_4Gray(const UBYTE *Image)
+{
+    EPD_SendPlane_4Gray(0x10, Image, 0);
+    EPD_SendPlane_4Gray(0x13, Image, 1);
+    EPD_7IN5_V2_GRAY_TurnOnDisplay();
+}
+
+/* FrameOS: white after Init_4Gray. The black and white Clear's planes are a
+ * light gray on the gray waveform. */
+void EPD_7IN5_V2_GRAY_4Gray_Clear(void)
+{
+    EPD_7IN5_V2_GRAY_Display_4Gray(NULL);
 }
 
 
@@ -461,12 +410,14 @@ void EPD_7IN5_V2_Display_4Gray(const UBYTE *Image)
 function :	Enter sleep mode
 parameter:
 ******************************************************************************/
-void EPD_7IN5_V2_Sleep(void)
+void EPD_7IN5_V2_GRAY_Sleep(void)
 {
-    EPD_SendCommand(0x50);  	
-    EPD_SendData(0XF7);
-    EPD_SendCommand(0X02);  	//power off
-    EPD_WaitUntilIdle();
-    EPD_SendCommand(0X07);  	//deep sleep
-    EPD_SendData(0xA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x50, 0XF7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 }

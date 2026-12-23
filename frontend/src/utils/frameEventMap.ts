@@ -24,6 +24,7 @@
 // Import-light on purpose (types, the contract tables, the scene map helpers, showIf's coercion):
 // the cloud's node test suite exercises it directly.
 import type { EventMapRule, FrameScene, StateField } from '../types'
+import { isHdmiDevice } from './hdmiPanels'
 import { HYPERPIXEL_EVENT_MAP, INKY_IMPRESSION_DEVICES, INKY_IMPRESSION_EVENT_MAP } from '../generated/boardKeys.gen'
 import { cloudFrameSupportsSettingsFrom, isEventMapRule } from './cloudFrameSettings'
 import {
@@ -1006,6 +1007,7 @@ export function frameOffersEdgeGestures(
     device === 'lcd.ek9716_800x480' ||
     device === 'lcd.sc7277_800x480' ||
     device === 'amoled.co5300_466x466' ||
+    device === 'amoled.co5300_410x502' ||
     device === 'lcd.gc9309_240x296' ||
     device === 'lcd.st77961_360x360' ||
     device === 'lcd.st7789_320x240' ||
@@ -1014,14 +1016,14 @@ export function frameOffersEdgeGestures(
 }
 
 /** The event map a device comes with, which a frame never given one (no
- * stored `event_map`) runs with: a HyperPixel's and an Android frame's edge swipes, in from the left
+ * stored `event_map`) runs with: a HyperPixel's, an HDMI screen's and an Android frame's edge swipes, in from the left
  * `back`, in from the right `forward`, up from the bottom the scene switcher
  * and down from the top the scene's settings; an Inky Impression's A to D
  * (docs/buttons.md). Generated with frameos/src/frameos/device_event_map.nim's
  * (frameos/tools/generate_board_keys.py; device-event-map.test.ts reads both).
  * null for a device that comes with none. */
 export function deviceEventMap(device: string | null | undefined): EventMapRule[] | null {
-  if (device?.startsWith('pimoroni.hyperpixel') || device === 'android.frame') {
+  if (device?.startsWith('pimoroni.hyperpixel') || isHdmiDevice(device) || device === 'android.frame') {
     return JSON.parse(JSON.stringify(HYPERPIXEL_EVENT_MAP))
   }
   if (device && INKY_IMPRESSION_DEVICES.includes(device)) {

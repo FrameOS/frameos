@@ -115,6 +115,16 @@ uint32_t fos_wake_slice_ticks(int64_t left_us, uint32_t max_slice_ms, uint32_t t
     return ticks < 1 ? 1 : (uint32_t)ticks;
 }
 
+bool fos_wake_idle_work_due(bool pending, uint32_t bits, uint32_t waited, bool input_queued)
+{
+    return pending && (bits & waited) == 0 && !input_queued;
+}
+
+bool fos_wake_idle_rests(int64_t now_us, int64_t slept_us)
+{
+    return now_us - slept_us >= FOS_IDLE_REST_AFTER_US;
+}
+
 uint32_t fos_wake_rest_ms(int64_t left_ms, int64_t pass_ms)
 {
     int64_t rest = left_ms > pass_ms ? left_ms : pass_ms;
@@ -135,4 +145,17 @@ fos_wake_wifi_t fos_wake_wifi_plan(bool touch, bool lcd, bool timer_wake, bool w
 bool fos_wake_radio_rests(bool deep_sleeps, bool on_battery)
 {
     return deep_sleeps || on_battery;
+}
+
+bool fos_wake_same_ap_again(uint8_t reason)
+{
+    switch (reason) {
+        case 6:   /* CLASS2_FRAME_FROM_NONAUTH_STA */
+        case 7:   /* CLASS3_FRAME_FROM_NONASSOC_STA */
+        case 202: /* AUTH_FAIL: ESP-IDF's word for any refusal while authenticating */
+        case 203: /* ASSOC_FAIL */
+            return true;
+        default:
+            return false;
+    }
 }

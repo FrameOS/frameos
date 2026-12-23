@@ -53,6 +53,12 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * whole panel keeps its text and buttons inside the circle, or inside the square inside it (FrameOS
      * 2026.11.15+; undefined before, so treat undefined as square). */
     round?: boolean;
+    /** How round the glass's corners are, in the app's pixels, where it cuts them off (the ESP-Mosaico, a watch):
+     * 0 where they are square, and on a round panel, which is round. An app that draws the whole panel keeps
+     * text and buttons clear of them: a bar along the top or bottom pads its ends by Math.ceil(cornerRadius *
+     * 0.6), anything else at a corner sits Math.ceil(cornerRadius * 0.35) in from both edges, the rest may touch
+     * the edges (FrameOS 2026.12.7+; undefined before, so treat undefined as 0). */
+    cornerRadius?: number;
     /** The name of the scene showing. A layout's app gets the name of the scene it wraps (FrameOS 2026.11.5+;
      * undefined before). */
     sceneName?: string;
@@ -84,7 +90,12 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
      * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
     wifiRssi?: number | null;
-    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED): frameos.accelerometer()
+    /** True while the screen is dimmed because nobody touched it (the frame's "Dim when idle" power setting), on
+     * an ESP32 frame that sets its screen's brightness: a watch face can leave its seconds hand out then, as the
+     * frame may draw it only once a minute ("Draw while dimmed"). A scene that reads it is drawn again when the
+     * dim comes or goes. False while lit, undefined elsewhere (FrameOS 2026.12.8+; undefined before). */
+    dimmed?: boolean;
+    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" and 2.06" AMOLEDs): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
@@ -180,7 +191,7 @@ export const frameosDeclarations = `declare const frameos: {
   /** Which way gravity pulls, in g along the picture's axes as the frame shows it now: x towards its right, y towards
    * its bottom, z out of the glass towards whoever looks at it. Held upright y is about 1, lying face up z is about -1,
    * and shaking adds to it. Read it every frame of an animation (it is 50 readings a second, the latest one). null
-   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" AMOLED have one; the
+   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" and 2.06" AMOLEDs have one; the
    * browser preview, a Raspberry Pi, a frame rendered on its control plane): fall back on touch or keys there. For a
    * gesture rather than a reading, listen for tilt, flick, shake and orientation (docs/accelerometer.md;
    * FrameOS 2026.11.17+). */

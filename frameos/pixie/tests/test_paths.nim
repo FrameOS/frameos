@@ -1,4 +1,4 @@
-import chroma, pixie, pixie/fileformats/png, strformat, xrays
+import chroma, pixie, std/math, pixie/fileformats/png, strformat, xrays
 
 block:
   let pathStr = """
@@ -760,3 +760,72 @@ block:
   """
   let path = parsePath(pathStr)
   doAssert path.computeBounds() == rect(0, 0, 0, 100)
+
+block:
+  # OverwriteBlend must leave pixels the path does not cover, so on an opaque
+  # backdrop nothing can end up fully transparent.
+  let
+    image = newImage(128, 64)
+    paint = newPaint(SolidPaint)
+    path = newPath()
+  image.fill(rgbx(0, 0, 255, 255))
+  paint.color = color(1, 0, 0, 1)
+  paint.blendMode = OverwriteBlend
+  path.circle(circle(vec2(64, 32), 40))
+  image.fillPath(path, paint)
+  for i in 0 ..< image.width * image.height:
+    doAssert image.data[i].a != 0
+
+block:
+  # Spikes thin enough that coverage rounds to nothing near their tips.
+  let
+    image = newImage(260, 200)
+    paint = newPaint(SolidPaint)
+    path = newPath()
+  image.fill(rgbx(0, 0, 255, 255))
+  paint.color = color(1, 0.85, 0.1, 1)
+  paint.blendMode = OverwriteBlend
+  for i in 0 ..< 80:
+    let
+      a = i.float32 * PI.float32 / 40
+      r = if (i and 1) == 0: 42.0 else: 92.0
+      pt = vec2(130 + cos(a) * r, 100 + sin(a) * r)
+    if i == 0: path.moveTo(pt) else: path.lineTo(pt)
+  path.closePath()
+  image.fillPath(path, paint)
+  for i in 0 ..< image.width * image.height:
+    doAssert image.data[i].a != 0
+
+block:
+  # A rounded rectangle drawn as one path turns only along its arcs, a little
+  # at each point, so a miter or bevel join draws what a round one draws. An
+  # arc ended a few millionths of a pixel from its end point and the line
+  # after it started at the end point itself: the segment between them,
+  # often pointing back along the arc, turned the join into two turns about,
+  # and the stroke had a seam across it at the corner, or a miter out of it.
+  proc roundedRect(x, y, w, h, r: float32, clockwise: bool): string =
+    if clockwise:
+      &"M {x+r} {y} L {x+w-r} {y} A {r} {r} 0 0 1 {x+w} {y+r} " &
+      &"L {x+w} {y+h-r} A {r} {r} 0 0 1 {x+w-r} {y+h} L {x+r} {y+h} " &
+      &"A {r} {r} 0 0 1 {x} {y+h-r} L {x} {y+r} A {r} {r} 0 0 1 {x+r} {y} Z"
+    else:
+      &"M {x+r} {y} A {r} {r} 0 0 0 {x} {y+r} L {x} {y+h-r} " &
+      &"A {r} {r} 0 0 0 {x+r} {y+h} L {x+w-r} {y+h} A {r} {r} 0 0 0 {x+w} {y+h-r} " &
+      &"L {x+w} {y+r} A {r} {r} 0 0 0 {x+w-r} {y} Z"
+  var worst = 0
+  for clockwise in [true, false]:
+    for r in [7.5'f32, 12, 30]:
+      for strokeWidth in [2.5'f32, 4, 6, 8]:
+        for (x, y) in [(10'f32, 10'f32), (11.3'f32, 7.7'f32), (23.1'f32, 19.9'f32)]:
+          let path = parsePath(roundedRect(x, y, 150, 120, r, clockwise))
+          var images: array[3, Image]
+          for i, join in [RoundJoin, MiterJoin, BevelJoin]:
+            images[i] = newImage(200, 160)
+            images[i].strokePath(path, rgba(0, 0, 0, 255), strokeWidth = strokeWidth, lineJoin = join)
+          for i in 1 .. 2:
+            for j in 0 ..< images[0].width * images[0].height:
+              worst = max(worst, abs(images[i].data[j].a.int - images[0].data[j].a.int))
+  # A miter's points on a flattened arc stand a little outside the round
+  # join's circle (24/255 at 8 px wide); the seam, or a miter out of the
+  # stroke, was 255.
+  doAssert worst <= 48, &"a join drew {worst}/255 off the round join's stroke"

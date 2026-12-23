@@ -7,9 +7,10 @@ function errorReply(error) {
 }
 
 export function get(app) {
-  const url = frameos.getSetting('homeAssistant', 'url')
+  // getSetting: a FrameOS before 2026.12.8 leaves a settingsKey field empty.
+  const url = app.config.url || frameos.getSetting('homeAssistant', 'url')
   if (!url) return errorReply('Please provide a Home Assistant URL in the settings.')
-  const token = frameos.getSetting('homeAssistant', 'accessToken')
+  const token = app.config.accessToken || frameos.getSetting('homeAssistant', 'accessToken')
   if (!token) return errorReply('Please provide a Home Assistant access token in the settings.')
   if (lastReply.body && lastReply.at + 1000 > Date.now()) return JSON.parse(lastReply.body)
 

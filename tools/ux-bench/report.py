@@ -9,7 +9,8 @@ What it flags, per scene and panel:
   (a held arrow walks the scenes, Home opens the scene list, a swipe up from
   the bottom opens the scene list, ...), or that switched or opened something
   the map does not ask for;
-- pressable regions off the panel, or outside a round glass; content drawn in
+- pressable regions off the panel, outside a round glass or past the rounded
+  corners of a glass that has them; content drawn in
   a round glass's invisible corners;
 - a scene whose whole view scrolls (content below the fold) on a panel where
   that is not a list;
@@ -21,7 +22,7 @@ What it flags, per scene and panel:
   touch, elements that take a tap where no key ever stops;
 - texts (the wasm runtime's text report): under the size a person reads,
   cut by the panel's edge or a box that clips them, broken inside a word,
-  printed over each other, cut by a round glass;
+  printed over each other, cut by a round glass or a rounded corner;
 - a tap or an Action that went to another page of the scene, and the
   frame's Back did not bring the page before back (docs/buttons.md);
 - a box that scrolls and does not move under a finger, or ends with what it
@@ -142,6 +143,8 @@ def analyze_panel(panel_dir: Path):
                 detail = f"{what} at {p['box']} reaches {p['past']}px past the panel, in no box that scrolls"
             elif kind == "elementCutByCircle":
                 detail = f"a pressable element at {p['box']} is {p['shown']:.0%} inside the round glass"
+            elif kind == "elementCutByCorner":
+                detail = f"a pressable element at {p['box']} reaches {p['past']}px past a rounded corner of the glass"
             else:
                 detail = f"pressable elements {p['a']} and {p['b']} overlap ({p['share']:.0%})"
             add(rec, kind, "slow", detail, r.get("shot"))
@@ -219,6 +222,8 @@ def analyze_panel(panel_dir: Path):
                 add(rec, "texts-overlap", "slow", f"\"{p['a']}\" and \"{p['b']}\" printed over each other ({p['share']:.0%}) at {p['boxes']}", r.get("shot"))
             elif k == "textCutByCircle":
                 add(rec, "text-cut-by-circle", "slow", f"\"{p['text']}\" {p['shown']:.0%} inside the round glass at {p['box']}", r.get("shot"))
+            elif k == "textCutByCorner":
+                add(rec, "text-cut-by-corner", "slow", f"\"{p['text']}\" reaches {p['past']}px past a rounded corner of the glass at {p['box']}", r.get("shot"))
         if t.get("cut"):
             add(rec, "text-ellipsis", "note", f"{t['cut']} of {t['texts']} texts cut with an ellipsis", r.get("shot"))
         if panel.get("round") and a.get("content", 0) > 0.05 and a.get("ring", 1) < 0.03:

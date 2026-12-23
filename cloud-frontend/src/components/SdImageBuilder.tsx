@@ -23,6 +23,8 @@ import {
 import { useValues } from 'kea'
 import { SshKeysSection } from '../../../frontend/src/components/sshKeys/SshKeysSection'
 import { sshKeysLogic } from '../../../frontend/src/components/sshKeys/sshKeysLogic'
+import { cloudFrameSupportsSettingsFrom } from '../../../frontend/src/utils/cloudFrameSettings'
+import { hdmiPanelsMinVersion } from '../../../frontend/src/utils/hdmiPanels'
 import { NOT_A_LOGIN } from '../../../frontend/src/utils/notALogin'
 
 // The zone the card's frame should keep its clock in: the browser's, since
@@ -64,6 +66,12 @@ const knownBoards = [
 // Pimoroni and Waveshare driver the release image ships). The choice is
 // written into the image's frameos-cloud.txt and applied on first boot.
 // Empty device = decide later in the on-device setup portal.
+/** Whether the release being written has a driver for the display: an HDMI
+ * panel by name is newer than some, and an older image would draw nothing. */
+function displayIsInRelease(value: string, version: string | undefined): boolean {
+  return !value.startsWith('hdmi.') || cloudFrameSupportsSettingsFrom(hdmiPanelsMinVersion, version)
+}
+
 function findDeviceOption(value: string) {
   for (const group of piDeviceGroups) {
     const option = group.options.find((entry) => entry.value === value)
@@ -831,7 +839,7 @@ export function SdImageBuilder({
                 <option value="">Pick the display later (setup hotspot)</option>
                 {piDeviceGroups.map((group) => (
                   <optgroup key={group.label} label={group.label}>
-                    {group.options.map((choice) => (
+                    {group.options.filter((choice) => displayIsInRelease(choice.value, release.status === 'ready' ? release.version : undefined)).map((choice) => (
                       <option key={choice.value} value={choice.value}>
                         {choice.label}
                       </option>

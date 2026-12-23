@@ -19,17 +19,18 @@ import embedded_scene
 import embedded_runtime
 import frameos/scene_rhythm
 from frameos/apps import applyServiceSettings
-from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, PanelFormatRgb565
+from frameos/panel_shape import boardPanelCorners, boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound,
+  PanelFormatRgb565
 import frameos/utils/asset_colors
 import frameos/utils/dither
 from frameos/utils/http_client import releaseStrandedHttp
-from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs
+from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, renderDropAsked, takeRenderDropped
 from frameos/ui/events import uiTimersPending, uiGlideDue
 import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/panel_damage
 import frameos/utils/palette_pack
-from frameos/utils/svg_frames import takePanelPaint
+from frameos/utils/svg_frames import takePanelPaint, scrollLayersIdle, scrollLayersIdlePending
 import frameos/render_probe
 from frameos/render_scale import panelInches
 
@@ -486,7 +487,12 @@ proc inkUsbDiskCanvas(image: Image) =
     words[image.dataIndex(x, y)] = usbDiskInkWords[min(index.int, usbDiskInkWords.high)]
   rhythmForgetCanvases()
 
+proc displayAnimates(): bool {.importc: "fos_display_animates", cdecl.}
+
 proc renderFrameImage(): tuple[image: Image, source: string] =
+  # Whether the panel is fast moves with the board's temperature on the grey
+  # partial (fos_display_animates): `app.frame.fast` and a UI's drags follow.
+  boardPanelFast = displayAnimates()
   if portalScreenOn():
     # The setup hotspot's screen, for the one render the portal asks for
     # (fos_nim_set_portal_screen_impl): never a scene's. The status screen's
@@ -542,14 +548,25 @@ proc allocPsram(len: csize_t): pointer {.importc: "fos_display_alloc_psram", cde
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
-proc packCanvas1bpp(image: Image; buf: ptr UncheckedArray[uint8]; bufLen: int): bool =
+proc packWhole(image: Image; buf: ptr UncheckedArray[uint8]; bufLen, bits: int): bool =
+  if bits == 2: packImageGray(image, buf, bufLen, 3) else: packImage1bpp(image, buf, bufLen)
+
+template packRunsOf(bits: int; pixels: ptr UncheckedArray[uint8]; width, height: int;
+    buf: ptr UncheckedArray[uint8]; rowBytes: int; runs: openArray[ChangedRun]; rotate: int;
+    errors: ptr UncheckedArray[int32]) =
+  if bits == 2: packRuns2bpp(pixels, width, height, buf, rowBytes, runs, rotate, errors)
+  else: packRuns1bpp(pixels, width, height, buf, rowBytes, runs, rotate, errors)
+
+proc packCanvasRuns(image: Image; buf: ptr UncheckedArray[uint8]; bufLen, bits: int): bool =
+  ## A black and white (`bits` 1) or four-grey (2) panel's picture from the
+  ## gray canvas: with a partial waveform, only the runs that changed.
   let
     width = image.width
     height = image.height
-    rowBytes = (frameWidth + 7) div 8
+    rowBytes = (frameWidth * bits + 7) div 8
   if not panelHasPartialWaveform() or image.format != pfGray8 or image.isView or
       width * height != frameWidth * frameHeight or rowBytes * frameHeight != bufLen:
-    return packImage1bpp(image, buf, bufLen)
+    return packWhole(image, buf, bufLen, bits)
   if not packedAllocTried:
     # One block, kept: the errors of two rows of the longer edge (a frame can
     # be rotated later), the runs, the packed picture and the canvas.
@@ -564,13 +581,14 @@ proc packCanvas1bpp(image: Image; buf: ptr UncheckedArray[uint8]; bufLen: int): 
       packedPicture = cast[ptr UncheckedArray[uint8]](base + errorBytes + runBytes)
       packedCanvas = cast[ptr UncheckedArray[uint8]](base + errorBytes + runBytes + bufLen)
   if packedErrors.isNil:
-    return packImage1bpp(image, buf, bufLen)
+    return packWhole(image, buf, bufLen, bits)
   let pixels = cast[ptr UncheckedArray[uint8]](image.bufferPointer)
   if packedKnown and packedWidth == width and packedHeight == height and packedRotate == frameRotate:
     var count = 0
     if changedRuns(pixels, packedCanvas, width, height, packedRuns, count) * 2 < width * height:
       copyMem(buf, packedPicture, bufLen)
-      packRuns1bpp(pixels, width, height, buf, rowBytes, toOpenArray(packedRuns, 0, count - 1), frameRotate, packedErrors)
+      packRunsOf(bits, pixels, width, height, buf, rowBytes, toOpenArray(packedRuns, 0, count - 1), frameRotate,
+        packedErrors)
       for i in 0 ..< count:
         let
           run = packedRuns[i]
@@ -587,8 +605,9 @@ proc packCanvas1bpp(image: Image; buf: ptr UncheckedArray[uint8]; bufLen: int): 
   for y in 0 ..< height:
     breathe()
     rows[y] = (y.uint16, 0'u16, width.uint16)
-  if frameRotate == 0:
-    packRuns1bpp(pixels, width, height, buf, rowBytes, rows, 0, packedErrors)
+  if frameRotate == 0 or bits == 2:
+    # Four greys turned go a pixel at a time (panelPoint): no 2-bit turn yet.
+    packRunsOf(bits, pixels, width, height, buf, rowBytes, rows, frameRotate, packedErrors)
   else:
     # Turned: dithered upright first, then turned onto the panel in its own
     # order (rotateBits1bpp), so neither pass jumps a row at every pixel.
@@ -615,13 +634,13 @@ proc packImageForFormat(
   ): bool =
   case pixelFormat:
   of 1:
-    packCanvas1bpp(image, buf, bufLen)
+    packCanvasRuns(image, buf, bufLen, 1)
   of 2:
     packImageDual1bpp(image, buf, bufLen, true)
   of 3:
     packImageDual1bpp(image, buf, bufLen, false)
   of 4:
-    packImageGray(image, buf, bufLen, 3)
+    packCanvasRuns(image, buf, bufLen, 2)
   of 5:
     packImagePalette(image, buf, bufLen, activePalette(framePalette(saturated4ColorPalette)))
   of 6:
@@ -677,7 +696,7 @@ proc renderBufferFree(p: pointer) {.importc: "frameos_nim_free_render_buffer".}
 proc displayPresent(): bool {.importc: "fos_display_present", cdecl.}
 proc displayFormat(): cint {.importc: "fos_display_format", cdecl.}
 proc displayRound(): bool {.importc: "fos_display_round", cdecl.}
-proc displayFast(): bool {.importc: "fos_display_fast", cdecl.}
+proc displayCorners(): cint {.importc: "fos_display_corners", cdecl.}
 proc displayPaper(): bool {.importc: "fos_display_paper", cdecl.}
 proc displayName(): cstring {.importc: "fos_display_name", cdecl.}
 
@@ -696,9 +715,14 @@ proc fos_nim_init_impl(width, height: cint; name: cstring; maxHttpResponseBytes:
   # Only the circle inside the square shows (the Waveshare 1.75" AMOLED): the
   # built-in scenes, the keyboard and the edge swipes keep inside it.
   boardPanelRound = displayPresent() and displayRound()
+  # Glass with its corners rounded off (the ESP-Mosaico, the CrowPanel
+  # watch): scenes are told, and what the frame draws keeps out of them.
+  boardPanelCorners = if displayPresent(): displayCorners().int else: 0
   # A picture shows as it is written on every LCD, the RLCD's 1-bit
-  # reflective glass among them, which is paper by its format.
-  boardPanelFast = displayPresent() and displayFast()
+  # reflective glass among them, which is paper by its format, and soon enough
+  # on an e-paper's grey partial in its temperatures (fos_display_animates,
+  # asked again at every render).
+  boardPanelFast = displayPresent() and displayAnimates()
   # A USB stick for a display (USB_DISK): an RGB565 picture, shown on paper.
   boardPanelPaper = displayPresent() and displayPaper()
   try:
@@ -841,6 +865,11 @@ proc fos_nim_request_fresh_pass_impl() {.exportc, cdecl.} =
   ## a button, the schedule): every embedded scene runs, due or not.
   rhythmRequestFreshPass()
 
+proc fos_nim_request_scene_pass_impl() {.exportc, cdecl.} =
+  ## The firmware asked for this render itself: the scene showing runs, due or
+  ## not, and those beside it by their own clocks.
+  requestScenePass()
+
 proc fos_nim_load_scene_impl(payload: cstring): cint {.exportc, cdecl.} =
   ## Lazy path: make ONE scene resident, replacing whatever was live. The
   ## previous scene's QuickJS context and app instances are torn down first,
@@ -934,8 +963,16 @@ proc fos_nim_render_impl(
     newGlyphCachePass() # what this render draws stays over what it would put out
     let cacheAtStart = probeBegin()
     let start = getMonoTime()
+    discard takeRenderDropped()
     let rendered = renderFrameImage()
     releaseFontFiles() # no file on the card held open between renders
+    if takeRenderDropped():
+      # A press came while it ran (fos_nim_render_panel_impl's renderDropAsked):
+      # nothing drawn, nothing to pack or show; frameos_nim_render_panel's 2,
+      # and the next pass answers it.
+      probeKeepQuiet()
+      discard takeRenderRequested()
+      return 2
     var image = rendered.image
     let source = rendered.source
     let renderedAt = getMonoTime()
@@ -1176,6 +1213,11 @@ proc fos_nim_render_alloc_impl(
     result = renderErrorFallbackAlloc(outBuf, outLen, pixelFormat.int, "Render failed: " & e.msg)
     recoverEmergencyReserve("render failure")
 
+proc fos_client_press_waiting(): bool {.importc, cdecl, raises: [].}
+
+proc pressWaiting(): bool {.nimcall, gcsafe, raises: [].} =
+  fos_client_press_waiting()
+
 proc fos_nim_render_panel_impl(
     buf: ptr UncheckedArray[uint8];
     bufLen: csize_t;
@@ -1188,9 +1230,11 @@ proc fos_nim_render_panel_impl(
   ## straight into it and nothing is packed; otherwise the canvas is packed
   ## into it as fos_nim_render_impl always does.
   setPanelTarget(buf, bufLen.int, generation)
+  renderDropAsked = pressWaiting
   try:
     result = fos_nim_render_impl(buf, bufLen, pixelFormat)
   finally:
+    renderDropAsked = nil
     setPanelTarget(nil, 0)
 
 proc fos_nim_render_1bpp_impl(buf: ptr UncheckedArray[uint8]; bufLen: csize_t): cint {.exportc, cdecl.} =
@@ -1268,6 +1312,19 @@ proc fos_nim_press_map_impl(boxes: ptr UncheckedArray[uint16]; taken: ptr Unchec
     count.cint
   except Exception:
     -1
+
+proc fos_nim_idle_pending_impl(): bool {.exportc, cdecl.} =
+  ## Whether a box that scrolls has rows to draw between frames
+  ## (svg_frames.nim scrollLayersIdle).
+  scrollLayersIdlePending()
+
+proc fos_nim_idle_work_impl(): bool {.exportc, cdecl.} =
+  ## One slice of that work, about 10 ms on an ESP32-S3 (48 rows of a
+  ## 480-wide list); true when more is left.
+  try:
+    result = scrollLayersIdle(48)
+  except Exception as e:
+    log("idle work failed: " & e.msg)
 
 proc fos_nim_tick_impl(): bool {.exportc, cdecl.} =
   ## Time passing for the dispatcher's input state (frameos/input_state.nim):

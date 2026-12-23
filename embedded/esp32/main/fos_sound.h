@@ -8,7 +8,8 @@
  *
  * A board has one output that sounds, its buzzer or its codec's speaker (the
  * status LED follows the notes and is no sound): nothing to route. The
- * codec's speaker plays media too (fos_audio_player.c: frameos.audio).
+ * codec's speaker plays media too (fos_audio_player.c: frameos.audio), and
+ * so does a buzzer good enough for it (fos_buzzer_plays).
  */
 #pragma once
 

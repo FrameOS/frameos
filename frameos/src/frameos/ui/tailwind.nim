@@ -90,6 +90,7 @@ type
     animate*: uint8           ## AnimateNone ...
     any*: uint8               ## a transform, transition or animate class set something
     duration*, delay*: uint16 ## ms
+    origin*: array[2, uint8]  ## where it turns and scales about: x, y, % of its size
 
   Text* = object
     ## The text style. Inherited: a child starts from its parent's.

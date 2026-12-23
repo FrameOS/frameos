@@ -71,6 +71,7 @@
 #include "fos_ota.h"
 #include "fos_scene_state.h"
 #include "fos_scenes.h"
+#include "fos_state_fs.h"
 #include "fos_wifi.h"
 #include "fos_netguard.h"
 #include "fos_tz.h"
@@ -334,6 +335,7 @@ static int cmd_status(int argc, char **argv)
            (int)fos_assets_sd_mounted(), sd_pins,
            (unsigned long)config->assets_sd.max_freq_khz,
            (int)config->assets_sd.autoformat);
+    printf("state_fs:    %s\n", fos_state_fs_name());
     if (fos_assets_flash_active()) {
         printf("assets_flash: on the state partition, %lld KB free for assets\n",
                (long long)(fos_assets_flash_free_bytes() / 1024));
@@ -373,10 +375,20 @@ static int cmd_status(int argc, char **argv)
         printf("buzzer:      GPIO %d, %u Hz\n", (int)config->buzzer_pin, (unsigned)config->buzzer_tone_hz);
     }
     else printf("buzzer:      none\n");
+    const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
+    if (extras && extras->motor_pin >= 0) printf("motor:       GPIO %d, with every note\n", (int)extras->motor_pin);
     printf("click_sounds: %s (touch_beep=%d)\n", fos_config_click_sounds_name(config->click_sounds),
            config->touch_beep ? 1 : 0);
-    printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
-           config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
+    if (fos_client_screen_dark()) {
+        printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now off\n", config->brightness,
+               config->dim_brightness, (unsigned long)config->dim_after_sec);
+    } else {
+        printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
+               config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
+    }
+    if (config->dim_render_sec > 0) {
+        printf("dim_render:  dimmed, drawn every %lu s on the clock\n", (unsigned long)config->dim_render_sec);
+    }
     if (fos_frontlight_present()) {
         printf("frontlight:  %u%%, warmth %u%%, now driven %u cool, %u warm of %d\n", config->frontlight,
                config->frontlight_warmth, fos_frontlight_driven(0), fos_frontlight_driven(1), FOS_FRONTLIGHT_DUTY_MAX);
@@ -555,6 +567,11 @@ static int cmd_buttons(int argc, char **argv)
     }
     if (config->gpio_button_count == 0) {
         printf("  (none — set them with: set gpio_buttons \"0:BOOT\\n4:KEY1\")\n");
+    }
+    const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
+    if (extras && extras->high_key && extras->high_key_pin >= 0) {
+        printf("  GPIO %-2d %-16s level=%d  the board's, high while pressed; wakes nothing\n",
+               (int)extras->high_key_pin, extras->high_key, gpio_get_level(extras->high_key_pin));
     }
     if (argc < 2 || strcmp(argv[1], "watch") != 0) {
         printf("press a button and run `buttons watch` to find which GPIO it is\n");
@@ -808,7 +825,7 @@ static int cmd_set(int argc, char **argv)
              * Battery: 2:1 divider on GPIO1 (ADC1_CH0) behind a load switch
              * on GPIO6, active high (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 6 for BOARD_XIAO_EPAPER_DISPLAY). */
-            { "trmnl_og_diy_kit", "EPD_7in5_V2",
+            { "trmnl_og_diy_kit", "EPD_7in5_V2_gray",
               "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=-1",
               "0:BOOT\n5:KEY3",
               1, 2.0f, 6, 0, 0 },
@@ -823,6 +840,16 @@ static int cmd_set(int argc, char **argv)
               "rst=5,dc=4,cs=21,cs2=-1,busy=6,sck=8,mosi=10,pwr=-1",
               "3:POWER",
               0, 2.0f, -1, 0, 0 },
+            /* PicPak (ESP32-C3 firmware, the 16 MB layout of its 32 MB
+             * flash): the 4.2" BWRY glass on open-picpak's pin map. Its one
+             * key, GPIO2, is also the battery's ADC1_CH2 through a divider
+             * the stock firmware multiplies by 1.45 (fos_battery.c lends the
+             * key's pin for each read). The LED is fos_board.c's. A 550 mAh
+             * cell: deep sleep, waking every 15 min for commands. */
+            { "picpak", "EPD_4in2yr",
+              "rst=10,dc=8,cs=9,cs2=-1,busy=20,sck=6,mosi=3,pwr=-1",
+              "2:BUTTON",
+              2, 1.45f, -1, 1, 900 },
             /* XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's
              * glass on other pins (FreeInk's bring-up), its controller asked
              * at boot (SSD1677, UC8179 or UC8279 by batch: xteink_x4pro.h).
@@ -895,6 +922,17 @@ static int cmd_set(int argc, char **argv)
               "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
               "0:BOOT",
               -1, 2.0f, -1, 0, 0 },
+            /* Waveshare ESP32-S3-Touch-AMOLED-2.06 (ESP32-S3R8, 32 MB
+             * flash): the 410x502 CO5300 AMOLED watch glass on QSPI, its
+             * wiring the driver's own board table (lcd_qspi_amoled.c), so
+             * no EPD pins; BOOT on GPIO0 and PWR on GPIO10, which reads high
+             * (fos_board_extras, with the vibration motor). Touch, the
+             * codec, the clock, the SD slot and the bus come from
+             * fos_board.c; the battery is the AXP2101's gauge. */
+            { "waveshare_esp32_s3_touch_amoled_2_06", "AMOLED_CO5300_410x502",
+              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              "0:BOOT",
+              -1, 2.0f, -1, 0, 0 },
             /* Waveshare ESP32-S3-RLCD-4.2 (ESP32-S3-WROOM-1-N16R8, 16 MB
              * flash, 8 MB PSRAM): the 4.2" 400x300 ST7305 reflective LCD on
              * SCK11/MOSI12, CS40, D/C5, reset 41, its TE line GPIO6 in the
@@ -958,7 +996,7 @@ static int cmd_set(int argc, char **argv)
              * enabled by GPIO21 HIGH (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 21 for both boards). Same heartbeat-LED clash
              * as the E1004: main.c skips the LED when it owns GPIO21. */
-            { "seeed_reterminal_e1001", "EPD_7in5_V2",
+            { "seeed_reterminal_e1001", "EPD_7in5_V2_gray",
               "rst=12,dc=11,cs=10,cs2=-1,busy=13,sck=7,mosi=9,pwr=-1",
               "3:REFRESH\n4:LEFT\n5:RIGHT",
               1, 2.0f, 21, 0, 0 },
@@ -2372,8 +2410,8 @@ static int cmd_bt(int argc, char **argv)
 static int cmd_beep(int argc, char **argv)
 {
     fos_config_t *config = fos_config();
-    if (config->buzzer_pin < 0 && !fos_codec_has_speaker()) {
-        printf("no buzzer_pin set, no codec speaker\n");
+    if (!fos_buzzer_sounds()) {
+        printf("no buzzer_pin set, no codec speaker, LED or motor\n");
         return 1;
     }
     long freq_hz = argc > 1 ? strtol(argv[1], NULL, 10) : (long)config->buzzer_tone_hz;
@@ -2504,6 +2542,13 @@ static int cmd_i2c(int argc, char **argv)
         printf("gauge: %s %d mV soc=%d%% current=%d mA present=%d discharging=%d charging=%d full=%d\n",
                fos_gauge_chip_name(), gauge.mv, gauge.pct, gauge.current_ma, (int)gauge.present,
                (int)gauge.discharging, (int)gauge.charging, (int)gauge.full);
+    }
+    /* The capacity the gauge counts against: one that is not the cell's is a
+     * gauge on TI's defaults, which never had its cell's profile or lost it
+     * with the cell's power. */
+    uint16_t design = 0, full = 0;
+    if (fos_gauge_bq27220_capacity(&design, &full) == ESP_OK) {
+        printf("bq27220: design capacity %u, full charge capacity %u\n", design, full);
     }
     uint8_t axp[8];
     if (fos_gauge_axp2101_raw(axp) == ESP_OK) {
@@ -2696,13 +2741,42 @@ static int cmd_pulse(int argc, char **argv)
         return 1;
     }
     volatile uint8_t *profile = fos_ssd2677_pulse_profile;
-    for (int i = 1; i < argc && i <= 4; i++) {
+    for (int i = 1; i < argc && i <= 5; i++) {
         int value = atoi(argv[i]);
-        int most = i == 4 ? FOS_SSD2677_PULSE_MAX_FRAMES : FOS_SSD2677_PULSE_MAX_DRIVES;
-        if (value >= 1 && value <= most) profile[i - 1] = (uint8_t)value;
+        int least = i == 5 ? 0 : 1;
+        int most = i == 5   ? FOS_SSD2677_PULSE_MAX_REST
+                   : i == 4 ? FOS_SSD2677_PULSE_MAX_FRAMES
+                            : FOS_SSD2677_PULSE_MAX_DRIVES;
+        if (value >= least && value <= most) profile[i - 1] = (uint8_t)value;
     }
-    printf("pulse: %u to white, %u to black, %u first after a full refresh; %u frames\n", profile[0], profile[1],
-           profile[2], profile[3]);
+    printf("pulse: %u to white, %u to black, %u first after a full refresh; %u frames, %u at rest\n", profile[0],
+           profile[1], profile[2], profile[3], profile[4]);
+    return 0;
+}
+
+/* The grey partial's frames on the reTerminal Sticky's SSD2677 glass
+ * (docs/epaper-waveforms.md "Grey partial"), for the bench: until the next
+ * boot, from the next update. */
+static int cmd_grey(int argc, char **argv)
+{
+    if (!fos_ssd2677_grey_on()) {
+        printf("grey: not on the grey partial waveform\n");
+        return 1;
+    }
+    volatile uint8_t *profile = fos_ssd2677_grey_profile;
+    static const uint8_t most[5] = {31, 31, 15, 15, 15};
+    for (int i = 1; i < argc && i <= 5; i++) {
+        int value = atoi(argv[i]);
+        if (value >= 1 && value <= most[i - 1]) profile[i - 1] = (uint8_t)value;
+    }
+    uint8_t vcom = fos_ssd2677_vcom();
+    printf("grey: %u frames to black, %u to white, %u to lighten a grey; light grey %u, dark grey %u; VCOM measured "
+           "0x%02x%s\n",
+           profile[0], profile[1], profile[2], profile[3], profile[4], vcom, vcom ? "" : " (none: 0x24 stands in)");
+    int last[5];
+    fos_ssd2677_grey_last(last);
+    printf("grey: last update sent in %d ms, black and white %d ms, greys %d ms, %d ms in all%s\n", last[0], last[1],
+           last[2], last[3], last[4] ? " (halftoned)" : "");
     return 0;
 }
 
@@ -2731,7 +2805,8 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "imu", .help = "imu — the accelerometer's reading, in thousandths of g", .func = cmd_imu},
         {.command = "i2c", .help = "i2c [sync] — probe the I2C buses again; the clock, the charger, the gauge; sync writes the clock", .func = cmd_i2c},
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},
-        {.command = "pulse", .help = "pulse [white [black [first [frames]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
+        {.command = "pulse", .help = "pulse [white [black [first [frames [rest]]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
+        {.command = "grey", .help = "grey [black [white [whiten [light [dark]]]]] — the grey partial's frames (until the next boot)", .func = cmd_grey},
         {.command = "lcd", .help = "lcd [reset|pclk <MHz>] — an RGB LCD's scan-out (frames off schedule, the pixel clock), a QSPI AMOLED's pushes", .func = cmd_lcd},
         {.command = "audio", .help = "audio [play <url|path>|stop|level <source> <0..100>] — the sound player", .func = cmd_audio},
         {.command = "mic", .help = "mic [seconds] — record from the microphone and print the level", .func = cmd_mic},

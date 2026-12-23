@@ -40,7 +40,7 @@ function scenesUrl(frameId?: FrameId, sceneId?: string): string {
 }
 
 // The global settings page. Self-hosted it is one long page of anchored
-// sections (/settings#settings-openai). On the cloud it is a set of pages —
+// sections (/settings#settings-ai-chat). On the cloud it is a set of pages —
 // the account's backends, service keys, SSH keys, usage, backups, activity,
 // security and developer pages (scenes/settings/account/accountPages.ts) —
 // each at /account/<page>, the address the account pages have always had;

@@ -47,6 +47,7 @@ import httpx
 from app.models.frame import Frame
 from app.utils.ai_chat_agent import OpenAiRequestError, ToolBox, ToolOutput, build_initial_input, run_agent_loop
 from app.utils.ai_chat_tools import untrusted_result
+from app.utils.events_contract_gen import SCENE_SETTINGS_ID, SCENE_SWITCHER_ID
 from app.utils.voice_actions import SCREEN_TOOL_DEFINITIONS, SCREEN_TOOL_LABELS, VoiceScreenTools
 
 logger = logging.getLogger(__name__)
@@ -390,6 +391,11 @@ This is a conversation, not a row of one-off commands. The earlier exchanges are
 was and what you did then. A follow-up ("make the text bigger", "no, the other one", "a dog instead", "undo that")
 refers to the latest exchange and to the scene it left on the frame; a request that stands on its own starts a new
 topic. Exchanges from hours or days ago are background, not the thing being talked about now.
+
+What shows is what the context's "Showing now" line says, not what you put there earlier: the frame has keys and a
+screen of its own, and people use them between exchanges. While it says one of the frame's own screens (the scene
+list, the settings), no scene is on the panel, and render_now only draws that screen again: to show a scene, call
+activate_scene, also when it is the scene you showed a moment ago. The same request again means it did not work.
 
 Act, then answer in one short sentence. The reply is drawn across the bottom of the frame for half a minute and
 lands, with a log of what you did, in the frame's chat in the workspace. Never ask for confirmation and never ask a
@@ -1195,6 +1201,17 @@ class VoiceTurnResult:
     events: list[dict[str, Any]] = field(default_factory=list)
 
 
+def own_screen_name(active_scene_id: str | None) -> str | None:
+    """The frame's own screen when that is what it reports showing (the scene
+    list, the settings: built into the runtime, in no scene list), in words
+    for the model; None while a scene shows. As the cloud's ownScreenName."""
+    if active_scene_id == SCENE_SWITCHER_ID:
+        return "the scene list"
+    if active_scene_id and active_scene_id.split("#", 1)[0] == SCENE_SETTINGS_ID:
+        return "the settings"
+    return None
+
+
 def voice_frame_context(
     frame: Frame,
     active_scene_id: str | None,
@@ -1203,6 +1220,7 @@ def voice_frame_context(
     permissions: VoicePermissions | None = None,
     preview: dict[str, Any] | None = None,
     now: datetime | None = None,
+    own_screen: str | None = None,
 ) -> str:
     """The chat's frame context block, plus what the voice turn needs: which
     scene shows, the preview standing on the frame (the scene it shows for
@@ -1221,7 +1239,9 @@ def voice_frame_context(
             + untrusted_result("scene_preview", json.dumps({"id": preview_id, "name": preview.get("name")}))
             + f" from {source}{ago}"
         )
-    showing_id = active_scene_id or (preview_id if preview_id else None)
+    if own_screen:
+        lines.append(f"- Showing now: {own_screen}, a screen of the frame's own. No scene is on the panel.")
+    showing_id = None if own_screen else active_scene_id or preview_id or None
     if showing_id:
         name = next(
             (s.get("name") for s in (frame.scenes or []) if isinstance(s, dict) and s.get("id") == showing_id),

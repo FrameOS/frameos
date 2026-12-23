@@ -22,6 +22,7 @@ export type FrameEmbeddedHardwarePreset =
   | 'trmnl_4in26_diy_kit'
   | 'xteink_x4'
   | 'xteink_x4_pro'
+  | 'picpak'
   | 'esp32_c3_042_oled'
   | 'seeed_sensecap_indicator_d1'
   | 'sunton_esp32_8048s070'
@@ -29,6 +30,7 @@ export type FrameEmbeddedHardwarePreset =
   | 'elecrow_crowpanel_advance_2in8'
   | 'guition_esp32_4848s040'
   | 'waveshare_esp32_s3_touch_amoled_1_75'
+  | 'waveshare_esp32_s3_touch_amoled_2_06'
   | 'waveshare_esp32_s3_rlcd_4_2'
   | 'elecrow_crowpanel_watch_2in01'
   | 'elecrow_crowpanel_rotary_1in46'
@@ -456,6 +458,9 @@ export interface FrameType {
     dim_after_seconds?: number
     dimBrightness?: number
     dim_brightness?: number
+    /** ESP32: while dimmed, drawn at most once every this many seconds, on the clock (2026.12.8); 0 = as the scene asks. */
+    dimRenderSeconds?: number
+    dim_render_seconds?: number
     batteryPin?: number
     battery_pin?: number
     batteryDivider?: number
@@ -572,6 +577,7 @@ export interface FrameType {
         | 'seeed_reterminal_sticky'
         | 'sunton_esp32_8048s070'
         | 'waveshare_esp32_s3_touch_amoled_1_75'
+        | 'waveshare_esp32_s3_touch_amoled_2_06'
         | 'waveshare_esp32_s3_rlcd_4_2'
         | 'elecrow_crowpanel_5in79'
         | 'elecrow_crowpanel_advance_2in8'
@@ -612,6 +618,8 @@ export interface FrameType {
   brightness?: number
   dim_after_seconds?: number
   dim_brightness?: number
+  /** ESP32: while dimmed, drawn at most once every this many seconds, on the clock (`dim_render_seconds`, 2026.12.8+); 0 = as the scene asks. */
+  dim_render_seconds?: number
   battery_pin?: number
   battery_divider?: number
   battery_enable_pin?: number
@@ -1201,6 +1209,11 @@ export interface AppConfigField {
   required?: boolean
   /** Whether the field is a secret and is hidden from display */
   secret?: boolean
+  /**
+   * A service key from the settings, "openAI.apiKey": while the field is empty the app reads that key in its place.
+   * On an app's field, or a field of a scene that is one app (utils/settingsKey.ts; FrameOS 2026.12.8+).
+   */
+  settingsKey?: string
   /** Default value for the field */
   value?: any
   /** Placeholder text for the field */
@@ -1721,6 +1734,7 @@ export interface FrameEvent {
   voice?: 'match' | 'fallback' | 'never'
 }
 
+/** The settings by group. A service of the owner's own is a group too, read through utils/services.ts. */
 export interface FrameOSSettings {
   defaults?: {
     timezone?: string

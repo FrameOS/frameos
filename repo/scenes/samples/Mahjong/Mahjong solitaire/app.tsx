@@ -428,8 +428,21 @@ const Overlay = memo(({ t, boardW, boardH }) => {
 
 // The icon over the label where the button is tall enough for both with room
 // around them, else the two side by side (a short panel's column of buttons).
-const button = (name, label, cls, onClick, bw, bh, font, word = '') => {
+const button = (name, label, cls, onClick, bw, bh, font, word = '', bare = false) => {
   const icon = Math.round(Math.min(bh * 0.42, bw * 0.4))
+  if (bare) {
+    // Too narrow for its word (a watch, between rounded corners): the icon
+    // alone, struck through in high contrast when it has nothing to do, as on
+    // a round panel.
+    return (
+      <div className={`w-[${bw}px] h-[${bh}px] rounded-xl flex items-center justify-center ${cls}`} onClick={onClick}>
+        <svg viewBox="0 0 24 24" className={`w-[${Math.round(bw * 0.6)}px] h-[${Math.round(bw * 0.6)}px]`}>
+          <path d={ICONS[name]} fill="currentColor" />
+          {word ? <path d="M3 21 21 3" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" /> : null}
+        </svg>
+      </div>
+    )
+  }
   if (bh >= icon + 4 + font + 2 * Math.max(6, Math.round(bh * 0.12))) {
     return (
       <div className={`w-[${bw}px] h-[${bh}px] rounded-xl flex flex-col items-center justify-center gap-1 ${cls}`} onClick={onClick}>
@@ -454,14 +467,14 @@ const button = (name, label, cls, onClick, bw, bh, font, word = '') => {
 }
 
 // Hint, Shuffle, Undo and New, each dimmed when it has nothing to do.
-const Controls = memo(({ t, className, bw, bh, font }) => {
+const Controls = memo(({ t, className, bw, bh, font, bare }) => {
   const { left, canUndo } = info.value
   return (
     <div className={className}>
-      {button('hint', 'Hint', left ? t.button : t.off, showHint, bw, bh, font, left ? '' : t.offWord)}
-      {button('shuffle', 'Shuffle', left > 2 ? t.button : t.off, doShuffle, bw, bh, font, left > 2 ? '' : t.offWord)}
-      {button('undo', 'Undo', canUndo ? t.button : t.off, doUndo, bw, bh, font, canUndo ? '' : t.offWord)}
-      {button('new', 'New', t.primary, askNewGame, bw, bh, font)}
+      {button('hint', 'Hint', left ? t.button : t.off, showHint, bw, bh, font, left ? '' : t.offWord, bare)}
+      {button('shuffle', 'Shuffle', left > 2 ? t.button : t.off, doShuffle, bw, bh, font, left > 2 ? '' : t.offWord, bare)}
+      {button('undo', 'Undo', canUndo ? t.button : t.off, doUndo, bw, bh, font, canUndo ? '' : t.offWord, bare)}
+      {button('new', 'New', t.primary, askNewGame, bw, bh, font, '', bare)}
     </div>
   )
 })
@@ -480,12 +493,15 @@ const Counts = memo(({ t, font }) => {
 const Note = memo(({ t, font }) => <span className={`text-[${Math.round(font * 0.72)}px] leading-tight ${t.muted}`}>{message.value}</span>)
 
 // The counts and the note in one line, over the board on a tall screen.
-const StatusBar = memo(({ t, statusH }) => {
+const StatusBar = memo(({ t, statusH, inset, rowW }) => {
   const { left, pairs } = info.value
   const status = left ? `${left} tiles · ${pairs} ${pairs === 1 ? 'pair' : 'pairs'} free` : 'Cleared'
+  // Between rounded corners (`inset` more at each end, `rowW` wide) the
+  // counts as big as the row leaves room for.
+  const size = inset ? Math.min(Math.round(statusH * 0.6), Math.floor((rowW - 8) / (status.length * 0.42))) : Math.round(statusH * 0.6)
   return (
-    <div className={`h-[${statusH}px] flex items-center gap-3`}>
-      <span className={`text-[${Math.round(statusH * 0.6)}px] font-bold`}>{status}</span>
+    <div className={`h-[${statusH}px] flex items-center gap-3 ${inset ? `px-[${inset}px]` : ''}`}>
+      <span className={`text-[${size}px] font-bold`}>{status}</span>
       <span className={`flex-1 truncate text-[${Math.round(statusH * 0.45)}px] ${t.muted}`}>{message.value}</span>
     </div>
   )
@@ -657,12 +673,18 @@ export function get(app, context) {
       </div>
     )
   }
-  const bw = Math.floor((W - 2 * m - 3 * m) / 4)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the counts over the board and
+  // the buttons under it pad their ends, the buttons as icons where that
+  // leaves them too narrow for their words (a watch).
+  const r = context.cornerRadius || 0
+  const ends = Math.max(m, Math.ceil(r * 0.6))
+  const bw = Math.floor((W - 2 * ends - 3 * m) / 4)
   return (
     <div className={`flex flex-col w-full h-full p-[${m}px] gap-[${m}px] ${t.page}`}>
-      <StatusBar t={t} statusH={statusH} />
+      <StatusBar t={t} statusH={statusH} inset={ends - m} rowW={W - 2 * ends} />
       <div className="flex-1 flex items-center justify-center">{board}</div>
-      <Controls t={t} className={`flex gap-[${m}px]`} bw={bw} bh={barH} font={font} />
+      <Controls t={t} className={`flex gap-[${m}px] ${r ? `px-[${ends - m}px]` : ''}`} bw={bw} bh={barH} font={font} bare={r > 0 && bw < 48} />
     </div>
   )
 }

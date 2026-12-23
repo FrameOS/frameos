@@ -118,6 +118,13 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const portrait = H > W
   const pad = Math.round(Math.min(W, H) * 0.035)
   const gap = Math.round(pad * 0.5)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header pads its ends, the
+  // cards stop short of the bottom corners (their words are in from their
+  // sides), and the list, whose words run to its sides, sits in from them.
+  const corner = context.cornerRadius || 0
+  const ends = Math.max(pad, Math.ceil(corner * 0.6))
+  const edge = Math.max(pad, Math.ceil(corner * 0.35))
   const n = cities.length
   const longest = Math.max(...cities.map((city) => String(city.name).length))
   const rows = LAST_ROW - FIRST_ROW + 1
@@ -147,16 +154,16 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const lineEms = longest * 0.6 + 10 + (twelve ? 2.2 : 0)
   const listColumns = !cards && !wide && (W - pad * 2 - gap) / 2 / lineEms >= 11 ? 2 : 1
   const listRows = Math.ceil(n / listColumns)
-  const listW = wide ? Math.min(W * 0.5, (W - pad * 2) * 0.45) : (W - pad * 2 - gap * (listColumns - 1)) / listColumns
+  const listW = wide ? Math.min(W * 0.5, (W - edge * 2) * 0.45) : (W - edge * 2 - gap * (listColumns - 1)) / listColumns
   const listSize = Math.max(10, Math.floor(Math.min(listW / lineEms, (wide ? H * 0.75 : H * 0.55) / listRows / 1.75)))
   const small = cards ? Math.max(10, cards.small) : listSize
   const headerH = small * 1.4 + pad
   const room = cards
-    ? H - headerH - cards.cardRows * cards.cardH - (cards.cardRows - 1) * gap - pad * 2
+    ? H - headerH - cards.cardRows * cards.cardH - (cards.cardRows - 1) * gap - pad - edge
     : wide
-      ? H - headerH - pad * 2
-      : H - headerH - listRows * Math.round(listSize * 1.75) - pad * 2
-  const roomW = wide ? W - pad * 2 - gap * 2 - listW : W - pad * 2
+      ? H - headerH - pad - edge
+      : H - headerH - listRows * Math.round(listSize * 1.75) - pad - edge
+  const roomW = cards ? W - pad * 2 : wide ? W - edge * 2 - gap * 2 - listW : W - edge * 2
   // A round panel: the map across the top of the circle, as wide as the
   // circle is where its top edge is, and the cities a centred list under it.
   const round = context.round === true
@@ -214,7 +221,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     </svg>
   )
   const header = (
-    <div className={`flex items-baseline justify-between px-[${pad}px] pt-[${Math.round(pad * 0.6)}px]`}>
+    <div className={`flex items-baseline justify-between px-[${ends}px] pt-[${Math.round(pad * 0.6)}px]`}>
       <span className={`font-bold uppercase text-[${small}px] text-[${t.head}]`}>World clock</span>
       <span className={`uppercase text-[${small}px] text-[${t.head}]`}>{`UTC ${two(utc.getUTCHours())}:${two(utc.getUTCMinutes())}`}</span>
     </div>
@@ -234,7 +241,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     const big = Math.round(size * 1.35)
     const lineH = Math.round(size * 1.75)
     const list = (
-      <div className={`grid grid-cols-${listColumns} gap-x-[${gap * 2}px] w-[${wide ? Math.round(listW) : W - pad * 2}px]`}>
+      <div className={`grid grid-cols-${listColumns} gap-x-[${gap * 2}px] w-[${wide ? Math.round(listW) : W - edge * 2}px]`}>
         {cities.map((city) => {
           const { when, day, lit, temperature } = facts(city)
           return (
@@ -254,12 +261,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
       <div className={`flex flex-col w-full h-full bg-[${t.page}] text-[${t.text}] font-[FiraGO]`}>
         {header}
         {wide ? (
-          <div className={`flex flex-1 items-center justify-between min-h-0 px-[${pad}px] pb-[${pad}px]`}>
+          <div className={`flex flex-1 items-center justify-between min-h-0 px-[${edge}px] pb-[${edge}px]`}>
             {map}
             {list}
           </div>
         ) : (
-          <div className={`flex flex-col flex-1 items-center justify-center min-h-0 px-[${pad}px] pb-[${pad}px]`}>
+          <div className={`flex flex-col flex-1 items-center justify-center min-h-0 px-[${edge}px] pb-[${edge}px]`}>
             <div className={`flex flex-1 items-center justify-center min-h-0`}>{map}</div>
             {list}
           </div>
@@ -274,7 +281,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     <div className={`flex flex-col w-full h-full bg-[${t.page}] text-[${t.text}] font-[FiraGO]`}>
       {header}
       <div className="flex flex-1 items-center justify-center min-h-0">{map}</div>
-      <div className={`flex flex-wrap justify-center gap-[${gap}px] px-[${pad}px] pb-[${pad}px]`}>
+      <div className={`flex flex-wrap justify-center gap-[${gap}px] px-[${pad}px] pb-[${edge}px]`}>
         {cities.map((city) => {
           const { when, day, lit, temperature } = facts(city)
           return (

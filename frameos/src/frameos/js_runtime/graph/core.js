@@ -124,7 +124,7 @@ var into = (p, flow) => {
   S.room = [0, 0, w, h]
   S.ui = []
   S.apart = true
-  S.context = { __proto__: S.context, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false }
+  S.context = { __proto__: S.context, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false, cornerRadius: 0 }
   try {
     flow()
     S.room = null
@@ -483,9 +483,9 @@ var call = (node, name, a, fit) => {
   S.fit = fit || ""
   var c = S.context
   if (scaled && !own && S.top && scale() != 1) {
-    // A .ts app beside a .tsx one: its room in the panel's pixels.
+    // A .ts app beside a .tsx one: its room and the glass's corners in the panel's pixels.
     var [w, h] = sized()
-    c = { __proto__: c, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h }
+    c = { __proto__: c, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, cornerRadius: Math.round((c.cornerRadius || 0) * scale()) }
   }
   try {
     return m[name](a, fit ? { __proto__: c, targetFit: fit } : c)
@@ -746,6 +746,15 @@ var link = (graph, mods) => {
     }
     Object.assign(values, node.config)
     for (var k in values) if (kinds[k]) values[k] = typed(kinds[k], values[k])
+    // An empty field with a `settingsKey` is that service key, asked for at each read:
+    // of a group its own app asks for, as the runtime's list is every app's together.
+    var own = obj(node.mod.config)
+    for (let f of own.fields || []) {
+      if (!obj(f).settingsKey || (values[f.name] ?? "") !== "") continue
+      const at = String(f.settingsKey).split(".")
+      if (!(own.settings || []).includes(at[0])) continue
+      Object.defineProperty(values, f.name, { enumerable: true, configurable: true, get: () => api.getSetting(at) ?? "" })
+    }
     return values
   }
   var baseOf = (node) => node.base || (node.base = configOf(node))

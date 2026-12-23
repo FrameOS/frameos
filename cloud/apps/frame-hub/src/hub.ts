@@ -38,9 +38,11 @@ import {
 import { authenticateLinkedClient, linkedClientScopes } from "../../auth-web/src/lib/backend-auth";
 import {
   APP_PERMISSIONS_FROM,
+  SCENE_KEY_GRANTS_FROM,
   STORE_PERMISSION_FROM,
   buildScenesPayloadForFrame,
   enqueueFrameCommand,
+  enqueueServiceSettingsRefreshIfScoped,
   frameCommandsNotifyChannel,
   frameForLinkedClient,
   frameHardwareIsEsp32,
@@ -103,11 +105,16 @@ import {
   nextScenesPart,
   patchLeavesPanel,
   scenesPartRecord,
+  buildScenesBesideMessage,
+  cloudScenesOnFrame,
+  sceneHashes,
   scenesKeepMinVersion,
+  scenesKeepRemoveMinVersion,
   scenesPatchMinVersion,
   type HeldScenes,
   type ScenesPartRecord,
 } from "../../auth-web/src/lib/scenes-patch";
+import { frameHasOwnScenes, ownScenesRemovedBy } from "../../auth-web/src/lib/own-scenes";
 import { frameosVersionSatisfies } from "../../auth-web/src/lib/store-versions";
 import { frameOwningBackend } from "../../auth-web/src/lib/frame-backend-owner";
 import {
@@ -1160,7 +1167,32 @@ export async function startFrameHub(
     if (!frameosVersionSatisfies(scenesKeepMinVersion, frameosVersion)) {
       return { fail: "frame_scenes_unknown" };
     }
-    const message = buildScenesKeepMessage(command);
+    // A change asked on the frame's screen (`beside`) is the cloud's list
+    // against what the cloud has there; a preview is the scenes it adds.
+    let message: Record<string, unknown> | null;
+    let hashes: Record<string, string> = {};
+    if (isRecord(command.payload) && command.payload.beside === true) {
+      const acked = await db
+        .select({ payload: frameCommands.payload })
+        .from(frameCommands)
+        .where(
+          and(
+            eq(frameCommands.frameId, frameId),
+            eq(frameCommands.type, "set_scenes"),
+            eq(frameCommands.status, "acked"),
+          ),
+        )
+        .orderBy(desc(frameCommands.createdAt))
+        .limit(200);
+      const built = buildScenesBesideMessage(command, cloudScenesOnFrame(acked.map((row) => row.payload)), {
+        canRemove: frameosVersionSatisfies(scenesKeepRemoveMinVersion, frameosVersion),
+      });
+      message = built?.message ?? null;
+      hashes = built?.hashes ?? {};
+    } else {
+      message = buildScenesKeepMessage(command);
+      hashes = (message && sceneHashes(message.put as unknown[])) ?? {};
+    }
     if (!message) {
       return { fail: "invalid_patch" };
     }
@@ -1169,7 +1201,9 @@ export async function startFrameHub(
     }
     await db
       .update(frameCommands)
-      .set({ payload: sql`${frameCommands.payload} - 'scene_hashes'` })
+      .set({
+        payload: sql`(${frameCommands.payload} - 'scene_hashes') || ${JSON.stringify({ beside_hashes: hashes, kept_beside: true })}::jsonb`,
+      })
       .where(and(eq(frameCommands.id, command.id), eq(frameCommands.frameId, frameId)));
     return { message };
   }
@@ -1183,6 +1217,26 @@ export async function startFrameHub(
     session: DeviceSession,
     command: { id: string; type: string; payload: unknown },
   ): Promise<OutgoingCommand | { fail: string } | { skip: true }> {
+    // Last line for the scenes a frame holds and the cloud does not
+    // (lib/own-scenes.ts): the routes refuse such a push while somebody can
+    // answer; this covers a frame that got them after it was queued, and the
+    // pushes nobody asked for (a resync, a replay).
+    if (command.type === "set_scenes" && isRecord(command.payload) && command.payload.part === undefined) {
+      const [frame] = await db.select().from(frames).where(eq(frames.id, session.frame.id)).limit(1);
+      const adds =
+        (command.payload.beside === true || addedSceneIds(command.payload) !== null) &&
+        frame !== undefined &&
+        !planeKeepsSceneState(frame) &&
+        (await scenesHeldByFrame(frame.id, frame.scenesChecksum, null, true)) === null;
+      const removed =
+        frame && !adds && Array.isArray(command.payload.scenes)
+          ? await ownScenesRemovedBy(db, frame, command.payload.scenes)
+          : 0;
+      if (removed > 0) {
+        logWarn("device.own_scenes_kept", { commandId: command.id, frameId: session.frame.id, scenes: removed });
+        return { fail: frameHasOwnScenes };
+      }
+    }
     // A board the cloud renders for is sent nothing of its scenes
     // (docs/server-rendering.md "Nothing to keep on the board"), decided
     // when the command goes, so a push queued before the switch is covered.
@@ -1236,6 +1290,13 @@ export async function startFrameHub(
         // row's list replaced every scene the cloud never saw.
         if (base === null && part === null && addedSceneIds(command.payload) !== null) {
           return scenesKeepMessage(session.frame.id, command, frame.frameosVersion);
+        }
+        // Asked on the frame, which holds scenes of its own: beside them.
+        if (base === null && part === null && command.payload.beside === true) {
+          const [row] = await db.select().from(frames).where(eq(frames.id, session.frame.id)).limit(1);
+          if (row && (await ownScenesRemovedBy(db, row, [])) > 0) {
+            return scenesKeepMessage(session.frame.id, command, frame.frameosVersion);
+          }
         }
         const patch = base
           ? buildScenesPatchMessage(command, { ...base, slots: esp32SceneStoreSlotsFor(frame.frameosVersion) })
@@ -1670,6 +1731,7 @@ export async function startFrameHub(
   // that reads apps' config.json `permissions` (the payload gains the lists,
   // scene-origin.ts), or across the first one whose `frameos.storeAction`
   // asks for the "store" permission (a list written by the push gains it)
+  // or holds a scene to the service keys it was granted (`origin.settings`)
   // does this: any other difference between the assigned checksum and a
   // fresh build stays the owner's call, as it always was.
   async function resyncScenesForFirmwareChange(
@@ -1682,11 +1744,9 @@ export async function startFrameHub(
     }
     const before = keywordsRuntimeLacks(fromVersion);
     const after = keywordsRuntimeLacks(toVersion);
-    const crossesPermissions =
-      frameSupportsSettingsFrom(APP_PERMISSIONS_FROM, fromVersion) !==
-        frameSupportsSettingsFrom(APP_PERMISSIONS_FROM, toVersion) ||
-      frameSupportsSettingsFrom(STORE_PERMISSION_FROM, fromVersion) !==
-        frameSupportsSettingsFrom(STORE_PERMISSION_FROM, toVersion);
+    const crossesPermissions = [APP_PERMISSIONS_FROM, STORE_PERMISSION_FROM, SCENE_KEY_GRANTS_FROM].some(
+      (floor) => frameSupportsSettingsFrom(floor, fromVersion) !== frameSupportsSettingsFrom(floor, toVersion),
+    );
     if (
       !crossesPermissions &&
       before.length === after.length &&
@@ -1695,6 +1755,13 @@ export async function startFrameHub(
       return;
     }
     const frameId = session.frame.id;
+    if (
+      !frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, fromVersion) &&
+      frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, toVersion)
+    ) {
+      // It reads the owner's own keys now, which the pull left out before.
+      await enqueueServiceSettingsRefreshIfScoped(db, frameId);
+    }
     try {
       const [row] = await db
         .select()

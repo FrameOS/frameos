@@ -64,6 +64,25 @@ proc keepServiceKeys*(): bool =
   if not result:
     typed = nil
 
+proc serviceSettings*(payload: JsonNode): JsonNode =
+  ## The service keys a plane sent (docs/service-keys.md), as a frame keeps
+  ## them: `{"todoist": {"token": "…"}}`, a group a service, strings with
+  ## something in them. What a service is called and which fields it has is
+  ## the plane's to know; the one field held back here is the backend's own
+  ## OpenAI key, which a backend before 2026.12.8 sends along.
+  result = newJObject()
+  if payload.isNil or payload.kind != JObject:
+    return
+  for service, fields in payload.fields:
+    if fields.kind != JObject:
+      continue
+    let kept = newJObject()
+    for field, value in fields.fields:
+      if value.kind == JString and value.str.len > 0 and field != "backendApiKey":
+        kept.fields[field] = newJString(value.str)
+    if kept.fields.len > 0:
+      result.fields[service] = kept
+
 proc withServiceKeys*(settings: JsonNode, group: string): JsonNode =
   ## `settings` as an app reads `group` of them: where keys of the group were
   ## typed on the frame, the group is a copy with those over what was sent.

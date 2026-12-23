@@ -131,7 +131,7 @@ static void record_task(void *arg)
     fos_ima_init(&ima);
     size_t have = 0, queued = 0;
     uint32_t data = 0;
-    uint32_t away = 0;
+    uint32_t away = 0, paused_heard = 0;
     while (!r->stop) {
         size_t got = 0;
         if (fos_mic_read(pcm + have, (FOS_IMA_BLOCK_SAMPLES - have) * 2, &got, 200) != ESP_OK) {
@@ -144,7 +144,15 @@ static void record_task(void *arg)
         fos_player_monitor(r->monitor, pcm + have, (uint32_t)samples);
         if (r->paused) {
             r->state = FOS_REC_PAUSED;
-            continue; /* heard for the meter, not kept */
+            /* Heard for the meter, not kept. It still ends when its scene
+             * leaves or the microphone is switched off: looked at once a
+             * block's worth of it, as below. */
+            paused_heard += (uint32_t)samples;
+            if (paused_heard < FOS_IMA_BLOCK_SAMPLES) continue;
+            paused_heard = 0;
+            away = fos_scenes_showing(r->scene) ? 0 : away + 1;
+            if (config->microphone_off || away >= 3) break;
+            continue;
         }
         r->state = FOS_REC_RECORDING;
         have += samples;

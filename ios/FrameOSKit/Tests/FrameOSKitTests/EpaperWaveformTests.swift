@@ -45,6 +45,17 @@ import Testing
         #expect(wave.credit.authorUrl.hasPrefix("https://github.com/"))
     }
 
+    @Test func aPanelWithADefaultOfItsOwnRunsItUntilSomebodyChooses() {
+        #expect(EpaperWaveforms.defaultWaveform(for: ["waveshare.EPD_3in97_SSD2677", nil]).id == "grey-partial")
+        #expect(EpaperWaveforms.defaultWaveform(for: ["waveshare.EPD_3in97", nil]).isStock)
+        let device = JSONValue.string("waveshare.EPD_3in97_SSD2677")
+        let unset = Frame(raw: ["id": 1, "device": device])
+        let stock = Frame(raw: ["id": 1, "device": device, "device_config": ["epaperWaveform": "stock"]])
+        #expect(service(.backend).epaperWaveform(unset) == "grey-partial")
+        #expect(service(.backend).epaperWaveform(stock) == "stock")
+        #expect(service(.cloud).epaperWaveform(unset) == "stock")
+    }
+
     @Test func theTableHasTheRiskAndTheOptions() throws {
         let doc = try RepoFixtures.json("docs/epaper-waveforms.json")
         #expect(EpaperWaveforms.risk == doc["risk"]?.stringValue)

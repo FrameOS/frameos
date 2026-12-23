@@ -1,0 +1,137 @@
+[
+  {
+    "id": "layout-contents",
+    "name": "Table of Contents",
+    "settings": {
+      "category": "Device layouts",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#ffffff",
+      "isLayout": true,
+      "devices": [
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
+      ],
+      "icon": "M4,5H6V7H4V5M8,5H20V7H8V5M4,11H6V13H4V11M8,11H20V13H8V11M4,17H6V19H4V17M8,17H16V19H8V17Z"
+    },
+    "fields": [
+      {
+        "name": "title",
+        "type": "string",
+        "label": "Title of the book",
+        "value": "Welcome",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "foot",
+        "type": "boolean",
+        "label": "Status line on every scene",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "lineAt",
+        "type": "select",
+        "label": "Where the line is",
+        "value": "bottom",
+        "access": "public",
+        "persist": "disk",
+        "options": [
+          {
+            "value": "bottom",
+            "label": "At the bottom"
+          },
+          {
+            "value": "top",
+            "label": "At the top"
+          }
+        ],
+        "showIf": [
+          {
+            "field": "foot",
+            "operator": "eq",
+            "value": "true"
+          }
+        ]
+      },
+      {
+        "name": "twentyFourHour",
+        "type": "boolean",
+        "label": "24-hour clock",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "icons",
+        "type": "boolean",
+        "label": "Icons beside the names",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "chapter",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "leaf",
+        "type": "integer",
+        "value": "0",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "opened",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "menu",
+        "type": "string",
+        "value": "",
+        "access": "private"
+      },
+      {
+        "name": "query",
+        "type": "string",
+        "value": "",
+        "access": "private"
+      },
+      {
+        "name": "finding",
+        "type": "boolean",
+        "value": "false",
+        "access": "private"
+      }
+    ],
+    "app": "contentsPage",
+    "apps": {
+      "contentsPage": {
+        "name": "Table of Contents",
+        "category": "data",
+        "description": "The frame as a book. Its home is a contents page: the kinds of scene you have as chapters, each opening on its scenes, with dots and page numbers, your favourites first. Hold a scene's name to make it one. Search finds one by a word of its name. Every scene is a page of the book, with one thin line at the foot: the page, the scene, the Wi-Fi signal, the battery and the time. Hold an arrow to turn the page, and swipe up from the bottom for the contents. For a frame that holds a lot of scenes. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Table of Contents/config.json",
+          "app.tsx": "./Table of Contents/app.tsx"
+        },
+        "origin": "contentsPage"
+      }
+    }
+  }
+]

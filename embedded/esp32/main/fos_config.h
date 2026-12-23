@@ -375,7 +375,9 @@ typedef struct {
                                     * NVS `epd_waveform`): handed to the panel
                                     * driver at the display's init, so a change
                                     * reboots. A panel that does not offer it
-                                    * runs its own. Default stock (0). */
+                                    * runs its own. EPD_WAVEFORM_UNSET until
+                                    * somebody chooses: the panel's default,
+                                    * known once the display is up (main.c). */
     char epaper_waveform_options[129]; /* that waveform's options as the frame
                                     * keeps them, `name=value` pairs (the
                                     * contract's `epaper_waveform_options`,
@@ -390,6 +392,10 @@ typedef struct {
     uint8_t brightness;
     uint8_t dim_brightness;
     uint32_t dim_after_sec;
+    /* While dimmed, the frame draws at the clock's whole `dim_render_sec`
+     * (60: on the minute) and no more often, where it runs its scene itself
+     * (fos_power_dim_paced_ms). 0 = as the scene asks (the default). */
+    uint32_t dim_render_sec;
     /* A frontlit e-paper's lamp (fos_frontlight.c): its level in percent,
      * 0 = off (the default), the last one that was on (what `toggleLight`
      * goes back to; default 50), and its warmth (0 cool .. 100 warm, default

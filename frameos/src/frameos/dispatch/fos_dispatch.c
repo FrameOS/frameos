@@ -201,6 +201,11 @@ void fos_dispatch_gate_end(fos_dispatch_t *d)
 fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame)
 {
     d->noting = 0;
+    /* Dark, or dimmed with somebody at the frame: what brightens a dimmed
+     * glass goes nowhere else either, as nobody could see well what they
+     * pressed, and the picture may be a minute old (dim_render_seconds). A
+     * press sent to the frame acts as it always did. */
+    bool unlit = !d->display_on || (d->dimmed && at_frame);
     if (id == FOS_INPUT_EVENT_GPIO || id == FOS_INPUT_EVENT_BUTTON || id == FOS_INPUT_EVENT_KEY_DOWN ||
         id == FOS_INPUT_EVENT_KEY_UP) {
         char *key = d->keys[d->key_count]; /* where it is kept, if it wakes the screen */
@@ -213,7 +218,7 @@ fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame
          * again, a Home key held opens no scene list in the dark. Only a key
          * pressed at the frame: a press sent over the API acts as it always
          * did. */
-        if (!d->display_on && at_frame && !woke &&
+        if (unlit && at_frame && !woke &&
             (id == FOS_INPUT_EVENT_KEY_DOWN || id == FOS_INPUT_EVENT_BUTTON ||
              (id == FOS_INPUT_EVENT_GPIO && !strcmp(action, "down")))) {
             /* Its up, press or hold follow; a `button` with no edges (a host
@@ -231,7 +236,7 @@ fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame
     /* A swipe in from an edge on a dark screen wakes it too, and is no swipe:
      * its pointerDown was held back for the swipe, so this is the first the
      * dispatcher hears of that touch, and the rest of it never comes. */
-    if (!d->display_on && id == FOS_INPUT_EVENT_EDGE_SWIPE) return FOS_GATE_WAKE;
+    if (unlit && id == FOS_INPUT_EVENT_EDGE_SWIPE) return FOS_GATE_WAKE;
     /* Locked: a key, a touch, a swipe or a shake at the frame goes nowhere
      * (sent over the API it acts as ever), but for the marks it brings up
      * where they wait for one: a finger down, or a key's press (a `button`,
@@ -247,7 +252,7 @@ fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame
         /* A touch on a dark screen turns it on, and nothing of that touch
          * (its moves, its release, the tap it makes) reaches the scene:
          * nobody can see what they would be pressing. */
-        if (!d->display_on && id == FOS_INPUT_EVENT_POINTER_DOWN) {
+        if (unlit && id == FOS_INPUT_EVENT_POINTER_DOWN) {
             d->waking[d->waking_count] = pointer;
             d->noting = NOTE_TOUCH;
             return FOS_GATE_WAKE;
@@ -261,11 +266,14 @@ fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame
         }
         if (woke) return FOS_GATE_SKIP;
     }
+    /* Anything else goes on, and leaves the dim as it is: an accelerometer's
+     * motion lights no glass, and the host says when anything else did. */
     return FOS_GATE_DELIVER;
 }
 
 void fos_dispatch_woke(fos_dispatch_t *d)
 {
+    d->dimmed = false;
     /* What the gate wrote after the last one is one of them now; with no
      * room left the oldest goes, and the marks move with the rest. */
     if (d->noting == NOTE_KEY) {

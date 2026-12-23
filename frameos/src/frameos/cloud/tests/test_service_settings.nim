@@ -193,7 +193,7 @@ suite "cloud service settings apply":
       writeConfig(configPath, %*{
         "unsplash": {"accessKey": "old-unsplash"},
         "openAI": {"apiKey": "old-openai"},
-        "sentry": {"dsn": "https://sentry.example.com/1"},
+        "ssh_keys": {"dsn": "https://sentry.example.com/1"},
       })
       # Only openAI comes back: unsplash is gone from the account (or from the
       # frame's scenes) and must leave the device.
@@ -201,8 +201,8 @@ suite "cloud service settings apply":
       let settings = readSettings(configPath)
       check settings{"openAI"}{"apiKey"}.getStr("") == "new-openai"
       check settings{"unsplash"} == nil
-      # Untouched: not one of the six groups.
-      check settings{"sentry"}{"dsn"}.getStr("") == "https://sentry.example.com/1"
+      # Untouched: no service.
+      check settings{"ssh_keys"}{"dsn"}.getStr("") == "https://sentry.example.com/1"
       # The rest of frame.json is untouched too.
       let configJson = parseJson(readFile(configPath))
       check configJson{"name"}.getStr("") == "Kitchen"
@@ -239,7 +239,7 @@ suite "cloud service settings apply":
       check settings{"homeAssistant"}{"accessToken"} == nil
     )
 
-  test "nil clears all six groups and nothing else":
+  test "nil clears every service and nothing else":
     withTempConfig(proc(configPath: string) =
       writeConfig(configPath, %*{
         "frameOS": {"apiKey": "a"},
@@ -248,42 +248,43 @@ suite "cloud service settings apply":
         "immich": {"url": "http://immich", "apiKey": "d"},
         "openAI": {"apiKey": "e"},
         "unsplash": {"accessKey": "f"},
-        "myLocalThing": {"keep": "me"},
+        "todoist": {"token": "g"},
+        "defaults": {"keep": "me"},
       })
       # This is what a 403 insufficient_scope does on the device.
       check persistCloudServiceSettingsUpdate(nil)
       let settings = readSettings(configPath)
-      for group in ["frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash"]:
+      for group in ["frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash", "todoist"]:
         check settings{group} == nil
-      check settings{"myLocalThing"}{"keep"}.getStr("") == "me"
+      check settings{"defaults"}{"keep"}.getStr("") == "me"
       # Idempotent: a second revocation changes nothing.
       check persistCloudServiceSettingsUpdate(nil) == false
     )
 
-  test "unknown fields, empty strings and non-strings never reach frame.json":
+  test "what is no service, empty strings and non-strings never reach frame.json":
     withTempConfig(proc(configPath: string) =
       writeConfig(configPath, %*{})
       check persistCloudServiceSettingsUpdate(%*{
-        "unsplash": {"accessKey": "real", "secretKey": "not-deliverable"},
+        "unsplash": {"accessKey": "real"},
         "openAI": {"apiKey": ""},
         "github": {"api_key": 42},
         "immich": {"url": "http://immich", "apiKey": "k"},
-        "notAGroup": {"whatever": "x"},
+        "todoist": {"token": "td"},
+        "ssh_keys": {"whatever": "x"},
       })
       let settings = readSettings(configPath)
       check settings{"unsplash"}{"accessKey"}.getStr("") == "real"
-      check settings{"unsplash"}{"secretKey"} == nil
       # Empty string means "not configured"; so does a non-string value.
       check settings{"openAI"} == nil
       check settings{"github"} == nil
       check settings{"immich"}{"apiKey"}.getStr("") == "k"
-      # A group outside the six is never created from a pull.
-      check settings{"notAGroup"} == nil
+      check settings{"todoist"}{"token"}.getStr("") == "td"
+      check settings{"ssh_keys"} == nil
     )
 
   test "the fetch decision and the real apply agree end to end":
     withTempConfig(proc(configPath: string) =
-      writeConfig(configPath, %*{"unsplash": {"accessKey": "old"}, "local": {"a": "b"}})
+      writeConfig(configPath, %*{"unsplash": {"accessKey": "old"}, "defaults": {"a": "b"}})
       let apply = proc(settings: JsonNode): bool {.gcsafe.} =
         {.cast(gcsafe).}:
           persistCloudServiceSettingsUpdate(settings)
@@ -307,5 +308,5 @@ suite "cloud service settings apply":
       check revoked.changed
       check revoked.etag == ""
       check readSettings(configPath){"unsplash"} == nil
-      check readSettings(configPath){"local"}{"a"}.getStr("") == "b"
+      check readSettings(configPath){"defaults"}{"a"}.getStr("") == "b"
     )

@@ -21,6 +21,7 @@ import { mergeBroadcastFrame } from '../utils/frameSecrets'
 import { isCloudMode } from '../utils/cloudMode'
 import { logEventIsSceneChange } from '../utils/eventsContract'
 import {
+  OwnScenesKeptError,
   sendCloudFrameCommand,
   dismissCloudFrameDeviceScenes,
   getCloudFrameSceneListing,
@@ -199,8 +200,9 @@ async function fetchCloudFrameScenes(frameId: FrameId): Promise<{
   scenes: FrameScene[]
   sources: Record<string, CloudSceneSource>
   deviceScenes: CloudDeviceScenes | null
+  ownSceneCount: number
 }> {
-  const { scenes: rows, deviceScenes } = await getCloudFrameSceneListing(frameId)
+  const { scenes: rows, deviceScenes, ownSceneCount } = await getCloudFrameSceneListing(frameId)
   const scenes: FrameScene[] = []
   // Runtime scene id → the store-scene assignment it came from. This is the
   // only place both id spaces are visible at once, and the per-scene deploy
@@ -255,7 +257,7 @@ async function fetchCloudFrameScenes(frameId: FrameId): Promise<{
     }
     scenes.push(...rowScenes)
   }
-  return { scenes, sources, deviceScenes }
+  return { scenes, sources, deviceScenes, ownSceneCount }
 }
 
 /**
@@ -530,6 +532,7 @@ export interface framesModelValues {
   cloudFrameConfirmErrors: Record<FrameId, string>
   cloudFrameScenesLoaded: Record<FrameId, boolean>
   cloudFramesConfirming: Record<FrameId, boolean>
+  cloudOwnSceneCounts: Record<FrameId, number>
   frames: Record<FrameId, FrameType>
   framesEverLoaded: boolean
   framesList: FrameType[]
@@ -560,10 +563,12 @@ export interface framesModelActions {
   }
   cloudDeviceScenesFailure: (
     id: FrameId,
-    error: string
+    error: string,
+    kept?: boolean
   ) => {
     error: string
     id: FrameId
+    kept: boolean
   }
   cloudFrameScenesSettled: (id: FrameId) => {
     id: FrameId
@@ -706,6 +711,13 @@ export interface framesModelActions {
     scenes: FrameScene[]
     sources: Record<string, CloudSceneSource> | undefined
   }
+  setCloudOwnSceneCount: (
+    id: FrameId,
+    count: number
+  ) => {
+    count: number
+    id: FrameId
+  }
   setDeployWithAgent: (
     id: FrameId,
     deployWithAgent: boolean
@@ -826,10 +838,12 @@ export const framesModel = kea<framesModelType>([
     // (utils/cloudDeviceScenes.ts). Arrives with the scene hydration; the
     // dashboard's banner imports it into the account or dismisses it.
     setCloudDeviceScenes: (id: FrameId, deviceScenes: CloudDeviceScenes | null) => ({ id, deviceScenes }),
+    // How many scenes the frame holds that the cloud does not (0: none).
+    setCloudOwnSceneCount: (id: FrameId, count: number) => ({ id, count }),
     importCloudDeviceScenes: (id: FrameId) => ({ id }),
     importCloudDeviceScenesSuccess: (id: FrameId, result: CloudDeviceScenesImportResult) => ({ id, result }),
     dismissCloudDeviceScenes: (id: FrameId) => ({ id }),
-    cloudDeviceScenesFailure: (id: FrameId, error: string) => ({ id, error }),
+    cloudDeviceScenesFailure: (id: FrameId, error: string, kept: boolean = false) => ({ id, error, kept }),
     clearCloudDeviceScenesNotice: (id: FrameId) => ({ id }),
     setCloudFrameScenes: (id: FrameId, scenes: FrameScene[], sources?: Record<string, CloudSceneSource>) => ({
       id,
@@ -937,6 +951,12 @@ export const framesModel = kea<framesModelType>([
         setCloudDeviceScenes: (state, { id, deviceScenes }) => ({ ...state, [id]: deviceScenes }),
       },
     ],
+    cloudOwnSceneCounts: [
+      {} as Record<FrameId, number>,
+      {
+        setCloudOwnSceneCount: (state, { id, count }) => ({ ...state, [id]: count }),
+      },
+    ],
     // 'importing' | 'dismissing' while the banner's request is in flight.
     cloudDeviceScenesBusy: [
       {} as Record<FrameId, string>,
@@ -959,7 +979,10 @@ export const framesModel = kea<framesModelType>([
           ...state,
           [id]: { lines: deviceScenesImportSummary(result), error: false },
         }),
-        cloudDeviceScenesFailure: (state, { id, error }) => ({ ...state, [id]: { lines: [error], error: true } }),
+        cloudDeviceScenesFailure: (state, { id, error, kept }) => ({
+          ...state,
+          [id]: { lines: [error], error: !kept },
+        }),
       },
     ],
     cloudFrameConfirmErrors: [
@@ -1747,7 +1770,8 @@ export const framesModel = kea<framesModelType>([
         console.error(error)
         actions.cloudDeviceScenesFailure(
           id,
-          error instanceof Error ? error.message : 'Failed to import the scenes from this frame'
+          error instanceof Error ? error.message : 'Failed to import the scenes from this frame',
+          error instanceof OwnScenesKeptError
         )
       }
       // Either way the listing is the truth now: the new assignments, and the
@@ -1789,7 +1813,7 @@ export const framesModel = kea<framesModelType>([
       const waiters = cloudFrameSceneHydrationWaiters.get(id) ?? []
       cloudFrameSceneHydrationWaiters.delete(id)
       try {
-        const { scenes, sources, deviceScenes } = await fetchCloudFrameScenes(id)
+        const { scenes, sources, deviceScenes, ownSceneCount } = await fetchCloudFrameScenes(id)
         cloudFrameScenesHydratedAt.set(id, Date.now())
         const frame = values.frames[id]
         if (!frame) {
@@ -1797,6 +1821,9 @@ export const framesModel = kea<framesModelType>([
         }
         if (JSON.stringify(values.cloudDeviceScenes[id] ?? null) !== JSON.stringify(deviceScenes)) {
           actions.setCloudDeviceScenes(id, deviceScenes)
+        }
+        if ((values.cloudOwnSceneCounts[id] ?? 0) !== ownSceneCount) {
+          actions.setCloudOwnSceneCount(id, ownSceneCount)
         }
         // Only dispatch real changes: every write replaces the frame object,
         // which cascades into frameLogic's `frame` subscription (frame form

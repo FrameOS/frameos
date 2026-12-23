@@ -97,6 +97,10 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
         }
 
         section("display", "Display") {
+            if ("render_scale" in keys) {
+                val scales = listOf(Choice(0.0, "Automatic")) + listOf(1.0, 1.5, 2.0, 3.0).map { Choice(it, "${JsonValue.formatNumber(it)}×") }
+                ChoiceRow("Render scale", scales, current("render_scale").double ?: 0.0) { edit("render_scale", JsonValue.Num(it)) }
+            }
             if ("rotate" in keys) {
                 ChoiceRow("Rotation", listOf(0, 90, 180, 270).map { Choice(it, "$it°") }, current("rotate").int ?: 0) {
                     edit("rotate", JsonValue.Num(it.toDouble()))
@@ -108,10 +112,6 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                     listOf(Choice("contain", "Contain"), Choice("cover", "Cover"), Choice("stretch", "Stretch"), Choice("center", "Center")),
                     current("scaling_mode").string ?: "contain",
                 ) { edit("scaling_mode", JsonValue.Str(it)) }
-            }
-            if ("render_scale" in keys) {
-                val scales = listOf(Choice(0.0, "Automatic")) + listOf(1.0, 1.5, 2.0, 3.0, 4.0).map { Choice(it, "${JsonValue.formatNumber(it)}×") }
-                ChoiceRow("Render scale", scales, current("render_scale").double ?: 0.0) { edit("render_scale", JsonValue.Num(it)) }
             }
             if ("flip" in keys) {
                 ChoiceRow(
@@ -259,6 +259,10 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                 val chosen = EpaperWaveforms.waveform(picked)
                 if (!chosen.isStock) {
                     Text(EpaperWaveforms.risk, color = StatusColors.bad, fontWeight = FontWeight.Bold)
+                    // Whose work it is, right under the risk.
+                    val uri = LocalUriHandler.current
+                    LinkRow(chosen.credit.work) { uri.openUri(chosen.credit.url) }
+                    LinkRow("by ${chosen.credit.author}") { uri.openUri(chosen.credit.authorUrl) }
                     // The frame alone reads the options: one text field, nothing checked here
                     // (saveSettings trims them, and leaves the stored ones when the panel's own is saved).
                     OutlinedTextField(
@@ -272,9 +276,6 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                         EpaperWaveforms.optionsHelp(chosen),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val uri = LocalUriHandler.current
-                    LinkRow(chosen.credit.work) { uri.openUri(chosen.credit.url) }
-                    LinkRow("by ${chosen.credit.author}") { uri.openUri(chosen.credit.authorUrl) }
                 }
             }
         }

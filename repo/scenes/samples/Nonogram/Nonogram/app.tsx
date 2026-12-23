@@ -509,15 +509,24 @@ export function get(app, context) {
 
   // Tall or square: the title and the count, the board, the buttons below,
   // and how to play under the title where the board leaves room for it.
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // board pad their ends, or where that leaves them too little room (a
+  // watch) the page keeps in from the corners all round.
+  const r = context?.cornerRadius || 0
+  const ends = Math.max(ui.pad, Math.ceil(r * 0.6))
+  const cramped = r > 0 && W - 2 * ends < 300
+  const pad = cramped ? Math.max(ui.pad, Math.ceil(r * 0.35)) : ui.pad
+  const rowPad = r && !cramped ? `px-[${ends - ui.pad}px]` : ''
   const headH = Math.round(ui.title * 1.25) + Math.round(ui.note * 1.4)
-  const availH = H - 2 * ui.pad - headH - ui.button - 2 * ui.gap
-  const g = geometryFor(p, W - 2 * ui.pad, availH, ui.K)
-  const howLines = Math.ceil((HOW.length * ui.note * 0.5) / (W - 2 * ui.pad)) + 1
+  const availH = H - 2 * pad - headH - ui.button - 2 * ui.gap
+  const g = geometryFor(p, W - 2 * pad, availH, ui.K)
+  const howLines = Math.ceil((HOW.length * ui.note * 0.5) / (W - 2 * pad)) + 1
   const how = !done && availH - g.height >= howLines * ui.note * 1.375 + ui.gap
   return (
-    <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] ${t.page}`}>
+    <div className={`flex flex-col w-full h-full p-[${pad}px] gap-[${ui.gap}px] ${t.page}`}>
       <div className="flex flex-col">
-        <div className="flex items-end justify-between gap-2">
+        <div className={`flex items-end justify-between gap-2 ${rowPad}`}>
           <span className={`text-[${ui.title}px] font-bold leading-tight`}>Nonogram</span>
           {done ? (
             <span className={`text-[${ui.text}px] font-bold ${t.accent}`}>Solved</span>
@@ -525,19 +534,19 @@ export function get(app, context) {
             <Count total={p.total} cls={`text-[${ui.text}px] pb-[2px]`} />
           )}
         </div>
-        <span className={`text-[${ui.note}px] ${t.muted} truncate`}>{`${number} · ${dateLabel(date)}`}</span>
+        <span className={`text-[${ui.note}px] ${t.muted} truncate ${rowPad}`}>{`${number} · ${dateLabel(date)}`}</span>
         {how ? <span className={`text-[${ui.note}px] leading-snug mt-[${ui.gap}px] ${t.muted}`}>{HOW}</span> : null}
       </div>
       <div className="flex-1 min-h-0 flex items-center justify-center">
         <Board p={p} g={g} t={t} done={done} card={card ? confirmCard(g, t, ui) : null} />
       </div>
       {done ? (
-        <div className={`h-[${ui.button}px] flex items-center justify-between gap-2`}>
+        <div className={`h-[${ui.button}px] flex items-center justify-between gap-2 ${rowPad}`}>
           <span className={`text-[${ui.text}px] font-bold ${t.accent}`}>{solvedIn}</span>
           <span className={`text-[${ui.note}px] ${t.muted} truncate`}>New at midnight</span>
         </div>
       ) : (
-        <div className={`flex gap-[${ui.gap}px]`}>
+        <div className={`flex gap-[${ui.gap}px] ${rowPad}`}>
           <ModeButton which="fill" h={ui.button} font={ui.text} t={t} w={0} bare={ui.small} />
           <ModeButton which="mark" h={ui.button} font={ui.text} t={t} w={0} bare={ui.small} />
           <Button h={ui.button} font={ui.text} cls={t.tool} onClick={askClear}>Clear</Button>

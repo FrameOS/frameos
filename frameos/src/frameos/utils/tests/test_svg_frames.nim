@@ -240,11 +240,11 @@ block:
       root = layoutUi(ui(i), W, H, input, regions, memo)
     beginPanelFrame(target.bufferPointer, 0)
     var owed = some(color(0, 0, 0, 1))
-    doAssert renderSvgFrame(root, target, owed, true, reuse = true)
+    doAssert renderListFrame(root, target, owed, true)
     endPanelFrame()
     let expected = newImage565(W, H)
     expected.ditherStores = true
-    parseSvg(layoutUi(ui(i), W, H), W, H).renderInto(expected)
+    layoutUi(ui(i), W, H).renderInto(expected)
     doAssert closeTo(target, expected), &"UI frame {i} differs from a whole render"
 
 block:
@@ -553,9 +553,11 @@ block the_chrome_around_a_hole:
     HH = 100
   let target = newImage565(W, H)
   target.fill(rgba(255, 0, 255, 255))
-  let page = svgRoot(&"""<svg width="{W}" height="{H}"><rect x="10" y="10" width="{W - 20}" height="{H - 20}" fill="#ffffff"/></svg>""")
+  let page = newDisplayList(W.float32, H.float32)
+  page.items.add DlItem(kind: dlRect, x: 10, y: 10, w: float32(W - 20), h: float32(H - 20),
+    color: rgba(255, 255, 255, 255), opacity: 1)
   var owed = some(color(0, 0, 0, 1))
-  doAssert renderSvgAround(page, target, [(x: HX, y: HY, w: HW, h: HH)], owed)
+  doAssert renderListAround(page, target, [(x: HX, y: HY, w: HW, h: HH)], owed)
   doAssert owed.isNone
   doAssert target[2, 2] == rgbx(0, 0, 0, 255), "the background owed around the hole"
   doAssert target[15, 15] == rgbx(255, 255, 255, 255)
@@ -567,7 +569,7 @@ block the_chrome_around_a_hole:
   # A hole in a corner leaves no empty strips to draw.
   let corner = newImage565(W, H)
   var nothingOwed = none(Color)
-  doAssert renderSvgAround(page, corner, [(x: 0, y: 0, w: W, h: 30)], nothingOwed)
+  doAssert renderListAround(page, corner, [(x: 0, y: 0, w: W, h: 30)], nothingOwed)
   doAssert corner[20, 40] == rgbx(255, 255, 255, 255)
 
 echo "svg frames in rectangles ok"
@@ -670,7 +672,7 @@ block a_moving_logo_through_three_buffers:
 block a_list_that_scrolls:
   # A list scrolled by whole pixels (a finger's drag, a glide, a wheel): the
   # pixels the buffer already holds move with it and only what scrolled in,
-  # the bar and what else changed are drawn (pixie's scrollDamage). Every
+  # the bar and what else changed are drawn (display_list's scrollMove). Every
   # frame is byte for byte a whole render of a fresh layout, in every format
   # a panel's canvas has: RGBX, a dithered RGB565 (an ESP32 LCD's, a Pi
   # HyperPixel's), 8-bit grey and the sixteen greys, which move only by
@@ -686,11 +688,14 @@ block a_list_that_scrolls:
   proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
     result = SvgNode(tag: tag, attrs: @[("class", classes)])
     for c in children: result.children.add c
-  proc page(i: int, list, row: string): SvgNode =
+  proc page(i: int, list, row: string, count: int, dots: bool): SvgNode =
     result = el("div", "flex flex-col h-full bg-zinc-950 text-white")
     result.children.add el("div", "h-6 px-2 text-xs", SvgNode(text: "Scenes"))
     let rows = el("div", list)
-    for k in 0 ..< 40:
+    for k in 0 ..< count:
+      if dots:
+        rows.children.add el("div", row)
+        continue
       let on = k == 9 and i mod 7 == 3 # a row lit for a moment: damage of its own
       rows.children.add el("div",
         if on: "flex items-center gap-2 p-1 rounded-lg bg-amber-300 text-black" else: row,
@@ -698,7 +703,7 @@ block a_list_that_scrolls:
         el("span", "text-sm", SvgNode(text: "Scene number " & $k)))
     result.children.add rows
   proc scrolls(format: PixelFormat, steps: openArray[float], list = "flex-1 overflow-y-auto flex flex-col gap-1 px-2",
-      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800"): int =
+      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800", count = 40, dots = false): int =
     ## The frames whose pixels moved, of the list scrolled to each of `steps`
     ## in turn through an LCD's two buffers; every frame checked.
     forgetPanelFrames()
@@ -720,37 +725,32 @@ block a_list_that_scrolls:
         of pfGray8: newImageGray8Over(SW, SH, at)
         of pfGray4: newImageGray4Over(SW, SH, at)
       bufs[b].ditherStores = format == pfRgb565
-    proc laidOut(memo: UiMemo, y: float, i: int): SvgNode =
+    proc laidOut(memo: UiMemo, y: float, i: int): DisplayList =
       var
         regions: seq[UiRegion]
         input: UiInput
       if key >= 0:
         input.scrollTo(key, 0, y.float32)
-      result = layoutUi(page(i, list, row), SW div scale, SH div scale, input, regions, memo)
+      result = layoutUi(page(i, list, row, count, dots), SW div scale, SH div scale, input, regions, memo)
       if key < 0:
         for r in regions:
           if r.scrollY > 0: key = r.key
     # Every shape drawn once before (a whole render draws a shape's very first
     # fill afresh and blends it from its kept coverage after, a coverage
     # level apart at a curve: pixie's, as in any render).
-    parseSvg(laidOut(UiMemo(), 0, 0), SW, SH).renderInto(newImageLike(bufs[0], SW, SH))
+    laidOut(UiMemo(), 0, 0).renderInto(newImageLike(bufs[0], SW, SH))
     doAssert key >= 0
     for i, y in steps:
       let expected = newImageLike(bufs[0], SW, SH)
       expected.ditherStores = format == pfRgb565
-      parseSvg(laidOut(UiMemo(), y, i), SW, SH).renderInto(expected)
+      laidOut(UiMemo(), y, i).renderInto(expected)
       let target = bufs[i mod 2]
       beginPanelFrame(target.bufferPointer, 0)
       var owed = some(color(0, 0, 0, 1))
-      doAssert renderSvgFrame(laidOut(memo, y, i), target, owed, true, reuse = true)
+      doAssert renderListFrame(laidOut(memo, y, i), target, owed, true)
       endPanelFrame()
       if svgFrameMovedForTest:
         inc result
-        # About one look at each element: a pair that differs where it is
-        # (a row out of sight is filled afresh, so it never moves) is passed
-        # over, not looked for to the end of both lists.
-        doAssert scrollLooksForTest.calls <= scrollLooksForTest.elements,
-          &"{format} frame {i}: {scrollLooksForTest.calls} looks for {scrollLooksForTest.elements} elements"
       for py in 0 ..< SH:
         for px in 0 ..< SW:
           let (p, q) = (target[px, py], expected[px, py])
@@ -786,4 +786,145 @@ block a_list_that_scrolls:
   # Behind it a gradient, the same everywhere the list goes: drawn as before.
   doAssert scrolls(pfRgbx, Steps[0 .. 8],
     "flex-1 overflow-y-auto flex flex-col gap-1 px-2 bg-gradient-to-b from-zinc-900 to-zinc-700") == 0
+  # A list a little longer than its box, scrolled back to its top: its bar,
+  # nearly as tall as the box and at its edge, meets the strip that scrolls
+  # in across the box's head. The strip is drawn as a box of its own, not as
+  # the box that holds both, which is the whole list (the scene list of the
+  # Advance 7.0", 2026-12-21: none of these moved).
+  let short = scrolls(pfRgb565, [0.0, 3.0, 6.0, 10.0, 14.0, 18.0, 13.0, 7.0, 2.0], count = 7)
+  doAssert short == 3, &"a short list: {short} frames moved"
+  # Dots apart in a grid, more boxes than the compare of the whole list keeps:
+  # the move still says what to draw inside the box, and outside it all is
+  # drawn (the scene list's tiles, a hundred scenes: none of these moved).
+  let many = scrolls(pfRgb565, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 9.0, 6.0],
+    "flex-1 overflow-y-auto grid grid-cols-8 gap-x-4 gap-y-3 px-2", row = "w-2 h-2 rounded-full bg-sky-400",
+    count = 400, dots = true)
+  doAssert many == 7, &"many dots: {many} frames moved"
   echo "a list that scrolls ok"
+
+block a_box_that_moves:
+  # An absolute box that only moved (a window dragged, a popup put elsewhere):
+  # the layout emits what it holds where it was, the same items, in a group
+  # that moves them (ui/layout.nim `mover`), and the frame moves its pixels
+  # (display_list's groupMove) and draws only what it uncovered and what in it
+  # does not move exactly (a gradient on a dithered canvas, an <svg>). Every
+  # frame is byte for byte a whole render of a fresh layout.
+  const
+    SW = 240
+    SH = 200
+  proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
+    result = SvgNode(tag: tag, attrs: @[("class", classes)])
+    for c in children: result.children.add c
+  var picture: Image # a scene drawn as a picture, in the canvas's format
+  var byTranslate = false # moved by translate-x / translate-y (motion), not left / top
+  proc page(x, y: int, title: string, gradient: bool, behind: string, clipped: bool): SvgNode =
+    result = el("div", "relative w-full h-full bg-teal-700 text-black")
+    result.children.add el("div", "absolute left-[30px] top-[40px] w-[60px] h-[50px] " & behind)
+    let bar = if gradient: "h-5 px-1 text-xs text-white bg-gradient-to-r from-[#000080] to-[#1084d0]"
+              else: "h-5 px-1 text-xs text-white bg-[#000080]"
+    let inside =
+      if picture.isNil:
+        el("div", "flex-1 m-1 bg-white border border-black flex items-center justify-center",
+          el("span", "text-sm", SvgNode(text: "Hello")))
+      else:
+        el("div", "flex-1 m-1 flex", SvgNode(tag: "img", image: picture,
+          attrs: @[("class", &"w-[{picture.width}px] h-[{picture.height}px]")]))
+    let place = if byTranslate: &"left-[0px] top-[0px] translate-x-[{x}px] translate-y-[{y}px]"
+                else: &"left-[{x}px] top-[{y}px]"
+    let win = el("div",
+      &"absolute {place} w-[120px] h-[90px] flex flex-col bg-[#c0c0c0] border-2 border-[#dfdfdf]",
+      el("div", bar, SvgNode(text: title)), inside)
+    if clipped:
+      # A desk that cuts its windows at its edge, as a desktop's does.
+      result.children.add el("div", "absolute left-[8px] top-[6px] w-[200px] h-[170px] overflow-hidden bg-teal-800", win)
+    else:
+      result.children.add win
+  proc moves(format: PixelFormat, places: openArray[(int, int)], gradient = false, title: proc(i: int): string = nil,
+      behind = "bg-amber-300", clipped = false, withPicture = false): int =
+    ## The frames whose pixels moved, of the box put at each of `places` in
+    ## turn through an LCD's two buffers; every frame checked.
+    forgetPanelFrames()
+    coverageCacheBudget = 256 * 1024
+    glyphCacheBudget = 128 * 1024
+    clearCoverageCache()
+    var
+      store: array[2, seq[uint32]]
+      bufs: array[2, Image]
+      memo = UiMemo()
+    for b in 0 .. 1:
+      store[b] = newSeq[uint32](SW * SH)
+      let at = addr store[b][0]
+      bufs[b] =
+        case format
+        of pfRgbx: newImageOver(SW, SH, at)
+        of pfRgb565: newImage565Over(SW, SH, at)
+        of pfGray8: newImageGray8Over(SW, SH, at)
+        of pfGray4: newImageGray4Over(SW, SH, at)
+      bufs[b].ditherStores = format == pfRgb565
+    picture = nil
+    if withPicture:
+      picture = newImageLike(bufs[0], 110, 60)
+      for py in 0 ..< 60:
+        for px in 0 ..< 110:
+          picture[px, py] = rgba(uint8(px * 2), uint8(py * 4), 120, 255)
+    proc laidOut(memo: UiMemo, x, y, i: int): DisplayList =
+      var
+        regions: seq[UiRegion]
+        input: UiInput
+      let name = if title.isNil: "Window" else: title(i)
+      layoutUi(page(x, y, name, gradient, behind, clipped), SW, SH, input, regions, memo)
+    laidOut(UiMemo(), places[0][0], places[0][1], 0).renderInto(newImageLike(bufs[0], SW, SH))
+    for i, (x, y) in places:
+      let expected = newImageLike(bufs[0], SW, SH)
+      expected.ditherStores = format == pfRgb565
+      laidOut(UiMemo(), x, y, i).renderInto(expected)
+      let target = bufs[i mod 2]
+      beginPanelFrame(target.bufferPointer, 0)
+      var owed = some(color(0, 0, 0, 1))
+      doAssert renderListFrame(laidOut(memo, x, y, i), target, owed, true)
+      endPanelFrame()
+      if svgFrameMovedForTest:
+        inc result
+        doAssert svgFramePixelsForTest < 2 * 120 * 90, &"{format} frame {i}: {svgFramePixelsForTest} pixels drawn"
+      for py in 0 ..< SH:
+        for px in 0 ..< SW:
+          let (p, q) = (target[px, py], expected[px, py])
+          doAssert p == q, &"{format} frame {i} (at {x}, {y}): ({px}, {py}) is {p}, a whole render {q}"
+    coverageCacheBudget = 0
+    glyphCacheBudget = 0
+    clearCoverageCache()
+    forgetPanelFrames()
+  const Places = [(10, 10), (14, 12), (30, 20), (60, 50), (61, 49), (100, 90), (100, 90), (90, 100),
+    (60, 100), (-20, 30), (150, 150), (40, 40)]
+  for format in [pfRgbx, pfRgb565, pfGray8]:
+    let moved = moves(format, Places)
+    # All but the first two, whose buffers had no frame of their own yet; a
+    # box half off the panel draws what had no pixels to come from.
+    doAssert moved == 10, &"{format}: {moved} frames moved"
+  # A title bar of a gradient: on a dithered canvas drawn again where it is.
+  doAssert moves(pfRgb565, Places, gradient = true) == 10
+  # The title changing as it moves: drawn again, the rest moved. But for the
+  # first move, whose frame before had the box where it was first drawn, in no
+  # group of its own: matched only when all it holds is the same.
+  doAssert moves(pfRgb565, Places, title = proc(i: int): string = "Window " & $i) == 9
+  # In a desk that cuts it at its edge: what showed in both frames moves, what
+  # comes out from behind the edge is drawn.
+  for format in [pfRgbx, pfRgb565]:
+    let moved = moves(format, Places, clipped = true)
+    doAssert moved == 10, &"clipped {format}: {moved} frames moved"
+  # A scene drawn as a picture in it, in the canvas's own format: copied
+  # straight, so it moves with the rest (the dithered panel included).
+  for format in [pfRgbx, pfRgb565]:
+    let moved = moves(format, Places, withPicture = true)
+    doAssert moved == 10, &"picture {format}: {moved} frames moved"
+  # Moved by its transform (translate-x, translate-y): its group moves it the
+  # same way.
+  byTranslate = true
+  for format in [pfRgbx, pfRgb565]:
+    let moved = moves(format, Places)
+    doAssert moved == 10, &"translated {format}: {moved} frames moved"
+  byTranslate = false
+  # The sixteen greys keep their dither only by whole cells of it, up or down
+  # (each buffer two frames back: 12, 12, a step sideways, 8 rows).
+  doAssert moves(pfGray4, [(10, 8), (10, 12), (10, 20), (10, 24), (12, 24), (10, 32)]) == 3
+  echo "a box that moves ok"

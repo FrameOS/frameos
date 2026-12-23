@@ -1,10 +1,13 @@
 ## UI trees (what a JS app returns as JSX: `<div className="flex p-4">`)
-## laid out and turned into the SVG that draws them (`docs/jsx-ui.md`).
+## laid out and turned into the display list that draws them
+## (`docs/jsx-ui.md`, ui/display_list.nim).
 ##
 ## The input is the node tree the JSX walker builds (`js_runtime/jsx.nim`),
-## the output a tree of SVG nodes pixie draws: so a UI is drawn, damaged,
-## repainted and waived as a background exactly like an SVG
-## (`utils/svg_frames.nim`), and the engine itself is only the layout.
+## the output a display list: boxes, glyph runs, pictures and an app's own
+## `<svg>`, between groups that clip and move them, drawn and repainted where
+## its items changed (`utils/svg_frames.nim`). What did not change is the same
+## item objects again: a box taken back, a text set as before, a paint of the
+## same values (`Owned`).
 ##
 ## The layout is a subset of CSS: every element is a border-box; a block
 ## stacks its children and flows its text; `flex` and `grid` are flexbox
@@ -19,15 +22,23 @@ import frameos/events_gen
 import frameos/ui/tailwind
 import frameos/ui/keyboard
 import frameos/ui/tree
+import frameos/ui/display_list
 from frameos/ui/theme import role
 import frameos/render_probe
 from frameos/utils/memory import waitingTextDrops
-from frameos/panel_shape import RoundInset
+from frameos/panel_shape import RoundInset, cornerCut, cornerInset
 import frameos/utils/qr
 import frameos/panel_shape
 from frameos/cursor_shape import csPointer, cursorCode
 
 export keyboard.KeyboardPage
+export display_list
+
+# A display list's items are read by their kind (a `case`, or a test of it
+# first): on the device, without Nim's check of each variant field read
+# (ui/display_list.nim). Host tests and wasm keep it.
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.}
 
 const MaxHoles* = 8
 const KeptAnswers = 5
@@ -76,6 +87,24 @@ type
     cursorBand*: float32 ## ... `cursor-resize`'s edge, in the UI's pixels
     # Plain values only: regions are copied by the dozen on every layout
     # and every event (a field's text is `fieldText`).
+
+  UiLayer* = object
+    ## A box that scrolls up and down, drawn as a layer (utils/svg_frames.nim
+    ## drawScrollLayer): its content keeps its pixels between renders, rastered
+    ## once a row, and a scroll is a copy of the rows that show. `group` is the
+    ## box's group in the frame's display list: its content the items up to its
+    ## close, at scroll 0 (the same items while they do not change), and its
+    ## pictures (`DlItem.layer`), given before the frame is drawn, what the
+    ## frame draws in their place. `list` the frame's list. In the UI's pixels
+    ## the viewport (vx, vy, vw, vh); in the canvas's (`offerLayers`' scale)
+    ## how far it is scrolled (`sy`) and how far it can be (`maxY`); and the
+    ## flat colour behind its content (`backdrop`, opaque).
+    key*: int
+    group*: DlItem
+    list*: DisplayList
+    vx*, vy*, vw*, vh*, sy*, maxY*: int
+    backdrop*: ColorRGBA
+    cx*: int ## where `vx` is on the UI's canvas: a box that moved (`mover`) emits where it was
 
   UiInput* = object
     ## What the pointer was doing when this layout was asked for: the keys of
@@ -132,7 +161,7 @@ type
     arrangement: Arrangement
     bold: seq[Font]      ## its fonts drawn with a stroke (UiNode.bold)
     drawnAt: array[3, float32] ## x, y, opacity `drawn` was emitted for
-    drawn: seq[SvgNode]  ## its outlines as emitted there, paths shared
+    drawn: seq[DlItem]   ## its glyphs as emitted there, paths shared
 
   UiHole* = object
     ## A `<Scene>` or `<yield />` (seekHoles), in the UI's pixels, and in the
@@ -189,6 +218,7 @@ type
     popup: UiNode        ## an open <select>'s list, likewise
     accents: UiNode      ## a held key's accents, likewise
     menu: UiNode         ## a selection's menu, likewise
+    lastItems: int       ## the items of the last layout's list
 
   KeyboardDock* = object
     ## The frame's keyboard (docs/jsx-ui.md "The frame's keyboard"): while a
@@ -198,7 +228,7 @@ type
     ## desktop as a window over every other. The interpreter places it before
     ## a pass, in the frame canvas's pixels; the field's UI lays it out there
     ## (`layoutUiDocked`), its keys regions of that UI like any key, and the
-    ## interpreter draws `svg` over the frame after the layout.
+    ## interpreter draws `keys` over the frame after the layout.
     sceneId*: string            ## the scene whose field it types into (the layout's own, or the
                                 ## scene it wraps); "" while each UI keeps its own
     front*, around*: string     ## this pass's scene and its layout ...
@@ -209,7 +239,8 @@ type
     sceneX*, sceneY*: float32   ## where that scene's canvas is on it, this pass ...
     placed*: bool               ## ... once it was drawn there
     round*: bool                ## a round panel: its rows inside the circle
-    svg*: SvgNode               ## what its UI laid out: the keys and a held key's accents
+    corners*: float32           ## glass with rounded corners, their radius: its rows clear of them
+    keys*: DisplayList          ## what its UI laid out: the keys and a held key's accents
     accents*: array[4, float32] ## ... that row on the frame's canvas: x, y, w, h (w 0: none)
 
   MotionValues = object
@@ -218,6 +249,7 @@ type
     ## scale x, y, degrees) and its background's and border's colours.
     opacity: float32
     tf: array[5, float32]
+    origin: array[2, float32] ## the point it turns and scales about, a share of its width and height
     bg, line: ColorRGBA
 
   Motion = ref object
@@ -268,6 +300,11 @@ type
     askGen, lastGen: uint32
     askN: int8
     moving: bool          ## it, or a node in it, has motion: its emit is never taken back whole
+    # Beside them, in what was padding before a pointer (a page of text is
+    # thousands of nodes): whether layers were offered (offerLayers) when it
+    # emitted, and whether its subtree has a box that may be a layer, emitted
+    # again when they turn on or off.
+    emittedLayersOn, emittedScrollers: bool
     motion: Motion        ## what its classes of motion say and what moves of it, nil when it has none
     # An item's margins and sizes while its container lays it out.
     margins: array[4, float32]
@@ -300,10 +337,14 @@ type
     inherited: Text
     inGroup, pointer: bool
     states: set[UiState]
-    # What it emitted last, and for which place, size, opacity, layout call
-    # and first gradient number: the same again is the same nodes again.
-    emitted: seq[SvgNode]
+    # What it emitted last, and for which place, size, opacity and layout
+    # call: the same again is the same items again. `own`: the items of its
+    # own (its paint, its group, a scroll bar, its picture) the last emit
+    # made, each of which an emit that says the same takes back (`Owned`).
+    emitted: seq[DlItem]
+    own: seq[DlItem]
     emittedRegions: seq[UiRegion]
+    emittedLayers: seq[UiLayer] ## the boxes in it drawn as layers, for a takeback to list again
     when defined(frameosWasm):
       # The text report (textsSeenOn): a text's own record as noteText made
       # it, and a box that clips, where its last emit clipped and scrolled
@@ -315,7 +356,6 @@ type
     emittedAt: array[7, float32]
     emittedOver: ColorRGBA  ## the backdrop its emit pre-blended against
     emittedFor: (int8, float32, float32)
-    emittedGradients: (int, int)
     # What the pointer can do to it (UiRegion).
     key: int
     handlers: array[UiEvent, int]
@@ -427,6 +467,20 @@ proc selected*(input: UiInput): (int, int) =
     let other = clamp(input.sel - 1, 0, input.text.len)
     result = (min(other, caret), max(other, caret))
 
+proc forNextOpening*(memo: UiMemo) =
+  ## What a UI keeps for its scene's next opening (ui/events.nim
+  ## forgetUiTarget's `keepLayout`): the text it set in type, and none of the
+  ## trees laid out with it. Those were laid out for the input that goes with
+  ## the scene, and a box's `scrollTop` is compared with the last tree's: the
+  ## same place asked again at the next opening, as the scene list asks for
+  ## the scene it was opened from, left its box at the top, under tiles built
+  ## further down (2026-12-20).
+  memo.root = nil
+  memo.keyboard = nil
+  memo.popup = nil
+  memo.accents = nil
+  memo.menu = nil
+
 proc scrolled*(input: UiInput, key: int): (float32, float32) =
   ## How far the box at `key` is scrolled: (0, 0) until something scrolls it.
   for (k, x, y) in input.scrolls:
@@ -497,7 +551,7 @@ proc sameTree(a, b: SvgNode): bool =
   if a == b:
     return true
   if a.isNil or b.isNil or a.tag != b.tag or a.text != b.text or a.image != b.image or
-      a.path != b.path or a.children.len != b.children.len or a.attrs != b.attrs:
+      a.children.len != b.children.len or a.attrs != b.attrs:
     return false
   for i in 0 ..< a.children.len:
     if not sameTree(a.children[i], b.children[i]):
@@ -545,8 +599,10 @@ proc targetOf(b: Box, s: ptr Moves, size: Vec2): MotionValues =
   ## for none.
   result.opacity = b.opacity
   result.tf = [0'f32, 0, 1, 1, 0]
+  result.origin = [0.5'f32, 0.5]
   if not s.isNil:
     result.tf = [s.translate[0].resolve(size.x), s.translate[1].resolve(size.y), s.scale[0], s.scale[1], s.rotate]
+    result.origin = [s.origin[0].float32 / 100, s.origin[1].float32 / 100]
     for i in 0 .. 1:
       if s.translate[i].kind == lkAuto: result.tf[i] = 0
   result.bg = b.bg
@@ -590,6 +646,7 @@ var
   memo {.threadvar.}: UiMemo ## the layout's, while layoutUi runs
   ui {.threadvar.}: ptr UiInput ## and the input it was asked for
   focusSeen {.threadvar.}: bool ## the focused field was laid out
+  autoFocused* {.threadvar.}: int ## the first field that says `autoFocus` in the last layout, its key + 1 (0: none)
   revealCaret {.threadvar.}: bool ## and is scrolled to show its caret (an edit, a key, a tap)
   revealLine {.threadvar.}: array[2, float32] ## reveal(): the caret's line in the field, y and height
   ends {.threadvar.}: array[2, array[4, float32]] ## a selection made by touch: its start and end
@@ -787,6 +844,12 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
   let flags = classFlags(classes)
   result.pointer = cfPointer in flags
   result.key = key
+  if not prev.isNil and prev.key == key:
+    result.own = prev.own # what its last emit made, for this one's to take back
+    # Where it was emitted (`emittedAt`): an absolute box that only moved is
+    # emitted there again and moved (`mover`). Never taken back by it: a new
+    # node's `emittedFor` matches no call.
+    result.emittedAt = prev.emittedAt
   result.fieldBox = n.attr("look") == "field"
   result.hover = cfHover in flags
   result.active = cfActive in flags
@@ -861,6 +924,9 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
         continue
       if run.isNil:
         run = newUiNode(ukText, result.text)
+        # Its place, as an element's (a link's run says the same): its
+        # glyphs are compared with its last ones (ui/display_list.nim).
+        run.key = (key * 31 + i + 1) and 0x3fff_ffff
         run.inGroup = childGroup
         result.children.add run
       if run.src.isNil and child.links:
@@ -1808,23 +1874,53 @@ proc hex(c: ColorRGBA): string =
     result[1 + i * 2] = digits[int(v) shr 4]
     result[2 + i * 2] = digits[int(v) and 15]
 
-proc paint(node: SvgNode, c: ColorRGBA, opacity: float32, attr = "fill") =
-  ## `attr` is fill, stroke or stop-color, with its alpha as fill-opacity,
-  ## stroke-opacity or stop-opacity. A fill is a value (pixie's `filled`):
-  ## no "#rrggbb" written for the parse to read back, for every box and glyph.
-  if attr == "fill":
-    node.filled = true
-    node.fill = c
-    node.opacity = min(opacity, 1)
-    return
-  node.attrs.add((attr, c.hex))
-  if c.a < 255:
-    node.attrs.add((attr.split('-')[0] & "-opacity", num(c.a.float32 / 255)))
+proc fillItem(path: Path, x, y: float32, c: ColorRGBA, opacity: float32, evenOdd = false,
+    stamp = 0'f32): DlItem {.inline.} =
+  ## `path` filled with `c` at (x, y): a box's shape, a band, a bar.
+  DlItem(kind: dlFill, path: path, x: x, y: y, color: c, opacity: min(opacity, 1), evenOdd: evenOdd,
+    stamp: stamp)
 
-proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradients: var int,
-    regions: var seq[UiRegion]) {.raises: [].}
+proc rectItem(x, y, w, h: float32, c: ColorRGBA, opacity: float32): DlItem {.inline.} =
+  ## A square box filled with `c`, at the numbers the SVG it replaces wrote.
+  DlItem(kind: dlRect, x: q4(x), y: q4(y), w: q4(w), h: q4(h), color: c, opacity: min(opacity, 1))
 
-# What an in-flow box is painted over while the emit is inside it: its
+let closeItem = DlItem(kind: dlClose)
+  ## Every group's end: it says nothing, so one serves them all.
+
+proc openItem(x, y, w, h, sx, sy: float32): DlItem =
+  ## A group that shows (x, y, w, h) and cuts off the rest, what is in it
+  ## moved by (sx, sy): a box that clips, and a line of a selection on paper.
+  ## As the nested `<svg>` it replaces placed it: its viewBox's corner onto
+  ## its own, the two as that SVG wrote them.
+  let (qx, qy) = (q4(x), q4(y))
+  DlItem(kind: dlOpen, clip: rect(qx, qy, q4(w), q4(h)), m: translate(vec2(qx - q4(x + sx), qy - q4(y + sy))))
+
+type Owned = object
+  ## A node's own items as an emit makes them (`now`), each the one its last
+  ## emit made (`was`) where that says the same: an unchanged paint is the
+  ## same item, which a frame kept of the last list knows for what it drew
+  ## (ui/display_list.nim's compare is by identity). Each is keyed by its
+  ## node and its place among them (`key`), for a frame kept from further back
+  ## to know one that says what its item said (a card lit and put out again).
+  was: seq[DlItem]
+  at: int
+  now: seq[DlItem]
+  key: uint32 ## its node's key, room for 16 items each (wrapping: a key is a hint)
+
+proc take(o: var Owned, item: DlItem): DlItem =
+  ## `item`, or the item at its place of the last emit that says the same.
+  if item.key == 0: # a text's is its run's own, glyphs compared by it
+    item.key = int32((o.key + uint32(o.now.len)) and 0x7fff_ffff'u32)
+  for k in o.at ..< min(o.at + 4, o.was.len):
+    if sameItem(o.was[k], item):
+      o.at = k + 1
+      o.now.add o.was[k]
+      return o.was[k]
+  o.now.add item
+  item
+
+proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
+    regions: var seq[UiRegion]) {.raises: [].}# What an in-flow box is painted over while the emit is inside it: its
 # parent's background when that is one flat opaque colour (a = 255), else
 # nothing known (a = 0). A translucent background over it (a card's
 # bg-white/10) is drawn as the opaque colour the blend makes: on a 565 or
@@ -1919,9 +2015,54 @@ when defined(frameosWasm):
           clipTexts(first, c.clipNoted, c.clipPages, c.key)
 
 var emitBackdrop {.threadvar.}: ColorRGBA
+var emitUnits {.threadvar.}: (float32, float32) ## the UI's size, what an <svg>'s percentages are of
+var
+  layersOn {.threadvar.}: bool
+    ## A box that scrolls may be a layer (UiLayer) in the next layout
+    ## (offerLayers): the canvas takes one, which has room for it is the
+    ## layer's to say (utils/svg_frames.nim).
+  layersScale {.threadvar.}: float32 ## the canvas's pixels to one of the UI's, down
+  layersDrawn {.threadvar.}: seq[UiLayer] ## what the last layout drew as layers (takeLayers)
+  scrollersEmitted {.threadvar.}: int ## the boxes this layout emitted that may be layers, so far
+  emitShift {.threadvar.}: array[2, float32]
+    ## How far the movers being emitted move what they hold (`mover`): what
+    ## is emitted is where they were, the UI's pixels this much further.
+
+proc offerLayers*(on: bool, scale = 1'f32) =
+  ## For the next layout only (its UiInput is the C one's, field for field).
+  ## `scale`: the canvas's rows to each of the UI's pixels (the render scale).
+  layersOn = on
+  layersScale = scale
+
+proc takeLayers*(): seq[UiLayer] =
+  ## The boxes the last layout drew as layers, for utils/svg_frames.nim.
+  move(layersDrawn)
+
 var emitRim {.threadvar.}: array[3, float32]
+var emitClips {.threadvar.}: int
+  ## Boxes that clip around what is being emitted: a box that scrolls inside
+  ## another is no layer (its group's picture would be one of that box's).
   ## A round panel's whole canvas (UiInput.round): its circle's centre and
   ## radius, where a list's scroll bar goes along the rim; radius 0 elsewhere.
+var emitCorners {.threadvar.}: array[3, float32]
+  ## The whole canvas of glass with rounded corners: its width, its height
+  ## and the corners' radius, which a list's scroll bar stays clear of; radius
+  ## 0 elsewhere.
+
+proc cornerFree(top, bottom, right: float32): (float32, float32) =
+  ## The part of a scroll bar's run from `top` to `bottom`, `right` its right
+  ## edge, that is on the glass past its rounded corners (emitCorners).
+  let
+    r = emitCorners[2].int
+    inFromSide = int(emitCorners[0] - right)
+  if r <= 0 or inFromSide >= r:
+    return (top, bottom)
+  # How far down from the top (and up from the bottom) the glass reaches the
+  # bar's right edge: the cut at a row that far down is as far in as the bar.
+  var down = 0
+  while down < r and cornerCut(r, down) > inFromSide:
+    inc down
+  (max(top, down.float32), min(bottom, emitCorners[1] - down.float32))
 
 proc rimBar(cx, cy, r, top, bottom, shown, at: float32): Path =
   ## A round panel's scroll bar (docs/jsx-ui.md "Round panels"): an arc
@@ -1959,7 +2100,7 @@ proc overBackdrop(c: ColorRGBA, opacity: float32): tuple[color: ColorRGBA, opaci
   (rgba(mix(c.r, emitBackdrop.r), mix(c.g, emitBackdrop.g), mix(c.b, emitBackdrop.b), 255), 1'f32)
 
 # A box's rounded outline and its border ring, one shared path per size,
-# radii and border widths, at the origin, placed by SvgNode.offset: a card
+# radii and border widths, at the origin, placed at the item's (x, y): a card
 # that changes only its colour (a toggle) draws the same path, which pixie
 # then fills from its kept coverage (paths.nim). A box with a gradient keeps
 # a path of its own, where the gradient's coordinates are.
@@ -2071,10 +2212,11 @@ proc motionValues(n: UiNode, now: float64): MotionValues =
 proc moves(v: MotionValues): bool {.inline.} =
   v.tf != [0'f32, 0, 1, 1, 0]
 
-proc wrapMoved(drawn: var seq[SvgNode], first: int, regions: var seq[UiRegion], firstRegion: int,
-    v: MotionValues, x, y, w, h: float32) =
+proc wrapMoved(drawn: var seq[DlItem], first: int, regions: var seq[UiRegion], firstRegion: int,
+    v: MotionValues, x, y, w, h: float32, own: var Owned) =
   ## What a node emitted from `first` on, in a group its transform moves
-  ## about its center, and its regions where that puts them (their bounds).
+  ## about its origin (its center, or `origin-*`), and its regions where that
+  ## puts them (their bounds).
   if not v.moves or drawn.len <= first:
     return
   let
@@ -2084,15 +2226,25 @@ proc wrapMoved(drawn: var seq[SvgNode], first: int, regions: var seq[UiRegion], 
     bb = sn * v.tf[2]
     c = -sn * v.tf[3]
     d = cs * v.tf[3]
-    cx = x + w / 2
-    cy = y + h / 2
+    cx = x + w * v.origin[0]
+    cy = y + h * v.origin[1]
     e = v.tf[0] + cx - (a * cx + c * cy)
     f = v.tf[1] + cy - (bb * cx + d * cy)
-  let g = SvgNode(tag: "g", attrs: @[("transform", "matrix(" & nums([a, bb, c, d, e, f]) & ")")])
-  for i in first ..< drawn.len:
-    g.children.add drawn[i]
-  drawn.setLen(first)
-  drawn.add g
+  # The matrix as the group's transform attribute wrote it.
+  var m = mat3()
+  m[0, 0] = q4(a)
+  m[0, 1] = q4(bb)
+  m[1, 0] = q4(c)
+  m[1, 1] = q4(d)
+  m[2, 0] = q4(e)
+  m[2, 1] = q4(f)
+  # Moved and not turned or scaled, it is a mover too: a step by whole pixels
+  # moves its pixels (display_list's groupMove), not drawn where it was and is.
+  let translates = m[0, 0] == 1 and m[1, 1] == 1 and m[0, 1] == 0 and m[1, 0] == 0
+  let group = own.take(DlItem(kind: dlOpen, m: m, clip: rect(0, 0, -1, -1), span: int32(drawn.len - first),
+    mover: (if translates: int32((own.key - 1) div 16 + 1) else: 0'i32))) # the node's key + 1
+  drawn.insert(group, first)
+  drawn.add own.take(closeItem)
   template map(px, py: float32): (float32, float32) = (a * px + c * py + e, bb * px + d * py + f)
   for i in firstRegion ..< regions.len:
     template r: untyped = regions[i]
@@ -2109,7 +2261,7 @@ proc wrapMoved(drawn: var seq[SvgNode], first: int, regions: var seq[UiRegion], 
     r.h = hi[1] - lo[1]
     r.visible = [r.visible[0] + dx, r.visible[1] + dy, r.visible[0] + dx + r.w, r.visible[1] + dy + r.h]
 
-proc emitPaint(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[SvgNode], gradients: var int) =
+proc emitPaint(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[DlItem], own: var Owned) =
   ## The box's background and border.
   template b: untyped = n.box
   if w <= 0 or h <= 0:
@@ -2117,58 +2269,48 @@ proc emitPaint(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[SvgNode],
   var r = b.radius
   for i in 0 .. 3:
     r[i] = min(r[i], min(w, h) / 2)
-  var fill = ""
+  let square = r == [0'f32, 0, 0, 0]
   if b.gradient > 0:
-    inc gradients
-    fill = "ui" & $gradients
     # The gradient line, from where `bg-gradient-to-*` starts to where it
     # points: t, tr, r, br, b, bl, l, tl.
     const ends = [[1'u8, 2, 1, 0], [0, 2, 2, 0], [0, 1, 2, 1], [0, 0, 2, 2],
       [1, 0, 1, 2], [2, 0, 0, 2], [2, 1, 0, 1], [2, 2, 0, 0]]
-    let
-      e = ends[b.gradient - 1]
-      gradient = SvgNode(tag: "linearGradient", attrs: @[("id", fill),
-        ("gradientUnits", "userSpaceOnUse"),
-        ("x1", num(x + w * e[0].float32 / 2)), ("y1", num(y + h * e[1].float32 / 2)),
-        ("x2", num(x + w * e[2].float32 / 2)), ("y2", num(y + h * e[3].float32 / 2))])
-    for (offset, c) in [("0", b.gradFrom), ("0.5", b.gradVia), ("1", b.gradTo)]:
-      if offset == "0.5" and not b.hasVia:
+    let e = ends[b.gradient - 1]
+    var stops: seq[ColorStop]
+    for (offset, c) in [(0'f32, b.gradFrom), (0.5'f32, b.gradVia), (1'f32, b.gradTo)]:
+      if offset == 0.5 and not b.hasVia:
         continue
-      let stop = SvgNode(tag: "stop", attrs: @[("offset", offset)])
-      stop.paint(c, 1, "stop-color")
-      gradient.children.add stop
-    drawn.add gradient
-  let square = r == [0'f32, 0, 0, 0]
-  if fill.len > 0 or b.bg.a > 0:
-    # A square background is a <rect>: the first one, over the whole image,
-    # is what lets pixie waive the scene's background (coversOpaque).
-    var node: SvgNode
+      # As the SVG's stop said it: its colour, its alpha as stop-opacity.
+      var stop = ColorStop(color: color(c.r.float32 / 255, c.g.float32 / 255, c.b.float32 / 255, 1),
+        position: offset)
+      if c.a < 255:
+        stop.color.a *= q4(c.a.float32 / 255).clamp(0, 1)
+      stops.add stop
+    var shape: Path
     if square:
-      node = SvgNode(tag: "rect")
-      for v in [("x", x), ("y", y), ("width", w), ("height", h)]:
-        node.attrs.add((v[0], num(v[1])))
-    elif fill.len > 0:
-      node = SvgNode(tag: "path", path: newPath())
-      node.path.roundedRect(x, y, w, h, r[0], r[1], r[2], r[3])
-      node.path.share() # never changed again: bounds and flattened shapes kept
+      shape = newPath()
+      shape.rect(q4(x), q4(y), q4(w), q4(h))
     else:
-      node = SvgNode(tag: "path", path: boxShape(w, h, r, bw = [0'f32, 0, 0, 0], ring = false),
-        offset: vec2(x, y))
-    if fill.len > 0:
-      node.attrs.add(("fill", "url(#" & fill & ")"))
-      if opacity < 1:
-        node.attrs.add(("opacity", num(opacity)))
+      shape = newPath()
+      shape.roundedRect(x, y, w, h, r[0], r[1], r[2], r[3])
+    shape.share() # never changed again: bounds and flattened shapes kept
+    drawn.add own.take(DlItem(kind: dlGradient, shape: shape, stops: stops,
+      x1: q4(x + w * e[0].float32 / 2), y1: q4(y + h * e[1].float32 / 2),
+      x2: q4(x + w * e[2].float32 / 2), y2: q4(y + h * e[3].float32 / 2),
+      opacity: if opacity < 1: q4(opacity) else: 1'f32))
+  elif b.bg.a > 0:
+    # A square background is a box of its own: the first one, over the whole
+    # image, is what lets the scene's background be waived (coversOpaque).
+    let (bg, bgOpacity) = overBackdrop(b.bg, opacity)
+    if square:
+      drawn.add own.take(rectItem(x, y, w, h, bg, bgOpacity))
     else:
-      let (bg, bgOpacity) = overBackdrop(b.bg, opacity)
-      node.paint(bg, bgOpacity)
-    drawn.add node
+      drawn.add own.take(fillItem(boxShape(w, h, r, bw = [0'f32, 0, 0, 0], ring = false), x, y, bg, bgOpacity))
   let bw = b.border
   if bw != [0'f32, 0, 0, 0] and b.borderColor.a > 0:
     # The ring between the box and its inside, one fill whatever the widths.
-    let node = SvgNode(tag: "path", path: boxShape(w, h, r, bw, ring = true),
-      offset: vec2(x, y), attrs: @[("fill-rule", "evenodd")])
-    node.paint(b.borderColor, opacity)
-    drawn.add node
+    drawn.add own.take(fillItem(boxShape(w, h, r, bw, ring = true), x, y, b.borderColor, opacity,
+      evenOdd = true))
 
 proc recolored(n: SvgNode, color: string): SvgNode =
   ## `currentColor` in an icon as the text color, as in a browser: `n`
@@ -2179,17 +2321,29 @@ proc recolored(n: SvgNode, color: string): SvgNode =
     if n.attrs[i][1] == "currentColor":
       if result == n:
         result = SvgNode(tag: n.tag, text: n.text, attrs: n.attrs, children: n.children,
-          image: n.image, path: n.path)
+          image: n.image)
       result.attrs[i][1] = color
   for i in 0 ..< n.children.len:
     let child = n.children[i].recolored(color)
     if child != n.children[i]:
       if result == n:
         result = SvgNode(tag: n.tag, text: n.text, attrs: n.attrs, children: n.children,
-          image: n.image, path: n.path)
+          image: n.image)
       result.children[i] = child
 
-proc emitSvg(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[SvgNode]) =
+proc sameSvgGroup(a, b: SvgNode): bool =
+  ## Two of emitSvg's groups that draw the same: the same attributes over the
+  ## same children (the app's nodes, the same while its element is).
+  a.tag == b.tag and a.attrs == b.attrs and a.children.len == b.children.len and
+    (a.children == b.children or (block:
+      var same = true
+      for k in 0 ..< a.children.len:
+        if a.children[k] != b.children[k]:
+          same = false
+          break
+      same))
+
+proc emitSvg(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[DlItem], own: var Owned) =
   ## An `<svg>` inside a UI: its drawing as a group, its viewBox fitted into
   ## the content box (centered, whole) and its `currentColor` the text color.
   let box = n.viewBox()
@@ -2217,7 +2371,22 @@ proc emitSvg(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[SvgNode]) =
   if opacity < 1:
     group.attrs.add(("opacity", num(opacity)))
   group.children = n.src.children
-  drawn.add group.recolored(n.text.color.hex)
+  let made = DlItem(kind: dlSvg, src: group.recolored(n.text.color.hex), units: emitUnits)
+  # Keyed by its element and place, as `take` keys every other item: a changed
+  # <svg> is compared with the same element's before, element by element
+  # (display_list.diffLists), not damaged whole.
+  made.key = int32((own.key + uint32(own.now.len)) and 0x7fff_ffff'u32)
+  # The same group as before (same attributes, children and transform) is the
+  # same drawing: the last emit's item, its parse kept.
+  for k in own.at ..< min(own.at + 4, own.was.len):
+    let was = own.was[k]
+    if was.kind == dlSvg and was.units == made.units and sameSvgGroup(was.src, made.src):
+      own.at = k + 1
+      own.now.add was
+      drawn.add was
+      return
+  own.now.add made
+  drawn.add made
 
 # -------- Glyph runs
 #
@@ -2243,53 +2412,42 @@ proc glyphPath(font: Font, rune: Rune): Path =
   except PixieError:
     nil
 
-proc emitColorGlyph(font: Font, rune: Rune, at: Vec2, x, y, opacity: float32,
-    drawn: var seq[SvgNode]): bool =
-  ## A colour (emoji) glyph is a picture, not an outline: an <image> where the
-  ## pen puts it, drawn by the same pass as the text, from the emoji face the
-  ## text falls back to (pixie's colorGlyphImage). False for a rune with none.
+proc colorGlyph(font: Font, rune: Rune, at: Vec2, x, y: float32): DlGlyph =
+  ## A colour (emoji) glyph is a picture, not an outline: its picture where
+  ## the pen puts it, drawn by the same pass as the text, from the emoji face
+  ## the text falls back to (pixie's colorGlyphImage). No picture for a rune
+  ## with none.
   var off: Vec2
   let image =
     try: font.typeface.colorGlyphImage(rune, font.size, off)
     except PixieError: nil
   if image.isNil:
-    return false
-  let node = SvgNode(tag: "image", image: image, attrs: @[
-    ("x", num(round(at.x + x + off.x))), ("y", num(round(at.y + y + off.y))),
-    ("width", num(image.width.float32)), ("height", num(image.height.float32))])
-  if opacity < 1:
-    node.attrs.add(("opacity", num(opacity)))
-  drawn.add node
-  true
+    return
+  DlGlyph(image: image, x: q4(round(at.x + x + off.x)), y: q4(round(at.y + y + off.y)))
 
 proc outlined(n: UiNode): bool {.inline.} =
   ## `stroke-2 stroke-black`: the element's letters have an outline.
   n.text.stroke >= 0.5 and n.text.strokeColor.a > 0
 
-proc emitOutline(n: UiNode, path: Path, offset: Vec2, opacity: float32, drawn: var seq[SvgNode]) =
-  ## The line around a letter (`stroke-*`): the same path as a node of its
-  ## own, under every letter's fill, which pixie fills in the line's color
-  ## around its place and not at it (SvgNode.stamp: copies at whole pixels,
-  ## so a glyph's are the mask the glyph cache keeps for the letter itself).
-  ## Nothing is stroked and there is no scratch image: the Text app's outline
-  ## grows the text's coverage in one, which a caption across a 13.3" panel
-  ## had no room for on 8 MB.
-  let node = SvgNode(tag: "path", path: path, offset: offset, stamp: min(round(n.text.stroke), 8))
-  node.paint(n.text.strokeColor, opacity)
-  drawn.add node
+proc textItem(n: UiNode, opacity: float32): DlItem =
+  ## A run of the node's glyphs, with its letters' outline (`stroke-*`): drawn
+  ## under every letter, around its place and not at it (copies at whole
+  ## pixels, so a glyph's are the mask the glyph cache keeps for the letter
+  ## itself). Nothing is stroked and there is no scratch image: the Text app's
+  ## outline grows the text's coverage in one, which a caption across a 13.3"
+  ## panel had no room for on 8 MB.
+  result = DlItem(kind: dlText, key: int32(n.key + 1), opacity: min(opacity, 1))
+  if n.outlined:
+    result.outline = n.text.strokeColor
+    result.outlineWidth = min(round(n.text.stroke), 8)
 
-proc emitGlyphs(arrangement: Arrangement, n: UiNode, x, y, opacity: float32,
-    drawn: var seq[SvgNode]): bool =
-  ## The arrangement as glyph runs; false when it has what glyphs cannot
-  ## carry (an underline, a strikethrough), for the path per span instead.
+proc emitGlyphs(arrangement: Arrangement, n: UiNode, x, y: float32, run: DlItem): bool =
+  ## The arrangement as glyph runs into `run`; false when it has what glyphs
+  ## cannot carry (an underline, a strikethrough), for the path per span
+  ## instead.
   for font in arrangement.fonts:
     if font.underline or font.strikethrough:
       return false
-  let outlined = n.outlined
-  var over: seq[SvgNode] # with an outline, the fills: over every letter's outline
-  template put(node: SvgNode) =
-    if outlined: over.add node
-    else: drawn.add node
   for spanIndex, (start, stop) in arrangement.spans:
     let
       font = arrangement.fonts[spanIndex]
@@ -2300,33 +2458,24 @@ proc emitGlyphs(arrangement: Arrangement, n: UiNode, x, y, opacity: float32,
       let rune = arrangement.runes[i]
       if rune.isWhiteSpace:
         continue
-      if rune.int32 >= 0x80 and (
-          if outlined: emitColorGlyph(font, rune, arrangement.positions[i], x, y, opacity, over)
-          else: emitColorGlyph(font, rune, arrangement.positions[i], x, y, opacity, drawn)):
-        continue
+      if rune.int32 >= 0x80:
+        let glyph = colorGlyph(font, rune, arrangement.positions[i], x, y)
+        if not glyph.image.isNil:
+          run.glyphs.add glyph
+          continue
       let path = glyphPath(font, rune)
       if path.isNil:
         continue
-      let
-        at = arrangement.positions[i]
-        offset = vec2(quarter(at.x + x), quarter(at.y + y))
-        node = SvgNode(tag: "path", path: path, offset: offset)
-      node.paint(color, opacity)
-      if outlined:
-        n.emitOutline(path, offset, opacity, drawn)
-      put node
-      if bold:
-        # No bold face to draw it in (an ESP32 has one): the same outline
-        # filled again a little to the right, the double strike of a
-        # typewriter. (It was a round-joined stroke of the outline, a circle
-        # per join: over half the raster of a toggled card, 2026-11-07.)
-        let second = SvgNode(tag: "path", path: path, offset: offset + vec2(strike, 0))
-        second.paint(color, opacity)
-        put second
-  drawn.add over
+      let at = arrangement.positions[i]
+      # No bold face to draw it in (an ESP32 has one): the same glyph filled
+      # again a little to the right, the double strike of a typewriter. (It
+      # was a round-joined stroke of the outline, a circle per join: over
+      # half the raster of a toggled card, 2026-11-07.)
+      run.glyphs.add DlGlyph(path: path, x: quarter(at.x + x), y: quarter(at.y + y), color: color,
+        strike: if bold: strike else: 0)
   true
 
-proc emitText(n: UiNode, x, y, w, opacity: float32, drawn: var seq[SvgNode]) =
+proc emitText(n: UiNode, x, y, w, opacity: float32, drawn: var seq[DlItem]) =
   let arrangement = n.arrange(w, n.text.align)
   if arrangement.runes.len == 0:
     return
@@ -2334,8 +2483,8 @@ proc emitText(n: UiNode, x, y, w, opacity: float32, drawn: var seq[SvgNode]) =
     at = [x, y, opacity]
     remembered = not memo.isNil and not n.memo.isNil and n.memo.gen == memo.gen
   if remembered and n.memo.drawnAt == at:
-    for node in n.memo.drawn:
-      drawn.add node
+    for item in n.memo.drawn:
+      drawn.add item
     return
   let first = drawn.len
   # arrange() sets text a pixel wider than its box, to wrap where it was
@@ -2345,43 +2494,49 @@ proc emitText(n: UiNode, x, y, w, opacity: float32, drawn: var seq[SvgNode]) =
     of CenterAlign: -0.5'f32
     of RightAlign: -1
     else: 0
-  var paths: seq[Path]
-  if not arrangement.emitGlyphs(n, x + shift, y, opacity, drawn):
+  let run = n.textItem(opacity)
+  if arrangement.emitGlyphs(n, x + shift, y, run):
+    if run.glyphs.len > 0:
+      drawn.add run
+  else:
+    var paths: seq[Path]
     try:
       paths = arrangement.computePaths()
     except PixieError:
       return
+    let pictures = n.textItem(opacity)
     for spanIndex, (start, stop) in arrangement.spans:
       for i in start .. stop:
         if arrangement.runes[i].int32 >= 0x80:
-          discard emitColorGlyph(arrangement.fonts[spanIndex], arrangement.runes[i],
-            arrangement.positions[i], x + shift, y, opacity, drawn)
-  for path in paths:
-    path.transform(translate(vec2(x + shift, y)))
-    if n.outlined:
-      n.emitOutline(path, vec2(0, 0), opacity, drawn)
-  for i, path in paths:
-    let font = arrangement.fonts[i]
-    let node = SvgNode(tag: "path", path: path)
-    node.paint(font.paint.color.rgba, opacity)
-    drawn.add node
-    if font in n.bold:
-      # No bold face to draw it in (an ESP32 has one): the same outline filled
-      # again a little to the right, the double strike of a typewriter. It
-      # was a round-joined stroke of the outline; pixie built a circle per
-      # join, 303 for an 11-glyph label, and that one label was over half
-      # the raster of a toggled home-panel card (2026-11-07). The second fill
-      # shares the path, so its flattened shapes are flattened once.
-      let strike = SvgNode(tag: "path", path: path, offset: vec2(font.size / 24, 0))
-      strike.paint(font.paint.color.rgba, opacity)
-      drawn.add strike
+          let glyph = colorGlyph(arrangement.fonts[spanIndex], arrangement.runes[i],
+            arrangement.positions[i], x + shift, y)
+          if not glyph.image.isNil:
+            pictures.glyphs.add glyph
+    if pictures.glyphs.len > 0:
+      pictures.outlineWidth = 0
+      drawn.add pictures
+    for path in paths:
+      path.transform(translate(vec2(x + shift, y)))
+      if n.outlined:
+        drawn.add fillItem(path, 0, 0, n.text.strokeColor, opacity, stamp = min(round(n.text.stroke), 8))
+    for i, path in paths:
+      let font = arrangement.fonts[i]
+      drawn.add fillItem(path, 0, 0, font.paint.color.rgba, opacity)
+      if font in n.bold:
+        # No bold face to draw it in (an ESP32 has one): the same outline filled
+        # again a little to the right, the double strike of a typewriter. It
+        # was a round-joined stroke of the outline; pixie built a circle per
+        # join, 303 for an 11-glyph label, and that one label was over half
+        # the raster of a toggled home-panel card (2026-11-07). The second fill
+        # shares the path, so its flattened shapes are flattened once.
+        drawn.add fillItem(path, font.size / 24, 0, font.paint.color.rgba, opacity)
   if remembered:
     template entry: untyped = n.memo
     entry.drawnAt = at
     entry.drawn = drawn[first .. ^1]
-    for node in entry.drawn:
-      if not node.path.isNil: # an emoji's <image> has none
-        node.path.share() # never changed again: its bounds and shapes are kept
+    for item in entry.drawn:
+      if item.kind == dlFill:
+        item.path.share() # never changed again: its bounds and shapes are kept
 
 proc caretAt(arrangement: Arrangement, x, y: float32): int =
   ## The rune a tap at (x, y) in the text puts the caret before: the nearest
@@ -2408,13 +2563,6 @@ proc runeOffset(text: string, rune: int): int =
       inc result
     inc n
 
-proc viewport(x, y, w, h, sx, sy: float32): SvgNode =
-  ## A nested <svg> that shows (x, y, w, h) and cuts off the rest, what is in
-  ## it moved by (sx, sy): pixie's clip. A box that clips, and a line of a
-  ## selection on paper.
-  SvgNode(tag: "svg", attrs: @[("x", num(x)), ("y", num(y)), ("width", num(w)),
-    ("height", num(h)), ("viewBox", nums([x + sx, y + sy, w, h]))])
-
 proc isWordByte(c: char): bool {.inline.} =
   ## Part of a word: a letter, a digit, `_`, or any byte of a character past
   ## ASCII (é, ł, 字 are letters; a selection's ends are never inside one).
@@ -2424,7 +2572,7 @@ proc runeIndex(text: string, at: int): int {.inline.} =
   ## How many runes come before byte `at`.
   text.toOpenArray(0, min(at, text.len) - 1).runeLen
 
-proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var seq[SvgNode]): array[4, float32] =
+proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var seq[DlItem]): array[4, float32] =
   ## The focused field's caret, where it is in the text: placed where a tap
   ## landed, and the field scrolled so it shows. Its box, unscrolled. A
   ## selection is drawn into `marks` (a band a line of it, under the text),
@@ -2496,7 +2644,7 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
       # third (pixie draws it: one rasterizer for everything a UI shows).
       let
         last = min(n.value.runeIndex(z), arrangement.runes.len) - 1
-        band = SvgNode(tag: "path", path: newPath())
+        band = fillItem(newPath(), 0, 0, t.text.color, if ui.paper: 1'f32 else: 0.3)
       marks.add band
       var j = min(n.value.runeIndex(a), arrangement.runes.len)
       while j <= last:
@@ -2510,9 +2658,8 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
           # E-paper dithers a third of a color into a stipple that eats the
           # glyphs: a solid band, the text in it inverted as on a lit key.
           # A viewport a line, which emit fills with the text again.
-          marks.add viewport(tx + first.x, ty + first.y, right - first.x, first.h, 0, 0)
+          marks.add openItem(tx + first.x, ty + first.y, right - first.x, first.h, 0, 0)
         inc j
-      band.paint(t.text.color, if ui.paper: 1'f32 else: 0.3)
       result[2] = 0 # no caret while text is selected
       if ui.handles:
         # Its ends, for the handles a finger drags (layoutUi draws them).
@@ -2540,7 +2687,26 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
   if result[1] + r.h - sy > bottom: sy = result[1] + r.h - bottom
   if result[1] - sy < top: sy = max(result[1] - top, 0)
 
-proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradients: var int,
+proc clearUnder(n, c: UiNode, flat: ColorRGBA): ColorRGBA =
+  ## `flat`, n's background, when it is what lies under its absolute child
+  ## `c`: c is inside n's padding box, square there, and no child of n painted
+  ## before it (every one in flow, the absolute ones before it) overlaps it.
+  ## Else nothing known.
+  template b: untyped = n.box
+  if b.radius != [0'f32, 0, 0, 0] or n.moving or c.x < b.border[3] or c.y < b.border[0] or
+      c.x + c.size.x > n.size.x - b.border[1] or c.y + c.size.y > n.size.y - b.border[2]:
+    return rgba(0, 0, 0, 0)
+  for pass in [false, true]:
+    for d in n.children:
+      if d == c:
+        return flat
+      if d.box.absolute != pass or d.box.display == diNone:
+        continue
+      if d.x < c.x + c.size.x and c.x < d.x + d.size.x and d.y < c.y + c.size.y and c.y < d.y + d.size.y:
+        return rgba(0, 0, 0, 0)
+  rgba(0, 0, 0, 0)
+
+proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
     regions: var seq[UiRegion]) =
   template b: untyped = n.box
   let mv = n.motionValues(motionNow)
@@ -2559,12 +2725,26 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
   defer:
     n.box.bg = painted[0]
     n.box.borderColor = painted[1]
-  let
+  var
     # Whole pixels: boxes that touch share an edge, and fills stay crisp.
     x = round(ox + n.x)
     y = round(oy + n.y)
+  let
     w = round(ox + n.x + n.size.x) - x
     h = round(oy + n.y + n.size.y) - y
+  # An absolute box that only moved (a window dragged): emitted where it was
+  # (`emittedAt`, its anchor), so what it holds is taken back as the same
+  # items, and moved there by a group of its own (`mover`), which a frame kept
+  # of the list before moves as pixels (ui/display_list.nim groupMove) instead
+  # of drawing it again where it was and where it is.
+  let mover = n.kind == ukBox and b.absolute and not n.moving and w > 0 and h > 0 and
+    (when defined(frameosWasm): not textsSeenOn else: true)
+  var shift: array[2, float32]
+  if mover and n.emittedAt[2] == w and n.emittedAt[3] == h and (n.emittedAt[0] != x or n.emittedAt[1] != y):
+    shift = [x - n.emittedAt[0], y - n.emittedAt[1]]
+    x = n.emittedAt[0]
+    y = n.emittedAt[1]
+  let
     cx = x + b.pad[3] + b.border[3]
     cy = y + b.pad[0] + b.border[0]
     cw = w - b.padX
@@ -2575,10 +2755,18 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
   var
     (sx, sy) = scrollOf(n.key)
     caret: array[4, float32]
-    marks: seq[SvgNode] # a focused field's selection, under its text
+    marks: seq[DlItem] # a focused field's selection, under its text
+  # A box that scrolls only up and down, opaque over one flat colour, on a
+  # canvas that keeps layers: its content is a layer (UiLayer), shown at a
+  # whole pixel of its scroll.
+  let scroller = clips and n.kind == ukBox and n.field == 0 and n.maxY > 0 and n.maxX <= 0 and
+    b.overflowY == ovScroll
+  let layered = scroller and layersOn and op >= 1 and not n.moving and emitRim[2] <= 0 and emitClips == 0
   if clips:
     sx = clamp(sx, 0, n.maxX)
     sy = clamp(sy, 0, n.maxY)
+    if n.field > 0 and autoFocused == 0 and n.src.attr("auto-focus") == "true":
+      autoFocused = n.key + 1
     if n.field > 0 and n.key == ui.focus - 1 and n.children.len > 0:
       focusSeen = true
       caret = n.emitField(x, y, w, h, sx, sy, marks)
@@ -2589,35 +2777,74 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       sy = 0
     setScroll(n.key, sx, sy)
     n.scrollAt = (sx, sy)
+    if layered:
+      # Shown at a whole pixel of the canvas; where it is (a glide's
+      # fractions) stays.
+      sy = round(sy * layersScale) / layersScale
   let
     at = [x, y, w, h, op, sx, sy]
     call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
-  if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and n.emittedGradients[0] == gradients and
-      n.emittedOver == emitBackdrop and not n.moving:
+  # A mover's group, its place kept for it while what it holds is emitted,
+  # and what that holds moved with it: its regions, and the canvas columns of
+  # its layers (`emitShift`).
+  let moved = shift != [0'f32, 0]
+  let (groupAt, regionsAt) = (drawn.len, regions.len)
+  if moved:
+    drawn.add nil
+    emitShift = [emitShift[0] + shift[0], emitShift[1] + shift[1]]
+  defer:
+    if moved:
+      emitShift = [emitShift[0] - shift[0], emitShift[1] - shift[1]]
+      drawn[groupAt] = DlItem(kind: dlOpen, m: translate(vec2(shift[0], shift[1])), clip: rect(0, 0, -1, -1),
+        span: int32(drawn.len - groupAt - 1), mover: int32(n.key + 1))
+      drawn.add closeItem
+      for i in regionsAt ..< regions.len:
+        template r: untyped = regions[i]
+        r.x += shift[0]
+        r.y += shift[1]
+        r.visible = [r.visible[0] + shift[0], r.visible[1] + shift[1], r.visible[2] + shift[0],
+          r.visible[3] + shift[1]]
+  # Taken back only as it was emitted, layers offered or not: a box whose
+  # subtree drew layers holds a ring's pictures, which hold the ring, and one
+  # emitted without them lists none to draw (a finger's press, which offers
+  # them to make a ring before the box moves).
+  if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and
+      n.emittedOver == emitBackdrop and not n.moving and (n.emittedLayersOn == layersOn or not n.emittedScrollers):
     # Taken back unchanged (build), laid out by the same call and placed
-    # where it was: what it emitted then, the same nodes for pixie to keep.
-    for node in n.emitted:
-      drawn.add node
+    # where it was: what it emitted then, the same items, which a frame kept
+    # of the last list knows for what it drew.
+    for item in n.emitted:
+      drawn.add item
     for region in n.emittedRegions:
       regions.add region
+    for layer in n.emittedLayers:
+      layersDrawn.add layer
+      layersDrawn[^1].cx = layer.vx + int(emitShift[0])
+    if n.emittedScrollers:
+      inc scrollersEmitted
     when defined(frameosWasm):
       if textsSeenOn:
         let first = textsSeen.len
         n.renoteTexts(op)
         if n.clipped:
           clipTexts(first, n.clipNoted, n.clipPages, n.key)
-    gradients += n.emittedGradients[1]
     return
+  var own = Owned(was: move n.own, key: uint32(n.key and 0x07ff_ffff) * 16 + 1)
+  defer:
+    n.own = move own.now
   let
     first = drawn.len
     firstRegion = regions.len
-    firstGradient = gradients
+    firstLayer = layersDrawn.len
+    firstScroller = scrollersEmitted
     # A <textarea> scrolls its text like a box with overflow-y-auto.
     scrollsY = b.overflowY == ovScroll or n.field == 2
     scrolls = b.overflowX == ovScroll and n.maxX > 0 or scrollsY and n.maxY > 0
+  if scroller:
+    inc scrollersEmitted
   when defined(frameosWasm):
     let firstText = textsSeen.len
-  n.emitPaint(x, y, w, h, op, drawn, gradients)
+  n.emitPaint(x, y, w, h, op, drawn, own)
   # A link with no `cursor-*` of its own shows the hand, as in a browser.
   let cursor = if b.cursor == 0 and n.handlers[ueClick] == LinkOpen + 1: csPointer.cursorCode else: b.cursor
   if n.hover or n.active or n.group or n.handlers != default(array[UiEvent, int]) or
@@ -2640,26 +2867,24 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       embedded = n.src.tag == "Scene"
       url = if embedded or not n.src.image.isNil: "" else: n.src.attr("src")
     if (embedded or url.len > 0 or not n.src.image.isNil) and cw > 0 and ch > 0:
-      let node = SvgNode(tag: "image", image: n.src.image, attrs: @[("x", num(cx)),
-        ("y", num(cy)), ("width", num(cw)), ("height", num(ch)),
-        ("preserveAspectRatio", ["none", "xMidYMid meet", "xMidYMid slice"][ord(b.fit)])])
+      let picture = DlItem(kind: dlPicture, image: n.src.image, x: q4(cx), y: q4(cy), w: q4(cw), h: q4(ch),
+        fit: uint8(ord(b.fit)), opacity: if op < 1: q4(op) else: 1'f32,
+        pixelated: n.src.attr("image-rendering") == "pixelated")
       if url.len > 0:
         # `<img src="https://…">`: fetched by the app runtime at the size laid
         # out here (fillUrlImages), nothing drawn until it is in.
-        node.attrs.add(("image-url", url))
+        picture.url = url
       if embedded:
-        node.attrs.add(("scene-id", n.src.attr("id")))
-        node.attrs.add(("scene-props", n.src.attr("props")))
+        picture.scene = n.src.attr("id")
+        picture.sceneProps = n.src.attr("props")
         # Where it is in paint order, for the pointer (UiRegion.scene), with
         # the layout's own handlers on it (`<Scene onPointerDown>`), which
         # run when an event reaches the scene there (uiSceneHandler).
         regions.add UiRegion(x: cx, y: cy, w: cw, h: ch, visible: [cx, cy, cx + cw, cy + ch], key: -1,
           scene: true, handlers: n.handlers)
-      if op < 1:
-        node.attrs.add(("opacity", num(op)))
-      drawn.add node
+      drawn.add own.take(picture)
   of ukSvg:
-    n.emitSvg(cx, cy, cw, ch, op, drawn)
+    n.emitSvg(cx, cy, cw, ch, op, drawn, own)
   of ukBox:
     # In-flow children, then the absolute ones on top, as CSS paints them;
     # in a box that clips, inside a viewport of its padding box that its
@@ -2670,7 +2895,8 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       vw = w - b.border[1] - b.border[3]
       vh = h - b.border[0] - b.border[2]
       kids = regions.len
-    var view: SvgNode
+    var view: DlItem # the group of a box that clips, its index in `drawn`
+    var viewAt = -1
     when defined(frameosWasm):
       n.clipped = clips
       if clips:
@@ -2678,51 +2904,84 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     if clips:
       if vw <= 0 or vh <= 0:
         return
-      view = viewport(vx, vy, vw, vh, sx, sy)
+      view = openItem(vx, vy, vw, vh, sx, sy)
+      if scroller:
+        view.scroller = int32(n.key + 1)
+      viewAt = drawn.len
+      drawn.add view
       if marks.len > 0:
-        view.children.add marks[0] # the selection's band, under the text
+        drawn.add marks[0] # the selection's band, under the text
     let outer = emitBackdrop
+    # What the children are painted over (overBackdrop): this box's own
+    # background when it leaves one flat opaque colour, the one it was painted
+    # over when it has none, nothing known under absolute ones (but below).
+    let flat =
+      if b.gradient > 0 or b.bg.a == 0 and op < 1: rgba(0, 0, 0, 0)
+      elif b.bg.a == 0: outer
+      else:
+        let (bg, bgOpacity) = overBackdrop(b.bg, op)
+        if bg.a == 255 and bgOpacity >= 1: bg else: rgba(0, 0, 0, 0)
+    # A layer's backdrop is that colour, one flat opaque one, else no layer.
+    var layer = layered and vx == round(vx) and vy == round(vy) and vw == round(vw) and vh == round(vh)
+    let backdrop = flat
+    layer = layer and backdrop.a == 255
     for pass in [false, true]:
-      # What the children are painted over (overBackdrop): this box's own
-      # background when it leaves one flat opaque colour, the one it was
-      # painted over when it has none, nothing known under absolute ones.
-      emitBackdrop =
-        if pass: rgba(0, 0, 0, 0)
-        elif b.gradient > 0 or b.bg.a == 0 and op < 1: rgba(0, 0, 0, 0)
-        elif b.bg.a == 0: outer
-        else:
-          let saved = emitBackdrop
-          emitBackdrop = outer
-          let (bg, bgOpacity) = overBackdrop(b.bg, op)
-          emitBackdrop = saved
-          if bg.a == 255 and bgOpacity >= 1: bg else: rgba(0, 0, 0, 0)
+      emitBackdrop = if pass: rgba(0, 0, 0, 0) else: flat
+      if clips: inc emitClips
       for c in n.children:
         if c.box.absolute == pass:
-          if clips: c.emit(x, y, op, view.children, gradients, regions)
-          else: c.emit(x, y, op, drawn, gradients, regions)
+          if pass:
+            # Nothing known under an absolute box, but for one that scrolls
+            # (a layer, UiLayer) inside this one's padding box over its flat
+            # opaque background, where nothing painted before it lies.
+            emitBackdrop = if c.box.overflowY == ovScroll and flat.a == 255: n.clearUnder(c, flat)
+                           else: rgba(0, 0, 0, 0)
+          c.emit(x, y, op, drawn, regions)
+      if clips: dec emitClips
     emitBackdrop = outer
     if marks.len > 1:
       # E-paper: the selected text again over its band, in the other ink,
-      # each line's viewport cutting it to the band.
+      # each line's group cutting it to the band.
       let
         c = n.text.color
-        ink = SvgNode()
-      ink.paint(if c.r.int + c.g.int + c.b.int < 384: rgba(255, 255, 255, 255) else: rgba(0, 0, 0, 255), 1)
+        ink = if c.r.int + c.g.int + c.b.int < 384: rgba(255, 255, 255, 255) else: rgba(0, 0, 0, 255)
+        held = drawn.len
       for m in 1 ..< marks.len:
-        for k in 1 ..< view.children.len:
-          template glyph: untyped = view.children[k]
-          if not glyph.path.isNil:
-            let copy = SvgNode(tag: "path", path: glyph.path, offset: glyph.offset)
-            copy.paintLike(ink)
-            marks[m].children.add copy
-        view.children.add marks[m]
+        let line = marks[m]
+        let at = drawn.len
+        drawn.add line
+        for k in viewAt + 2 ..< held:
+          let item = drawn[k]
+          if item.kind == dlText:
+            let copy = DlItem(kind: dlText, opacity: 1)
+            for g in item.glyphs:
+              if not g.path.isNil:
+                copy.glyphs.add DlGlyph(path: g.path, x: g.x, y: g.y, color: ink, strike: g.strike)
+            drawn.add copy
+          elif item.kind == dlFill and item.stamp == 0:
+            drawn.add fillItem(item.path, item.x, item.y, ink, 1)
+        line.span = int32(drawn.len - at - 1)
+        drawn.add closeItem
     if clips:
       if caret[2] > 0:
-        let bar = SvgNode(tag: "rect", attrs: @[("x", num(caret[0])), ("y", num(caret[1])),
-          ("width", num(caret[2])), ("height", num(caret[3]))])
-        bar.paint(n.text.color, op)
-        view.children.add bar
-      drawn.add view
+        drawn.add own.take(rectItem(caret[0], caret[1], caret[2], caret[3], n.text.color, op))
+      # Its end: what it holds counted, and the last emit's group taken back
+      # where it says the same.
+      view.span = int32(drawn.len - viewAt - 1)
+      drawn[viewAt] = own.take(view)
+      view = drawn[viewAt]
+      drawn.add closeItem
+      if layer:
+        # Its group, which drawScrollLayer gives the layer's pictures, drawn in
+        # place of what it holds, once that has its pictures (fillUrlImages
+        # and the others walk it first).
+        layersDrawn.add UiLayer(key: n.key, group: view, vx: int(vx), vy: int(vy), vw: int(vw),
+          vh: int(vh), sy: int(round(sy * layersScale)), maxY: int(round(n.maxY * layersScale)),
+          backdrop: backdrop, cx: int(vx + emitShift[0]))
+      elif view.layer.len > 0:
+        # Taken back from a layer: what it holds is drawn again.
+        view.layer.setLen(0)
+        inc view.layerVersion
       if endsFound and n.field > 0 and n.key == ui.focus - 1:
         # Where the selection ends, as a region a pixel wide that the boxes
         # around scroll and cut off like any: layoutUi takes them back out.
@@ -2750,18 +3009,21 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
           clipTexts(firstText, n.clipNoted, pages, n.key)
       if scrollsY and n.maxY > 0:
         # Where in what it holds it shows: a thin bar at its right edge.
-        let
-          barH = max(vh * vh / (vh + n.maxY), min(vh, 16))
-          bar = SvgNode(tag: "path", path: newPath())
+        var bar: Path
         if emitRim[2] > 0 and vx + vw > emitRim[0]:
           # On a round panel it runs along the rim, where a corner's bar
           # would be off the glass.
-          bar.path = rimBar(emitRim[0], emitRim[1], emitRim[2], vy, vy + vh, vh / (vh + n.maxY), sy / n.maxY)
+          bar = rimBar(emitRim[0], emitRim[1], emitRim[2], vy, vy + vh, vh / (vh + n.maxY), sy / n.maxY)
         else:
-          bar.path.roundedRect(vx + vw - 5, vy + (vh - barH) * sy / n.maxY, 3, barH, 1.5, 1.5, 1.5, 1.5)
-        bar.path.share()
-        bar.paint(n.text.color, op * 0.35)
-        drawn.add bar
+          # Under rounded corners it runs between them.
+          let
+            (runTop, runBottom) = cornerFree(vy, vy + vh, vx + vw - 2)
+            run = max(runBottom - runTop, min(vh, 16))
+            runH = max(run * vh / (vh + n.maxY), min(run, 16))
+          bar = newPath()
+          bar.roundedRect(vx + vw - 5, runTop + (run - runH) * sy / n.maxY, 3, runH, 1.5, 1.5, 1.5, 1.5)
+        bar.share()
+        drawn.add own.take(fillItem(bar, 0, 0, n.text.color, op * 0.35))
     if n.fieldBox:
       # The one text field inside, if one: the box answers for it where its
       # children take nothing, so its region goes under theirs.
@@ -2772,15 +3034,19 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       if only >= 0:
         regions.insert(UiRegion(x: x, y: y, w: w, h: h, visible: [x, y, x + w, y + h], key: n.key,
           labelFor: regions[only].key + 1), firstRegion)
-    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
+    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h, own)
     n.emitted = drawn[first .. ^1]
     n.emittedRegions = regions[firstRegion .. ^1]
+    n.emittedLayers.setLen(0)
+    for i in firstLayer ..< layersDrawn.len:
+      n.emittedLayers.add layersDrawn[i]
+    n.emittedLayersOn = layersOn
+    n.emittedScrollers = scrollersEmitted > firstScroller
     n.emittedAt = at
     n.emittedOver = emitBackdrop
     n.emittedFor = call
-    n.emittedGradients = (firstGradient, gradients - firstGradient)
   if n.kind != ukBox:
-    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
+    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h, own)
 
 proc reveal(n: UiNode, key: int, r: var array[4, float32]): bool =
   ## Whether the field at `key` is in `n`: then `r` is its box from n's
@@ -2911,7 +3177,24 @@ proc turnPage(top: UiNode, input: var UiInput) =
       return # nothing to press on the new page: the ring stays while its element shows
   input.ring = box.key + 1
 
-proc ring(top: UiNode, input: var UiInput, regions: seq[UiRegion], w, h: float32, drawn: var seq[SvgNode]) =
+proc strokedBox(x, y, w, h, radius, width: float32, c: ColorRGBA): DlItem =
+  ## A box's outline `width` wide, its corners rounded `radius`: the shape an
+  ## SVG `<rect rx>` stroked made, as a fill of the stroke's outline.
+  var rx = min(radius, w / 2)
+  var ry = min(radius, h / 2)
+  let path = newPath()
+  path.moveTo(x + rx, y)
+  path.lineTo(x + w - rx, y)
+  path.ellipticalArcTo(rx, ry, 0, false, true, x + w, y + ry)
+  path.lineTo(x + w, y + h - ry)
+  path.ellipticalArcTo(rx, ry, 0, false, true, x + w - rx, y + h)
+  path.lineTo(x + rx, y + h)
+  path.ellipticalArcTo(rx, ry, 0, false, true, x, y + h - ry)
+  path.lineTo(x, y + ry)
+  path.ellipticalArcTo(rx, ry, 0, false, true, x + rx, y)
+  DlItem(kind: dlStroke, line: path, lineWidth: width, color: c, opacity: 1, x: x, y: y, w: w, h: h)
+
+proc ring(top: UiNode, input: var UiInput, regions: seq[UiRegion], w, h: float32, drawn: var seq[DlItem]) =
   ## The element the keys went to (`input.ring`), ringed over everything but
   ## a link's card and the keyboard: two pixels out from what shows of it,
   ## sky on an LCD, black and thicker on e-paper. An element whose classes say
@@ -2932,10 +3215,8 @@ proc ring(top: UiNode, input: var UiInput, regions: seq[UiRegion], w, h: float32
       x1 = clamp(round(r.visible[2]) + 1 + t / 2, t / 2, w - t / 2)
       y1 = clamp(round(r.visible[3]) + 1 + t / 2, t / 2, h - t / 2)
     if x1 > x0 and y1 > y0:
-      let node = SvgNode(tag: "rect", attrs: @[("x", num(x0)), ("y", num(y0)), ("width", num(x1 - x0)),
-        ("height", num(y1 - y0)), ("rx", "4"), ("fill", "none"), ("stroke-width", num(t))])
-      node.paint(if input.paper: rgba(0, 0, 0, 255) else: rgba(14, 165, 233, 255), 1, "stroke") # sky-500
-      drawn.add node
+      drawn.add strokedBox(q4(x0), q4(y0), q4(x1 - x0), q4(y1 - y0), 4, q4(t),
+        if input.paper: rgba(0, 0, 0, 255) else: rgba(14, 165, 233, 255)) # sky-500
     return
   input.ring = 0
 
@@ -3000,8 +3281,8 @@ proc linkAt*(memo: UiMemo, key: int): string =
     if not n.isNil and not n.src.isNil:
       result = n.src.attr("href")
 
-proc linkCard(url: string, width, height: float32, input: var UiInput, drawn: var seq[SvgNode],
-    gradients: var int, regions: var seq[UiRegion]) =
+proc linkCard(url: string, width, height: float32, input: var UiInput, drawn: var seq[DlItem],
+    regions: var seq[UiRegion]) =
   ## A link's QR code over the whole UI, for a phone to open it: the code as
   ## large as fits, its URL under it and a Close button. Black on white, as a
   ## camera reads it best, on every panel. A tap anywhere puts it away, and
@@ -3037,10 +3318,10 @@ proc linkCard(url: string, width, height: float32, input: var UiInput, drawn: va
       code.attrs[0][1] = move classes
       code.image = linkQr
   regions.setLen(0)
-  shown.emit(0, 0, 1, drawn, gradients, regions)
+  shown.emit(0, 0, 1, drawn, regions)
 
-proc popup(anchor: UiNode, r: UiRegion, width, height: float32, input: var UiInput, drawn: var seq[SvgNode],
-    gradients: var int, regions: var seq[UiRegion]): bool =
+proc popup(anchor: UiNode, r: UiRegion, width, height: float32, input: var UiInput, drawn: var seq[DlItem],
+    regions: var seq[UiRegion]): bool =
   ## An open <select>'s list, as the region it opened from was just placed: a
   ## box of its width under it, or above it when there is more room there and
   ## not enough below, never past the screen. What does not fit scrolls. Each
@@ -3051,8 +3332,8 @@ proc popup(anchor: UiNode, r: UiRegion, width, height: float32, input: var UiInp
     gap = 4'f32
     inner = 4'f32 # the box's padding, each way
     edge = 8'f32
-  # A round panel's corners are not there.
-  let margin = if input.round: height / 8 else: edge
+  # A round panel's corners are not there, nor rounded ones.
+  let margin = if input.round: height / 8 else: max(edge, cornerInset(int(emitCorners[2])).float32)
   let
     options = anchor.src.children
     count = options.len
@@ -3097,13 +3378,13 @@ proc popup(anchor: UiNode, r: UiRegion, width, height: float32, input: var UiInp
     let held = max(anchor.src.heldOption, 0)
     input.scrollTo(PopupKey, 0, clamp(rowH * held.float32 + inner - (h - rowH) / 2, 0, shown.maxY))
   regions.setLen(0)
-  shown.emit(0, 0, 1, drawn, gradients, regions)
+  shown.emit(0, 0, 1, drawn, regions)
   if not memo.isNil:
     memo.popup = shown
   true
 
-proc accentPopup(r: UiRegion, width, height: int, input: var UiInput, drawn: var seq[SvgNode],
-    gradients: var int, regions: var seq[UiRegion], at: var array[4, float32]): bool =
+proc accentPopup(r: UiRegion, width, height: int, input: var UiInput, drawn: var seq[DlItem],
+    regions: var seq[UiRegion], at: var array[4, float32]): bool =
   ## The accents of the held key, `r` its region as the keyboard was just
   ## placed: a row of keys its size above it (ui/keyboard.nim `accentTree`),
   ## centred on it as far as the screen, or a round panel's circle, allows,
@@ -3133,6 +3414,11 @@ proc accentPopup(r: UiRegion, width, height: int, input: var UiInput, drawn: var
       half = chordHalf(radius, dy) - edge
     lo = max(lo, width div 2 - half)
     hi = min(hi, width div 2 + half)
+  elif emitCorners[2] > 0:
+    # Clear of rounded corners at the row's top and bottom.
+    let cut = max(cornerCut(int(emitCorners[2]), y), cornerCut(int(emitCorners[2]), height - y - popH))
+    lo = max(lo, cut + edge)
+    hi = min(hi, width - cut - edge)
   let
     centre = int(r.x + r.w / 2)
     # A letter's row has its symbol right over the key and the rest in order
@@ -3172,13 +3458,13 @@ proc accentPopup(r: UiRegion, width, height: int, input: var UiInput, drawn: var
   shown.x = float32(x)
   shown.y = float32(y)
   at = [shown.x, shown.y, popW.float32, popH.float32]
-  shown.emit(0, 0, 1, drawn, gradients, regions)
+  shown.emit(0, 0, 1, drawn, regions)
   if not memo.isNil:
     memo.accents = shown
   true
 
 proc selectionChrome(at: array[2, array[3, float32]], seen: array[2, bool], width, height: int,
-    input: var UiInput, drawn: var seq[SvgNode], gradients: var int, regions: var seq[UiRegion]) =
+    input: var UiInput, drawn: var seq[DlItem], regions: var seq[UiRegion]) =
   ## A selection made by touch, `at` its start and end (x, top, line height)
   ## as its field showed them (`seen`: an end scrolled out of sight is not;
   ## its place is the other's): a handle under each end that shows
@@ -3193,7 +3479,7 @@ proc selectionChrome(at: array[2, array[3, float32]], seen: array[2, bool], widt
     (a, z) = input.selected
   var lowest = 0'f32
   if z > a and input.handles:
-    let knobs = SvgNode(tag: "path", path: newPath())
+    let knobs = fillItem(newPath(), 0, 0, if input.paper: rgba(0, 0, 0, 255) else: rgba(14, 165, 233, 255), 1) # sky-500
     for e in 0 .. 1:
       if not seen[e]:
         continue
@@ -3214,7 +3500,6 @@ proc selectionChrome(at: array[2, array[3, float32]], seen: array[2, bool], widt
       handle.key = EndsKey + e
       handle.visible = [handle.x, handle.y, handle.x + handle.w, handle.y + handle.h]
       handle.handlers[ueClick] = SelectBase + e + 1
-    knobs.paint(if input.paper: rgba(0, 0, 0, 255) else: rgba(14, 165, 233, 255), 1) # sky-500
     drawn.add knobs
   if not input.menu:
     return
@@ -3240,7 +3525,7 @@ proc selectionChrome(at: array[2, array[3, float32]], seen: array[2, bool], widt
     shown.size = shown.layout(w, h, true, true)
   shown.x = clamp(round(centre - w / 2), edge, max(width.float32 - edge - w, edge))
   shown.y = round(if above >= edge: above else: min(max(at[1][1] + at[1][2], lowest) + gap, height.float32 - edge - h))
-  shown.emit(0, 0, 1, drawn, gradients, regions)
+  shown.emit(0, 0, 1, drawn, regions)
   if not memo.isNil:
     memo.menu = shown
 
@@ -3250,17 +3535,14 @@ proc dockedKeys(input: var UiInput, regions: var seq[UiRegion]) =
   ## the frame's size, its keys into this UI's regions, moved by where the UI
   ## is on the frame, so a press there is a key like any other.
   var
-    drawn: seq[SvgNode]
+    drawn: seq[DlItem]
     keys: seq[UiRegion]
-    gradients = 0
   let kb = int(dock.h - dock.grip)
   emitBackdrop = rgba(0, 0, 0, 0)
   if dock.round:
     # Rows on no band of their own: the panel under them is the keyboard's.
-    let band = SvgNode(tag: "rect", attrs: @[("y", $int(dock.y)), ("width", $int(dock.frameW)),
-      ("height", $int(dock.frameH - dock.y))])
-    band.paint(if input.paper: rgba(255, 255, 255, 255) else: rgba(0, 0, 0, 255), 1)
-    drawn.add band
+    drawn.add rectItem(0, float32(int(dock.y)), float32(int(dock.frameW)), float32(int(dock.frameH - dock.y)),
+      if input.paper: rgba(255, 255, 255, 255) else: rgba(0, 0, 0, 255), 1)
   if dock.grip > 0:
     # A window's bar, in the keys' look: the interpreter drags it, so nothing
     # here hears it.
@@ -3271,14 +3553,14 @@ proc dockedKeys(input: var UiInput, regions: var seq[UiRegion]) =
     bar.size = bar.layout(dock.w, dock.grip, true, true)
     bar.x = dock.x
     bar.y = dock.y
-    bar.emit(0, 0, 1, drawn, gradients, keys)
+    bar.emit(0, 0, 1, drawn, keys)
   let tree = keyboardTree(int(dock.w), kb, input.page, input.shift, input.paper, dock.round,
-    int(dock.y), int(dock.frameH), input.accents, input.flash).build(initText(), dock.w, kb.float32, 0,
-      KeyboardKey, input, false, if memo.isNil: nil else: memo.keyboard)
+    int(dock.y), int(dock.frameH), input.accents, input.flash, int(dock.corners)).build(initText(), dock.w,
+      kb.float32, 0, KeyboardKey, input, false, if memo.isNil: nil else: memo.keyboard)
   tree.size = tree.layout(dock.w, kb.float32, true, true)
   tree.x = dock.x
   tree.y = dock.y + dock.grip
-  tree.emit(0, 0, 1, drawn, gradients, keys)
+  tree.emit(0, 0, 1, drawn, keys)
   if input.flash > 0:
     input.flashDrawn = true
   if not memo.isNil:
@@ -3288,7 +3570,7 @@ proc dockedKeys(input: var UiInput, regions: var seq[UiRegion]) =
     var shown = false
     for i in countdown(keys.high, 0):
       if keys[i].handlers[ueClick] - 1 == KeyBase + input.accents:
-        shown = keys[i].accentPopup(int(dock.frameW), int(dock.frameH), input, drawn, gradients, keys, dock.accents)
+        shown = keys[i].accentPopup(int(dock.frameW), int(dock.frameH), input, drawn, keys, dock.accents)
         break
     if not shown:
       input.accents = 0
@@ -3298,25 +3580,34 @@ proc dockedKeys(input: var UiInput, regions: var seq[UiRegion]) =
     for e in 0 .. 3:
       r.visible[e] -= (if e mod 2 == 0: dock.sceneX else: dock.sceneY)
   regions.add keys
-  dock.svg = SvgNode(tag: "svg", attrs: @[("width", $int(dock.frameW)), ("height", $int(dock.frameH))])
-  dock.svg.children = move drawn
+  dock.keys = newDisplayList(float32(int(dock.frameW)), float32(int(dock.frameH)))
+  dock.keys.items = move drawn
 
 proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
-    regions: var seq[UiRegion], textMemo: UiMemo = nil): SvgNode =
-  ## A UI tree laid out into a `width` x `height` image, as the SVG that
-  ## draws it there. The outermost element fills the image unless its own
+    regions: var seq[UiRegion], textMemo: UiMemo = nil, corners = 0'f32): DisplayList =
+  ## A UI tree laid out into a `width` x `height` image, as the display list
+  ## that draws it there. The outermost element fills the image unless its own
   ## classes size it. `input` is what the pointer is doing; `regions` gets
   ## the elements it can do something to, for the next event. With the
   ## on-screen keyboard up (`input.keyboard`), the UI is laid out above it,
   ## its focused field scrolled into sight, and the keyboard drawn below.
+  ## `corners`: the image is the whole of glass whose corners are rounded off
+  ## that much (panel_shape.glassCorners), and the keyboard, a list's scroll
+  ## bar and a select's list keep clear of them.
   memo = textMemo
+  emitCorners = [width.float32, height.float32, max(corners, 0)]
   ui = addr input
+  layersDrawn.setLen(0)
+  scrollersEmitted = 0
+  emitClips = 0
+  emitShift = [0'f32, 0]
   when defined(frameosWasm):
     textsSeen.setLen(0)
   if input.pressed.len > 0:
     input.pressedDrawn = true
   input.glideDrawn = true
   focusSeen = false
+  autoFocused = 0
   endsFound = false
   # The frame's keyboard, when it is this UI's (layoutUiDocked): laid out in
   # the whole of its image, the keyboard over the frame instead.
@@ -3359,19 +3650,20 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     discard top.reveal((if input.focus > 0: input.focus else: input.ring) - 1, r)
   revealCaret = input.reveal or input.place or input.lineStep != 0
   input.reveal = false
-  result = SvgNode(tag: "svg", attrs: @[("width", $width), ("height", $height)])
+  result = newDisplayList(width.float32, height.float32)
+  if not memo.isNil:
+    # As many items as the last list had, room made once.
+    result.items = newSeqOfCap[DlItem](memo.lastItems + 16)
+  emitUnits = (width.float32, height.float32)
   if kb > 0 and top.box.bg.a == 255 and top.box.gradient == 0:
     # The UI's page under the keyboard too: an opaque first paint over the
     # whole image, so a key repaints only what it changed.
-    let page = SvgNode(tag: "rect", attrs: @[("width", $width), ("height", $height)])
-    page.paint(top.box.bg, 1)
-    result.children.add page
-  var gradients = 0
+    result.items.add rectItem(0, 0, width.float32, height.float32, top.box.bg, 1)
   emitBackdrop = rgba(0, 0, 0, 0) # the root is painted over whatever the scene drew
   # Inside the bezel (RoundInset), as everything the frame draws by itself.
   emitRim = if input.round: [w / 2, h / 2, min(w, h) / 2 - RoundInset.float32 - 4] else: [0'f32, 0, 0]
   probe(phEmit):
-    top.emit(0, 0, 1, result.children, gradients, regions)
+    top.emit(0, 0, 1, result.items, regions)
   emitRim = [0'f32, 0, 0]
   if input.open > 0:
     var shown = false
@@ -3379,27 +3671,27 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     if not anchor.isNil and anchor.field == 4:
       for i in 0 ..< regions.len:
         if regions[i].key == input.open - 1:
-          shown = anchor.popup(regions[i], w, h, input, result.children, gradients, regions)
+          shown = anchor.popup(regions[i], w, h, input, result.items, regions)
           break
     if not shown:
       input.open = 0
   if input.ring > 0:
-    top.ring(input, regions, w, h, result.children)
+    top.ring(input, regions, w, h, result.items)
   if input.link.len == 0:
     linkQr = nil # no card up: its picture goes
   if input.link.len > 0:
     # A link's QR code: over everything, the keyboard gone (events.openLink).
     input.open = 0
-    linkCard(input.link, w, height.float32, input, result.children, gradients, regions)
+    linkCard(input.link, w, height.float32, input, result.items, regions)
   elif docked:
     dockedKeys(input, regions)
   elif kb > 0:
     let keys = keyboardTree(width, kb, input.page, input.shift, input.paper, input.round, kbTop,
-      height, input.accents, input.flash).build(initText(), w, kb.float32, 0, KeyboardKey, input, false,
-      if memo.isNil: nil else: memo.keyboard)
+      height, input.accents, input.flash, int(emitCorners[2])).build(initText(), w, kb.float32, 0, KeyboardKey,
+        input, false, if memo.isNil: nil else: memo.keyboard)
     keys.size = keys.layout(w, kb.float32, true, true)
     keys.y = h
-    keys.emit(0, 0, 1, result.children, gradients, regions)
+    keys.emit(0, 0, 1, result.items, regions)
     if input.flash > 0:
       input.flashDrawn = true
     if not memo.isNil:
@@ -3412,7 +3704,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
         if regions[i].handlers[ueClick] - 1 == KeyBase + input.accents:
           let key = regions[i]
           var at: array[4, float32]
-          shown = key.accentPopup(width, height, input, result.children, gradients, regions, at)
+          shown = key.accentPopup(width, height, input, result.items, regions, at)
           break
       if not shown:
         input.accents = 0
@@ -3439,7 +3731,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     if seen[0] or seen[1]:
       if not seen[0]: at[0] = at[1]
       if not seen[1]: at[1] = at[0]
-      selectionChrome(at, seen, width, height, input, result.children, gradients, regions)
+      selectionChrome(at, seen, width, height, input, result.items, regions)
     elif not endsFound:
       input.handles = false
       input.menu = false
@@ -3475,11 +3767,13 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     memo.root = top
     memo.rootW = w
     memo.rootH = h
+    memo.lastItems = result.items.len
     memo = nil
   ui = nil
+  emitCorners = [0'f32, 0, 0]
 
 proc layoutUiDocked*(root: SvgNode, width, height: int, input: var UiInput, regions: var seq[UiRegion],
-    textMemo: UiMemo, sceneId: string, scale, offX, offY: float32): SvgNode =
+    textMemo: UiMemo, sceneId: string, scale, offX, offY: float32, corners = 0'f32): DisplayList =
   ## layoutUi for a UI of the scene `sceneId`, `scale` canvas pixels to each of
   ## its own and its corner (`offX`, `offY`) in the scene's canvas: with the
   ## frame's keyboard (KeyboardDock) when it is that scene's and this UI's
@@ -3490,19 +3784,19 @@ proc layoutUiDocked*(root: SvgNode, width, height: int, input: var UiInput, regi
     # A window behind: its field keeps the keyboard for when it comes forward,
     # and the frame's is the window in front's.
     input.keyboard = false
-    result = layoutUi(root, width, height, input, regions, textMemo)
+    result = layoutUi(root, width, height, input, regions, textMemo, corners)
     input.keyboard = input.focus > 0
     return
   if not (k.placed and sceneId.len > 0 and k.sceneId == sceneId and input.keyboard and input.focus > 0):
-    return layoutUi(root, width, height, input, regions, textMemo)
+    return layoutUi(root, width, height, input, regions, textMemo, corners)
   let s = if scale > 0: scale else: 1'f32
   dock = KeyboardDock(x: k.x / s, y: k.y / s, w: k.w / s, h: k.h / s, grip: k.grip / s,
     frameW: k.frameW / s, frameH: k.frameH / s, sceneX: (k.sceneX + offX) / s, sceneY: (k.sceneY + offY) / s,
-    round: k.round)
+    round: k.round, corners: k.corners / s)
   docking = true
-  result = layoutUi(root, width, height, input, regions, textMemo)
+  result = layoutUi(root, width, height, input, regions, textMemo, corners)
   docking = false
-  k.svg = move dock.svg
+  k.keys = move dock.keys
   for e in 0 .. 3:
     k.accents[e] = dock.accents[e] * s
 
@@ -3512,7 +3806,32 @@ proc source*(memo: UiMemo): SvgNode =
   ## that keeps the tree keeps this one, not an equal second.
   if memo.isNil or memo.root.isNil: nil else: memo.root.src
 
-proc layoutUi*(root: SvgNode, width, height: int): SvgNode =
+proc refBoxes(n: UiNode, ox, oy: float32, into: var seq[tuple[id: int, box: array[4, float32]]]) =
+  let
+    x = ox + n.x
+    y = oy + n.y
+  if not n.src.isNil and n.src.attrs.len > 0:
+    let id = n.src.attr("ref")
+    if id.len > 0:
+      var v: float32
+      if number(id, 0, id.len, v):
+        into.add (int(v), [x, y, n.size.x, n.size.y])
+  # What a box that clips holds, where its scroll puts it.
+  let (sx, sy) = if n.kind == ukBox and (n.box.overflowX != ovVisible or n.box.overflowY != ovVisible): n.scrollAt
+                 else: (0'f32, 0'f32)
+  for c in n.children:
+    if c.kind != ukText:
+      c.refBoxes(x - sx, y - sy, into)
+
+proc refBoxes*(memo: UiMemo): seq[tuple[id: int, box: array[4, float32]]] =
+  ## The boxes the last layout gave the elements with a `ref` (their `ref`
+  ## attribute's number, jsx.nim refAttr): x, y, width and height in the UI's
+  ## pixels, where its scrolling boxes show them, as laid out (a transform's
+  ## motion apart).
+  if not memo.isNil and not memo.root.isNil:
+    memo.root.refBoxes(0, 0, result)
+
+proc layoutUi*(root: SvgNode, width, height: int): DisplayList =
   var
     regions: seq[UiRegion]
     input: UiInput
@@ -3743,3 +4062,6 @@ proc uiSpots*(memo: UiMemo, most = 64): seq[UiSpot] =
     discard memo.root.spotsOf(result, most)
 
 {.pop.}
+
+when defined(frameosEmbedded):
+  {.pop.}

@@ -32,12 +32,21 @@ export function uiOf(app, context, prefs) {
   // twice that size or more at render scale 1 (a 13.3" e-paper) twice as
   // large here, so its whole panel is used, not its corner.
   const shortSide = Math.min(width, height)
-  Z.zoom = shortSide >= 900 ? 2 : Math.max(0.75, Math.min(1, Math.round((shortSide / 480) * 4) / 4))
+  // Smaller by the panel's own size, not by the size told, which the frame's
+  // scale has divided: shrunk by that, it took back part of that scale.
+  Z.zoom = shortSide >= 900 ? 2 : Math.max(0.75 / (app.frame.scale || 1), Math.min(1, Math.round(((shortSide * (app.frame.scale || 1)) / 480) * 4) / 4, shortSide / 240))
   const side = context && context.round === true ? Math.floor((Math.min(width, height) / 2 - 12) * Math.SQRT2) : 0
   if (side) ROUND.canvas = { width, height, side }
   const themeName = prefs && THEMES[prefs.theme] ? prefs.theme : 'light'
   const t = THEMES[themeName]
   const dark = !ink && themeName === 'dark'
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): a bar's ends in by `ends`, and
+  // what else meets a bottom corner in by `under`. On a small screen (a
+  // watch), where those ends leave a bar too little room, its row sits
+  // `lift` off the edge instead, its ends in by half that.
+  const corner = side ? 0 : (context && context.cornerRadius) || 0
+  const lift = corner > 0 && shortSide < 360 ? Math.ceil(corner * 0.35) : 0
   return {
     paper,
     ink,
@@ -46,6 +55,10 @@ export function uiOf(app, context, prefs) {
     color: !ink,
     width: side || width,
     height: side || height,
+    corner,
+    lift,
+    ends: lift ? Math.ceil(lift / 2) : Math.ceil(corner * 0.6),
+    under: Math.ceil(corner * 0.35),
     embedded: app.frame.embedded === true,
     themeName,
     // The book's page: its own theme on a screen, black on white on paper.
@@ -165,7 +178,7 @@ export function paginate(rows, room) {
 }
 
 export const pageOf = (pages, index) => Math.max(0, pages.findIndex((page) => page.some((row) => row.index === index)))
-export const listRoom = (ui, extra) => ui.height / Z.zoom - 56 - 46 - (extra || 0)
+export const listRoom = (ui, extra) => ui.height / Z.zoom - 56 - 46 - (extra || 0) - (2 * ui.lift) / Z.zoom
 
 // A paged list (the library, the contents, a catalog): rows, headings among
 // them, arrows, and a highlight the keys move. A row's `index` is what onOpen
@@ -177,7 +190,7 @@ export function Listing({ ui, title, pages: pageRows, page, sel, keys, onPage, o
   const arrow = `flex items-center justify-center w-[${px(40)}] h-[${px(34)}] rounded-[${px(8)}] ${ui.soft} ${ui.press}`
   return (
     <div look="page" className={`flex flex-col w-full h-full ${ui.bg} ${ui.text}`}>
-      <div look="bar" className={`flex items-center gap-[${px(8)}] h-[${px(56)}] px-[${px(12)}] shrink-0`}>
+      <div look="bar" className={`flex items-center gap-[${px(8)}] h-[${Math.round(56 * Z.zoom) + ui.lift}px] pt-[${ui.lift}px] px-[${Math.max(Math.round(12 * Z.zoom), ui.ends)}px] shrink-0`}>
         {title}
         {actions}
       </div>
@@ -245,7 +258,7 @@ export function Listing({ ui, title, pages: pageRows, page, sel, keys, onPage, o
           })
         )}
       </div>
-      <div className={`flex items-center gap-[${px(6)}] h-[${px(46)}] px-[${px(12)}] shrink-0`}>
+      <div className={`flex items-center gap-[${px(6)}] h-[${Math.round(46 * Z.zoom) + ui.lift}px] pb-[${ui.lift}px] px-[${Math.max(Math.round(12 * Z.zoom), ui.ends)}px] shrink-0`}>
         <div className={`flex items-center gap-[${px(6)}] flex-1 min-w-0`}>{footer || null}</div>
         {pages > 1
           ? [
@@ -299,12 +312,12 @@ export function Title({ ui, title, sub, onBack, icon }) {
 export function Page({ ui, title, sub, onBack, actions, children, footer }) {
   return (
     <div look="page" className={`flex flex-col w-full h-full ${ui.bg} ${ui.text}`}>
-      <div look="bar" className={`flex items-center gap-[${px(8)}] h-[${px(56)}] px-[${px(12)}] shrink-0`}>
+      <div look="bar" className={`flex items-center gap-[${px(8)}] h-[${Math.round(56 * Z.zoom) + ui.lift}px] pt-[${ui.lift}px] px-[${Math.max(Math.round(12 * Z.zoom), ui.ends)}px] shrink-0`}>
         <Title ui={ui} title={title} sub={sub} onBack={onBack} />
         {actions || null}
       </div>
-      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto px-[${px(16)}] pb-[${px(10)}] gap-[${px(10)}]`}>{children}</div>
-      {footer ? <div className={`flex items-center gap-[${px(8)}] px-[${px(12)}] py-[${px(8)}] shrink-0`}>{footer}</div> : null}
+      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto px-[${px(16)}] pb-[${px(10)}] gap-[${px(10)}] mb-[${footer ? 0 : ui.under}px]`}>{children}</div>
+      {footer ? <div className={`flex items-center gap-[${px(8)}] px-[${Math.max(Math.round(12 * Z.zoom), ui.ends)}px] pt-[${px(8)}] pb-[${Math.round(8 * Z.zoom) + ui.lift}px] shrink-0`}>{footer}</div> : null}
     </div>
   )
 }

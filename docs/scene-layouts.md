@@ -38,11 +38,13 @@ to the AI. The runtime does not check: a layout with no yield shows no content.
 **Starters.** Every repo sample whose scene is a layout (`Top bar`, `Bottom bar`,
 `Side rail`, `Windows 98`, `Tiling`, `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy`,
 `Commander`, `Teletext`, `E-reader`, `Polaroid`, `Front page`, `Terminal`,
-`Gallery wall`, `Pocket reader`, `reTerminal` in `repo/scenes/samples`) is also one click away on both planes
+`Gallery wall`, `Pocket apps`, `reTerminal`, `Table of Contents` in `repo/scenes/samples`) is also one click away on both planes
 (`frontend/scripts/generateLayoutStarters.mjs`): "New layout" in the frame's
 Layouts group, "Add layout" at the end of the Add scene drawer while it has none,
-and "Add a layout" in its Settings under Layouts. The iOS app offers the same
-list (the script also writes `ios/FrameOSKit/.../LayoutStarters.json`): "New
+and "Add more layouts" in its Settings under Layouts. A frame can have any number
+of them: each list stays open for the next, and one is the default layout, the
+one every scene wears. The phone apps offer the same
+list, ticked and added together with the default picked beside the button (the script also writes `ios/FrameOSKit/.../LayoutStarters.json`): "New
 layout" under a frame's Layouts, "Add layout" in Add scene while it has none. Each sample's `thumb.jpg` is
 shown in those lists and saved as the added layout's picture. Every list of
 starters shows the desktops apart from the full screen layouts, each by name
@@ -98,8 +100,8 @@ screen, each within five seconds of the last (`gestures.safeModePulls` and
 `safeModeGapMs` in the events contract) and with no swipe in from another edge
 between them, open the frame's settings page with no
 layout around it (`sceneSettings {page: "safe"}`), on its Layout section. Safe mode changes nothing by
-itself: the layout is only left out of that panel, so Cancel, Back or the idle
-timeout go back to the scene as it was, and anything set there is what Save saves.
+itself: the layout is only left out of that panel, so Cancel or Back go
+back to the scene as it was, and anything set there is what Save saves.
 The dispatcher counts the pulls before any event map, so a bad map cannot hide
 them, and logs `layout:safeMode`. A frame whose control plane turned the page off
 gets the scene's form, without the layout, instead. A frame with keys alone has no
@@ -278,6 +280,38 @@ From then on, one host loop and one scene:
   pointer event takes it (a menu, the window in front): see "Windows".
 - A layout's JS app can hear the frame's events: `events` in its `config.json`
   and an `onEvent` (`docs/events.md` "Apps that subscribe").
+
+### A home of its own
+
+Around the scene list (`app.frame.systemScene`, `app.frame.sceneId`
+`system/sceneSwitcher`) a layout may draw a home of its own and **no
+`<yield />`** (FrameOS 2026.12.8+; `standsIn`, `interpreter.nim` `runEvent`).
+The list is there still, unseen, so nothing about switching, going back or
+what a reboot shows is different. What changes is who the frame listens to:
+
+- **The keys are the layout's.** The arrows walk what there is to press in it,
+  Action presses it, and with nothing ringed yet Action presses the first. The
+  list's own highlight does not move. (Before 2026.12.8 the unseen list took
+  the keys: Action opened a tile nobody saw.)
+- **The hold that walks the scenes and the swipes are the layout's**, as
+  `forward` and `back`: `onEvent` returning true takes one, to turn a page.
+- **`back` is the layout's first**, to leave a page of its own (return true);
+  else it goes back to the scene, as from the list.
+- **`sceneSwitcher` is the layout's first too** (a swipe from the bottom, a Home
+  key), as a `back` whose payload says `home`: from a page of its own the way
+  to its first one. Not taken, it goes back to the scene; asked to `stay`,
+  nothing happens.
+- **It stays until something is picked.** So does the list itself.
+  (A restart comes back on the scene, as ever.)
+- **The wait is the layout's**: its `frameos.setNextSleep`, else its refresh
+  interval, on e-paper too (a clock in it turns with the minute). The unseen
+  list has no say.
+- **A way to the whole list is the layout's to give**: a state flag that makes
+  it return `<yield />`, which gives the list its keys back. `scenes` lists
+  the scenes.
+
+Draw it from `app.frame.scenes`, and answer `<yield />` where that is
+undefined (the preview of one scene).
 
 Inside a JSX `<Scene>` or a panel, the keyboard-on-the-screen's flash and held
 backspace (`uiTimer`) only reach the frame's own scene, not a nested one.
@@ -642,11 +676,11 @@ layout gives each its own window, named after the scene after the `#`; the plain
 built-in scene, a layout brings the scene window on top forward first, so the
 one open stays open in its window. The host keeps a built-in scene the focus leaves
 for another window, as it keeps any scene (`builtInScenesStay`): it stays open
-there with its page and its edits, and does not time out. A `<Scene id>` of one
+there with its page and its edits. A `<Scene id>` of one
 is that instance only while it is open so, never a new one: it has nothing to
 show until the dispatcher opens it from a scene, and opened so again it starts
-afresh. It goes back by itself as always (Save, Cancel, its
-timeout while it has the focus, or its command again from anyone, which the
+afresh. It goes back by itself as always (Save, Cancel,
+or its command again from anyone, which the
 dispatcher marks as going back, `goneBack`), and then it is done. A scene picked
 in the scene list is not going back here: the list is a launcher, open in its
 window beside the scene it opened until it is closed (2026-11-22; before, a
@@ -675,7 +709,7 @@ was, and opened that scene's window again if it had been closed):
   back as its own Cancel does.
 - **`app.frame.wentBack`** tells a layout that the scene it wraps is showing only
   because a built-in scene went back to it on its own (its Close or Cancel, the
-  same command again, its timeout), not because anyone picked it: the dispatcher
+  same command again), not because anyone picked it: the dispatcher
   keeps the scene it went back to (`sceneWentBackTo`, `event_loop.nim`), and
   anything else that picks a scene clears it. Landing so, a desktop opens no
   window for a scene whose window was closed and leaves one put away where it
@@ -700,8 +734,8 @@ was, and opened that scene's window again if it had been closed):
 - On a desktop, where both stay open in windows of their own, `sceneSwitcher`
   over a scene's settings opens the list beside them and `sceneSettings` over
   the list the settings of the scene it was opened from (the swipes up and down
-  of a touch screen); where one scene shows at a time the other edge still
-  closes either (docs/scene-settings.md).
+  of a touch screen); where one scene shows at a time each opens in
+  the other's place (docs/scene-settings.md).
 
 And the pointer: anything the layout draws over a scene that listens for an
 event takes that event there (`uiOverScene`, `UiRegion.scene` marks where each
@@ -782,7 +816,10 @@ holds it (`roomForImage`, idle interpreters without handlers let go first): a
 window behind another on an 800x480 RGBX e-paper canvas is a 1-1.5 MB buffer,
 and on an ESP32 one that does not fit is an out-of-memory abort, then a restart.
 Without the room that window shows nothing that pass (`scene:embed:noMemory`,
-logged once) and the rest of the frame is drawn. A scene in a window is told
+logged once) and the rest of the frame is drawn; a picture refused at a size is
+asked again at that size as memory is (`roomForImageAsIs`), the caches kept:
+asking with `roomForImage` every pass emptied the glyph and coverage caches at
+every move of a window dragged half off an Advance 7.0"'s desk (2026-12-20). A scene in a window is told
 the frame's size (`app.frame.width`), not its window's: an SVG it asks for at
 that size and that its `render/image` stretches (or covers or contains at the
 same aspect) is drawn straight into the window at the window's size
@@ -868,10 +905,11 @@ page's Info column, and "Use as layout" in a backend's saved scene Edit dialog
 A layout's drawer has Activate: it goes on every scene and what changed is
 pushed (Deactivate takes it off them all). The layout every scene wears is the
 frame's **active layout** (`activeFrameLayout`), marked in the Layouts group even
-while that is collapsed. The same choice is the one Layout select in the frame's
+while that is collapsed. The same choice is the one Default layout select in the frame's
 Settings; each scene's own select is under Advanced. A starter added to a frame
 wearing none goes on every scene, one added next to a layout in use waits for its
-own Activate, and a scene that joins a frame with an active layout wears it
+own Activate (or "Default layout" on it in that list), and a scene that joins a
+frame with an active layout wears it
 (`withActiveLayoutOnNewScenes`; on the cloud the assignment row says so too).
 "Layout settings" in the scene's menu edits `layout.state`, and so does the gear
 beside each select in those Settings; the one beside the Layout select writes it
@@ -882,7 +920,50 @@ where a render is free, a worn layout renders when its chrome or its scene is
 due; on e-paper or a deep-sleeping frame the scene's own interval stays the
 fastest it renders, whatever the chrome's clock says.
 
-## Made for a device: the reTerminal and Pocket reader layouts
+### A layout changed while it is worn
+
+A new version of the layout a frame wears is worn from the next pass. A Pi reads
+every scene again; an ESP32, given one scene, keeps the scene that shows and lets
+go of the layout alone when its file in the index is another one
+(`single_scene_host.layoutChanged`, from `setSceneCatalog`).
+
+## The Table of Contents layout
+
+`Table of Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
+frame as a book. Its home is a contents page, the categories its chapters and
+the scenes its pages, any number of them. The time stands in grey across from
+its title (24-hour unless `twentyFourHour` is off), drawn again as the minute
+turns. The first chapter is the frame's favourites (docs/scene-switcher.md
+"Favourites", the same list), each by the page it has in its own chapter, the
+Scene store always first where it is installed; a name held in any chapter, or
+in the search, opens a menu that adds or removes one, and a favourite has a star
+after its name. The scene that is open, behind the list, has its name underlined, and on
+the contents its chapter. `icons`
+(on) draws each scene's own icon before its name, and one for each chapter of
+the store's categories. At the bottom left of the contents stands
+"Settings · Search". Search (none on a frame with keys alone) opens the search
+view: a field at the top with the keyboard up, over every scene, and what is
+typed leaves those whose name or category holds every word, by name first. Enter
+opens the only one left; the cross, a swipe back once the keyboard is away, or
+opening a scene ends it. Settings opens the
+frame page where the frame offers one, and a tap on the title or the time the
+layout's own settings (`sceneSettings {page: "layout"}`; a runtime from before
+2026.12.8 opens the scene's form). The scene list asked for over a scene
+opens on the chapter's page the scene was picked from (kept on disk, so through
+a deep sleep), and on the contents for a scene that is not in that chapter.
+Next goes on: from the contents to the first chapter, from a chapter to the one
+after it, and Home on the last one is back at the contents. Prev is the same way
+back, leaf by leaf; an arrow held and a swipe do either. Up, beside a chapter's
+Prev, is the contents at once, and so is a swipe from the bottom on any page. On
+the contents' first leaf a swipe back, or one from the bottom, is the scene. A scene has one
+line at its foot (at its head with `lineAt` "top"): the page, the scene's name, the Wi-Fi signal and the battery
+where the frame can tell, and the time, turned each minute, on a panel that is
+`app.frame.fast` (a slow one draws the foot with its scene alone, so the time
+would be the picture's). Where the canvas is
+under 320 px (a scale of 2 and up on these) the letters keep their size and the
+room around them gives way (`room`). `test_contents_layout.nim` uses it by keys.
+
+## Made for a device: the reTerminal and Pocket apps layouts
 
 Two samples are made for particular frames. The E-series one knows where
 its keys are on the case (Seeed's drawings), so what a key does is written
@@ -896,12 +977,20 @@ Both give the settings the whole panel, and draw only when the scene draws:
 on e-paper the chrome never wakes the frame sooner than its scene would
 (`scene_rhythm.nim`).
 
-- **`Pocket reader`** (`layout-reterminal-sticky`: it was the "reTerminal Sticky"
-  layout until 2026.12.5, and keeps its id), for the Sticky and the
+- **`Pocket apps`** (`layout-reterminal-sticky`: it was the "reTerminal Sticky"
+  layout until 2026.12.5 and the "Pocket reader" until 2026.12.8, and keeps its id), for the Sticky and the
   XTEINK X4 Pro, the same 800x480 glass held the same way. What differs is the
-  keys, in `BOARDS` at the top of the app (the press key and its name, where
-  the arrows point, a Home key), and the board is the one whose labels the
-  frame's event map names. Another pocket reader is an entry there and its
+  keys, in `BOARDS` at the top of the app (every key's label, the press key and
+  its name, where the arrows point, a Home key), and the board is the first
+  that has every key the frame's event map names. The ESP-Mosaico has an entry
+  too (Action and Boot, the two together Back), so its help names no key it
+  does not have, though the layout is not made for it (no `settings.devices`).
+  A board with no entry is told what the map says of each key by its label,
+  and nothing of a rule by role, since the layout cannot tell which key has
+  that role (the help never names a key the board lacks: the Mosaico was told
+  of Up and Down until 2026-12-20). Two keys together get a line only for what
+  no other line teaches: the Mosaico's two are back, which the sideways swipe
+  is, and held the scene list, which Boot held is, so they get none. Another pocket reader is an entry there and its
   preset in `settings.devices`, never a copy of the layout. `hidden` is how many
   rows the bar and the home screen leave blank at the top as it is held, for a
   case that covers the first of them (4 on the X4 Pro). The X4 Pro's help
@@ -922,10 +1011,13 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   **One header that shrinks.** Over every scene is a thin bar (6.5 units):
   the time and the short date on the left (a tap: the scene list), the Wi-Fi
   signal and the battery on the right (a tap: the frame's page; nothing there
-  on a frame that tells neither), a 2 px rule
-  under it, one ink and no greys, so it stays crisp on the black-and-white
-  panel. White on black, a band over a white scene ("Colors" has black on
-  white, the default until 2026-12-15). Its two taps are pointer handlers, not `onClick`: an `onClick` is a
+  on a frame that tells neither) and a rule under it, one ink and no greys on
+  e-paper, so it stays crisp on the black-and-white panel. Its colors are the panel's by default (`app.frame.paper`): black on
+  white on e-paper, white on black on glass that lights, as the scene list is
+  there ("Colors" sets either everywhere; white on black was the default
+  everywhere from 2026-12-15 to 2026-12-20, and on a Sticky's partial updates
+  a home screen mostly black ghosted far more). Its rules are 2 px of ink on
+  paper and a thin grey on lit glass, as the list's own. Its two taps are pointer handlers, not `onClick`: an `onClick` is a
   stop of the keys' ring (docs/jsx-ui.md "Keys"), and the bar would take the
   arrows from every scene with nothing to press, whose arrows are its back and
   forward (the keys reach the same places by their holds). When the scene list is open (a swipe up, two keys held), the same
@@ -936,12 +1028,26 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   moves and a hold a page, since the list takes the map's scene back and on as
   a screenful; in a scene that hold changes the scene), two keys together and
   the swipes. Held
-  sideways (landscape) all of that is a column on the left and the list has
-  the whole height: stacked over and under it, they left the list one row of
-  tiles. The column is narrow (31 units, its help a phrase a line), so the
-  list beside it is seven tiles across, one short of the glass's eight; its
-  help comes right under the date and the battery and the signal at its foot. That
-  is the one place the layout teaches
+  sideways (landscape, a quarter wider than tall) all of that is a column on
+  the left and the list has the whole height: stacked over and under it, they
+  left the list one row of tiles. The column is narrow (31 units, its help a
+  phrase a line), so the list beside it is seven tiles across, one short of
+  the glass's eight; its help comes right under the date and the battery and
+  the signal at its foot. On glass near square (the Mosaico's 480x480, a
+  watch) the list is what the glass is for: over it is the bar every scene
+  has, the time not a tap there (the command that opens the list goes back
+  from it), and under it the help in short words that wrap, centred, none on
+  glass under 400 px. The list has 75 % of the Mosaico's height this way
+  (51 % stacked as on a tall one, 58 % with the time and the date one big row
+  and the help a line a key) and 91 % of a watch's (54 %). On
+  rounded corners (`context.cornerRadius`, docs/scene-guide.md "Rounded
+  corners") the bar pads its ends by 0.6 of the radius and comes down by a
+  tenth of it, and the home screen's words at a corner sit 0.35 of it in from
+  both edges; a unit is never less than 3.2 px, so a watch's smallest words
+  stay 9 px. A scene under the bar is drawn in a hole that reaches the
+  glass's lower corners, and hears them (`context.cornerRadius`; a hole
+  heard none until 2026-12-21, and a reader's last row ran into them). The
+  help is the one place the layout teaches
   the keys: a rail of tabs beside them on every scene was its first look, and
   nobody used it (removed 2026-11-23; an install that chose it gets the whole
   glass, as "Around the scene: Nothing" does).
@@ -991,8 +1097,9 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   the time along the top or the bottom), never cut.
 
 Both are on the store's Device layouts shelf (`settings.devices` names the
-boards), the browser flasher starts those boards on them (its Layout select,
-cloud/docs/flasher.md), and both are set up through their fields, on the install or from the
+boards), the browser flasher starts those boards with them (on the Sticky and the
+X4 Pro Table of Contents is the default and `Pocket apps` is beside it to change
+to, cloud/docs/flasher.md), and both are set up through their fields, on the install or from the
 frame page's Layout: whether the signal, the battery and the time show (24 or 12
 hours, or none), whether the small hold words and the help lines do (the
 E-series' hint under the name; the Sticky's date, in its bar and on its home

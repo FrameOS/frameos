@@ -261,9 +261,10 @@ function render(app, context) {
   const keyedAt = Number(frameos.recall('keyed') || 0)
   const unread = ses ? unreadFor(app, ses, now, touched, s, mod) : { n: 0, chat: 0 }
   const f: Ctx = {
-    t: themeOf(app), z: sizesOf(W, H, s.text), W, H, round: context.round === true, now,
+    t: themeOf(app), z: sizesOf(W, H, s.text, Number(app.frame.scale) || 1), W, H, round: context.round === true, now,
     scale: Number(app.frame.scale) || 1, fast: app.frame.fast !== false, s, me, small,
     unread: unread.n, chats: unread.chat, edits, dest: 'home', keyed: now - keyedAt < 10 * 60000,
+    corner: context.round === true ? 0 : context.cornerRadius || 0,
   }
   const limit = small ? PAGE_SMALL : PAGE
   const hold = small ? HOLD_SMALL : HOLD

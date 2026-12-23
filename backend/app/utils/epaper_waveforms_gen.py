@@ -89,6 +89,94 @@ EPAPER_WAVEFORM_OPTIONS: list[dict[str, Any]] = [
         "summary": "How long one pulse is, in frames at 85 Hz.",
         "min": 1,
         "max": 32
+    },
+    {
+        "name": "pulse_rest",
+        "title": "Rest after a pulse",
+        "unit": "frames",
+        "summary": "Frames at the end of each pulse in which nothing is driven; 0 is FreeInk's table, which drives to its last frame. A controller may go on driving a pixel's last level while its voltages stay up, so a pulse that ends on a driven frame is stronger the longer the wait to the next one.",
+        "min": 0,
+        "max": 4
+    },
+    {
+        "name": "temp_min",
+        "title": "Coldest",
+        "unit": "°C",
+        "summary": "Below this temperature (the board's own sensor) partial updates are the panel's own: the ink is slower in the cold, and the waveform was tuned warmer.",
+        "min": 0,
+        "max": 60
+    },
+    {
+        "name": "temp_max",
+        "title": "Warmest",
+        "unit": "°C",
+        "summary": "Above this temperature partial updates are the panel's own.",
+        "min": 0,
+        "max": 60
+    },
+    {
+        "name": "vcom_offset",
+        "title": "VCOM below the measured",
+        "unit": "steps of 0.05 V",
+        "summary": "The controller measures its VCOM once and the frame keeps it; the waveform runs this far below it. Pixels that were not driven held best at 9 on the panel it was tuned on.",
+        "min": 0,
+        "max": 20
+    },
+    {
+        "name": "grey_black",
+        "title": "Frames to black",
+        "unit": "frames",
+        "summary": "Frames a pixel that turns black is driven, at 85 Hz.",
+        "min": 1,
+        "max": 31
+    },
+    {
+        "name": "grey_white",
+        "title": "Frames to white",
+        "unit": "frames",
+        "summary": "Frames a pixel that turns white is driven, and a black one that is to be grey.",
+        "min": 1,
+        "max": 31
+    },
+    {
+        "name": "grey_whiten",
+        "title": "Frames to lighten a grey",
+        "unit": "frames",
+        "summary": "Frames towards white for a grey that is to be the other grey, before its pulse. Whitened all the way it comes out too light.",
+        "min": 1,
+        "max": 15
+    },
+    {
+        "name": "grey_light",
+        "title": "Light grey pulse",
+        "unit": "frames",
+        "summary": "Frames towards black, from white, that make the light grey.",
+        "min": 1,
+        "max": 15
+    },
+    {
+        "name": "grey_dark",
+        "title": "Dark grey pulse",
+        "unit": "frames",
+        "summary": "Frames towards black, from white, that make the dark grey. At least the light grey's.",
+        "min": 1,
+        "max": 15
+    },
+    {
+        "name": "grey_quick",
+        "title": "Black and white while it moves",
+        "unit": "(1 on, 0 off)",
+        "summary": "On a panel of four greys, while pictures come quickly (an animation, someone tapping) a pixel that changes to a grey is drawn black or white in a pattern, in one pass instead of two, and the greys come once the pictures have stopped for a few seconds. 0: every update draws its greys.",
+        "min": 0,
+        "max": 1
+    },
+    {
+        "name": "wear",
+        "title": "Wear before a full refresh",
+        "unit": "changes a pixel",
+        "summary": "A full refresh clears the ghosts once a quarter of the glass has had each of its pixels changed this many times since the last one, or one small patch sixteen times as many (a digit drawn again in place). 1 is FrameOS's rule for any partial update; more is fewer full refreshes and more ghosts between them.",
+        "min": 1,
+        "max": 8
     }
 ]
 
@@ -99,6 +187,7 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "title": "Stock",
         "summary": "The panel's own waveforms, as its maker wrote them.",
         "panels": [],
+        "defaultPanels": [],
         "stockEvery": 0,
         "options": {},
         "optionsText": "",
@@ -117,12 +206,14 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "title": "Fastwave",
         "summary": "Black and white updates in about a tenth of a second, without the flash. After 10 refreshes a stock one clears the ghosts, once the panel has been quiet for a second.",
         "panels": [
+            "EPD_3in97",
             "EPD_1in54_V2",
             "EPD_4in26",
             "EPD_4in26_X4PRO",
             "EPD_5in79",
             "EPD_5in79_BW"
         ],
+        "defaultPanels": [],
         "stockEvery": 10,
         "options": {
             "stock_every": 10,
@@ -149,6 +240,7 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "panels": [
             "EPD_7in3e"
         ],
+        "defaultPanels": [],
         "stockEvery": 10,
         "options": {
             "stock_every": 10,
@@ -170,18 +262,23 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "id": "pulse",
         "code": 3,
         "title": "Pulse",
-        "summary": "Black and white changes in short pulses of about 60 ms, each taking a pixel part of the way, so moving things show many times a second and settle a moment later. The panel counts as fast: scenes animate. A full refresh clears the ghosts when FrameOS counts enough of them.",
+        "summary": "Black and white changes in short pulses of about 60 ms, each taking a pixel part of the way, so moving things show many times a second and settle a moment later. The panel counts as fast: scenes animate. A full refresh clears the ghosts when FrameOS counts enough of them. Outside the temperatures it was set for, partial updates are the panel's own.",
         "panels": [
             "EPD_3in97_SSD2677"
         ],
+        "defaultPanels": [],
         "stockEvery": 0,
         "options": {
             "pulse_white": 12,
             "pulse_black": 12,
             "pulse_first": 24,
-            "pulse_frames": 4
+            "pulse_frames": 4,
+            "pulse_rest": 0,
+            "temp_min": 10,
+            "temp_max": 40,
+            "wear": 1
         },
-        "optionsText": "pulse_white=12 pulse_black=12 pulse_first=24 pulse_frames=4",
+        "optionsText": "pulse_white=12 pulse_black=12 pulse_first=24 pulse_frames=4 pulse_rest=0 temp_min=10 temp_max=40 wear=1",
         "warning": "Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass.",
         "credit": {
             "work": "SolarOS",
@@ -189,6 +286,42 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
             "authorUrl": "https://github.com/nilseuropa",
             "url": "https://github.com/nilseuropa/solar_os",
             "license": "Apache-2.0"
+        }
+    },
+    {
+        "id": "grey-partial",
+        "code": 4,
+        "title": "Grey partial",
+        "summary": "Partial updates that drive only the pixels that change, in one update of a fifth of a second or so, and leave every other pixel alone, greys included. On the Sticky's four grey panel they make greys too; in black and white they are a faster partial update than the panel's own. A full refresh clears the ghosts when FrameOS counts enough of them.",
+        "panels": [
+            "EPD_3in97_SSD2677",
+            "EPD_3in97_SSD2677_4G"
+        ],
+        "defaultPanels": [
+            "EPD_3in97_SSD2677",
+            "EPD_3in97_SSD2677_4G"
+        ],
+        "stockEvery": 0,
+        "options": {
+            "temp_min": 18,
+            "temp_max": 32,
+            "vcom_offset": 9,
+            "grey_black": 12,
+            "grey_white": 14,
+            "grey_whiten": 7,
+            "grey_light": 2,
+            "grey_dark": 4,
+            "grey_quick": 1,
+            "wear": 3
+        },
+        "optionsText": "temp_min=18 temp_max=32 vcom_offset=9 grey_black=12 grey_white=14 grey_whiten=7 grey_light=2 grey_dark=4 grey_quick=1 wear=3",
+        "warning": "Experimental. Tuned with a camera on one reTerminal Sticky between 18 and 32 °C, not by the glass's maker; outside that, partial updates are the panel's own. It may leave ghosts or stains, and fast updates wear the glass.",
+        "credit": {
+            "work": "Grey partial refresh on the reTerminal Sticky",
+            "author": "dmellok",
+            "authorUrl": "https://github.com/dmellok",
+            "url": "https://github.com/dmellok/sticky-grey-partial-demo",
+            "license": "AGPL-3.0"
         }
     }
 ]

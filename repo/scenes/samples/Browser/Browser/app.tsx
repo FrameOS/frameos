@@ -973,14 +973,25 @@ function paint(app: any, context: any) {
   const height = (context && context.imageHeight) || (turned ? app.frame.width : app.frame.height)
   // The browser's own parts by the frame's size: smaller under 480, and larger by the frame's render scale,
   // or here where a big panel is drawn at render scale 1 (a 13.3" e-paper's 1200 px): its whole panel is
-  // used, not its corner, and a screenful of the page is no more letters than a smaller frame's.
+  // used, not its corner, and a screenful of the page is no more letters than a smaller frame's. Smaller by the
+  // panel's own pixels, not by the size told, which the render scale has divided.
   const shortSide = Math.min(app.frame.width, app.frame.height)
-  const z = shortSide >= 960 ? Math.min(2, shortSide / 600) : shortSide >= 480 ? 1 : Math.max(0.75, shortSide / 480)
+  const z = shortSide >= 960 ? Math.min(2, shortSide / 600) : Math.max(0.75 / (app.frame.scale || 1), Math.min(1, (shortSide * (app.frame.scale || 1)) / 480, shortSide / 240))
   const zoomAt = Math.max(0, Math.min(ZOOMS.length - 1, Number(kept('zoom', 3))))
   const px = Math.max(9, Math.round(17 * z * ZOOMS[zoomAt]))
   const pics = kept('pics', fast ? 1 : 0) === 1
   const bar = Math.round(40 * z)
-  viewH = Math.max(80, height - bar)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the toolbar's ends in by `ends`,
+  // and the page stops `under` short of the bottom, as far as a bar there
+  // would be tall: its text keeps the page's width. On a small screen (a
+  // watch), where those ends leave the address too little room, the toolbar
+  // is `lift` taller instead, its row under the corners and in by half that.
+  const corner = context && !context.roundBrowser ? context.cornerRadius || 0 : 0
+  const lift = corner > 0 && Math.min(width, height) < 360 ? Math.ceil(corner * 0.35) : 0
+  const ends = lift ? Math.ceil(lift / 2) : Math.ceil(corner * 0.6)
+  const under = Math.ceil(corner * 0.6)
+  viewH = Math.max(80, height - bar - lift - under)
   embeddedNow = embedded
   // A new home page in the scene's settings is opened.
   const home = homeOf(app)
@@ -1143,12 +1154,13 @@ function paint(app: any, context: any) {
   const menuButton = button(ICONS.menu, () => (menu = !menu), true, menu)
   const upButton = button(ICONS.up, () => page_(-1), scrollY > 0)
   const downButton = button(ICONS.down, () => page_(1), scrollY + viewH < total - 1)
+  // Where the glass's corners took the address its room (`lift`), its hint is the start page's shortest.
   const addressField = (
     <input look="field"
       className={`flex-1 min-w-0 h-[${bar - Math.round(10 * z)}px] px-[${Math.round(8 * z)}px] rounded-[${Math.round(4 * z)}px] text-[${text}px] ${
         ink ? 'border border-[#000000] text-[#000000] bg-[#ffffff] placeholder:text-[#000000]' : 'border border-[#d3d6da] bg-[#ffffff] text-[#1f1f1f] focus:border-[#0b57d0]'
       }`}
-      value={address} placeholder="Search or type an address"
+      value={address} placeholder={lift ? 'Search or address' : 'Search or type an address'}
       onChange={(e: any) => {
         typed = String(e.target.value)
       }}
@@ -1161,7 +1173,7 @@ function paint(app: any, context: any) {
   )
   const note = showing && showing.note && !showing.loading ? showing.note : ''
   const pageBox = (
-    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto" scrollTop={scrollAttr}
+    <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto mb-[${under}px]`} scrollTop={scrollAttr}
       onScroll={(e: any) => {
         scrollY = e.scrollTop
         // The rows drawn still cover the screen: nothing to make again.
@@ -1236,7 +1248,7 @@ function paint(app: any, context: any) {
   const menuBox = menu ? (
     <div className="absolute inset-0" onClick={() => (menu = false)}>
       <div look="page"
-        className={`absolute right-[${Math.round(4 * z)}px] top-[${bar}px] flex flex-col py-[${Math.round(4 * z)}px] rounded-[${Math.round(6 * z)}px] bg-[#ffffff] text-[#1f1f1f] text-[${text}px] max-h-[${viewH - Math.round(8 * z)}px] overflow-y-auto ${ink ? 'border-2 border-[#000000]' : 'border border-[#c4c7c5]'}`}
+        className={`absolute right-[${Math.max(Math.round(4 * z), Math.ceil(corner * 0.35))}px] top-[${bar + lift}px] flex flex-col py-[${Math.round(4 * z)}px] rounded-[${Math.round(6 * z)}px] bg-[#ffffff] text-[#1f1f1f] text-[${text}px] max-h-[${viewH - Math.round(8 * z)}px] overflow-y-auto ${ink ? 'border-2 border-[#000000]' : 'border border-[#c4c7c5]'}`}
         onClick={() => {}}>
         {item('Start page', () => open('about:home'))}
         {item(marked ? 'Remove bookmark' : 'Bookmark this page', () => toggleMark(app), !!showing && /^https?:/.test(showing.url))}
@@ -1263,7 +1275,7 @@ function paint(app: any, context: any) {
   // How far the page has come, under the toolbar, while it downloads.
   const coming = stage || (page && page.loading ? page : null)
   const progress = coming && fast ? (
-    <div className={`absolute left-0 top-[${bar - Math.round(3 * z)}px] h-[${Math.round(3 * z)}px] w-[${Math.round(Math.min(0.92, 0.12 + (coming.bytes / (coming.bytes + 150000)) * 0.9) * width)}px] bg-[${toneInk || '#0b57d0'}]`} />
+    <div className={`absolute left-0 top-[${bar + lift - Math.round(3 * z)}px] h-[${Math.round(3 * z)}px] w-[${Math.round(Math.min(0.92, 0.12 + (coming.bytes / (coming.bytes + 150000)) * 0.9) * width)}px] bg-[${toneInk || '#0b57d0'}]`} />
   ) : null
 
   const round = context && context.roundBrowser
@@ -1295,7 +1307,7 @@ function paint(app: any, context: any) {
   return (
     <div look="page" className="relative flex flex-col w-full h-full bg-[#ffffff] text-[#1f1f1f]">
       <div look="bar"
-        className={`flex items-center h-[${bar}px] shrink-0 gap-[${Math.round(1 * z)}px] px-[${Math.round(2 * z)}px] ${
+        className={`flex items-center h-[${bar + lift}px] pt-[${lift}px] shrink-0 gap-[${Math.round(1 * z)}px] px-[${Math.max(Math.round(2 * z), ends)}px] ${
           ink ? 'bg-[#ffffff] border-b border-[#000000] text-[#000000]'
             : tone ? `bg-[${tone}] border-b border-[${tone}] text-[${toneInk}]` : 'bg-[#f1f3f4] border-b border-[#d3d6da] text-[#3c4043]'
         }`}>

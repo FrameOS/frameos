@@ -5,6 +5,7 @@ import drivers/drivers as drivers
 import frameos/apps
 import frameos/boot_network
 import frameos/config
+from frameos/hdmi_panels import isHdmiDevice
 from frameos/cpu_mode_linux import applyCpuMode
 from frameos/sound import applySound
 import frameos/display_detect
@@ -145,7 +146,6 @@ proc describeFatalStartupError*(err: ref CatchableError): FatalStartupError =
 # device the driver comes up first and the boot steps are drawn on the panel
 # as they happen. Every other display keeps the deliberate late init below.
 
-const bootScreenDevices = ["framebuffer"]
 const bootMarkCycleSeconds = 6.0
 var driversInitialized = false
 # The last status drawn, redrawn by bootScreenTick with the next animation
@@ -158,7 +158,7 @@ var lastBootDrawSeconds = 0.0
 var bootCanvas: Image = nil
 
 proc bootScreenSupported*(frameConfig: FrameConfig): bool =
-  frameConfig.device in bootScreenDevices
+  isHdmiDevice(frameConfig.device)
 
 # Drivers that deliver input events rather than pixels. The status screen
 # names them (system/index, the "Inputs" row) so that whoever is standing in

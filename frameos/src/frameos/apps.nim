@@ -4,7 +4,10 @@ import strutils
 import math
 import os
 import checksums/md5
+from pixie import Image, ownerOf
+import frameos/frame_service_keys
 import frameos/types
+from frameos/panel_shape import roomCorners
 import frameos/utils/memory
 import frameos/utils/system
 
@@ -13,6 +16,25 @@ proc renderWidth*(config: FrameConfig): int {.inline.} =
 
 proc renderHeight*(config: FrameConfig): int {.inline.} =
   if config.rotate in [90, 270]: config.width else: config.height
+
+proc canvasCorners*(config: FrameConfig, image: Image): int =
+  ## The glass's corners for a run that draws into `image`, in its pixels
+  ## (`context.cornerRadius`; panel_shape.roomCorners): the frame's canvas,
+  ## or a view of it where the view reaches a corner of it (a layout's hole,
+  ## a window: interpreter.drawIntoHole). An image of its own the canvas's
+  ## size is taken for the canvas, as before views were asked; a smaller one
+  ## (a picture a scene is drawn into) is no room of the panel's.
+  if config.isNil or image.isNil:
+    return 0
+  let
+    width = config.renderWidth
+    height = config.renderHeight
+    owner = image.ownerOf
+  if owner.width != width or owner.height != height:
+    return 0
+  let stride = max(image.stride, 1)
+  roomCorners(config.device, width, height, image.origin mod stride, image.origin div stride,
+    image.width, image.height)
 
 proc panelScale*(config: FrameConfig): float =
   ## How much bigger than a 7.5" 800x480 panel this display is, by its shorter
@@ -107,58 +129,15 @@ proc maxImageResponseBytes*(self: AppRoot): int {.inline.} =
 ## deliberately no Nim-side fetch — apps read `config.settings` and never go
 ## looking for keys themselves.
 
-const CloudServiceSettingsGroups* = [
-  "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash",
-]
-  ## The settings groups a cloud provider owns on a cloud-managed frame
-  ## (docs/cloud-frames.md, "Service settings"). Everything else in
-  ## `config.settings` stays under local control and is never touched here.
-  ## The Linux runtime keeps the same list in server/api.nim
-  ## (`frameCloudServiceSettingsGroups`, pinned to the admin-editable fields
-  ## by a static block); this copy exists because that module — and the whole
-  ## frame.json persistence layer under it — is not part of the embedded
-  ## build, where settings live in RAM and are re-pulled every boot.
-
-const CloudServiceSettingsFields* = [
-  ("frameOS", "apiKey"),
-  ("openAI", "apiKey"),
-  ("homeAssistant", "url"),
-  ("homeAssistant", "accessToken"),
-  ("github", "api_key"),
-  ("immich", "url"),
-  ("immich", "apiKey"),
-  ("unsplash", "accessKey"),
-]
-  ## Every field a provider may deliver, per group. Mirrors
-  ## `frameAdminEditableSettingsFields` in server/api.nim and the field list in
-  ## docs/cloud-frames.md; anything else in a delivered group is dropped.
-
-proc cloudServiceSettingsGroup(group: string, payload: JsonNode): JsonNode =
-  ## One group as the device will store it: only the fields this frame knows
-  ## for that group, only non-empty strings. nil when nothing usable is left —
-  ## the caller then deletes the group, exactly as it treats an absent one (the
-  ## provider omits empty values for the same reason).
-  if payload == nil or payload.kind != JObject:
-    return nil
-  var fields = newJObject()
-  for (section, field) in CloudServiceSettingsFields:
-    if section != group:
-      continue
-    let value = payload{field}
-    if value != nil and value.kind == JString and value.getStr("").len > 0:
-      fields[field] = %value.getStr("")
-  if fields.len == 0: nil else: fields
-
 proc applyServiceSettings*(config: FrameConfig, settings: JsonNode): bool {.discardable.} =
-  ## Applies one cloud service-settings pull (docs/cloud-frames.md) to the live
+  ## Applies one service-settings pull (docs/cloud-frames.md) to the live
   ## config, and reports whether anything changed.
   ##
-  ## `settings` is the pull's `settings` object (group → field → value). The six
-  ## groups above are cloud-owned: each one present is REPLACED wholesale and
-  ## each one absent is DELETED — revoking a key in the provider account, or
-  ## dropping the last scene that used it, has to take the key off the device.
-  ## `nil` or an empty object clears all six, which is what the provider's
-  ## `403 insufficient_scope` means. No other settings key is read or written.
+  ## `settings` is the pull's groups, one a service (`serviceSettings`), and
+  ## all a board holds of them: a group absent is gone. Revoking a key on the
+  ## plane, or dropping the last scene that used it, has to take the key off
+  ## the device. `nil` or an empty object clears them all, which is what the
+  ## provider's `403 insufficient_scope` means.
   ##
   ## The Linux counterpart is `persistCloudServiceSettingsUpdate` in
   ## server/api.nim, which does the same thing to frame.json. On embedded there
@@ -166,21 +145,10 @@ proc applyServiceSettings*(config: FrameConfig, settings: JsonNode): bool {.disc
   ## every boot, so a device that never pulls again simply has no keys.
   if config == nil:
     return false
-  if config.settings == nil or config.settings.kind != JObject:
-    config.settings = %*{}
-  let incoming = if settings != nil and settings.kind == JObject: settings else: nil
-  for group in CloudServiceSettingsGroups:
-    let desired =
-      if incoming == nil: nil
-      else: cloudServiceSettingsGroup(group, incoming{group})
-    let existing = config.settings{group}
-    if desired == nil:
-      if existing != nil:
-        config.settings.delete(group)
-        result = true
-    elif existing == nil or existing.kind != JObject or existing != desired:
-      config.settings[group] = desired
-      result = true
+  let desired = serviceSettings(settings)
+  result = if config.settings.isNil: desired.len > 0 else: config.settings != desired
+  if result or config.settings.isNil:
+    config.settings = desired
 
 proc applyServiceSettings*(config: FrameConfig, json: string): bool {.discardable.} =
   ## String entrypoint for the firmware (embedded_main.fos_nim_apply_service_settings_impl).

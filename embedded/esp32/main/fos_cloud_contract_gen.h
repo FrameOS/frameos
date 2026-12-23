@@ -122,15 +122,16 @@ static const fos_rule_t k_fos_rules[] = {
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 5.0f, 100.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 86400.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 100.0f},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 3600.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 29, 3, 0, 0, 0, 0, 0.0f, 0.0f},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 32, 4, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 32, 5, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, 128, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 36, 2, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 37, 2, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 38, 3, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 39, 3, 0, 0, 0, 0, 0.0f, 0.0f},
 };
 static const fos_rule_key_t k_fos_rule_keys[] = {
     {"name", 12, 0},
@@ -171,7 +172,7 @@ static const fos_rule_key_t k_fos_rule_keys[] = {
 };
 static const int16_t k_fos_rule_children[] = {7, 8, 14, 16, 41, 46, 50, 78, 79, 81, 82, };
 static const int32_t k_fos_rule_int_enums[] = {0, 90, 180, 270, 0, 0, };
-static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "rgb", "spectra6", "usb", "network", "keep", "off", "on", "auto", "battery", "performance", "stock", "fastwave", "spectra6-fast", "pulse", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
+static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "rgb", "spectra6", "usb", "network", "keep", "off", "on", "auto", "battery", "performance", "stock", "fastwave", "spectra6-fast", "pulse", "grey-partial", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
 
 static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"name", 0, 0, NULL},
@@ -218,17 +219,18 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"brightness", 87, 0, NULL},
     {"dim_after_seconds", 88, 0, NULL},
     {"dim_brightness", 89, 0, NULL},
-    {"cpu_mode", 90, 1, NULL},
-    {"epaper_waveform", 91, 1, NULL},
-    {"epaper_waveform_options", 92, 1, NULL},
-    {"render_mode", 93, 0, NULL},
-    {"mic_clk_pin", 94, 0, NULL},
-    {"mic_data_pin", 95, 0, NULL},
-    {"mic_pwr_pin", 96, 0, NULL},
-    {"led_pin", 97, 0, NULL},
-    {"led_type", 98, 0, NULL},
+    {"dim_render_seconds", 90, 0, NULL},
+    {"cpu_mode", 91, 1, NULL},
+    {"epaper_waveform", 92, 1, NULL},
+    {"epaper_waveform_options", 93, 1, NULL},
+    {"render_mode", 94, 0, NULL},
+    {"mic_clk_pin", 95, 0, NULL},
+    {"mic_data_pin", 96, 0, NULL},
+    {"mic_pwr_pin", 97, 0, NULL},
+    {"led_pin", 98, 0, NULL},
+    {"led_type", 99, 0, NULL},
 };
-#define FOS_CONTRACT_SETTINGS_COUNT 53
+#define FOS_CONTRACT_SETTINGS_COUNT 54
 
 /* Every verb in the contract, with the scope it requires (NULL = none) and
  * whether it is a content verb (refused `backend_managed` when a backend owns the frame). */

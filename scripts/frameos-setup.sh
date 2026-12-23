@@ -9,7 +9,7 @@ set -eu
 # wins; the pin is only the fallback for running this script straight from
 # the repo. Keep the marker comment: the route refuses to serve the script
 # without it.
-FRAMEOS_RELEASE_VERSION_DEFAULT="2026.12.6" # __FRAMEOS_RELEASE_VERSION_DEFAULT__
+FRAMEOS_RELEASE_VERSION_DEFAULT="2026.12.7" # __FRAMEOS_RELEASE_VERSION_DEFAULT__
 FRAMEOS_RELEASE_VERSION="${FRAMEOS_RELEASE_VERSION:-$FRAMEOS_RELEASE_VERSION_DEFAULT}"
 FRAMEOS_RELEASE_BASE_URL="${FRAMEOS_RELEASE_BASE_URL:-https://github.com/FrameOS/frameos/releases/download/}"
 # The FrameOS release signing key (minisign Ed25519, as an RFC 8410 SPKI so
@@ -544,6 +544,9 @@ import sys
 
 device = sys.argv[1]
 raw = """
+hdmi.waveshare_5in0_1080x1080:1080x1080
+hdmi.waveshare_7in0_1080x1080:1080x1080
+hdmi.waveshare_8in2_1080x1080:1080x1080
 pimoroni.hyperpixel2r:480x480
 pimoroni.hyperpixel4:480x800
 pimoroni.hyperpixel4_touch:480x800
@@ -721,6 +724,9 @@ EOF
 
 print_waveshare_devices() {
   cat <<'EOF'
+  hdmi.waveshare_5in0_1080x1080
+  hdmi.waveshare_7in0_1080x1080
+  hdmi.waveshare_8in2_1080x1080
   waveshare.EPD_1in02d
   waveshare.EPD_1in54
   waveshare.EPD_2in13
@@ -1315,7 +1321,7 @@ fi
 frameos_service_after="After=network.target"
 frameos_service_conflicts=""
 frameos_service_tty=""
-if [ "$FRAMEOS_DEVICE" = "framebuffer" ]; then
+if [ "$FRAMEOS_DEVICE" = "framebuffer" ] || [ "${FRAMEOS_DEVICE#hdmi.}" != "$FRAMEOS_DEVICE" ]; then
   frameos_service_after="After=network.target getty@tty1.service"
   frameos_service_conflicts="Conflicts=getty@tty1.service"
   frameos_service_tty="TTYPath=/dev/tty1

@@ -80,6 +80,12 @@ chat (`FrameSettingsScreen.kt`), Schedule, Button actions, Files and a file
 - **Logs and metrics follow the socket** while their page is open
   (`AppModel.liveEvents`); the log keeps its newest line in view unless it was
   scrolled up to read.
+- **The battery sheet is a sheet, not a page** (`BatterySheet.kt`, the iOS
+  app's `BatterySheet`, the web's battery popover): the charge on a frame's
+  status line opens it over the list or the frame page, and its links (Open
+  metrics, Power settings, Render on the server) close it and open their page
+  on the stack. Its chart is drawn on a `Canvas` as the web's SVG is; what it
+  says is the kit's `BatteryModel`.
 
 ## The tabs
 

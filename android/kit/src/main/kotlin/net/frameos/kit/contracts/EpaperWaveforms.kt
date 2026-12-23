@@ -20,6 +20,8 @@ data class EpaperWaveform(
     val title: String,
     val summary: String,
     val panels: List<String>,
+    /** The panels that run it where nobody chose a waveform. */
+    val defaultPanels: List<String>,
     val stockEvery: Int,
     /** The options this waveform has, each with its own value. */
     val options: Map<String, Int>,
@@ -52,6 +54,7 @@ data class EpaperWaveform(
                 title = value["title"].string.orEmpty(),
                 summary = value["summary"].string.orEmpty(),
                 panels = value["panels"].items.mapNotNull { it.string },
+                defaultPanels = value["defaultPanels"].items.mapNotNull { it.string },
                 stockEvery = value["stockEvery"].int ?: 0,
                 options = value["options"].obj.orEmpty().mapValues { it.value.int ?: 0 },
                 optionsText = value["optionsText"].string.orEmpty(),
@@ -139,6 +142,12 @@ object EpaperWaveforms {
     fun offeredBy(names: List<String?>): List<EpaperWaveform> {
         val panels = names.map(::panelOfDevice).filter { it.isNotEmpty() }.toSet()
         return all.filter { wave -> wave.isStock || wave.panels.any { it in panels } }
+    }
+
+    /** The waveform a panel runs where nobody chose one, its own on most. */
+    fun defaultFor(names: List<String?>): EpaperWaveform {
+        val panels = names.map(::panelOfDevice).toSet()
+        return all.firstOrNull { wave -> wave.defaultPanels.any { it in panels } } ?: waveform(null)
     }
 
     /** The waveform of an id, the panel's own for one the table does not know. */

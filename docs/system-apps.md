@@ -37,9 +37,11 @@ A folder under `frameos/src/system/apps/<name>/`:
 - `config.json`: the app's, as any app's (strict JSON, docs/app-config-fixtures.json).
   Its `permissions` name the calls it makes, as any app's do: the scene
   settings state `frame` and `store`, because the frame page is drawn from
-  `frameos.frame` and a layout is chosen with `frameos.storeAction`. The
-  switcher and the status screen state none: what they need is on
-  `app.frame` (below).
+  `frameos.frame` and a layout is chosen with `frameos.storeAction`; so does
+  the switcher, whose tiles' menu keeps the favourites through
+  `frameos.frame` and updates and removes a scene with `frameos.storeAction`
+  (docs/scene-switcher.md "A tile's menu"). The status screen states none:
+  what it needs is on `app.frame` (below).
 - `app.tsx`: the app. `get()` returns JSX; `onEvent` hears what its
   config.json lists. It keeps everything that must outlive a render in the
   scene's state (`frameos.setState`), because its interpreter may be let go
@@ -134,7 +136,8 @@ no scene's to read:
   open, the layouts on the frame, the panel), `name`, `state`, `layout`
   (a layout's settings, or any scene's as it would start) / `setLayout`,
   `keys` / `setKeys` (the service keys typed on the frame),
-  `app`. For a system app `read` keeps the frame's `link` and `action`
+  `app`, `favourites` (the scene list's, docs/scene-switcher.md
+  "Favourites"). For a system app `read` keeps the frame's `link` and `action`
   takes `unlink`, which the Terminal's never do.
 
 And from the interpreter, what a built-in scene had:
@@ -154,7 +157,7 @@ And from the interpreter, what a built-in scene had:
   `utils/place_image.nim` leaves it alone (75 ms of every switcher render on an
   E1002).
 - **A scale it stays usable at**: the frame's render scale held to 3/4 and to
-  no less than 320 px of room (`render_scale.effectiveRenderScale`), so the
+  no less than 160 px of room (`render_scale.effectiveRenderScale`), so the
   settings that set the scale can always set it back.
 - **The keyboard coming and going is a render**: a field's keyboard on the
   screen is the frame's, and an app is not told of it, so a render that

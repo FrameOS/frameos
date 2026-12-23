@@ -36,10 +36,13 @@ from app.models.frame import (
     record_successful_deploy,
     server_scheme_for_frame,
     shipped_frame_settings,
+    with_setting_grants,
     update_frame,
 )
 from app.models.log import new_log
 from app.models.settings import get_settings_dict
+from app.utils.services import is_service
+from app.utils.services_gen import KNOWN_SERVICES
 from app.schemas.frames import FrameAdoptRequest, FrameSyncApplyRequest, FrameUpdateRequest
 from app.tasks.buildroot_image import (
     buildroot_sd_image_config_fingerprint,
@@ -1564,42 +1567,27 @@ def _sync_frame_push_off_value(key: str, value: Any) -> Any:
     return None
 
 
-# The service-key fields the runtime's POST /api/settings accepts (api.nim
-# frameAdminEditableSettingsFields). Anything else in a settings group has
-# no admin route and can only reach a device through an SSH frame.json write.
-FRAME_ADMIN_EDITABLE_SETTINGS_FIELDS: tuple[tuple[str, str], ...] = (
-    ("frameOS", "apiKey"),
-    ("openAI", "apiKey"),
-    ("homeAssistant", "url"),
-    ("homeAssistant", "accessToken"),
-    ("github", "api_key"),
-    ("immich", "url"),
-    ("immich", "apiKey"),
-    ("unsplash", "accessKey"),
-)
-
-
 def service_settings_push_payload(frame: Frame, db: Session) -> dict[str, dict[str, Any]]:
     """What `POST /api/settings` on the device should receive so its service
     keys match what an SSH deploy would have written into frame.json: every
-    editable field of a group the frame's scenes are granted
-    (`shipped_frame_settings`), and a blank for each field of a group the
-    last deploy shipped but this one does not — the owner revoked the grant,
-    or the scene that declared it is gone — so the key leaves the device.
-    Groups the device may hold that this backend never shipped are left
-    alone; the device merges field by field."""
+    group the frame's scenes are granted (`shipped_frame_settings`), which the
+    device replaces whole, and an emptied one for each the last deploy shipped
+    but this one does not — the owner revoked the grant, or the scene that
+    declared it is gone — so the key leaves the device. Groups the device may
+    hold that this backend never shipped are left alone. An emptied group
+    names its fields blank: a runtime before 2026.12.8 merges field by field."""
     shipped = shipped_frame_settings(frame, get_settings_dict(db, project_id=frame.project_id), cached_app_configs())
     baseline = frame.last_successful_deploy
     previous: dict[str, Any] = baseline if isinstance(baseline, dict) else {}
     fingerprints = previous.get("settings_fingerprints")
     previously_shipped = set(fingerprints.keys()) if isinstance(fingerprints, dict) else set()
     payload: dict[str, dict[str, Any]] = {}
-    for section, field in FRAME_ADMIN_EDITABLE_SETTINGS_FIELDS:
-        group = shipped.get(section)
-        if isinstance(group, dict) and group.get(field) not in (None, ""):
-            payload.setdefault(section, {})[field] = group[field]
-        elif section in previously_shipped and not (isinstance(group, dict) and group):
-            payload.setdefault(section, {})[field] = ""
+    for service in sorted(previously_shipped | set(shipped)):
+        group = shipped.get(service)
+        held = {field: value for field, value in group.items() if value} if isinstance(group, dict) else {}
+        if is_service(service) and (held or service in previously_shipped):
+            blanks = KNOWN_SERVICES[service]["fields"] if service in KNOWN_SERVICES and not held else ()
+            payload[service] = {**dict.fromkeys(blanks, ""), **held}
     return payload
 
 
@@ -2607,7 +2595,9 @@ async def apply_frame_sync(
             # Same stamp the stored copy gets, so device and backend agree.
             retire_compiled_scenes(frame_scenes)
             # ...and in the form its runtime reads (utils/retired_apps.py).
-            backend_push_payload["scenes"] = scenes_for_frame(frame_scenes, frame_runtime_version(frame))
+            backend_push_payload["scenes"] = scenes_for_frame(
+                with_setting_grants(frame, frame_scenes), frame_runtime_version(frame)
+            )
 
     if database_changed:
         await update_frame(db, redis, frame)

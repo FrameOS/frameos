@@ -246,7 +246,7 @@ export function get(app, context) {
   const fast = app.frame.fast !== false
   const now = Date.now()
   const t = themeOf(app)
-  const u = unitsOf(W, H)
+  const u = unitsOf(W, H, Number(app.frame.scale) || 1)
   const s = settingsOf(app)
   const asked = String(frameos.recall('ask') || '')
   if (asked) frameos.remember('ask', null)
@@ -382,7 +382,7 @@ export function get(app, context) {
 
   const credit = creditOf(view, prices)
   const tomorrowSoon = !!prices && bars.length > 0 && !bars.some((bar) => bar.day === 1)
-  const page: PageProps = { t, u, W, H, round, view, problem, note, credit, title: view === 'grid' ? capital(COUNTRIES[s.country] || s.country.toUpperCase()) : zone.name, small: Math.min(W, H) < 360 }
+  const page: PageProps = { t, u, W, H, round, view, problem, note, credit, title: view === 'grid' ? capital(COUNTRIES[s.country] || s.country.toUpperCase()) : zone.name, small: Math.min(W, H) < 360, corner: context.cornerRadius || 0 }
 
   if (view === 'grid') {
     if (!mix) {
@@ -464,17 +464,33 @@ type PageProps = {
   credit: string
   title: string
   small: boolean
+  corner: number // the glass's rounded corners (context.cornerRadius)
+}
+
+// Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+// corners"): the tabs sit in from the top corners (on a watch what is under
+// them would be in the corners too), and the credit's line pads its ends,
+// over two lines where it then needs them.
+function cornersOf(v: PageProps) {
+  const { u } = v
+  const m = u(v.small ? 10 : 16)
+  const top = Math.max(m, Math.ceil(v.corner * 0.35))
+  const ends = Math.max(0, Math.ceil(v.corner * 0.6) - m)
+  const wraps = ends > 0 && typeof frameos.measureText === 'function'
+    ? frameos.measureText([v.credit], { className: `text-[${u(12)}px]`, width: v.W - 2 * (m + ends) })[0] : 0
+  const footH = wraps > u(12) * 2 ? Math.max(u(16), Math.ceil(wraps)) : u(16)
+  return { m, top, ends, footH }
 }
 
 // The tabs and the zone over the view, the credit under it, and a line for
 // a problem or something the settings asked.
 function Page(v: PageProps & { children: any; aside?: string; bodyH: number }) {
   const { t, u } = v
-  const m = u(v.small ? 10 : 16)
+  const { m, top, ends, footH } = cornersOf(v)
   const banner = v.problem ? v.problem.text : v.note
   return (
-    <div className={`flex flex-col w-[${v.W}px] h-[${v.H}px] p-[${m}px] gap-[${u(8)}px] ${t.page}`}>
-      <div className={`flex items-center gap-[${u(10)}px] h-[${u(30)}px]`}>
+    <div className={`flex flex-col w-[${v.W}px] h-[${v.H}px] p-[${m}px] pt-[${top}px] gap-[${u(8)}px] ${t.page}`}>
+      <div className={`flex items-center gap-[${u(10)}px] h-[${u(30)}px] px-[${top - m}px]`}>
         <Tabs t={t} u={u} view={v.view} onPick={pickView} small={v.small || v.W < 560} />
         <div className="flex-1" />
         {v.W >= 560 ? <span className={`text-[${u(15)}px] font-semibold truncate ${t.muted}`}>{v.title}</span> : null}
@@ -486,8 +502,8 @@ function Page(v: PageProps & { children: any; aside?: string; bodyH: number }) {
         </div>
       ) : null}
       <div className={`flex flex-col h-[${v.bodyH}px] min-h-0`}>{v.children}</div>
-      <div className={`flex items-center gap-[${u(10)}px] h-[${u(16)}px] text-[${u(12)}px] ${t.muted}`}>
-        <span className="flex-1 truncate">{v.credit}</span>
+      <div className={`flex items-center gap-[${u(10)}px] h-[${footH}px] px-[${ends}px] text-[${u(12)}px] ${t.muted}`}>
+        <span className={`flex-1 ${footH > u(16) ? 'line-clamp-2' : 'truncate'}`}>{v.credit}</span>
         {v.aside ? <span className="truncate">{v.aside}</span> : null}
       </div>
     </div>
@@ -496,9 +512,9 @@ function Page(v: PageProps & { children: any; aside?: string; bodyH: number }) {
 // The height a view's own part gets inside Page.
 function bodyHeight(v: PageProps) {
   const { u } = v
-  const m = u(v.small ? 10 : 16)
+  const { m, top, footH } = cornersOf(v)
   const banner = v.problem || v.note ? u(26) + u(8) : 0
-  return v.H - 2 * m - u(30) - u(16) - 2 * u(8) - banner
+  return v.H - top - m - u(30) - footH - 2 * u(8) - banner
 }
 
 // A round panel: the dial fills it, the words go in its middle.
@@ -990,12 +1006,14 @@ function GridView(v: GridProps) {
   )
   const topH = v.small ? bodyH - titleH - u(8) : tall ? ringD + u(12) + legendH : ringD
   const chartsH = bodyH - titleH - topH - u(8) * 2 - (tall ? u(6) : 0)
+  // One over the other, the second only where both can be read.
+  const both = hasAhead && chartsH >= u(140)
   const charts = chartsH >= u(70) ? (
     tall ? (
       <div className={`flex flex-col gap-[${u(6)}px]`}>
-        <ChartBox t={t} u={u} label="The last 24 hours, GW" W={innerW} H={Math.round((chartsH - u(6)) * 0.55)}
+        <ChartBox t={t} u={u} label="The last 24 hours, GW" W={innerW} H={both ? Math.round((chartsH - u(6)) * 0.55) : chartsH}
           draw={(w, h) => <MixArea t={t} W={w} H={h} u={u} mix={mix} cursor={v.picked ? v.slot : -1} />} />
-        {hasAhead ? (
+        {both ? (
           <ChartBox t={t} u={u} label={t.look === 'high' ? 'Renewable share ahead (filled: high)' : 'Renewable share ahead'} W={innerW} H={chartsH - u(6) - Math.round((chartsH - u(6)) * 0.55)}
             draw={(w, h) => <ShareAhead t={t} W={w} H={h} u={u} signal={signal as Signal} now={now} cursor={-1} />} />
         ) : null}
