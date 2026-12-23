@@ -23,7 +23,9 @@ type Expect =
   | { tap: string } // the target's label/text, and the row it is on after "@"
   | { type: string; text: string; submit?: boolean; replace?: boolean } // field label/text, the words
   | { enter: true }
+  | { clear: string } // the field emptied
   | { event: string }
+  | { page: string }
   | { scene: string };
 
 const corpus = JSON.parse(
@@ -52,6 +54,26 @@ const CASES: [string, string, Expect][] = [
   ["to-do", "Change fix the bike light to fix the bike brakes.", { replace: true, text: "Fix the bike brakes", type: "Fix the bike light" }],
   ["to-do", "Press add.", { tap: "Add" }],
   ["to-do", "Show me the calendar.", { scene: "Calendar" }],
+  // A field emptied.
+  ["to-do-keyboard", "Clear the text field.", { clear: "Fix the bike brakes" }],
+  ["to-do-keyboard", "Erase everything I typed.", { clear: "Fix the bike brakes" }],
+  ["settings", "Clear the title.", { clear: "Title" }],
+  // The frame's own: home, and whose settings.
+  ["to-do", "Go home.", { event: "sceneSwitcher" }],
+  ["to-do", "Open the home page.", { event: "sceneSwitcher" }],
+  ["to-do", "Open the scenes list.", { event: "sceneSwitcher" }],
+  ["to-do", "Show me the index.", { event: "sceneSwitcher" }],
+  ["text-memos", "Take me to the table of contents.", { event: "sceneSwitcher" }],
+  ["to-do-keyboard", "Go home.", { event: "sceneSwitcher" }],
+  ["settings", "Go home.", { event: "sceneSwitcher" }],
+  ["to-do", "Open settings.", { page: "frame" }],
+  ["to-do", "Open the frame settings.", { page: "frame" }],
+  ["to-do", "Show me the Wi-Fi settings.", { page: "frame" }],
+  ["text-memos", "Open the system settings.", { page: "frame" }],
+  ["to-do", "Open this scene's settings.", { page: "scene" }],
+  ["to-do", "Open the to-do settings.", { page: "scene" }],
+  ["to-do", "Scene settings.", { page: "scene" }],
+  ["to-do", "Rotate the frame by 90 degrees.", { chat: true }],
   ["to-do", "Switch to the clock.", { scene: "Clock" }],
   ["to-do", "Open text memos.", { scene: "Text memos" }],
   ["to-do", "What's the weather like?", { chat: true }],
@@ -115,6 +137,11 @@ function judge(screen: VoiceScreen, expect: Expect, events: { name: string; payl
       (expect.submit === undefined || (event.payload.submit === true) === expect.submit) &&
       (expect.replace === undefined || (event.payload.do === "set") === expect.replace);
   }
+  if ("clear" in expect) {
+    return event.name === "uiAction" && event.payload.do === "set" && event.payload.text === "" && !!target &&
+      (target.label === expect.clear || (target.text ?? "").startsWith(expect.clear));
+  }
+  if ("page" in expect) return event.name === "sceneSettings" && event.payload.page === expect.page;
   if ("event" in expect) return event.name === expect.event;
   if ("scene" in expect) {
     const scene = corpus.scenes.find((s) => s.name === expect.scene);
@@ -123,7 +150,7 @@ function judge(screen: VoiceScreen, expect: Expect, events: { name: string; payl
   return false;
 }
 
-const kindOf = (expect: Expect) => Object.keys(expect).find((k) => ["chat", "tap", "type", "enter", "event", "scene"].includes(k))!;
+const kindOf = (expect: Expect) => Object.keys(expect).find((k) => ["chat", "clear", "tap", "type", "enter", "event", "page", "scene"].includes(k))!;
 
 async function speechTimings(apiKey: string): Promise<number[]> {
   // What a frame sends: 16 kHz 16-bit mono PCM, here from OpenAI's TTS as a WAV.

@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fos_font5x7.h"
 #include "fos_panel_draw.h"
 
 static int g_failures = 0;
@@ -712,8 +713,15 @@ static void test_record_mark_step(void)
           "hearing and shown: as it is");
 }
 
+/* What a voice reply is written with: a letter missing here is a gap in it. */
+static void test_punctuation_has_glyphs(void)
+{
+    for (const char *c = "'!?%&+_-.:/(),\""; *c; c++) CHECK(fos_font5x7_glyph(*c) != NULL, "no glyph for %c", *c);
+}
+
 int main(void)
 {
+    test_punctuation_has_glyphs();
     test_mark_box();
     test_text_metrics();
     test_small_and_odd();

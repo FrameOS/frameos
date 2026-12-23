@@ -293,7 +293,8 @@ no filter on a field hears every value of it.
   settings' binding closes it too. Over the settings it is the list, the
   scene behind staying behind. Opened
   by name (`setCurrentScene` to it) it knows no scene it came from, and goes
-  back to the list's first. `{stay: true}` (a Home key) never goes back:
+  back to the list's first. `{home: true}` ("go home" by voice) opens a
+  layout's own home on its first page. `{stay: true}` (a Home key) never goes back:
   over the settings it is the list, and while the list shows it does nothing.
   The switcher is built into every runtime and is in no scene list; nothing
   persists it.

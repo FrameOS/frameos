@@ -490,6 +490,11 @@ it sits on), `focus` for the field with the keyboard. What the plane holds of
 the scene (its custom events, docs/events.md) and of the frame (its other
 scenes) it does not send.
 
+The cloud reads the frame's scene set as the digest comes, while the talking
+goes on: for a frame with 132 scenes that read was over two of the seconds
+between the transcript and the answer (2026-12-23). A backend has the set on
+the frame's row.
+
 At the closing chunk, after the transcription, the plane asks **a small
 OpenAI model** (`gpt-6-sol`, no reasoning, on the key the turn transcribes
 with; metered on the cloud) one request of closed questions (`app/utils/voice_actions.py`,
@@ -497,8 +502,8 @@ with; metered on the cloud) one request of closed questions (`app/utils/voice_ac
 `docs/voice-action-fixtures.json`):
 
 - `kind`: dictating into the field with the keyboard, Enter there, words into
-  a field, a press, one of the scene's actions (its custom events, and
-  `back` / `forward` when it hears them), another scene or window, several
+  a field, a field cleared, a press, an action (the scene's custom events, `back` / `forward`
+  when it hears them, and the frame's own, below), another scene or window, several
   things, something else — and the scene's `fallback` event when it has one;
 - `press`, `field`, `action`, `scene`: which one, each with "None of these";
 - `words`: which of the utterance's readings is the text to type (the whole
@@ -523,6 +528,18 @@ The frame dispatches them in order from the origin `voice`
 (`fos_events_dispatch_from_plane`), before the render the session releases:
 `uiAction` (docs/events.md), a custom event with `{text, at}`,
 `setCurrentScene` (a desktop's window brought to the front is the same).
+
+**The frame's own actions** are there on every scene, in the decision and in the
+chat's `scene_action`:
+
+| Said | Action | Event |
+| --- | --- | --- |
+| "go home", "the scene list", "the table of contents" | `home` | `sceneSwitcher {stay, home}`: the list, or the first page of a layout's own home (docs/scene-layouts.md) |
+| "this scene's settings" | `scene_settings` | `sceneSettings {page: "scene"}`, where the scene has public fields |
+| "settings", "frame settings", "Wi-Fi settings" | `frame_settings` | `sceneSettings {page: "frame"}`, unless the owner keeps the frame's settings off its screen; its first row is the scene's |
+
+Over the settings only `home` is offered: asked for again, they would close.
+
 Anything else — several things, a question, a new scene, an unsure answer, a
 decision that failed or took over 5 s — is the chat turn, which then has the
 screen in its context and three more tools: `press {target}`, `type_text

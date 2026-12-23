@@ -10,6 +10,7 @@ import {
   askDecision,
   buildDecision,
   decideVoiceAction,
+  frameActions,
   VoiceDecisionError,
   MAX_SCREEN_BYTES,
   planFromAnswers,
@@ -141,5 +142,18 @@ describe("voice actions", () => {
     });
     expect(events).toEqual([{ aliases: ["update"], description: "Fetch the news again", name: "refresh" }]);
     expect(fallback).toEqual({ aliases: [], description: "Save a memo", name: "memo" });
+  });
+
+  it("offers the frame's own actions where they do something", () => {
+    const fields = { fields: [{ access: "public", name: "title" }] };
+    const names = (digest: Partial<VoiceScreen>, scene: JsonObject | null) =>
+      frameActions({ kb: false, scene: "to-do", targets: [], v: 1, ...digest }, scene).map((a) => a.name);
+    expect(names({}, fields)).toEqual(["home", "scene_settings", "frame_settings"]);
+    // Nothing of the scene's to set, and an owner who keeps the frame's settings off its screen.
+    expect(names({}, { fields: [{ access: "private", name: "at" }] })).toEqual(["home", "frame_settings"]);
+    expect(names({ framePage: false }, fields)).toEqual(["home", "scene_settings"]);
+    // Over the settings (a desktop's window of one scene's too) they would close.
+    expect(names({ scene: "system/sceneSettings" }, null)).toEqual(["home"]);
+    expect(names({ scene: "system/sceneSettings#to-do" }, null)).toEqual(["home"]);
   });
 });

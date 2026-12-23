@@ -41,12 +41,18 @@ def lean(scene: dict) -> dict:
     """What a plane reads of a scene for a voice action: its id, name,
     custom events, event nodes (or the app it is) and apps' config.json (not
     their sources)."""
-    out = {"id": scene["id"], "name": scene["name"], "customEvents": scene.get("customEvents") or []}
+    out = {"id": scene["id"], "name": scene["name"], "customEvents": scene.get("customEvents") or [],
+           "fields": [{k: f[k] for k in ("name", "access") if k in f} for f in scene.get("fields") or []]}
     if scene.get("app"):
         out["app"] = scene["app"]
     else:
         out["nodes"] = [{"type": n["type"], "data": {"keyword": n["data"].get("keyword")}} for n in scene["nodes"] if n["type"] == "event"]
-    out["apps"] = {k: {"sources": {"config.json": a["sources"]["config.json"]}} for k, a in (scene.get("apps") or {}).items()}
+    # Without its version: a new version of a sample is no change to these.
+    out["apps"] = {}
+    for key, app in (scene.get("apps") or {}).items():
+        config = json.loads(app["sources"]["config.json"])
+        config.pop("version", None)
+        out["apps"][key] = {"sources": {"config.json": json.dumps(config, indent=2)}}
     return out
 
 
@@ -57,6 +63,16 @@ SCENES = [
     {"id": "clock", "name": "Clock"},
     {"id": "weather", "name": "Weather"},
 ]
+
+# The scene settings showing (a built-in scene, in no scene list).
+SETTINGS = {
+    "v": 1, "scene": "system/sceneSettings",
+    "t": [
+        {"id": "1:4", "do": "tap", "text": "Back"},
+        {"id": "1:9", "do": "tap", "text": "Save"},
+        {"id": "1:20", "do": "type", "label": "Title", "text": "To-do"},
+    ],
+}
 
 # A desktop with windows (docs/scene-layouts.md "Windows"): the layout's own
 # taskbar and the focused window's UI. Written by hand from the Windows 98
@@ -91,12 +107,25 @@ CASES = [
     ("todo tick off two", "to-do", TODO, "Tick off the dentist and the recycling."),
     ("todo add, not on screen yet", "to-do", TODO, "Add call the plumber."),
     ("todo dictation", "to-do-keyboard", TODO, "and new brakes too"),
+    ("todo clear the field", "to-do-keyboard", TODO, "Clear the text field."),
+    ("settings clear the title", "settings", None, "Clear the title."),
     ("todo enter", "to-do-keyboard", TODO, "Send it."),
     ("todo hidden row", "to-do-keyboard", TODO, "Delete the dentist."),
     ("memos open", "text-memos", MEMOS, "Open the plumber memo."),
     ("memos delete", "text-memos", MEMOS, "Delete the oat milk one."),
     ("memos fallback", "text-memos", MEMOS, "Remind me to call mom on Sunday."),
     ("memos next page", "text-memos", MEMOS, "Next page."),
+    ("todo go home", "to-do", TODO, "Go home."),
+    ("todo open the home page", "to-do", TODO, "Open the home page."),
+    ("todo scene list", "to-do", TODO, "Open the scenes list."),
+    ("todo settings", "to-do", TODO, "Open settings."),
+    ("todo this scene's settings", "to-do", TODO, "Open this scene's settings."),
+    ("todo frame settings", "to-do", TODO, "Open the frame settings."),
+    ("todo Wi-Fi settings", "to-do", TODO, "Show me the Wi-Fi settings."),
+    ("todo change a setting", "to-do", TODO, "Rotate the frame by 90 degrees."),
+    ("memos index", "text-memos", MEMOS, "Take me to the table of contents."),
+    ("keyboard up, go home", "to-do-keyboard", TODO, "Go home."),
+    ("over the settings, home alone", "settings", None, "Go home."),
     ("desktop focus window", "desktop", None, "Bring the to-do list to the front."),
     ("desktop press", "desktop", None, "Go to next month."),
 ]
@@ -129,7 +158,11 @@ TOOLS = [
         ["type_text", {"target": "2:125", "text": "Eggs", "submit": True}],
         ["type_text", {"target": "2:125", "text": "Bread", "submit": True}],
         ["press", {"target": "2:nope"}],
+        ["type_text", {"target": "2:125", "text": "", "replace": True}],
         ["scene_action", {"name": "voiceMemo"}],
+        ["scene_action", {"name": "home"}],
+        ["scene_action", {"name": "scene_settings"}],
+        ["scene_action", {"name": "frame_settings", "text": "ignored"}],
     ]),
     ("text-memos", MEMOS, "Save this and go to the next page.", [
         ["scene_action", {"name": "voiceMemo", "text": "this"}],
@@ -230,6 +263,7 @@ def main() -> None:
             screens[name] = json.loads((args.screens / f"{name}.json").read_text())
             screens[name]["scene"] = scene_id  # the test's own id, as the frame's would be
     screens["desktop"] = DESKTOP
+    screens["settings"] = SETTINGS
     corpus = asyncio.run(build(screens, previous, args.record))
     text = json.dumps(corpus, indent=2, ensure_ascii=False) + "\n"
     if args.check:

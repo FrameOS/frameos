@@ -87,6 +87,13 @@ static const uint8_t FOS_FONT5X7_GLYPH_LPAREN[7] = {0x02, 0x04, 0x08, 0x08, 0x08
 static const uint8_t FOS_FONT5X7_GLYPH_RPAREN[7] = {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08};
 static const uint8_t FOS_FONT5X7_GLYPH_COMMA[7] = {0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08};
 static const uint8_t FOS_FONT5X7_GLYPH_QUOTE[7] = {0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
+static const uint8_t FOS_FONT5X7_GLYPH_APOSTROPHE[7] = {0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00};
+static const uint8_t FOS_FONT5X7_GLYPH_BANG[7] = {0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04};
+static const uint8_t FOS_FONT5X7_GLYPH_QUESTION[7] = {0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04};
+static const uint8_t FOS_FONT5X7_GLYPH_PERCENT[7] = {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03};
+static const uint8_t FOS_FONT5X7_GLYPH_AMPERSAND[7] = {0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D};
+static const uint8_t FOS_FONT5X7_GLYPH_PLUS[7] = {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00};
+static const uint8_t FOS_FONT5X7_GLYPH_UNDERSCORE[7] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F};
 
 static inline const uint8_t *fos_font5x7_glyph(char raw)
 {
@@ -102,5 +109,12 @@ static inline const uint8_t *fos_font5x7_glyph(char raw)
     if (c == ')') return FOS_FONT5X7_GLYPH_RPAREN;
     if (c == ',') return FOS_FONT5X7_GLYPH_COMMA;
     if (c == '"') return FOS_FONT5X7_GLYPH_QUOTE;
+    if (c == '\'') return FOS_FONT5X7_GLYPH_APOSTROPHE;
+    if (c == '!') return FOS_FONT5X7_GLYPH_BANG;
+    if (c == '?') return FOS_FONT5X7_GLYPH_QUESTION;
+    if (c == '%') return FOS_FONT5X7_GLYPH_PERCENT;
+    if (c == '&') return FOS_FONT5X7_GLYPH_AMPERSAND;
+    if (c == '+') return FOS_FONT5X7_GLYPH_PLUS;
+    if (c == '_') return FOS_FONT5X7_GLYPH_UNDERSCORE;
     return NULL;
 }

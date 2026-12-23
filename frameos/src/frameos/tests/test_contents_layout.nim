@@ -369,6 +369,53 @@ suite "the Table of Contents layout":
     send("back")
     check went().home
 
+  test "go home over a scene is the contents, not the chapter it was picked from":
+    var chosen: JsonNode
+    let looped = newEventLoop(EventHost(
+      requestRender: proc() = discard,
+      selectScene: proc(payload: JsonNode): bool = (chosen = payload; true),
+      sceneListens: proc(scene: FrameScene, event: string): bool = sceneListensTo(scene, event),
+      log: proc(entry: JsonNode) = discard,
+      sceneFor: proc(id: Option[SceneId]): FrameScene = shown,
+      runScene: proc(scene: FrameScene, event: string, payload: JsonNode) =
+        runEvent(scene, ExecutionContext(scene: scene, event: event, payload: payload, loopIndex: 0, loopKey: ".",
+          nextSleep: -1))), config)
+    # A Home key's `stay` alone keeps the chapter, as before.
+    for (payload, chapter) in [(%*{"stay": true}, "Games"), (%*{"stay": true, "home": true}, "")]:
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": "Games", "leaf": 0})
+      show("cards")
+      chosen = nil
+      looped.enqueue(eoVoice, "sceneSwitcher", copy(payload))
+      discard looped.drain()
+      check chosen{"sceneId"}.getStr() == SceneSwitcherId
+      check layoutState(){"chapter"}.getStr() == chapter
+
+  test "words spoken into the layout's own field are typed once":
+    let before = frameSettingsRead
+    defer: frameSettingsRead = before
+    frameSettingsRead = proc(): JsonNode {.gcsafe.} = %*{"wifi": {}}
+    wear("layout-contents")
+    home("layout-contents")
+    touch(140, H - 30) # "Settings", a dot, "Search"
+    pass()
+    check keyboardShown("layout-contents")
+    var
+      list = "["
+      keyboard = false
+    uiScreen([SceneSwitcherId, "layout-contents"], list, keyboard)
+    var field = ""
+    for item in parseJson(list & "]"):
+      if item["do"].getStr() == "type" and item{"focus"}.getBool(): field = item["id"].getStr()
+    check field.endsWith(":layout-contents")
+    send("uiAction", %*{"target": field, "do": "type", "text": "Che"})
+    pass()
+    check layoutState(){"query"}.getStr() == "Che"
+    # "Clear the field": an empty text over all it says.
+    send("uiAction", %*{"target": field, "do": "set", "text": ""})
+    pass()
+    check layoutState(){"query"}.getStr() == ""
+
   test "the way back from a scene is the chapter it was opened from":
     proc back(chapter: string, leaf: int, scene: string): (string, int) =
       ## Where the list opens after `scene`, picked with that page open.

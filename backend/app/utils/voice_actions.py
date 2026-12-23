@@ -53,8 +53,9 @@ MAX_EVENT_TEXT = 1000
 KIND_TYPE = "type"        # dictating into the field that has the keyboard
 KIND_ENTER = "enter"      # Enter in that field: send it, add it, done
 KIND_FILL = "fill"        # words into a field on the screen (an item added, a field changed)
+KIND_CLEAR = "clear"      # a field on the screen emptied
 KIND_PRESS = "press"      # a button, an icon, an item
-KIND_ACTION = "action"    # one of the scene's own actions (custom events, back / forward)
+KIND_ACTION = "action"    # the scene's own actions (custom events, back / forward) and the frame's (home, settings)
 KIND_SWITCH = "switch"    # another scene, or a window brought to the front
 KIND_SEVERAL = "several"  # more than one thing: the chat steers
 KIND_OTHER = "other"      # a question, a new scene, a setting: the chat
@@ -64,20 +65,21 @@ KIND_DESCRIPTIONS = {
     KIND_TYPE: "Dictating: the words are to be typed into the text field that has the keyboard",
     KIND_ENTER: "Press Enter in the text field that has the keyboard: send it, add it, done, that's it",
     KIND_FILL: "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
+    KIND_CLEAR: "Clear a text field: empty it of all it says, typing nothing (an item in a list is deleted by a press instead)",
     KIND_PRESS: "Press something on the screen: a button, an icon, a checkbox, an item in a list",
-    KIND_ACTION: "One of the scene's own actions",
+    KIND_ACTION: "One of these actions",
     KIND_SWITCH: "Show another scene or app, or bring an open window to the front",
     KIND_SEVERAL: "Several different things to do in one request (two items to add, or a change and then a switch)",
     KIND_OTHER: (
-        "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, "
+        "Something else: a question, making a new scene or picture, changing a setting of the frame or of the scene, "
         "or nothing on this screen fits"
     ),
 }
 
 QUESTION_KIND = "What does the person want the frame to do with what they said?"
 QUESTION_PRESS = "Which element on the screen should be pressed to do what they asked?"
-QUESTION_FIELD = "Which text field should the words go into?"
-QUESTION_ACTION = "Which of the scene's actions did they ask for?"
+QUESTION_FIELD = "Which text field should the words go into, or be cleared?"
+QUESTION_ACTION = "Which of the actions did they ask for?"
 QUESTION_SWITCH = "Which scene or window should the frame show?"
 QUESTION_WORDS = (
     "Exactly which words should be typed into the field? Leave out command words (add, type, write, put) "
@@ -109,12 +111,45 @@ QUESTION_REPLACE = (
 BACK_ACTION = {"name": "back", "description": "Go back: the previous page, photo or step", "aliases": ["previous page"]}
 FORWARD_ACTION = {"name": "forward", "description": "Go forward: the next page, photo or step", "aliases": ["next page"]}
 
+# What the frame itself does on any scene: its scene list, and the two kinds of
+# settings it has, the scene's own form and the frame's page. Each is a scene
+# command (docs/events-contract.json) under the name its tool takes.
+HOME_ACTION = {
+    "name": "home",
+    "description": "Go home: the list of all the frame's scenes",
+    "aliases": ["home page", "home screen", "the index", "table of contents", "scene list", "scenes list", "all scenes"],
+    "event": "sceneSwitcher",
+    "payload": {"stay": True, "home": True},
+    "reply": "Showing all scenes.",
+}
+SCENE_SETTINGS_ACTION = {
+    "name": "scene_settings",
+    "description": "Open the settings of the scene that is showing: its own form, what this one scene can be set to",
+    "aliases": ["scene settings", "this scene's settings", "configure this scene", "options for this"],
+    "event": "sceneSettings",
+    "payload": {"page": "scene"},
+    "reply": "Opened this scene's settings.",
+}
+FRAME_SETTINGS_ACTION = {
+    "name": "frame_settings",
+    "description": (
+        "Open the settings of the frame itself: Wi-Fi, display, layout, sounds, power, date and time, updates, about. "
+        "Also when they only say settings, not whose"
+    ),
+    "aliases": ["settings", "frame settings", "device settings", "system settings", "Wi-Fi settings"],
+    "event": "sceneSettings",
+    "payload": {"page": "frame"},
+    "reply": "Opened the frame's settings.",
+}
+SCENE_SETTINGS_ID = "system/sceneSettings"
+
 # The replies the frame shows under what it heard, and the name the log row
 # and the frame's `tools` give a voice action (a non-empty `tools` is the
 # frame's "did something" sound).
 VOICE_ACTION_TOOL = "voice_action"
 REPLY_TYPED = "Typed “{text}”."
 REPLY_ADDED = "Added “{text}”."
+REPLY_CLEARED = "Cleared the text field."
 REPLY_PRESSED = "Pressed {what}."
 REPLY_ACTION = "{what}."
 REPLY_SWITCHED = "Showing {what}."
@@ -270,6 +305,45 @@ def scene_listens_for(scene: JsonObject | None, event: str) -> bool:
     return False
 
 
+def frame_actions(screen: JsonObject, scene: JsonObject | None) -> list[JsonObject]:
+    """What the frame does whatever shows: home, and the settings. The scene's
+    own only where it has fields to set; the frame's only while the owner
+    leaves them on the screen (`framePage`). Over the settings neither is
+    offered: asked for again, a runtime closes them."""
+    actions = [HOME_ACTION]
+    if str(screen.get("scene") or "").startswith(SCENE_SETTINGS_ID):
+        return actions
+    fields = (scene or {}).get("fields")
+    if isinstance(fields, list) and any(isinstance(f, dict) and f.get("access") == "public" for f in fields):
+        actions.append(SCENE_SETTINGS_ACTION)
+    if screen.get("framePage") is not False:
+        actions.append(FRAME_SETTINGS_ACTION)
+    return actions
+
+
+def screen_actions(screen: JsonObject, scene: JsonObject | None) -> tuple[list[JsonObject], JsonObject | None]:
+    """Every action there is on this screen, and the scene's catch-all. A
+    custom event of the scene's that has a frame action's name keeps it."""
+    events, fallback = scene_voice_events(scene)
+    actions = list(events)
+    if scene_listens_for(scene, "back"):
+        actions.append(BACK_ACTION)
+    if scene_listens_for(scene, "forward"):
+        actions.append(FORWARD_ACTION)
+    taken = {a["name"] for a in [*actions, *([fallback] if fallback else [])]}
+    return actions + [a for a in frame_actions(screen, scene) if a["name"] not in taken], fallback
+
+
+def _action_event(action: JsonObject, said: str, now: datetime) -> JsonObject:
+    """The event an action is: a frame command with its payload, the scene's
+    back or forward, or a custom event with what was said."""
+    if "event" in action:
+        return {"name": action["event"], "payload": dict(action["payload"])}
+    if action["name"] in ("back", "forward"):
+        return {"name": action["name"], "payload": {}}
+    return {"name": action["name"], "payload": {"text": said, "at": _at(now)}}
+
+
 # --------------------------------------------------------------- the words
 
 _LEAD = re.compile(
@@ -390,12 +464,7 @@ def build_decision(
     presses = [t for t in targets if t["do"] in ("tap", "pick")][:MAX_OPTIONS]
     fields = [t for t in targets if t["do"] == "type"][:MAX_OPTIONS]
     focused = next((t for t in fields if t.get("focus")), None)
-    events, fallback = scene_voice_events(scene)
-    actions = list(events)
-    if scene_listens_for(scene, "back"):
-        actions.append(BACK_ACTION)
-    if scene_listens_for(scene, "forward"):
-        actions.append(FORWARD_ACTION)
+    actions, fallback = screen_actions(screen, scene)
     actions = actions[:MAX_OPTIONS]
     showing = screen.get("scene")
     open_windows = screen.get("open") or []
@@ -408,6 +477,7 @@ def build_decision(
         kinds[KIND_ENTER] = KIND_DESCRIPTIONS[KIND_ENTER]
     if fields:
         kinds[KIND_FILL] = KIND_DESCRIPTIONS[KIND_FILL]
+        kinds[KIND_CLEAR] = KIND_DESCRIPTIONS[KIND_CLEAR]
     if presses:
         kinds[KIND_PRESS] = KIND_DESCRIPTIONS[KIND_PRESS]
     if actions:
@@ -526,6 +596,15 @@ def plan_from_answers(decision: VoiceDecision, answers: JsonObject, *, transcrip
         return VoiceActionPlan(kind=kind, events=[{"name": "uiAction", "payload": payload}],
                                reply=(REPLY_ADDED if submit else REPLY_TYPED).format(text=text), log=log)
 
+    if kind == KIND_CLEAR:
+        fields = {k: t for k, t in decision.targets.items() if k.startswith("f")}
+        key = _pick(decision, answers, "field", fields)
+        if key is None:
+            return None
+        log.update({"target": fields[key]["id"]})
+        payload = {"target": fields[key]["id"], "do": "set", "text": ""}
+        return VoiceActionPlan(kind=kind, events=[{"name": "uiAction", "payload": payload}], reply=REPLY_CLEARED, log=log)
+
     if kind == KIND_FILL:
         fields = {k: t for k, t in decision.targets.items() if k.startswith("f")}
         key = _pick(decision, answers, "field", fields)
@@ -566,12 +645,11 @@ def plan_from_answers(decision: VoiceDecision, answers: JsonObject, *, transcrip
         if action is None:
             return None
         name = action["name"]
-        payload = {} if name in ("back", "forward") else {"text": said, "at": _at(now)}
         log.update({"event": name})
         return VoiceActionPlan(
             kind=kind,
-            events=[{"name": name, "payload": payload}],
-            reply=REPLY_ACTION.format(what=(action.get("description") or name).rstrip(".")),
+            events=[_action_event(action, said, now)],
+            reply=action.get("reply") or REPLY_ACTION.format(what=(action.get("description") or name).rstrip(".")),
             log=log,
         )
 
@@ -682,7 +760,8 @@ SCREEN_TOOL_DEFINITIONS: list[JsonObject] = [
         "name": "type_text",
         "description": (
             "Type words into a text field on the frame's screen, by its id from the context's \"On the screen\" "
-            "list: at the end of what it says, or replacing it; with submit, Enter after (an item added, a form sent)."
+            "list: at the end of what it says, or replacing it; with submit, Enter after (an item added, a form sent). "
+            "An empty text with replace clears the field."
         ),
         "parameters": {
             "type": "object",
@@ -700,8 +779,10 @@ SCREEN_TOOL_DEFINITIONS: list[JsonObject] = [
         "type": "function",
         "name": "scene_action",
         "description": (
-            "Do one of the showing scene's own actions (the context's \"Scene actions\"), by name. What was said "
-            "goes with it as its text, unless text says otherwise."
+            "Do one of the context's \"Actions\", by name: the showing scene's own, home (the list of all scenes), "
+            "scene_settings and frame_settings (open those settings on the frame). What was said goes with a scene's "
+            "own action as its text, unless text says otherwise. back and forward turn the scene's own pages, and do "
+            "nothing on a scene's first: they never leave the scene, home does."
         ),
         "parameters": {
             "type": "object",
@@ -727,15 +808,9 @@ def screen_context_block(screen: JsonObject, scene: JsonObject | None) -> str:
     if len(lines) == 1:
         lines.append("- nothing to press or type into")
     lines.append(f"The on-screen keyboard is {'up' if screen.get('kb') else 'down'}.")
-    events, fallback = scene_voice_events(scene)
-    actions = list(events) + ([fallback] if fallback else [])
-    if scene_listens_for(scene, "back"):
-        actions.append(BACK_ACTION)
-    if scene_listens_for(scene, "forward"):
-        actions.append(FORWARD_ACTION)
-    if actions:
-        lines.append("Scene actions (scene_action takes these names):")
-        lines.extend(f"- {a['name']}: {_event_words(a)}" for a in actions)
+    actions, fallback = screen_actions(screen, scene)
+    lines.append("Actions (scene_action takes these names):")
+    lines.extend(f"- {a['name']}: {_event_words(a)}" for a in [*actions, *([fallback] if fallback else [])])
     return "\n".join(lines)
 
 
@@ -750,12 +825,8 @@ class VoiceScreenTools:
         self.transcript = transcript
         self.now = now or datetime.now(timezone.utc)
         self.events: list[JsonObject] = []
-        events, fallback = scene_voice_events(scene)
-        self._actions = {a["name"] for a in events} | ({fallback["name"]} if fallback else set())
-        if scene_listens_for(scene, "back"):
-            self._actions.add("back")
-        if scene_listens_for(scene, "forward"):
-            self._actions.add("forward")
+        actions, fallback = screen_actions(screen, scene)
+        self._actions = {a["name"]: a for a in [*actions, *([fallback] if fallback else [])]}
 
     def target(self, target_id: Any) -> JsonObject | None:
         return next((t for t in self.screen.get("targets") or [] if t["id"] == target_id), None)
@@ -774,9 +845,10 @@ class VoiceScreenTools:
             text = args.get("text")
             if target is None or target["do"] != "type":
                 return {"ok": False, "error": "unknown_field"}
-            if not isinstance(text, str) or not text.strip():
+            replace = args.get("replace") is True
+            if not isinstance(text, str) or not (text.strip() or replace):
                 return {"ok": False, "error": "text must say what to type"}
-            payload: JsonObject = {"target": target["id"], "do": "set" if args.get("replace") is True else "type",
+            payload: JsonObject = {"target": target["id"], "do": "set" if replace else "type",
                                    "text": text.strip()[:MAX_EVENT_TEXT]}
             if args.get("submit") is True:
                 payload["submit"] = True
@@ -784,14 +856,10 @@ class VoiceScreenTools:
             return {"ok": True, "typed": payload["text"]}
         if name == "scene_action":
             action = args.get("name")
-            if action not in self._actions:
+            if not isinstance(action, str) or action not in self._actions:
                 return {"ok": False, "error": "unknown_action", "actions": sorted(self._actions)}
-            if action in ("back", "forward"):
-                payload = {}
-            else:
-                given = args.get("text")
-                text = given if isinstance(given, str) and given.strip() else self.transcript
-                payload = {"text": text.strip()[:MAX_EVENT_TEXT], "at": _at(self.now)}
-            self.events.append({"name": action, "payload": payload})
+            given = args.get("text")
+            text = given if isinstance(given, str) and given.strip() else self.transcript
+            self.events.append(_action_event(self._actions[action], text.strip()[:MAX_EVENT_TEXT], self.now))
             return {"ok": True, "action": action}
         return {"ok": False, "error": f"unknown tool {name}"}

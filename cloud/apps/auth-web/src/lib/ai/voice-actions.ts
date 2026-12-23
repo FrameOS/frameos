@@ -45,6 +45,7 @@ const MAX_EVENT_TEXT = 1000;
 export const KIND_TYPE = "type";
 export const KIND_ENTER = "enter";
 export const KIND_FILL = "fill";
+export const KIND_CLEAR = "clear";
 export const KIND_PRESS = "press";
 export const KIND_ACTION = "action";
 export const KIND_SWITCH = "switch";
@@ -56,19 +57,20 @@ const KIND_DESCRIPTIONS: Record<string, string> = {
   [KIND_TYPE]: "Dictating: the words are to be typed into the text field that has the keyboard",
   [KIND_ENTER]: "Press Enter in the text field that has the keyboard: send it, add it, done, that's it",
   [KIND_FILL]: "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
+  [KIND_CLEAR]: "Clear a text field: empty it of all it says, typing nothing (an item in a list is deleted by a press instead)",
   [KIND_PRESS]: "Press something on the screen: a button, an icon, a checkbox, an item in a list",
-  [KIND_ACTION]: "One of the scene's own actions",
+  [KIND_ACTION]: "One of these actions",
   [KIND_SWITCH]: "Show another scene or app, or bring an open window to the front",
   [KIND_SEVERAL]: "Several different things to do in one request (two items to add, or a change and then a switch)",
   [KIND_OTHER]:
-    "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, " +
+    "Something else: a question, making a new scene or picture, changing a setting of the frame or of the scene, " +
     "or nothing on this screen fits",
 };
 
 const QUESTION_KIND = "What does the person want the frame to do with what they said?";
 const QUESTION_PRESS = "Which element on the screen should be pressed to do what they asked?";
-const QUESTION_FIELD = "Which text field should the words go into?";
-const QUESTION_ACTION = "Which of the scene's actions did they ask for?";
+const QUESTION_FIELD = "Which text field should the words go into, or be cleared?";
+const QUESTION_ACTION = "Which of the actions did they ask for?";
 const QUESTION_SWITCH = "Which scene or window should the frame show?";
 const QUESTION_WORDS =
   "Exactly which words should be typed into the field? Leave out command words (add, type, write, put) " +
@@ -91,7 +93,13 @@ const QUESTION_ABSENT =
 const QUESTION_REPLACE =
   "Should what the field says now be replaced by the new words (renaming or correcting it), rather than added to?";
 
-type VoiceEventOption = { name: string; description: string; aliases: string[] };
+type VoiceEventOption = {
+  name: string;
+  description: string;
+  aliases: string[];
+  /** A frame action's: the event it is, its payload and what the frame answers. */
+  command?: { event: string; payload: JsonObject; reply: string };
+};
 const BACK_ACTION: VoiceEventOption = {
   aliases: ["previous page"],
   description: "Go back: the previous page, photo or step",
@@ -103,9 +111,35 @@ const FORWARD_ACTION: VoiceEventOption = {
   name: "forward",
 };
 
+// What the frame itself does on any scene: its scene list, and the two kinds of
+// settings it has, the scene's own form and the frame's page. Each is a scene
+// command (docs/events-contract.json) under the name its tool takes.
+const HOME_ACTION: VoiceEventOption = {
+  aliases: ["home page", "home screen", "the index", "table of contents", "scene list", "scenes list", "all scenes"],
+  command: { event: "sceneSwitcher", payload: { home: true, stay: true }, reply: "Showing all scenes." },
+  description: "Go home: the list of all the frame's scenes",
+  name: "home",
+};
+const SCENE_SETTINGS_ACTION: VoiceEventOption = {
+  aliases: ["scene settings", "this scene's settings", "configure this scene", "options for this"],
+  command: { event: "sceneSettings", payload: { page: "scene" }, reply: "Opened this scene's settings." },
+  description: "Open the settings of the scene that is showing: its own form, what this one scene can be set to",
+  name: "scene_settings",
+};
+const FRAME_SETTINGS_ACTION: VoiceEventOption = {
+  aliases: ["settings", "frame settings", "device settings", "system settings", "Wi-Fi settings"],
+  command: { event: "sceneSettings", payload: { page: "frame" }, reply: "Opened the frame's settings." },
+  description:
+    "Open the settings of the frame itself: Wi-Fi, display, layout, sounds, power, date and time, updates, about. " +
+    "Also when they only say settings, not whose",
+  name: "frame_settings",
+};
+const SCENE_SETTINGS_ID = "system/sceneSettings";
+
 export const VOICE_ACTION_TOOL = "voice_action";
 const REPLY_TYPED = "Typed “{text}”.";
 const REPLY_ADDED = "Added “{text}”.";
+const REPLY_CLEARED = "Cleared the text field.";
 const REPLY_PRESSED = "Pressed {what}.";
 const REPLY_ACTION = "{what}.";
 const REPLY_SWITCHED = "Showing {what}.";
@@ -128,6 +162,8 @@ export type VoiceScreen = {
   targets: ScreenTarget[];
   open?: string[];
   state?: JsonObject;
+  /** false: the owner keeps the frame's settings off its screen. The route's to say, not the frame's. */
+  framePage?: boolean;
 };
 export type VoiceDeviceEvent = { name: string; payload: JsonObject };
 export type VoiceActionPlan = {
@@ -270,6 +306,54 @@ export function sceneListensFor(scene: JsonObject | null | undefined, event: str
     }
   }
   return false;
+}
+
+/** What the frame does whatever shows: home, and the settings. The scene's own
+ * only where it has fields to set; the frame's only while the owner leaves them
+ * on the screen (`framePage`). Over the settings neither is offered: asked for
+ * again, a runtime closes them. */
+export function frameActions(screen: VoiceScreen, scene: JsonObject | null | undefined): VoiceEventOption[] {
+  const actions = [HOME_ACTION];
+  if ((screen.scene || "").startsWith(SCENE_SETTINGS_ID)) {
+    return actions;
+  }
+  const fields = scene?.fields;
+  if (Array.isArray(fields) && fields.some((f) => (f as JsonObject | null)?.access === "public")) {
+    actions.push(SCENE_SETTINGS_ACTION);
+  }
+  if (screen.framePage !== false) {
+    actions.push(FRAME_SETTINGS_ACTION);
+  }
+  return actions;
+}
+
+/** Every action there is on this screen, and the scene's catch-all. A custom
+ * event of the scene's that has a frame action's name keeps it. */
+function screenActions(
+  screen: VoiceScreen,
+  scene: JsonObject | null | undefined,
+): { actions: VoiceEventOption[]; fallback: VoiceEventOption | null } {
+  const { events, fallback } = sceneVoiceEvents(scene);
+  const actions = [...events];
+  if (sceneListensFor(scene, "back")) {
+    actions.push(BACK_ACTION);
+  }
+  if (sceneListensFor(scene, "forward")) {
+    actions.push(FORWARD_ACTION);
+  }
+  const taken = new Set([...actions, ...(fallback ? [fallback] : [])].map((a) => a.name));
+  actions.push(...frameActions(screen, scene).filter((a) => !taken.has(a.name)));
+  return { actions, fallback };
+}
+
+/** The event an action is: a frame command with its payload, the scene's back
+ * or forward, or a custom event with what was said. */
+function actionEvent(action: VoiceEventOption, said: string, now: Date): VoiceDeviceEvent {
+  if (action.command) {
+    return { name: action.command.event, payload: { ...action.command.payload } };
+  }
+  const turns = action.name === "back" || action.name === "forward";
+  return { name: action.name, payload: turns ? {} : { at: at(now), text: said } };
 }
 
 // --------------------------------------------------------------- the words
@@ -422,15 +506,8 @@ export function buildDecision({
   const presses = targets.filter((t) => t.do === "tap" || t.do === "pick").slice(0, MAX_OPTIONS);
   const fields = targets.filter((t) => t.do === "type").slice(0, MAX_OPTIONS);
   const focused = fields.find((t) => t.focus) ?? null;
-  const { events, fallback } = sceneVoiceEvents(scene);
-  let actions = [...events];
-  if (sceneListensFor(scene, "back")) {
-    actions.push(BACK_ACTION);
-  }
-  if (sceneListensFor(scene, "forward")) {
-    actions.push(FORWARD_ACTION);
-  }
-  actions = actions.slice(0, MAX_OPTIONS);
+  const { actions: every, fallback } = screenActions(screen, scene);
+  const actions = every.slice(0, MAX_OPTIONS);
   const showing = screen.scene;
   const openWindows = screen.open ?? [];
   const others = scenes.filter((s) => s.id !== showing).slice(0, MAX_OPTIONS);
@@ -443,6 +520,7 @@ export function buildDecision({
   }
   if (fields.length > 0) {
     kinds[KIND_FILL] = KIND_DESCRIPTIONS[KIND_FILL]!;
+    kinds[KIND_CLEAR] = KIND_DESCRIPTIONS[KIND_CLEAR]!;
   }
   if (presses.length > 0) {
     kinds[KIND_PRESS] = KIND_DESCRIPTIONS[KIND_PRESS]!;
@@ -596,6 +674,17 @@ export function planFromAnswers(
     return plan([{ name: "uiAction", payload }], format(submit ? REPLY_ADDED : REPLY_TYPED, { text }));
   }
 
+  if (kind === KIND_CLEAR) {
+    const fields = Object.fromEntries(Object.entries(decision.targets).filter(([key]) => key.startsWith("f")));
+    const key = pick(decision, answers, "field", fields);
+    if (key === null) {
+      return null;
+    }
+    const target = fields[key]!.id;
+    log.target = target;
+    return plan([{ name: "uiAction", payload: { do: "set", target, text: "" } }], REPLY_CLEARED);
+  }
+
   if (kind === KIND_FILL) {
     const fields = Object.fromEntries(Object.entries(decision.targets).filter(([key]) => key.startsWith("f")));
     const key = pick(decision, answers, "field", fields);
@@ -638,11 +727,10 @@ export function planFromAnswers(
       return null;
     }
     const name = action.name;
-    const payload: JsonObject = name === "back" || name === "forward" ? {} : { at: at(now), text: said };
     log.event = name;
     return plan(
-      [{ name, payload }],
-      format(REPLY_ACTION, { what: (action.description || name).replace(/\.+$/, "") }),
+      [actionEvent(action, said, now)],
+      action.command?.reply ?? format(REPLY_ACTION, { what: (action.description || name).replace(/\.+$/, "") }),
     );
   }
 
@@ -772,7 +860,8 @@ export const screenToolDefinitions: ResponsesToolDefinition[] = [
   {
     description:
       'Type words into a text field on the frame\'s screen, by its id from the context\'s "On the screen" ' +
-      "list: at the end of what it says, or replacing it; with submit, Enter after (an item added, a form sent).",
+      "list: at the end of what it says, or replacing it; with submit, Enter after (an item added, a form sent). " +
+      "An empty text with replace clears the field.",
     name: "type_text",
     parameters: {
       additionalProperties: false,
@@ -789,8 +878,10 @@ export const screenToolDefinitions: ResponsesToolDefinition[] = [
   },
   {
     description:
-      'Do one of the showing scene\'s own actions (the context\'s "Scene actions"), by name. What was said ' +
-      "goes with it as its text, unless text says otherwise.",
+      'Do one of the context\'s "Actions", by name: the showing scene\'s own, home (the list of all scenes), ' +
+      "scene_settings and frame_settings (open those settings on the frame). What was said goes with a scene's " +
+      "own action as its text, unless text says otherwise. back and forward turn the scene's own pages, and do " +
+      "nothing on a scene's first: they never leave the scene, home does.",
     name: "scene_action",
     parameters: {
       additionalProperties: false,
@@ -811,16 +902,9 @@ export const screenToolLabels: Record<string, string> = {
 };
 const MAX_SCREEN_EVENTS = 8;
 
-function sceneActions(scene: JsonObject | null | undefined): VoiceEventOption[] {
-  const { events, fallback } = sceneVoiceEvents(scene);
-  const actions = [...events, ...(fallback ? [fallback] : [])];
-  if (sceneListensFor(scene, "back")) {
-    actions.push(BACK_ACTION);
-  }
-  if (sceneListensFor(scene, "forward")) {
-    actions.push(FORWARD_ACTION);
-  }
-  return actions;
+function toolActions(screen: VoiceScreen, scene: JsonObject | null | undefined): VoiceEventOption[] {
+  const { actions, fallback } = screenActions(screen, scene);
+  return [...actions, ...(fallback ? [fallback] : [])];
 }
 
 /** What the chat is told of the screen: each element with the id its tools
@@ -834,12 +918,9 @@ export function screenContextBlock(screen: VoiceScreen, scene: JsonObject | null
     lines.push("- nothing to press or type into");
   }
   lines.push(`The on-screen keyboard is ${screen.kb ? "up" : "down"}.`);
-  const actions = sceneActions(scene);
-  if (actions.length > 0) {
-    lines.push("Scene actions (scene_action takes these names):");
-    for (const action of actions) {
-      lines.push(`- ${action.name}: ${eventWords(action)}`);
-    }
+  lines.push("Actions (scene_action takes these names):");
+  for (const action of toolActions(screen, scene)) {
+    lines.push(`- ${action.name}: ${eventWords(action)}`);
   }
   return lines.join("\n");
 }
@@ -848,7 +929,7 @@ export function screenContextBlock(screen: VoiceScreen, scene: JsonObject | null
  * event the frame will dispatch to `events`, sent back in the reply. */
 export class VoiceScreenTools {
   readonly events: VoiceDeviceEvent[] = [];
-  private readonly actions: Set<string>;
+  private readonly actions: Map<string, VoiceEventOption>;
   transcript: string;
   constructor(
     readonly screen: VoiceScreen,
@@ -857,7 +938,7 @@ export class VoiceScreenTools {
   ) {
     this.transcript = transcript;
     this.now = now;
-    this.actions = new Set(sceneActions(scene).map((a) => a.name));
+    this.actions = new Map(toolActions(screen, scene).map((a) => [a.name, a]));
   }
   private readonly now: Date;
 
@@ -883,11 +964,12 @@ export class VoiceScreenTools {
       if (!target || target.do !== "type") {
         return { error: "unknown_field", ok: false };
       }
-      if (typeof text !== "string" || !text.trim()) {
+      const replace = args.replace === true;
+      if (typeof text !== "string" || !(text.trim() || replace)) {
         return { error: "text must say what to type", ok: false };
       }
       const payload: JsonObject = {
-        do: args.replace === true ? "set" : "type",
+        do: replace ? "set" : "type",
         target: target.id,
         text: text.trim().slice(0, MAX_EVENT_TEXT),
       };
@@ -898,17 +980,13 @@ export class VoiceScreenTools {
       return { ok: true, typed: payload.text };
     }
     if (name === "scene_action") {
-      const action = args.name;
-      if (typeof action !== "string" || !this.actions.has(action)) {
-        return { actions: [...this.actions].sort(), error: "unknown_action", ok: false };
+      const action = typeof args.name === "string" ? this.actions.get(args.name) : undefined;
+      if (!action) {
+        return { actions: [...this.actions.keys()].sort(), error: "unknown_action", ok: false };
       }
-      let payload: JsonObject = {};
-      if (action !== "back" && action !== "forward") {
-        const text = typeof args.text === "string" && args.text.trim() ? args.text : this.transcript;
-        payload = { at: at(this.now), text: text.trim().slice(0, MAX_EVENT_TEXT) };
-      }
-      this.events.push({ name: action, payload });
-      return { action, ok: true };
+      const text = typeof args.text === "string" && args.text.trim() ? args.text : this.transcript;
+      this.events.push(actionEvent(action, text.trim().slice(0, MAX_EVENT_TEXT), this.now));
+      return { action: action.name, ok: true };
     }
     return { error: `unknown tool ${name}`, ok: false };
   }

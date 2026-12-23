@@ -1248,6 +1248,12 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
       let showing = loop.shown
       if not showing.isNil and showing.id.string == SceneSwitcherId:
         return true
+      # "Go home" said over a scene (`home`): its layout hears so before the
+      # switch, and one with a home of its own comes up on its first page, not
+      # on the one the scene was picked from.
+      if envelope.payload{"home"}.getBool() and not showing.isNil and not showing.wornLayout.isNil and
+          loop.listens(showing.wornLayout, evBack):
+        loop.host.runScene(showing.wornLayout, evBack, envelope.payload)
     # Where built-in scenes stay open as windows: one a scene, and the frame
     # page one of its own (`settingsWindows`). Safe mode's page as anywhere.
     if envelope.id == eiSceneSettings and builtInScenesStay and envelope.payload{"page"}.getStr() != "safe":

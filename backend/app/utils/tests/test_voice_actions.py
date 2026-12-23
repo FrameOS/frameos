@@ -106,3 +106,21 @@ def test_custom_event_declarations_for_voice():
     ]})
     assert events == [{"name": "refresh", "description": "Fetch the news again", "aliases": ["update"]}]
     assert fallback == {"name": "memo", "description": "Save a memo", "aliases": []}
+
+
+def test_the_frames_own_actions():
+    fields = {"fields": [{"name": "title", "access": "public"}]}
+
+    def names(digest, scene):
+        return [a["name"] for a in va.frame_actions(digest, scene)]
+
+    assert names({"scene": "to-do"}, fields) == ["home", "scene_settings", "frame_settings"]
+    # Nothing of the scene's to set, and an owner who keeps the frame's settings off its screen.
+    assert names({"scene": "to-do"}, {"fields": [{"name": "at", "access": "private"}]}) == ["home", "frame_settings"]
+    assert names({"scene": "to-do", "framePage": False}, fields) == ["home", "scene_settings"]
+    # Over the settings (a desktop's window of one scene's too) they would close.
+    assert names({"scene": "system/sceneSettings"}, None) == ["home"]
+    assert names({"scene": "system/sceneSettings#to-do"}, None) == ["home"]
+    # A scene's own event of the name keeps it.
+    actions, _ = va.screen_actions({"scene": "x"}, {"customEvents": [{"name": "home", "description": "The first level"}]})
+    assert [a.get("event") for a in actions if a["name"] == "home"] == [None]
