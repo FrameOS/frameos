@@ -324,3 +324,17 @@ def test_a_commands_nudge_is_the_link_tasks_pull_while_it_has_the_round_trips():
     assert "LINK_NOTIFY_PULL" in task and "&pull_owed" in task
     voice = (ESP32_DIR / "main" / "fos_voice.c").read_text()
     assert "fos_client_request_commands_pull_here();" in voice, "the voice relay's pull left the render task"
+
+
+def test_a_press_delivered_before_a_render_is_that_renders():
+    """The press that woke an E1004 asked for a render (SCENE_RENDER_BIT) in
+    the pass that rendered anyway, and the ask outlived it: the frame, awake
+    for a while after a press, drew the next photo at once (2026-12-23). The
+    ask is taken after the pass's last input and right before its render; a
+    render dropped for a press asks again from inside render_once."""
+    loop = CLIENT["client_task"]
+    render = loop.index("render_once(quiet)")
+    before = loop[:render].rstrip()
+    assert before.endswith("if (s_events) xEventGroupClearBits(s_events, SCENE_RENDER_BIT);")
+    assert loop.index("key_gather_wait()") < render
+    assert "xEventGroupSetBits(s_events, SCENE_RENDER_BIT)" in CLIENT["render_once"]
