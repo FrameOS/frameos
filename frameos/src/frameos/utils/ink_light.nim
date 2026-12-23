@@ -267,6 +267,8 @@ proc towardsInk(c, ink, black, white: Vec): Vec =
     dark = luma(black)
   mix(black, pale, min(1'f32, max(0'f32, (luma(c) - dark) / max(1e-6'f32, luma(pale) - dark))))
 
+proc share1(v: float32): float32 = min(1'f32, max(0'f32, v))
+
 proc fillGrid(light: ptr InkLight) =
   ## What every 15th level of each channel becomes. A color the inks can mix
   ## is itself.
@@ -313,7 +315,12 @@ proc fillGrid(light: ptr InkLight) =
           own[c] = light.adapted[c][at3[c]].float32 * unit
         let
           share256 = pure.float32 * (1'f32 / 256)
-          color = mix(own, plain, share256)
+          # A bright yellow keeps its own hue too: under the panel's white it
+          # leaned green, past what the inks mix, and went grey.
+          slant = plain[1] / max(1e-6'f32, plain[0])
+          yellow = share1(5 * slant - 3.5'f32) * share1(11 - 10 * slant) *
+            share1(4 - 4 * plain[2] / max(1e-6'f32, plain[1])) * share1(5 * luma(plain) / bright - 3)
+          color = mix(own, plain, max(share256, yellow))
         var
           found = color
           inside = true

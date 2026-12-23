@@ -290,7 +290,16 @@ export class InkLight {
           const { pure, band } = mayBePure(...at3) ? this.pureShare(...at3) : { pure: 0, band: 0 }
           const plain = each((c) => this.light[at3[c]]! / LIGHT_TOP)
           const own = each((c) => this.adapted[c][at3[c]]! / LIGHT_TOP)
-          const color = mix(own, plain, pure / 256)
+          // A bright yellow keeps its own hue too: under the panel's white it leaned
+          // green, past what the inks mix, and went grey.
+          const [red, green, blueLight] = plain
+          const slant = green / Math.max(1e-6, red)
+          const yellow =
+            clamp(5 * slant - 3.5, 0, 1) *
+            clamp(11 - 10 * slant, 0, 1) *
+            clamp(4 - (4 * blueLight) / Math.max(1e-6, green), 0, 1) *
+            clamp((5 * luma(plain)) / bright - 3, 0, 1)
+          const color = mix(own, plain, Math.max(pure / 256, yellow))
           const colorDots = faces.map((face) => dot(face.n, color))
           let found = color
           if (faces.some((face, f) => colorDots[f]! > face.d + 0.001)) {

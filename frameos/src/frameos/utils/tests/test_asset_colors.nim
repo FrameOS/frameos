@@ -513,6 +513,18 @@ suite "the frame's automatic fit":
       cast[ptr UncheckedArray[uint8]](luma.addr), 1)
     (int(color and 255), int((color shr 8) and 255), int((color shr 16) and 255), int(color shr 24))
 
+  test "a pale yellow stays bright and yellow":
+    # The glow behind a parrot went grey: (157, 167, 139) and darker than its neighbors.
+    setDitherWarm(true)
+    let light = inkLightFor(spectra6ColorPalette)
+    for c in [[191, 190, 154], [191, 190, 142], [190, 187, 128], [189, 182, 108]]:
+      var row: array[3, int16]
+      for i in 0 .. 2: row[i] = c[i].int16
+      light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+      check row[0] > 1640 # sRGB 170, of 4095
+      check row[1] > 1640
+      check row[2] < row[1] * 3 div 4
+
   test "what the fit makes of a photo's colors: greys, blues and pure colors stay":
     setDitherWarm(true)
     for level in 0 .. 255:

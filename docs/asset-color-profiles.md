@@ -217,6 +217,9 @@ and black / white / one accent dither as they did.
   is the red ink's red, not pink. A blue keeps more of its brightness
   (`InkBlueLightWeight`): a flag's white in the shade, a little blue in the
   photo, was grey, and a ray could not be told from the blue sand under it.
+* **A bright yellow is taken as it is**, without the panel's white in it: that
+  white leans green, which put a pale yellow past what the inks mix, and it
+  went grey with a hard edge. A yellow that leans green (leaves) is left out.
 * **A pure red, yellow, green, blue or cyan aims at its own ink**, cyan (which
   has none) at 45 % blue, 35 % white and 20 % green. Hue and brightness alone
   made yellow an olive and cyan nearly white. The bands are narrow (9 to 32
