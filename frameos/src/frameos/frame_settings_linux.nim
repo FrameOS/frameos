@@ -42,6 +42,8 @@ from frameos/upgrade import installedFrameOSVersion
 import frameos/about_linux
 import frameos/epaper_waveforms
 import frameos/frame_settings_hooks
+import frameos/frame_access_key
+from frameos/utils/url import frameLink, linkHost, primaryIpAddress, publicBaseUrl
 import frameos/sound
 from frameos/tones import playTones
 import frameos/input_sources
@@ -386,6 +388,67 @@ proc linkFacts(config: FrameConfig, f: WifiFacts, result: JsonNode) =
     result["actions"].add %"linkCloud"
   result["actions"].add %"adopt"
 
+proc localApiFacts(config: FrameConfig, f: WifiFacts, manager: string, result: JsonNode) =
+  ## The frame's own HTTP API (docs/local-api.md): where it answers and who
+  ## may call it, and, while somebody at the frame asked for it, its access
+  ## key and the control page's link with the key in it. The key is offered
+  ## only where there is a panel to show it on: a frame that is only a
+  ## picture would hand it to whoever fetches the picture. A backend keeps
+  ## the key itself and deploys it, so there a new one is made in the backend.
+  var ip = primaryIpAddress()
+  if ip.len == 0 and f.connected: ip = f.ip
+  let api = %*{"url": publicBaseUrl(config, linkHost(config, ip)), "access": config.frameAccess}
+  result["localApi"] = api
+  if config.frameAccess == "public" or not localAccessPanelDevice(config.device):
+    return
+  if config.frameAccessKey.len == 0 and not liveConfig.isNil:
+    # Minted at the start and not written down (frame_access_key.nim).
+    let live {.cursor.} = cast[FrameConfig](liveConfig)
+    config.frameAccessKey = live.frameAccessKey
+  if config.frameAccessKey.len == 0:
+    return
+  result["actions"].add %"showAccessKey"
+  if accessKeyShowing():
+    api["key"] = %config.frameAccessKey
+    api["link"] = %frameLink(config, true, ip)
+  if manager != "FrameOS backend":
+    result["actions"].add %"newAccessKey"
+
+proc newAccessKey() =
+  ## Another access key in place of the frame's: the old one opens nothing
+  ## from here on. In frame.json first, so what the page shows is what the
+  ## next start has too.
+  let config = runnerConfig()
+  if config.isNil or managedBy(config) == "FrameOS backend" or config.frameAccess == "public" or
+      not localAccessPanelDevice(config.device):
+    return
+  var note = ""
+  try:
+    let key = newFrameAccessKey()
+    persistFrameAccessKey(key)
+    if not liveConfig.isNil:
+      let live {.cursor.} = cast[FrameConfig](liveConfig)
+      withLiveConfigLock:
+        live.frameAccessKey = key
+    noteFrameConfigChanged()
+    showAccessKey()
+    log(%*{"event": "settings:frame:accessKey", "origin": "panel"})
+  except CatchableError as error:
+    note = "Could not save a new access key"
+    log(%*{"event": "settings:frame:accessKey:error", "origin": "panel", "error": error.msg})
+  withLock factsLock:
+    facts.note = note
+
+proc accessKeyAction(action: string): bool =
+  ## The Local API section's buttons; false for any other action.
+  case action
+  of "showAccessKey": showAccessKey()
+  of "hideAccessKey": hideAccessKey()
+  of "newAccessKey": newAccessKey()
+  else: return false
+  sendEvent(evRender, newJObject(), eoSystem)
+  true
+
 proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
     try:
@@ -486,6 +549,7 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
         about["server"] = %cloudLinkFacts().providerUrl
       result["about"] = about
       linkFacts(config, f, result)
+      localApiFacts(config, f, manager, result)
     except Exception:
       result = nil
 
@@ -504,8 +568,12 @@ proc endPendingLinks() =
 proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
     try:
+      if action == "close":
+        hideAccessKey() # it is on the screen only while its page is
+      if accessKeyAction(action):
+        return
       when defined(android):
-        # Nothing here has a job: Wi-Fi is the app's (the page offers no Wi-Fi
+        # Nothing else here has a job: Wi-Fi is the app's (the page offers no Wi-Fi
         # block), and the update buttons are drawn only with an update state,
         # which this host does not report.
         return

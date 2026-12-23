@@ -19,13 +19,32 @@
 ## and written into frame.json so it stays across restarts. A backend that
 ## adopts the card takes this key over (backend `frame_sync.py`); a backend
 ## deploy writes its own over it. The key never goes into a log line.
+##
+## The owner reads it off the frame's own screen: the frame page's Local API
+## section (docs/local-api.md, docs/scene-settings.md "Local API") shows it
+## when asked, for a while. Whether it is on the screen now is kept here, for
+## the runner, which stores no picture of it.
 
-import std/[json, os, strutils, sysrand]
+import std/[atomics, json, monotimes, os, strutils, sysrand, times]
 import frameos/config
 import frameos/types
 import frameos/utils/system
 
-const FrameAccessKeyBytes = 20
+const
+  FrameAccessKeyBytes = 20
+  AccessKeyShownSeconds* = 300
+    ## How long the key stays on the frame page once asked for. The page draws
+    ## again just after (system/apps/sceneSettings KEY_SHOWN).
+
+var accessKeyShownUntil: Atomic[int64]
+  ## Monotonic seconds; 0 while the key is not on the screen. A number, so any
+  ## thread may ask.
+
+proc monoSeconds(): int64 = (getMonoTime() - MonoTime()).inSeconds
+
+proc showAccessKey*() = accessKeyShownUntil.store(monoSeconds() + AccessKeyShownSeconds)
+proc hideAccessKey*() = accessKeyShownUntil.store(0)
+proc accessKeyShowing*(): bool = accessKeyShownUntil.load() > monoSeconds()
 
 type FrameAccessKeyMint* = object
   minted*: bool    ## the frame had no key and has one now

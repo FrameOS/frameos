@@ -14,6 +14,7 @@ import { SoundSection } from './sections/soundSection'
 import { FrameSettingsSection } from './sections/FrameSettingsSection'
 import { LanAccessSection } from './sections/lanAccessSection'
 import { LayoutsSection } from './sections/layoutsSection'
+import { LocalApiSection } from './sections/localApiSection'
 import { CloudVirtualFrameSection } from './sections/virtualSections'
 import { SettingsHeaderActions } from './SettingsHeaderActions'
 import { frameSettingsJumpLogic } from './frameSettingsJumpLogic'
@@ -205,6 +206,9 @@ function FrameSettingsPanel(): JSX.Element {
             dialog stops its own submit from reaching frameForm. */}
         <FrameSettingsSection sectionKey="lan-access">
           <LanAccessSection />
+        </FrameSettingsSection>
+        <FrameSettingsSection sectionKey="local-api">
+          <LocalApiSection />
         </FrameSettingsSection>
         <FrameSettingsSection sectionKey="mountpoints">
           <MountpointsSection />

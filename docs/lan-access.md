@@ -7,6 +7,8 @@ The scenes were installed by the cloud, and the frame sits inside the owner's
 LAN: without the block, a compromised account or a malicious store scene is an
 SSRF pivot onto the router and every device that trusts the wire. The owner
 turns it on in the frame settings, with a code the frame draws on its panel.
+(Devices on the network calling the frame is the other way around:
+[local-api.md](local-api.md).)
 
 Standalone frames and frames managed by a self-hosted backend have no such
 block. They run their owner's own scenes next to the owner's own services, and

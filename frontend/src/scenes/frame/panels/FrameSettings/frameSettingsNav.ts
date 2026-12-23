@@ -33,6 +33,7 @@ export const allFrameSettingsSections: readonly FrameSettingsNavSection[] = [
   { id: 'frame-settings-admin', label: 'Admin' },
   { id: 'frame-settings-network', label: 'Network' },
   { id: 'frame-settings-lan-access', label: 'Local network access' },
+  { id: 'frame-settings-local-api', label: 'Local API' },
   { id: 'frame-settings-mountpoints', label: 'Mountpoints' },
   { id: 'frame-settings-defaults', label: 'Defaults' },
   { id: 'frame-settings-error-behavior', label: 'Global errors' },

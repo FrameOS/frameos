@@ -31,7 +31,10 @@ type
     ## `actions` the device commands this host runs besides render and
     ## reboot; `note` what the last Save could not do; `about` what the
     ## frame is, each fact absent where the host does not know it, bytes as
-    ## bytes and [total, free] for what fills (docs/scene-settings.md "About").
+    ## bytes and [total, free] for what fills (docs/scene-settings.md "About");
+    ## `localApi` {url, access, key, link}, the frame's own HTTP API, `key`
+    ## and `link` only while they were asked for (docs/scene-settings.md
+    ## "Local API"; absent on an ESP32, whose API has no such key).
   FrameSettingsApply* = proc(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
     ## What Save changed: wifiSsid with wifiPassword (empty: the saved one
     ## for the same network, none for another), rotate, renderScale,
@@ -41,8 +44,9 @@ type
     ## "open" when the page comes up, "close" when it goes, "scan" for the
     ## networks in range; "btPair" / "btStop" open and close a minute of
     ## Bluetooth pairing, "btConnect <address>" pairs one of those found,
-    ## "btForget <address>" forgets one device; "hotspotOn" / "hotspotOff",
-    ## the setup hotspot's switch (a Pi).
+    ## "btForget <address>" forgets one device; "showAccessKey" /
+    ## "hideAccessKey" and "newAccessKey", the HTTP access key's;
+    ## "hotspotOn" / "hotspotOff", the setup hotspot's switch (a Pi).
 
 var
   frameSettingsRead*: FrameSettingsRead

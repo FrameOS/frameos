@@ -333,6 +333,14 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
       'Cloud frames only: standalone and backend-managed frames have no block. Bound to no form field: the device changes the value (a code on its panel to turn it on) and the cloud mirrors it. The switch is disabled while the frame reports no value (firmware that predates it).',
   },
   {
+    key: 'local-api',
+    title: 'Local API',
+    anchor: 'frame-settings-local-api',
+    surfaces: ['cloudLinux'],
+    conditions:
+      'Words and an example only: the access key lives on the frame, which shows it on its own screen, and the cloud never has it (docs/local-api.md). No ESP32: its HTTP API has no such key. A backend holds the key and shows the same example under HTTP API on frame.',
+  },
+  {
     key: 'mountpoints',
     title: 'Mountpoints',
     anchor: 'frame-settings-mountpoints',

@@ -46,7 +46,7 @@ const CODE_EDITOR_NAME = 'Code editor'
 // state's `section` (-1 for the list) and their titles.
 const SECTIONS = [
   'Wi-Fi', 'Bluetooth', 'Display', 'Layout', 'Sounds', 'Power', 'Date and time', 'Updates', 'Managed by',
-  'Service keys', 'About',
+  'Service keys', 'Local API', 'About',
 ]
 const S_WIFI = 0
 const S_BLUETOOTH = 1
@@ -58,6 +58,7 @@ const S_CLOCK = 6
 const S_UPDATES = 7
 const S_PLANE = 8
 const S_KEYS = 9
+const S_API = 10
 // The host's `updateState` (fos_ota_check_t), in words.
 const UPDATE_CHECKING = 1
 const UPDATE_AVAILABLE = 3
@@ -134,6 +135,18 @@ const LINK_HINTS = [
 const UNLINK_WORDS =
   'The frame keeps its scenes and its Wi-Fi, and stops taking scenes, settings and ' +
   'commands from it. To manage it again, link it again from this page.'
+// The Local API section (docs/local-api.md): how to call the frame, what its
+// key opens, and what a new one does. KEY_SHOWN: drawn again just after the
+// host puts the key away (frame_access_key.nim AccessKeyShownSeconds).
+const KEY_SHOWN = 301
+const API_WORDS =
+  'For home automation on your network. POST to /event/turnOn at the address above; also turnOff, render and ' +
+  'setCurrentScene.'
+const API_KEY_WORDS =
+  'Send the header Authorization: Bearer and the access key. The key picks scenes, sets their fields and turns the ' +
+  'screen on and off. It cannot restart the frame, push scenes or open the admin panel.'
+const API_NEW_WORDS = 'A new access key replaces this one: everything that uses the old one stops working until you give it the new one.'
+const API_BACKEND_WORDS = 'Your FrameOS backend holds this key. Make a new one there.'
 // Why a cloud link stopped, by the host's word for it (`link.failed`).
 const LINK_FAILED = ['reach', 'address', 'refused', 'lapsed', 'enroll']
 const LINK_FAILED_WORDS = [
@@ -293,6 +306,7 @@ function showPage(frame, sect = -1) {
 // let go, as Back on any page does.
 function openSection(sect) {
   fresh()
+  if (section() === S_API) hostAction('hideAccessKey')
   for (const key of ['frameValues', 'confirm', 'unlinking', 'address', 'shown']) set(key, null)
   set('section', sect)
 }
@@ -1082,6 +1096,24 @@ function pressButton(label, run, asks) {
   return button(asking ? 'Tap again' : label, onClick, false, asking ? (L.paper ? ' bg-black text-white' : ' bg-red-600 active:bg-red-500') : '')
 }
 
+// A QR code in a white box `side` wide; null where that is no room for one
+// that scans. A module is a whole number of the panel's pixels, so its edges
+// are sharp (a dither on e-paper would grey them): the code in the middle of
+// its box, a whole pixel in from its corner.
+function qrBox(words, side) {
+  const qr = words && side >= 96 ? frameos.qr(words) : null
+  if (!qr) return null
+  const scale = A.frame.scale || 1
+  const sharp = div(Math.max(div(side * scale, qr.size + 4), 1) * (qr.size + 4), scale)
+  return (
+    <div className={`shrink-0 bg-white${px('w', side)}${px('h', side)}${px('pl', div(side - sharp, 2))}${px('pt', div(side - sharp, 2))}`}>
+      <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} className={`shrink-0${px('w', sharp)}${px('h', sharp)}`}>
+        <path d={qr.path} fill="#000" />
+      </svg>
+    </div>
+  )
+}
+
 // A control plane being connected (docs/scene-settings.md "Connecting the
 // frame"): the same page for the cloud and a backend, a QR code of what the
 // person has to share beside its code, where it goes and Cancel. The host
@@ -1104,12 +1136,7 @@ function linkPage(link, width, height, address) {
   const under = inner - beside - L.gap < least
   // Under it the words and the buttons still show without scrolling.
   const side = under ? Math.min(Math.max(height - L.size * 20, 96), div(height * 2, 5), inner) : beside
-  const qr = code && side >= 96 && str(link.qr) ? frameos.qr(link.qr) : null
-  // A module a whole number of the panel's pixels, so its edges are sharp (a
-  // dither on e-paper would grey them): the code in the middle of its box,
-  // a whole pixel in from its corner.
-  const scale = A.frame.scale || 1
-  const sharp = qr ? div(Math.max(div(side * scale, qr.size + 4), 1) * (qr.size + 4), scale) : 0
+  const qr = code ? qrBox(str(link.qr), side) : null
   const words = [<div className="font-bold">{backend ? 'Your FrameOS backend' : 'FrameOS Cloud'}</div>]
   if (failed) {
     words.push(<div>{LINK_FAILED_WORDS[Math.max(LINK_FAILED.indexOf(failed), 0)]}</div>, note(str(link.detail)))
@@ -1138,13 +1165,7 @@ function linkPage(link, width, height, address) {
   )
   return (
     <div className={`flex ${under ? 'flex-col' : 'items-center'}${px('p', L.pad)}${px('gap', L.gap)}`}>
-      {qr ? (
-        <div className={`shrink-0 bg-white${px('w', side)}${px('h', side)}${px('pl', div(side - sharp, 2))}${px('pt', div(side - sharp, 2))}`}>
-          <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} className={`shrink-0${px('w', sharp)}${px('h', sharp)}`}>
-            <path d={qr.path} fill="#000" />
-          </svg>
-        </div>
-      ) : null}
+      {qr}
       <div className={`${under ? '' : 'flex-1 '}min-w-0 flex flex-col${px('gap', div(L.gap, 2))}`}>{words}</div>
     </div>
   )
@@ -1484,6 +1505,8 @@ function frameList(read, fields, width, height) {
   const sect = section()
   const wifi = read.wifi
   const about = read.about
+  const api = read.localApi
+  const keyed = isObj(api) && api.access !== 'public'
   const version = str(read.version)
   const update = int(read.updateState, -1)
   // Who manages it: nobody, where the host offers a plane to link to (each
@@ -1537,7 +1560,13 @@ function frameList(read, fields, width, height) {
     if (cloud) buttons.push(pressButton('Link to cloud', linkTo('linkCloud')))
     if (backend) buttons.push(pressButton('Link to backend', linkTo('adopt')))
     if (offers('unlink')) buttons.push(pressButton('Unlink', () => set('unlinking', true)))
-  } else if (sect > S_KEYS) {
+  } else if (sect === S_API && isObj(api)) {
+    card.push(line('Address', str(api.url)))
+    card.push(line('Access key', keyed ? str(api.key) || (offers('showAccessKey') ? 'Hidden' : 'Not shown on this frame') : 'Not needed'))
+    if (offers('showAccessKey'))
+      buttons.push(api.key ? pressButton('Hide access key', () => hostAction('hideAccessKey')) : pressButton('Show access key', () => hostAction('showAccessKey')))
+    if (offers('newAccessKey')) buttons.push(pressButton('New access key', () => hostAction('newAccessKey'), 'newAccessKey'))
+  } else if (sect > S_API) {
     // What the frame is: looked up, not changed.
     card.push(line('Version', version))
     if (isObj(about)) for (const [key, label] of ABOUT_ROWS) card.push(line(label, aboutWords(about, key)))
@@ -1622,6 +1651,9 @@ function frameList(read, fields, width, height) {
       } else if (i === S_KEYS) {
         // Where the host keeps keys typed on the frame.
         shown = !!own().keys
+      } else if (i === S_API) {
+        shown = isObj(api)
+        if (shown) s = str(api.url).replace('http://', '')
       } else {
         s = version
         shown = !!s || isObj(about)
@@ -1637,6 +1669,13 @@ function frameList(read, fields, width, height) {
     BARS.forEach(([name], index) => index !== VOLUME_BAR && typeof read[name] === 'number' && page.push(barRow(index, Math.trunc(read[name]))))
   // The volume, the same way: heard as it moves, one note at it when it lifts.
   if (sect === S_SOUNDS && typeof read.volume === 'number') page.push(barRow(VOLUME_BAR, Math.trunc(read.volume)))
+  if (sect === S_API && isObj(api)) {
+    // The control page's link with the key in it, to scan instead of typing.
+    const qr = qrBox(str(api.link), Math.min(width - 2 * L.pad, Math.max(div(height, 2), 160), 320))
+    if (qr) page.push(<div className="flex justify-center">{qr}</div>, note('Opens the control page, with the access key in its link.'))
+    page.push(note(API_WORDS))
+    if (keyed) page.push(note(API_KEY_WORDS), note(offers('newAccessKey') ? API_NEW_WORDS : offers('showAccessKey') ? API_BACKEND_WORDS : ''))
+  }
   const typing = edits.typing === true
   // What sounds now, each at its own level, right under the frame's Mute (what
   // the page is opened for), shown once anything but the frame's own signals
@@ -1762,6 +1801,7 @@ export function get(app, context) {
     }
     if (soonest) frameos.setNextSleep(Math.max((soonest - now) / 1000 + 0.5, 0.5))
   }
+  if (frame && sect === S_API && read.localApi?.key && S().away !== true) frameos.setNextSleep(KEY_SHOWN)
   // Connecting a control plane, asking to unlink, a section: its own title.
   const title =
     frame && read.link != null ? 'Connect'

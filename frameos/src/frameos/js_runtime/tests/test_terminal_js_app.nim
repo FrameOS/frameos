@@ -32,7 +32,8 @@ proc facts(): JsonNode {.nimcall, gcsafe, raises: [].} =
     if offered:
       result = %*{"wifi": {"state": "connected", "ssid": "Home", "ip": "10.0.0.5", "rssi": -52,
         "networks": ["Home"], "scanning": false, "password": true}, "rotate": 0, "renderScale": 0.0,
-        "actions": ["restart"], "version": "2026.11.8"}
+        "actions": ["restart"], "version": "2026.11.8",
+        "localApi": {"url": "http://10.0.0.5:8787", "access": "private", "key": "secret"}}
 
 proc apply(changes: JsonNode) {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
@@ -136,6 +137,11 @@ suite "frameos.frame":
     # Leaving the plane is the panel's alone: no app takes it.
     let unlink = call(%*["frame"], "frameos.frame('action', 'unlink')")
     check unlink["error"].getStr() == "frameos.frame: unlink is the frame page's alone"
+    # So is the frame's HTTP access key (docs/local-api.md).
+    check read["value"]{"localApi"}.isNil
+    for action in ["showAccessKey", "newAccessKey"]:
+      check call(%*["frame"], "frameos.frame('action', '" & action & "')")["error"].getStr() ==
+        "frameos.frame: " & action & " is the frame page's alone"
     for switch in ["hotspotOn", "hotspotOff"]:
       let refused = call(%*["frame"], "frameos.frame('action', '" & switch & "')")
       check refused["error"].getStr() == "frameos.frame: " & switch & " is the frame page's alone"

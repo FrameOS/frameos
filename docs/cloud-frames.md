@@ -1345,6 +1345,11 @@ its control QR said `…/c?k=` and every scan was a 401. A QR code also names
 the frame's address in place of a host only mDNS resolves (`frame.local`) or
 only the frame reaches (`localhost`): `linkHost` in `frameos/utils/url.nim`.
 
+The owner reads the key, and makes a new one, on the frame's own screen: Local
+API in its settings ([local-api.md](local-api.md)). The cloud's **Local API**
+section in a frame's settings says so and gives an example with a placeholder;
+it holds no key and asks the frame for none.
+
 ### Install script (existing OS)
 
 For a device that already runs a supported Linux (Raspberry Pi OS on any Pi,

@@ -187,6 +187,13 @@ export function cloudFrameSupportsFrameSettingsOnScreen(frameosVersion: string |
   return cloudFrameSupportsSettingsFrom(frameSettingsOnScreenCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/** A Linux frame from here on shows its HTTP access key on its own screen (docs/local-api.md). */
+export const localApiOnScreenMinVersion = '2026.12.8'
+
+export function cloudFrameSupportsLocalApiOnScreen(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(localApiOnScreenMinVersion, frameosVersion)
+}
+
 /** Firmware from here on takes the processor speed on a Pi/Linux frame. */
 export const cpuModeCloudFrameSettingsMinVersion = '2026.11.15'
 

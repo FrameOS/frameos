@@ -15,7 +15,9 @@ import { Tooltip } from '../../../../../components/Tooltip'
 import { secureToken } from '../../../../../utils/secureToken'
 import { useFrameSettings } from '../frameSettingsContext'
 import { getCertificateHint } from '../frameSettingsHelpers'
+import { LOCAL_API_KEY_CAN, LOCAL_API_KEY_CANNOT } from '../localApi'
 import { FrameSettingsSection, SectionBody, SectionHeading } from './FrameSettingsSection'
+import { LocalApiExample } from './localApiSection'
 
 /**
  * How this frame is reached, and who may reach it: SSH, the FrameOS Remote
@@ -401,7 +403,7 @@ export function BackendAccessSection(): JSX.Element {
 
 /** The HTTP API the frame serves, and who may call it. */
 export function HttpApiSection(): JSX.Element {
-  const { frameFormTouches, isEmbeddedMode, setFrameFormValues, touchFrameFormField } = useFrameSettings()
+  const { frameForm, frameFormTouches, isEmbeddedMode, setFrameFormValues, touchFrameFormField } = useFrameSettings()
   return (
     <>
       <SectionHeading id="frame-http-api-section">
@@ -477,6 +479,17 @@ export function HttpApiSection(): JSX.Element {
                 placeholder=""
                 required
               />
+            </Field>
+            <Field name="_noop" label="Calling it yourself">
+              <div className="w-full space-y-2">
+                <LocalApiExample
+                  address={frameForm.frame_host ? `${frameForm.frame_host}:${frameForm.frame_port || 8787}` : undefined}
+                />
+                <p className="frameos-muted text-xs">
+                  {LOCAL_API_KEY_CAN} {LOCAL_API_KEY_CANNOT} After a new key is deployed, everything that uses the old
+                  one stops working.
+                </p>
+              </div>
             </Field>
           </>
         ) : null}

@@ -162,6 +162,7 @@ export default tseslint.config(
       "**/src/test/shared-spa/save-and-deploy-waits-for-save.test.ts",
       // Mounts lanAccessLogic and renders FrameSettings; out of the tsconfig too.
       "**/src/test/shared-spa/lan-access.test.tsx",
+      "**/src/test/shared-spa/local-api.test.tsx",
       // Renders FrameSettings for a backend ESP32 frame; out of the tsconfig too.
       "**/src/test/shared-spa/backend-esp32-time-zone.test.tsx",
       // Renders FrameSettings on both planes for the e-paper waveform's
