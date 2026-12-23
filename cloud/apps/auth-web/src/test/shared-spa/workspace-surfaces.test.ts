@@ -895,8 +895,13 @@ describe("allow-list hygiene", () => {
     // scopes of the frame's cloud link, which only the cloud holds (a
     // self-hosted backend reads a frame's logs over its own channel). And
     // local network access: only a cloud frame has the private-network block
-    // it lifts (docs/lan-access.md).
-    const cloudOnlySettingsSections = ["frame-settings-telemetry", "frame-settings-lan-access"];
+    // it lifts (docs/lan-access.md). And Local API: words about a key the
+    // cloud does not have; a backend has the key itself, under HTTP API.
+    const cloudOnlySettingsSections = [
+      "frame-settings-telemetry",
+      "frame-settings-lan-access",
+      "frame-settings-local-api",
+    ];
     const lists = [
       [allowedFrameToolPanels, "frame tools", cloudOnlyFrameTools, []],
       [allowedSceneToolPanels, "scene tools", [], []],

@@ -27,6 +27,7 @@ import frameos/driver_render_hint
 import frameos/render_stats
 import frameos/scene_snapshot_writer
 import frameos/local_access
+from frameos/frame_access_key import accessKeyShowing
 from frameos/events_gen import SceneSettingsId
 import frameos/loading_mark_panel
 import frameos/cursor_panel
@@ -510,6 +511,9 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     nextSleep: -1
   )
 
+  # Asked before the render too: the key may lapse while the page is drawn.
+  let accessKeyShown = accessKeyShowing()
+
   try:
     # `hostRun`: what the render dispatches is the scene talking to itself, and
     # renders again only by asking (event_loop.nim).
@@ -579,12 +583,17 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     # A link code on the panel (the cloud's, or an adoption code on the frame
     # page, which draws either into the render itself) is a presence code
     # too: while one shows on a panel, no picture of it is kept, and
-    # `GET /image` keeps the one from before.
-    if not (panelDevice and (linkCode.active or pendingLocalAccessScope() == LocalAccessScopeAdopt)):
+    # `GET /image` keeps the one from before. So is the HTTP access key while
+    # the frame page shows it (docs/local-api.md).
+    let secretShown = panelDevice and (linkCode.active or
+      pendingLocalAccessScope() == LocalAccessScopeAdopt or accessKeyShown or accessKeyShowing())
+    if not secretShown:
       setLastImage(outImage)
     # The panel's own: the control QR with the key in it (an `http.upload`
     # frame's picture is its panel too, as it always was) and the link code.
-    self.panelOverlayDrawn = false
+    # What the page drew into the render itself counts: an e-ink driver's own
+    # PNG of the panel would hold it (local_access.nim, the image sinks).
+    self.panelOverlayDrawn = secretShown
     context.image = outImage
     if keyedControlCode and panelOutputDevice(self.frameConfig.device):
       self.drawControlCode(context)

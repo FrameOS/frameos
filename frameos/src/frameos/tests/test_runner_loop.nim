@@ -10,6 +10,7 @@ import ../scenes
 import ../types
 import ../channels
 import ../local_access
+import ../frame_access_key
 import ../cloud/link_state
 import ../cloud/device_flow
 import ../loading_mark_panel
@@ -1287,6 +1288,31 @@ suite "what is drawn over a scene for whoever stands at the frame":
       check runnerThread.panelOverlayDrawn
       check sceneAlone(getLastImageCopy())
       check not sceneAlone(output)
+
+  test "the access key on the frame page: the render that shows it is stored nowhere":
+    # docs/local-api.md. The page itself draws the key, so the whole render
+    # stays off `GET /image`, an e-ink driver's own PNG of it included.
+    let sceneId = "tests/runner/access-key".SceneId
+    let exported = ExportedScene(publicStateFields: @[], persistedStateKeys: @[],
+      render: fastRender, runEvent: proc (self: FrameScene, context: ExecutionContext): void = discard)
+    let store = LogStore(entries: @[])
+    var runnerThread = lanAccessRunner("framebuffer", store, sceneId)
+    runnerThread.configureOverlaysForTest()
+    let before = newImage(3, 3)
+    before.fill(rgbx(1, 2, 3, 255))
+    setLastImage(before)
+    showAccessKey()
+    try:
+      let scene = sixtySecondInit(sceneId, runnerThread.frameConfig, runnerThread.logger, %*{})
+      discard runnerThread.renderSceneImage(exported, scene)
+      check runnerThread.panelOverlayDrawn
+      check getLastImageCopy().width == 3
+      hideAccessKey()
+      discard runnerThread.renderSceneImage(exported, scene)
+      check not runnerThread.panelOverlayDrawn
+      check getLastImageCopy().width != 3
+    finally:
+      hideAccessKey()
 
   test "a cloud link code goes to the panel, and into the render only where there is no panel":
     let sceneId = "tests/runner/link-code".SceneId

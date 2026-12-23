@@ -351,6 +351,9 @@ export const allowedFrameSettingsSections: Record<WorkspaceMode, readonly string
     'frame-settings-ssh',
     // The device-verified local network access switch (lan_access_challenge/_set).
     'frame-settings-lan-access',
+    // How to call the frame from the owner's network (Linux frames only: an
+    // ESP32's HTTP API has no access key). A backend has it under HTTP API.
+    'frame-settings-local-api',
     // A virtual frame's size and view link (virtual frames only: the
     // per-frame gate refuses it for everything with hardware).
     'frame-settings-virtual',

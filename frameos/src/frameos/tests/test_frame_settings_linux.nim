@@ -5,6 +5,7 @@ import frameos/types
 import frameos/events_gen
 import frameos/frame_settings_lock
 import frameos/frame_settings_linux
+import frameos/frame_access_key
 import frameos/local_access
 import frameos/cloud/link_state
 import frameos/about_linux
@@ -297,6 +298,56 @@ suite "the frame page on a Linux frame":
     check status != "connected"
     check %"unlink" notin actions().elems
     check %"linkCloud" in actions().elems
+
+  test "the Local API: the access key on the screen only when asked for, and a new one":
+    # docs/local-api.md.
+    const Key = "0123456789abcdef0123456789abcdef01234567"
+    proc writeKeyed(device: string, access = "private", server = "") =
+      writeFile(configPath, $(%*{"device": device, "width": 800, "height": 480, "frameHost": "10.0.0.7",
+        "framePort": 8787, "frameAccess": access, "frameAccessKey": Key, "serverHost": server,
+        "serverApiKey": server, "frameApi": {"frame_access_key": Key}}))
+      noteFrameConfigChanged()
+    writeKeyed("waveshare.EPD_7in5_V2")
+    let live = readConfig()
+    setLiveConfigForTest(live)
+    check linuxFrameSettingsRead()["localApi"] == %*{"url": "http://10.0.0.7:8787", "access": "private"}
+    check %"showAccessKey" in actions().elems and %"newAccessKey" in actions().elems
+    linuxFrameSettingsAction("showAccessKey")
+    check accessKeyShowing()
+    check linuxFrameSettingsRead()["localApi"]["key"].getStr() == Key
+    check linuxFrameSettingsRead()["localApi"]["link"].getStr() == "http://10.0.0.7:8787/c?k=" & Key
+    # Leaving the page puts it away.
+    linuxFrameSettingsAction("close")
+    check not accessKeyShowing()
+    check linuxFrameSettingsRead()["localApi"]{"key"}.isNil
+    # A new one: in frame.json, in the runtime at once, on the screen, in no log line.
+    discard logged("")
+    linuxFrameSettingsAction("newAccessKey")
+    let saved = parseFile(configPath)
+    let fresh = saved["frameAccessKey"].getStr()
+    check fresh.len == 40 and fresh != Key
+    check saved["frameApi"]["frame_access_key"].getStr() == fresh
+    check saved["frameHost"].getStr() == "10.0.0.7"
+    check live.frameAccessKey == fresh
+    check linuxFrameSettingsRead()["localApi"]["key"].getStr() == fresh
+    let lines = logged("settings:frame:accessKey")
+    check lines.len == 1 and fresh notin $lines
+    linuxFrameSettingsAction("hideAccessKey")
+    check not accessKeyShowing()
+    # A backend's key is the backend's to change.
+    writeKeyed("waveshare.EPD_7in5_V2", server = "10.0.0.5")
+    check %"showAccessKey" in actions().elems and %"newAccessKey" notin actions().elems
+    linuxFrameSettingsAction("newAccessKey")
+    check parseFile(configPath)["frameAccessKey"].getStr() == Key
+    # A frame that is only a picture never shows it, and a public one has none to show.
+    writeKeyed("web_only")
+    linuxFrameSettingsAction("showAccessKey")
+    check linuxFrameSettingsRead()["localApi"]{"key"}.isNil
+    check actions() == %*["restart"]
+    writeKeyed("waveshare.EPD_7in5_V2", access = "public")
+    check linuxFrameSettingsRead()["localApi"]{"key"}.isNil
+    linuxFrameSettingsAction("hideAccessKey")
+    setLiveConfigForTest(nil)
 
   test "a frame that is only a picture, or waits for a backend, is not offered the cloud":
     writeConfig(true)

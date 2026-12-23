@@ -125,7 +125,7 @@ const
   PlusPath = "M21 10h6"
   EyePath = "M2 24Q24"
   Sections = ["Wi-Fi", "Bluetooth", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates",
-    "Managed by", "Service keys", "About"]
+    "Managed by", "Service keys", "Local API", "About"]
   Unedited = ["node", "scene", "image"]
 
 type El = object
@@ -291,7 +291,7 @@ proc regionWith(handler: int): UiRegion =
   of 20021 .. 20026:
     let step = handler - 20021
     withIcon(if step mod 2 == 1: PlusPath else: MinusPath, within = els.barRow(step div 2))
-  of 20030 .. 20040: withText(Sections[handler - 20030])
+  of 20030 .. 20041: withText(Sections[handler - 20030])
   of 20100 .. 20199:
     var seen = 0
     for i, el in els:
@@ -343,7 +343,8 @@ const
   SUpdates = 7
   SPlane = 8
   SKeys = 9
-  SAbout = 10
+  SLocalApi = 10
+  SAbout = 11
   RowOf = 20000 + 30
   CurrentScene = 20000 + 15
 
@@ -2948,6 +2949,62 @@ check "the_frame_page_pairs_and_forgets_bluetooth_devices":
   frameSettingsApply = nil
   frameSettingsAction = nil
   echo "bluetooth ok"
+check "the_local_api_section":
+  # docs/local-api.md: where the frame's HTTP API answers, its access key once
+  # asked for, the control page's link as a QR code, and a new key asked twice.
+  const Key = "0123456789abcdef0123456789abcdef01234567"
+  var facts = %*{"rotate": 0, "renderScale": 0, "actions": ["showAccessKey", "newAccessKey"],
+    "localApi": {"url": "http://192.168.1.20:8787", "access": "private"}}
+  var actions: seq[string]
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: copy(facts)
+  frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: actions.add action
+  proc hasQr(): bool =
+    elements().anyIt(it.node.tag == "svg" and attrOf(it.node, "viewBox").startsWith("-2 -2 "))
+  let scene = opened(frameConfig, %*{"from": "", "opened": "frame"})
+  scene.openSection(SLocalApi)
+  var said = scene.words()
+  doAssert "http://192.168.1.20:8787" in said and "Hidden" in said and "Show access key" in said, said
+  doAssert "/event/turnOn" in said and "old one stops working" in said, said
+  doAssert not hasQr()
+  scene.draw().preview("settings-frame-local-api")
+  actions.setLen(0)
+  scene.tap(withText("Show access key"))
+  doAssert actions == @["showAccessKey"], $actions
+  facts["localApi"]["key"] = %Key
+  facts["localApi"]["link"] = %("http://192.168.1.20:8787/c?k=" & Key)
+  said = scene.words()
+  doAssert Key in said and "Hide access key" in said and hasQr(), said
+  doAssert lastSleep == 301, $lastSleep
+  scene.draw().preview("settings-frame-local-api-shown")
+  for (w, h) in [(240, 296), (320, 533), (480, 800), (800, 480)]:
+    scene.drawSized(w, h).preview("settings-frame-local-api-" & $w & "x" & $h)
+  # A new one asks twice.
+  discard scene.draw()
+  scene.tap(withText("New access key"))
+  doAssert actions == @["showAccessKey"], $actions
+  discard scene.draw()
+  scene.tap(withText("Tap again"))
+  doAssert actions == @["showAccessKey", "newAccessKey"], $actions
+  # Back puts the key away.
+  discard scene.draw()
+  scene.tap(regionWith(0))
+  doAssert actions[^1] == "hideAccessKey", $actions
+  # A backend's key is made anew in the backend; a public frame has none.
+  facts["actions"] = %*["showAccessKey"]
+  facts["localApi"] = %*{"url": "http://192.168.1.20:8787", "access": "protected"}
+  scene.openSection(SLocalApi)
+  said = scene.words()
+  doAssert "New access key" notin said and "Your FrameOS backend holds this key" in said, said
+  facts["actions"] = %*[]
+  facts["localApi"]["access"] = %"public"
+  said = scene.words()
+  doAssert "Not needed" in said and "Bearer" notin said and "Show access key" notin said, said
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsAction = nil
+  echo "the Local API section ok"
 check "the_frame_page_lists_its_sections":
   # docs/scene-settings.md "The frame page": a frame with all of it (an ESP32
   # with a battery, a buzzer, a clock, an accelerometer, layouts and keys to
@@ -2962,6 +3019,7 @@ check "the_frame_page_lists_its_sections":
       "battery": {"percent": 64}, "clickSounds": "silent", "awakeAfterInputSeconds": 60, "brightness": 80,
       "clock": "2026-11-29 18:05", "updateState": 2, "version": "2026.11.28", "actions": ["linkCloud", "adopt"],
       "bluetooth": {"on": false, "ready": false, "pairing": false, "devices": []},
+      "localApi": {"url": "http://192.168.1.31:8787", "access": "private"},
       "about": {"chip": "esp32-s3", "cores": 2, "mhz": 240}}
   let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
@@ -2969,7 +3027,8 @@ check "the_frame_page_lists_its_sections":
   image.preview("settings-frame-everything")
   let rows = [("Wi-Fi", "Connected to \xe2\x80\x9cHome\xe2\x80\x9d"), ("Bluetooth", "Off"), ("Display", "90\xc2\xb0 \xc2\xb7 1.5\xc3\x97"),
     ("Layout", "No layout"), ("Sounds", "Silent"), ("Power", "64%"), ("Date and time", "2026-11-29 18:05"),
-    ("Updates", "Up to date"), ("Managed by", "Nobody"), ("Service keys", ""), ("About", "2026.11.28")]
+    ("Updates", "Up to date"), ("Managed by", "Nobody"), ("Service keys", ""),
+    ("Local API", "192.168.1.31:8787"), ("About", "2026.11.28")]
   var words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   var at = 0
   for (label, summary) in rows:

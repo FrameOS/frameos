@@ -640,6 +640,20 @@ proc persistFrameAdminLogin*(user, pass: string) =
     nextConfig["frameAdminAuth"] = %*{"enabled": true, "user": user, "pass": pass}
     writeTextFileAtomically(configPath, pretty(nextConfig, indent = 4) & "\n")
 
+proc persistFrameAccessKey*(key: string) =
+  ## frame.json's `frameAccessKey`, and nothing else: a new key made on the
+  ## frame page (docs/local-api.md). The API's echo of the last payload holds
+  ## a copy where a form or a backend sent one: that one follows.
+  withLock frameConfigWriteLock:
+    let configPath = getConfigFilename()
+    let nextConfig = loadConfigJson()
+    if nextConfig.kind != JObject or nextConfig.len == 0:
+      raise newException(IOError, "frame.json could not be read")
+    nextConfig["frameAccessKey"] = %key
+    if nextConfig{"frameApi", "frame_access_key"} != nil:
+      nextConfig["frameApi"]["frame_access_key"] = %key
+    writeTextFileAtomically(configPath, pretty(nextConfig, indent = 4) & "\n")
+
 proc persistFrameApiUpdate*(payload: JsonNode) =
   if payload == nil or payload.kind != JObject:
     raise newException(ValueError, "Frame update payload must be a JSON object")

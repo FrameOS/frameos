@@ -2231,6 +2231,19 @@
   frames, errors and logs name a request URL only as `scheme://host[:port]`
   (`frameos/src/frameos/utils/redacted_url.nim`, `fos_netguard_url_origin`).
 
+## The Local API and its access key: `docs/local-api.md`
+
+- The owner reads the frame's HTTP access key (`frameAccessKey`) on the frame's
+  own screen, the frame page's Local API section, and makes a new one there;
+  the cloud's Local API section is words and an example, and never gets the
+  key. While it shows, the runner keeps no picture (`accessKeyShowing`, with
+  the presence codes) and no app reads it (`jsFrame` drops `localApi`): a new
+  sink of what the page draws keeps that. A backend holds the key, so a new one
+  is made there. What the key may send is `http:write` in the events contract;
+  the example's words are `localApi.ts`, both planes'. Linux and Android only:
+  an ESP32's HTTP API has no such key. Not to be mixed up with Local network
+  access, below.
+
 ## Local network access: cloud frames only, `docs/lan-access.md`
 
 - On a cloud-managed frame (or one still running cloud-pushed scenes) scenes

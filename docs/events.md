@@ -542,7 +542,8 @@ that finger from the dispatcher and the answer comes off
 ([voice-chat.md](voice-chat.md) "Taking the notice off").
 
 From outside (a script, Home Assistant's `rest_command`), they are a POST to
-the frame's own server with its access key, as a bearer or `?k=`:
+the frame's own server with its access key as a bearer (where to find the key:
+[local-api.md](local-api.md)):
 
 ```
 curl -X POST -H 'Authorization: Bearer <accessKey>' \
