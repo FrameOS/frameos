@@ -680,6 +680,10 @@ cloud.frameos.net never sends that push by itself (`lib/own-scenes.ts`):
   Taking a scene off needs firmware 2026.12.8; before it Remove and Discard
   answer `frame_has_own_scenes`. A scene of the frame's own that came from the
   store is deleted by the frame when the cloud answers `scene_not_assigned`.
+- **A switch to a scene the frame has is only a switch** (`heldBesideOwnScenes`,
+  the event route and the voice chat): on a frame whose set is not the
+  assigned one, activating a scene re-pushes the set with it active, and the
+  hub's refusal of that push took the switch with it.
 - **A preview is added beside them** (`add`, docs/scene-previews.md), the
   store's on the frame included.
 - `GET …/scenes` says `own_scene_count`, which the workspace shows in place of

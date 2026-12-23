@@ -31,6 +31,7 @@ import {
   frameHoldsAssignedScenes,
   redeployAssignedScenesToFrame,
 } from "../../../../../../src/lib/frame-scenes";
+import { heldBesideOwnScenes } from "../../../../../../src/lib/own-scenes";
 import { deviceSceneIdForFrame } from "../../../../../../src/lib/scene-images";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { scenesForFrame } from "../../../../../../src/lib/retired-apps";
@@ -205,7 +206,10 @@ export async function POST(
         !frameHoldsAssignedScenes(frame) &&
         (await currentSceneAssignments(db, frame.id)).some(
           (assignment) => assignment.sceneId.toLowerCase() === lowered,
-        )
+        ) &&
+        // The frame has it, beside scenes of its own that no push may remove:
+        // the hub would drop the push, and the switch with it.
+        !(await heldBesideOwnScenes(db, frame, deviceSceneId))
       ) {
         const redeploy = await redeployAssignedScenesToFrame(db, {
           accountId: session.accountId,

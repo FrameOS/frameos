@@ -32,6 +32,7 @@ import {
   VOICE_SILENCE_PEAK,
   VOICE_TURN_TOOL,
   voiceChatId,
+  ownScreenName,
   voiceContextBlock,
   voiceHistoryForModel,
   voiceProgressStream,
@@ -50,6 +51,7 @@ import { meterAiUsageInBackground } from "../../../../../../src/lib/billing";
 import { jsonError, requireDatabase } from "../../../../../../src/lib/device-flow";
 import { getPublicOrigin } from "../../../../../../src/lib/env";
 import { authenticateFrameDevice } from "../../../../../../src/lib/frame-device-auth";
+import { heldBesideOwnScenes } from "../../../../../../src/lib/own-scenes";
 import { cloudEventRouting, reportedActiveSceneId, sceneStateEventCommand } from "../../../../../../src/lib/frame-events";
 import {
   assignScenesToFrame,
@@ -324,10 +326,18 @@ export async function POST(
         const assigned = (await currentSceneAssignments(db, frame.id)).some(
           (assignment) => assignment.sceneId.toLowerCase() === storeSceneId.toLowerCase(),
         );
-        if (!frameHoldsAssignedScenes(frame) && assigned) {
+        // Not where the frame has the scene and others of its own: the hub
+        // sends no push that would remove those, so the switch was lost.
+        if (
+          !frameHoldsAssignedScenes(frame) &&
+          assigned &&
+          !(await heldBesideOwnScenes(db, frame, deviceSceneId))
+        ) {
           const redeploy = await redeployAssignedScenesToFrame(db, {
             accountId,
             activeSceneId: deviceSceneId,
+            // Spoken at the frame: never refused for its own scenes.
+            besideOwnScenes: true,
             frame,
           });
           if (redeploy.ok) {
@@ -650,6 +660,7 @@ export async function POST(
             permissions,
             preview,
             now,
+            ownScreenName(reportedActive),
           ),
           history,
           prompt: transcript,
