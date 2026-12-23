@@ -77,7 +77,7 @@ export function addUsage(total: ResponseUsage, part: ResponseUsage): ResponseUsa
   };
 }
 
-function usageFrom(raw: unknown): ResponseUsage {
+export function usageFrom(raw: unknown): ResponseUsage {
   const usage = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
   const inputDetails = usage.input_tokens_details as Record<string, unknown> | undefined;

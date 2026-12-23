@@ -3,9 +3,9 @@
 replay for voice actions (docs/voice-chat.md "Voice actions") — the backend's
 app/utils/voice_actions.py and the cloud's src/lib/ai/voice-actions.ts.
 
-Each case is an utterance on a screen: the Jev request a plane must build,
-Jev's answers (recorded from the real API with --record, kept otherwise) and
-the plan a plane must make of them. Plus the words each utterance offers to
+Each case is an utterance on a screen: the request a plane must build, what the
+model wrote (recorded from OpenAI with --record, kept otherwise) and the plan a
+plane must make of it. Plus the words each utterance offers to
 type, the chat's screen context block and the chat's screen tools.
 
 The screens are real digests (frameos/voice_screen.nim) dumped by the Nim
@@ -14,7 +14,7 @@ test: FRAMEOS_VOICE_SCREEN_DUMP=<dir> on test_voice_actions.nim, then
 
   python3 frameos/tools/generate_voice_action_fixtures.py [--screens DIR] [--record] [--check]
 
---record needs TYPESAFE_API_KEY (or the repo's .env.local)."""
+--record needs OPENAI_API_KEY (or the repo's .env.local)."""
 from __future__ import annotations
 
 import argparse
@@ -101,14 +101,20 @@ CASES = [
     ("desktop press", "desktop", None, "Go to next month."),
 ]
 
-# Answers that test the plan's rules rather than Jev: an unsure kind, an
-# unsure target, "none".
+def answer(**said) -> str:
+    return json.dumps({"several": False, "absent": False, "kind": "other", "press": "none", "field": "none", "action": "none",
+                       "scene": "none", "words": "none", "submit": False, "replace": False, **said})
+
+
+# Answers that test the plan's rules rather than the model.
 SYNTHETIC = [
-    ("unsure kind goes to the chat", "to-do", TODO, "Milk.",
-     {"kind": {"type": "choice", "choice": "fill", "confidence": 0.2, "probabilities": {"fill": 0.4, "press": 0.35, "other": 0.25}}}),
-    ("none of these goes to the chat", "to-do", TODO, "Tick off the swimming lesson.",
-     {"kind": {"type": "choice", "choice": "press", "confidence": 0.9, "probabilities": {"press": 0.95}},
-      "press": {"type": "choice", "choice": "none", "confidence": 0.9, "probabilities": {"none": 0.97}}}),
+    ("none of these goes to the chat", "to-do", TODO, "Tick off the swimming lesson.", answer(kind="press")),
+    ("an element there is not goes to the chat", "to-do", TODO, "Mark the dentist as done.", answer(kind="press", press="p999")),
+    ("a kind that was not offered goes to the chat", "to-do", TODO, "Milk.", answer(kind="type", words="w0")),
+    ("several goes to the chat whatever the kind", "to-do", TODO, "Tick off the dentist and the recycling.",
+     answer(several=True, kind="press", press="p4")),
+    ("absent goes to the chat whatever the kind", "to-do", TODO, "Tick off the plumber.",
+     answer(absent=True, kind="press", press="p4")),
 ]
 
 TEXTS = [
@@ -133,8 +139,8 @@ TOOLS = [
 ]
 
 
-def jev_key() -> str | None:
-    key = os.environ.get("TYPESAFE_API_KEY")
+def openai_key() -> str | None:
+    key = os.environ.get("OPENAI_API_KEY")
     # The checkout's .env.local, or the main checkout's from a git worktree.
     import subprocess
 
@@ -143,7 +149,7 @@ def jev_key() -> str | None:
         if key or env is None or not env.exists():
             continue
         for line in env.read_text().splitlines():
-            if line.startswith("TYPESAFE_API_KEY="):
+            if line.startswith("OPENAI_API_KEY="):
                 key = line.split("=", 1)[1].strip().strip('"')
     return key
 
@@ -151,37 +157,27 @@ def jev_key() -> str | None:
 def plan_json(plan: va.VoiceActionPlan | None):
     if plan is None:
         return None
-    keep = {k: v for k, v in plan.log.items() if k not in ("p", "targetP")}
-    return {"kind": plan.kind, "events": plan.events, "reply": plan.reply, "log": keep}
+    return {"kind": plan.kind, "events": plan.events, "reply": plan.reply, "log": plan.log}
 
 
 async def build(screens: dict, previous: dict, record: bool) -> dict:
     now = datetime.fromisoformat(NOW.replace("Z", "+00:00"))
-    recorded = {c["name"]: c["answers"] for c in previous.get("decisions", [])}
-    key = jev_key() if record else None
+    recorded = {c["name"]: c["output"] for c in previous.get("decisions", []) if "output" in c}
+    key = openai_key() if record else None
     if record and not key:
-        raise SystemExit("--record needs TYPESAFE_API_KEY")
+        raise SystemExit("--record needs OPENAI_API_KEY")
     decisions = []
-    for name, screen_name, scene, said in CASES:
+    for name, screen_name, scene, said, output in [(*case, None) for case in CASES] + SYNTHETIC:
         screen = va.read_screen(json.dumps(screens[screen_name]))
         lean_scene = lean(scene) if scene else None
         decision = va.build_decision(transcript=said, screen=screen, scene=lean_scene, scenes=SCENES)
-        if key:
-            answers = await va.ask_jev(decision.request, api_key=key)
-        elif name in recorded:
-            answers = recorded[name]
-        else:
-            raise SystemExit(f"no recorded answers for {name!r}: run with --record")
-        plan = va.plan_from_answers(decision, answers, transcript=said, now=now)
+        if output is None:
+            output = await va.ask_decision(decision.request, api_key=key) if key else recorded.get(name)
+        if output is None:
+            raise SystemExit(f"no recorded answer for {name!r}: run with --record")
+        plan = va.plan_from_answers(decision, va.read_answers(output), transcript=said, now=now)
         decisions.append({"name": name, "screen": screen_name, "scene": lean_scene, "said": said,
-                          "request": decision.request, "answers": answers, "plan": plan_json(plan)})
-    for name, screen_name, scene, said, answers in SYNTHETIC:
-        screen = va.read_screen(json.dumps(screens[screen_name]))
-        lean_scene = lean(scene) if scene else None
-        decision = va.build_decision(transcript=said, screen=screen, scene=lean_scene, scenes=SCENES)
-        plan = va.plan_from_answers(decision, answers, transcript=said, now=now)
-        decisions.append({"name": name, "screen": screen_name, "scene": lean_scene, "said": said,
-                          "request": decision.request, "answers": answers, "plan": plan_json(plan)})
+                          "request": decision.request, "output": output, "plan": plan_json(plan)})
     contexts = []
     for screen_name, scene in (("to-do", TODO), ("text-memos", MEMOS), ("desktop", None)):
         screen = va.read_screen(json.dumps(screens[screen_name]))
@@ -208,7 +204,7 @@ async def build(screens: dict, previous: dict, record: bool) -> dict:
             "Voice actions (docs/voice-chat.md \"Voice actions\"): what both control planes must build and decide. "
             "Written by frameos/tools/generate_voice_action_fixtures.py; replayed by "
             "backend/app/utils/tests/test_voice_actions.py and cloud/apps/auth-web/src/lib/ai/voice-actions.test.ts. "
-            "`answers` are Jev's, recorded from the real API (--record) except the synthetic cases."
+            "`output` is what the model wrote, recorded from OpenAI (--record) except the synthetic cases."
         ),
         "now": NOW,
         "scenes": SCENES,

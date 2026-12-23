@@ -26,7 +26,7 @@ has the scene the previous turn built to refer to (voice_history_for_model).
 (app/utils/voice_scene_builder.py) and push what it built as a preview.
 
 Before its audio the frame sends what is on its screen (`?screen=1`, JSON:
-frameos/voice_screen.nim), and the turn first asks TypeSafe's Jev which of
+frameos/voice_screen.nim), and the turn first asks a small OpenAI model which of
 the things on that screen was meant (app/utils/voice_actions.py, docs/
 voice-chat.md "Voice actions"): a sure answer is done by the frame itself,
 the events in the reply's `events`, with no chat turn; the chat gets the
@@ -97,7 +97,7 @@ from app.utils.voice_actions import (
     MAX_SCREEN_BYTES,
     VOICE_ACTION_TOOL,
     VoiceScreenTools,
-    ask_jev,
+    ask_decision,
     decide_voice_action,
     read_screen,
     screen_context_block,
@@ -451,26 +451,25 @@ async def api_embedded_device_voice(
             preview_scene=preview_scene,
             screen_tools=screen_tools,
         )
-        jev_key = typesafe_api_key(settings)
 
         async def decide(transcript: str) -> VoiceTurnResult | None:
-            # The fast path: Jev picks from the screen, the frame acts. Only on
-            # the owner's "use installed scenes" (what it does is a use of the
-            # scene showing), only with a TypeSafe key, only with a screen.
+            # The fast path: a small model picks from the screen, the frame acts.
+            # Only on the owner's "use installed scenes" (what it does is a use
+            # of the scene showing), only with a screen.
             if screen_tools is not None:
                 screen_tools.transcript = transcript
-            if screen_digest is None or not jev_key or not permissions.use_scenes:
+            if screen_digest is None or not permissions.use_scenes:
                 return None
             decided = await decide_voice_action(
                 transcript=transcript,
                 screen=screen_digest,
                 scene=screen_scene,
                 scenes=voice_scenes(frame.scenes),
-                ask=lambda request: ask_jev(request, api_key=jev_key),
+                ask=lambda request: ask_decision(request, api_key=api_key.strip()),
                 now=now,
             )
             if decided.error:
-                await new_log(db, redis, int(frame.id), "stderr", f"Voice action: Jev failed: {decided.error}")
+                await new_log(db, redis, int(frame.id), "stderr", f"Voice action: the decision failed: {decided.error}")
             if decided.plan is None:
                 return None
             plan = decided.plan
@@ -551,16 +550,6 @@ async def api_embedded_device_voice(
         # stage would reach the frame with the reply.
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
-
-
-def typesafe_api_key(settings: dict[str, Any]) -> str | None:
-    """The TypeSafe key the voice action asks Jev with: Settings -> TypeSafe,
-    else the backend's TYPESAFE_API_KEY. None: no fast path, the chat does it all."""
-    import os
-
-    configured = (settings.get("typeSafe") or {}).get("apiKey") if isinstance(settings.get("typeSafe"), dict) else None
-    key = configured if isinstance(configured, str) and configured.strip() else os.environ.get("TYPESAFE_API_KEY")
-    return key.strip() if isinstance(key, str) and key.strip() else None
 
 
 # The session id pattern, exported for the test that pins the wire contract.

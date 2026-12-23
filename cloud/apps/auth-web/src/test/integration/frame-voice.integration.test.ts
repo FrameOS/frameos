@@ -14,6 +14,7 @@ import {
   aiChatMessages,
   aiChats,
   createDb,
+  aiUsageRecords,
   frameCommands,
   frames,
   photoShares,
@@ -100,7 +101,8 @@ import { POST as assignFrameScenes } from "../../../app/api/frames/[frameId]/sce
 import { POST as voiceRoute } from "../../../app/api/frames/[frameId]/voice/[sessionId]/route";
 import { POST as saveAccountSettings } from "../../../app/api/settings/route";
 import { TRANSCRIPTION_URL, voiceChatId } from "../../lib/ai/voice";
-import { JEV_URL } from "../../lib/ai/voice-actions";
+import { OPENAI_RESPONSES_URL } from "../../lib/ai/openai";
+import { DECISION_MODEL } from "../../lib/ai/voice-actions";
 import { buildSystemPrompt } from "../../lib/ai/prompts";
 import { GET as getScenePreview } from "../../../app/api/frames/[frameId]/scene-preview/route";
 import { waitForPendingAiMetering } from "../../lib/billing";
@@ -114,8 +116,8 @@ let userCounter = 0;
 const realFetch = globalThis.fetch;
 // What the stubbed transcription "hears", and the audio it was handed.
 const heard = { calls: [] as { prompt: string | null; wavBytes: number }[], text: "switch to the calendar please" };
-// What the stubbed Jev answers (docs/voice-chat.md "Voice actions"), and what it was asked.
-const jev = { answers: {} as Record<string, unknown>, asked: [] as { body: Record<string, unknown>; auth: string }[] };
+// What the stubbed OpenAI model that decides a voice action writes, and what it was asked.
+const decider = { asked: [] as Record<string, unknown>[], output: "" };
 
 afterAll(async () => {
   await waitForPendingAiMetering();
@@ -130,20 +132,15 @@ beforeEach(async () => {
   script.rounds.length = 0;
   heard.calls.length = 0;
   heard.text = "switch to the calendar please";
-  jev.answers = {};
-  jev.asked.length = 0;
-  process.env.TYPESAFE_API_KEY = "ts-voice-test";
+  decider.asked.length = 0;
   await waitForPendingAiMetering();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url === JEV_URL) {
-      jev.asked.push({
-        auth: new Headers(init?.headers).get("authorization") ?? "",
-        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
-      });
-      return new Response(JSON.stringify({ answers: jev.answers, model: "jev-test", usage: { input_tokens: 1, output_tokens: 1 } }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
+    if (url === OPENAI_RESPONSES_URL) {
+      decider.asked.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Response.json({
+        output: [{ content: [{ text: decider.output, type: "output_text" }], type: "message" }],
+        usage: { input_tokens: 900, output_tokens: 60 },
       });
     }
     if (url !== TRANSCRIPTION_URL) {
@@ -867,7 +864,7 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     expect(heard.calls).toEqual([]);
   });
 
-  it("does a voice action on the frame's screen with no chat turn: Jev picks, the reply carries the events", async () => {
+  it("does a voice action on the frame's screen with no chat turn: a small model picks, the reply carries the events", async () => {
     const frame = await activeFrame();
     await saveOpenAiKey();
     const todo = await createStoreScene(frame.accountId, "To-do", "todo-rt", {
@@ -877,13 +874,7 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     await assignScenes(frame.frame_id, [todo.id, calendar.id]);
     await db.delete(frameCommands).where(eq(frameCommands.frameId, frame.frame_id));
     heard.text = "Add oat milk.";
-    jev.answers = {
-      field: { choice: "f1", confidence: 0.9, probabilities: { f1: 0.97 }, type: "choice" },
-      kind: { choice: "fill", confidence: 0.9, probabilities: { fill: 0.96 }, type: "choice" },
-      replace: { noul: 0.1, type: "noul" },
-      submit: { noul: 0.9, type: "noul" },
-      words: { choice: "w1", confidence: 0.9, probabilities: { w1: 0.98 }, type: "choice" },
-    };
+    decider.output = JSON.stringify({ field: "f1", kind: "fill", replace: false, submit: true, words: "w1" });
 
     const screen = await screenDigest(frame.frame_id, frame.access_token, "sess-va01", TODO_SCREEN);
     expect(screen.status).toBe(202);
@@ -897,13 +888,17 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
       transcript: "Add oat milk.",
     });
     expect(script.requests).toEqual([]);
-    expect(jev.asked).toHaveLength(1);
-    expect(jev.asked[0]!.auth).toBe("Bearer ts-voice-test");
-    const asked = jev.asked[0]!.body as { state: Record<string, unknown>; questions: Record<string, { criteria: Record<string, string> }> };
-    expect(asked.state.said).toBe("Add oat milk.");
-    expect(asked.state.scene).toBe("To-do");
-    expect(asked.questions.kind!.criteria.action).toContain("Remove the to-dos that are done");
-    expect(asked.questions.scene!.criteria.s0).toBe("Calendar");
+    expect(decider.asked).toHaveLength(1);
+    expect(decider.asked[0]!.model).toBe(DECISION_MODEL);
+    const asked = JSON.stringify(decider.asked[0]!.input);
+    expect(asked).toContain("The person said: “Add oat milk.”");
+    expect(asked).toContain("Scene showing: To-do");
+    expect(asked).toContain("Remove the to-dos that are done");
+    expect(asked).toContain("- s0: Calendar");
+    // Both model calls are the account's: a turn id is a uuid, or nothing is written.
+    await waitForPendingAiMetering();
+    const metered = await db.select().from(aiUsageRecords);
+    expect(metered.map((row) => row.model).sort()).toEqual([DECISION_MODEL, "gpt-transcribe"].sort());
     // Nothing queued: the frame does it itself.
     expect(await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.frame_id))).toEqual([]);
     const rows = await db.select().from(aiChatMessages).orderBy(aiChatMessages.createdAt);
@@ -921,7 +916,7 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     const todo = await createStoreScene(frame.accountId, "To-do", "todo-rt");
     await assignScenes(frame.frame_id, [todo.id]);
     heard.text = "Add eggs and bread.";
-    jev.answers = { kind: { choice: "several", confidence: 0.8, probabilities: { several: 0.9 }, type: "choice" } };
+    decider.output = JSON.stringify({ kind: "several", several: true });
     script.rounds.push(
       {
         calls: [

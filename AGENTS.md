@@ -998,14 +998,15 @@
   frame's token is not the owner's. **Voice actions first**
   (docs/voice-chat.md "Voice actions"): the frame POSTs a screen digest
   before its audio (`frameos/voice_screen.nim`, `?screen=1&seq=99999`), the
-  plane asks TypeSafe's Jev one request of typed questions over it and the
+  plane asks a small OpenAI model (`DECISION_MODEL`) one request of closed
+  questions over it and the
   scene's custom events (`description` / `aliases` / `voice`), and a sure
   answer comes back as `events` the frame dispatches from the origin `voice`
   (`uiAction`, a custom event, `setCurrentScene`) with no chat turn; the chat
   gets the screen as `press` / `type_text` / `scene_action` otherwise.
   `voice_actions.py` and `voice-actions.ts` replay
   `docs/voice-action-fixtures.json` (regenerate with
-  `frameos/tools/generate_voice_action_fixtures.py`, `--record` asks Jev).
+  `frameos/tools/generate_voice_action_fixtures.py`, `--record` asks the model).
   The turns are ONE conversation per frame:
   every exchange is three chat rows (heard, a `log` row of the tools that
   ran, the reply) and the next turn gets the last six exchanges with their

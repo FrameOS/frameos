@@ -1,7 +1,7 @@
 """Voice actions (docs/voice-chat.md "Voice actions"): the backend replays
 docs/voice-action-fixtures.json, the corpus the cloud's voice-actions.ts
 replays too — the request built for an utterance on a screen, the plan made
-of Jev's answers, the words to type, the chat's screen context and tools.
+of the answers, the words to type, the chat's screen context and tools.
 And the corpus is what its generator writes (--check)."""
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def plan_json(plan):
     if plan is None:
         return None
     return {"kind": plan.kind, "events": plan.events, "reply": plan.reply,
-            "log": {k: v for k, v in plan.log.items() if k not in ("p", "targetP")}}
+            "log": plan.log}
 
 
 def test_the_corpus_is_what_its_generator_writes():
@@ -62,8 +62,14 @@ def test_decision(case):
     decision = va.build_decision(transcript=case["said"], screen=screen(case["screen"]), scene=case["scene"],
                                  scenes=CORPUS["scenes"])
     assert decision.request == case["request"]
-    plan = va.plan_from_answers(decision, case["answers"], transcript=case["said"], now=NOW)
+    plan = va.plan_from_answers(decision, va.read_answers(case["output"]), transcript=case["said"], now=NOW)
     assert plan_json(plan) == case["plan"]
+
+
+def test_an_answer_that_is_no_decision_is_refused():
+    for text in ("", "not json", "[1]"):
+        with pytest.raises(va.VoiceDecisionError):
+            va.read_answers(text)
 
 
 @pytest.mark.parametrize("case", CORPUS["contexts"], ids=lambda c: c["screen"])
@@ -80,9 +86,9 @@ def test_screen_tools(case):
 
 
 @pytest.mark.asyncio
-async def test_a_jev_that_fails_is_the_chats():
+async def test_a_decision_that_fails_is_the_chats():
     async def refused(request):
-        raise va.JevError("Jev refused (503)")
+        raise va.VoiceDecisionError("OpenAI refused (503)")
 
     case = CORPUS["decisions"][0]
     outcome = await va.decide_voice_action(transcript=case["said"], screen=screen(case["screen"]), scene=case["scene"],

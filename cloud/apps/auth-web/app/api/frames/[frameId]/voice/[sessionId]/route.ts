@@ -1,6 +1,6 @@
 import { frames } from "@frameos-cloud/db";
 import { eq } from "drizzle-orm";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAccountScene } from "../../../../../../src/lib/account-scene-create";
 import { storedAccountSettings } from "../../../../../../src/lib/account-settings";
@@ -15,8 +15,9 @@ import { inFlightSpendMicros } from "../../../../../../src/lib/ai/spend-reservat
 import type { ToolContext } from "../../../../../../src/lib/ai/tools";
 import { buildSceneByVoice } from "../../../../../../src/lib/ai/voice-scene-builder";
 import {
-  askJev,
+  askDecision,
   decideVoiceAction,
+  DECISION_MODEL,
   MAX_SCREEN_BYTES,
   readScreen,
   screenContextBlock,
@@ -135,7 +136,7 @@ export const maxDuration = 300;
 // Before its audio a frame sends what is on its screen: `?screen=1&seq=99999`,
 // a JSON body (frameos/voice_screen.nim) -> 202. The seq is out of range on
 // purpose, so a plane that does not read it refuses it untouched. The turn
-// then first asks TypeSafe's Jev which of the things on that screen was meant
+// then first asks a small OpenAI model which of the things on that screen was meant
 // (voice-actions.ts, docs/voice-chat.md "Voice actions"): a sure answer is done
 // by the frame itself, the events in the reply's `events`, with no chat turn;
 // otherwise the chat gets the same screen as its press / type_text /
@@ -299,7 +300,6 @@ export async function POST(
       : undefined;
     const showing = scenes.find((scene) => scene.id === activeStoreId) ?? null;
 
-    const turnId = `voice-${frame.id}-${sessionId}`;
     let transcript: string;
     progress("transcribing");
     try {
@@ -314,7 +314,7 @@ export async function POST(
           credentialSource: credentials.source,
           model: TRANSCRIPTION_MODEL,
           surface: "voice_chat",
-          turnId: `${turnId}-stt`,
+          turnId: randomUUID(),
           usage: heard.usage,
         });
       }
@@ -344,13 +344,24 @@ export async function POST(
       const shown = (await scenePreviewScene(db, frame.id))?.scene as JsonObject | undefined;
       screenScene = shown && shown.id === screen.scene ? shown : null;
     }
-    const jevKey = process.env.TYPESAFE_API_KEY?.trim();
-    if (screen && screenScenes && jevKey && permissions.use_scenes) {
-      // The fast path: Jev picks from the screen, the frame acts. Only on the
-      // owner's "use installed scenes" (what it does is a use of the scene
-      // showing), only with a TypeSafe key, only with a screen.
+    if (screen && screenScenes && permissions.use_scenes) {
+      // The fast path: a small model picks from the screen, the frame acts.
+      // Only on the owner's "use installed scenes" (what it does is a use of
+      // the scene showing), only with a screen.
       const decided = await decideVoiceAction({
-        ask: (request) => askJev(request, { apiKey: jevKey }),
+        ask: (request) =>
+          askDecision(request, {
+            apiKey: credentials.apiKey,
+            onUsage: (usage) =>
+              meterAiUsageInBackground({
+                accountId,
+                credentialSource: credentials.source,
+                model: DECISION_MODEL,
+                surface: "voice_chat",
+                turnId: randomUUID(),
+                usage,
+              }),
+          }),
         now,
         scene: screenScene,
         scenes: screenScenes.map((scene) => ({ id: String(scene.id), name: String(scene.name ?? scene.id) })),
@@ -358,7 +369,7 @@ export async function POST(
         transcript,
       });
       if (decided.error) {
-        logWarn("frames.voice_action_jev_failed", { error: decided.error, frameId: frame.id });
+        logWarn("frames.voice_action_failed", { error: decided.error, frameId: frame.id });
       }
       if (decided.plan) {
         const plan = decided.plan;
@@ -668,10 +679,7 @@ export async function POST(
     // catalog tools alone, the scene rendered in the frame's memory before it
     // is handed back; the tool then pushes it as the preview above. Each of
     // its rounds is metered like the turn's own.
-    let sceneTurns = 0;
     const buildScene = async (request: string, base: JsonObject | null, name: string | null) => {
-      sceneTurns += 1;
-      const sceneTurnId = `${turnId}-scene-${sceneTurns}`;
       logInfo("frames.voice_scene_build", { base: base ? String(base.name) : null, frameId: frame.id, request: request.slice(0, 200) });
       return buildSceneByVoice({
         accountId,
@@ -690,7 +698,7 @@ export async function POST(
             model: credentials.model,
             rounds: result.rounds,
             surface: "voice_chat",
-            turnId: `${sceneTurnId}-${result.rounds}`,
+            turnId: randomUUID(),
             usage: result.usage,
           });
         },
@@ -772,7 +780,7 @@ export async function POST(
       model: credentials.model,
       rounds: result.rounds,
       surface: "voice_chat",
-      turnId,
+      turnId: randomUUID(),
       usage: result.usage,
     });
     const reply = result.reply.trim() || "Done.";

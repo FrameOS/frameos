@@ -1,11 +1,12 @@
 // Voice actions eval (docs/voice-chat.md "Voice actions"): many utterances on
 // the real screen digests of docs/voice-action-fixtures.json (the To-do, with
 // and without the keyboard, Text memos, a desktop with windows), each with
-// what it should do, decided by the real Jev through voice-actions.ts. Reports
-// the accuracy per kind and Jev's latency; with --speech, also the
+// what it should do, decided through voice-actions.ts by its own model or, with
+// --model, another. Reports the accuracy per kind and the decision's latency;
+// with --speech, also the
 // transcription's, on speech made by OpenAI's TTS (what the frame would send).
 //
-//   TYPESAFE_API_KEY=... [OPENAI_API_KEY=...] pnpm --filter @frameos-cloud/auth-web ai:eval:voice [--speech] [--repeat N]
+//   OPENAI_API_KEY=... pnpm --filter @frameos-cloud/auth-web ai:eval:voice [--model gpt-6-luna] [--speech] [--repeat N]
 //
 // Writes evals/results/voice-actions-<time>.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,7 +15,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 import type { JsonObject } from "../src/lib/ai/scene-utils";
-import { askJev, decideVoiceAction, readScreen, type VoiceScreen } from "../src/lib/ai/voice-actions";
+import { emptyUsage, addUsage } from "../src/lib/ai/openai";
+import { askDecision, DECISION_MODEL, decideVoiceAction, readScreen, type VoiceScreen } from "../src/lib/ai/voice-actions";
 
 type Expect =
   | { chat: true }
@@ -150,8 +152,10 @@ async function speechTimings(apiKey: string): Promise<number[]> {
 }
 
 async function main() {
-  const apiKey = process.env.TYPESAFE_API_KEY;
-  if (!apiKey) throw new Error("TYPESAFE_API_KEY is required");
+  const model = process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1]! : DECISION_MODEL;
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("OPENAI_API_KEY is required");
+  let usage = emptyUsage();
   const repeat = Number(process.argv[process.argv.indexOf("--repeat") + 1]) || 1;
   const rows: JsonObject[] = [];
   const latencies: number[] = [];
@@ -160,7 +164,8 @@ async function main() {
       CASES.map(async ([screenName, said, expect]) => {
         const screen = readScreen(JSON.stringify(corpus.screens[screenName])) as VoiceScreen;
         const outcome = await decideVoiceAction({
-          ask: (request) => askJev(request, { apiKey }),
+          ask: (request) =>
+            askDecision({ ...request, model }, { apiKey, onUsage: (part) => (usage = addUsage(usage, part)) }),
           scene: sceneOf(screenName),
           scenes: corpus.scenes,
           screen,
@@ -185,11 +190,14 @@ async function main() {
     accuracy: correct / rows.length,
     byKind,
     cases: rows.length,
-    jevMs: { max: latencies.at(-1), p50: pct(0.5), p90: pct(0.9) },
+    model,
+    decisionMs: { max: latencies.at(-1), p50: pct(0.5), p90: pct(0.9) },
     misses: rows.filter((r) => !r.ok).map((r) => ({ events: r.events, expect: r.expect, said: r.said, screen: r.screen })),
   };
-  if (process.argv.includes("--speech") && process.env.OPENAI_API_KEY) {
-    report.transcriptionMs = await speechTimings(process.env.OPENAI_API_KEY);
+  report.errors = rows.filter((r) => r.error).map((r) => r.error);
+  report.usage = usage;
+  if (process.argv.includes("--speech")) {
+    report.transcriptionMs = await speechTimings(apiKey);
   }
   const out = resolve(here, "results");
   mkdirSync(out, { recursive: true });

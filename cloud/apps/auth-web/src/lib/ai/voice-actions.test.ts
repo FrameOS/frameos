@@ -1,17 +1,19 @@
 // Voice actions (docs/voice-chat.md "Voice actions"): the cloud replays
 // docs/voice-action-fixtures.json, the corpus the backend's voice_actions.py
 // replays too — the request built for an utterance on a screen, the plan made
-// of Jev's answers, the words to type, the chat's screen context and tools.
+// of the answers, the words to type, the chat's screen context and tools.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonObject } from "./scene-utils";
 import {
+  askDecision,
   buildDecision,
   decideVoiceAction,
-  JevError,
+  VoiceDecisionError,
   MAX_SCREEN_BYTES,
   planFromAnswers,
+  readAnswers,
   readScreen,
   sceneVoiceEvents,
   screenContextBlock,
@@ -33,7 +35,7 @@ type Corpus = {
     scene: JsonObject | null;
     said: string;
     request: JsonObject;
-    answers: JsonObject;
+    output: string;
     plan: JsonObject | null;
   }[];
   contexts: { screen: string; scene: JsonObject | null; block: string }[];
@@ -50,8 +52,7 @@ function planJson(plan: VoiceActionPlan | null) {
   if (!plan) {
     return null;
   }
-  const log = Object.fromEntries(Object.entries(plan.log).filter(([key]) => key !== "p" && key !== "targetP"));
-  return { events: plan.events, kind: plan.kind, log, reply: plan.reply };
+  return { events: plan.events, kind: plan.kind, log: plan.log, reply: plan.reply };
 }
 
 describe("docs/voice-action-fixtures.json", () => {
@@ -74,7 +75,7 @@ describe("docs/voice-action-fixtures.json", () => {
   it.each(corpus.decisions)("decides $name", (entry) => {
     const decision = buildDecision({ scene: entry.scene, scenes: corpus.scenes, screen: screen(entry.screen), transcript: entry.said });
     expect(decision.request).toEqual(entry.request);
-    const plan = planFromAnswers(decision, entry.answers as never, { now, transcript: entry.said });
+    const plan = planFromAnswers(decision, readAnswers(entry.output), { now, transcript: entry.said });
     expect(planJson(plan)).toEqual(entry.plan);
   });
 
@@ -92,11 +93,31 @@ describe("docs/voice-action-fixtures.json", () => {
 });
 
 describe("voice actions", () => {
-  it("hands a failed Jev call to the chat", async () => {
+  it("reads an OpenAI answer and its usage, and refuses one that is no decision", async () => {
+    const entry = corpus.decisions[0]!;
+    const answering = (text: string, status = 200) =>
+      (async () =>
+        new Response(
+          JSON.stringify({
+            output: [{ content: [{ text, type: "output_text" }], type: "message" }],
+            usage: { input_tokens: 900, output_tokens: 60 },
+          }),
+          { status },
+        )) as typeof fetch;
+    const used: number[] = [];
+    const ask = (fetchImpl: typeof fetch) =>
+      askDecision(entry.request, { apiKey: "sk", fetchImpl, onUsage: (usage) => used.push(usage.inputTokens) });
+    expect(await ask(answering(entry.output))).toEqual(entry.output);
+    expect(used).toEqual([900]);
+    expect(() => readAnswers("not json")).toThrow(VoiceDecisionError);
+    await expect(ask(answering("", 429))).rejects.toThrow("OpenAI refused (429)");
+  });
+
+  it("hands a failed decision to the chat", async () => {
     const entry = corpus.decisions[0]!;
     const outcome = await decideVoiceAction({
       ask: async () => {
-        throw new JevError("Jev refused (503)");
+        throw new VoiceDecisionError("OpenAI refused (503)");
       },
       now,
       scene: entry.scene,

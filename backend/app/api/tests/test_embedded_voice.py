@@ -1237,23 +1237,24 @@ async def todo_frame(async_client, db, redis, monkeypatch, **kwargs):
     db.add(frame)
     db.commit()
     await redis.set(f"frame:{frame.id}:active_scene", "todo-3")
-    monkeypatch.setenv("TYPESAFE_API_KEY", "ts-test")
     return frame
 
 
 @pytest.fixture
-def jev(monkeypatch):
-    """Jev's answers, and the requests it was asked."""
+def decider(monkeypatch):
+    """What the deciding model writes, and the requests it was asked."""
     from app.api import embedded_voice
 
     asked: list[dict] = []
     answers: dict = {"value": {}}
 
-    async def fake_ask(request, *, api_key, http_client=None):
+    async def fake_ask(request, *, api_key):
         asked.append({"request": request, "api_key": api_key})
-        return answers["value"]
+        if isinstance(answers["value"], Exception):
+            raise answers["value"]
+        return json.dumps(answers["value"])
 
-    monkeypatch.setattr(embedded_voice, "ask_jev", fake_ask)
+    monkeypatch.setattr(embedded_voice, "ask_decision", fake_ask)
     return {"asked": asked, "answers": answers}
 
 
@@ -1279,22 +1280,16 @@ async def test_a_screen_digest_rides_ahead_of_the_audio_and_an_old_frames_seq_st
 
 @pytest.mark.asyncio
 async def test_a_voice_action_is_done_by_the_frame_with_no_chat_turn(
-    async_client, no_auth_client, db, redis, heard, jev, monkeypatch
+    async_client, no_auth_client, db, redis, heard, decider, monkeypatch
 ):
-    """Jev picks the field and the words from the screen: the reply carries the
+    """The model picks the field and the words from the screen: the reply carries the
     uiAction for the frame to dispatch, the chat model is never asked, and the
     exchange is three voice chat rows like any other."""
     frame = await todo_frame(async_client, db, redis, monkeypatch)
     openai = ScriptedOpenAi([])
     monkeypatch.setattr(ai_chat_agent, "stream_response", openai)
     heard["text"]["value"] = "Add oat milk."
-    jev["answers"]["value"] = {
-        "kind": {"type": "choice", "choice": "fill", "confidence": 0.9, "probabilities": {"fill": 0.96}},
-        "field": {"type": "choice", "choice": "f1", "confidence": 0.9, "probabilities": {"f1": 0.97}},
-        "words": {"type": "choice", "choice": "w1", "confidence": 0.9, "probabilities": {"w1": 0.98}},
-        "submit": {"type": "noul", "noul": 0.9},
-        "replace": {"type": "noul", "noul": 0.1},
-    }
+    decider["answers"]["value"] = {"kind": "fill", "field": "f1", "words": "w1", "submit": True, "replace": False}
     await no_auth_client.post(screen_url(frame), content=json.dumps(SCREEN), headers=auth(frame))
     response = await no_auth_client.post(url(frame, 0, done=1), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
     assert response.status_code == 200, response.text
@@ -1306,10 +1301,10 @@ async def test_a_voice_action_is_done_by_the_frame_with_no_chat_turn(
         "events": [{"name": "uiAction", "payload": {"target": "2:20", "do": "type", "text": "Oat milk", "submit": True}}],
     }
     assert openai.requests == []
-    request = jev["asked"][0]["request"]
-    assert jev["asked"][0]["api_key"] == "ts-test"
-    assert request["state"]["said"] == "Add oat milk." and request["state"]["scene"] == "To-do"
-    assert "Remove the to-dos that are done" in request["questions"]["kind"]["criteria"]["action"]
+    assert decider["asked"][0]["api_key"]
+    asked = decider["asked"][0]["request"]["input"][-1]["content"][0]["text"]
+    assert "The person said: “Add oat milk.”" in asked and "Scene showing: To-do" in asked
+    assert "Remove the to-dos that are done" in asked
     assert db.query(FrameCommand).filter(FrameCommand.frame_id == frame.id).count() == 0
     rows = db.query(ChatMessage).order_by(ChatMessage.created_at).all()
     assert [(m.role, m.tool) for m in rows] == [("user", "voice"), ("assistant", "log"), ("assistant", "voice")]
@@ -1318,11 +1313,11 @@ async def test_a_voice_action_is_done_by_the_frame_with_no_chat_turn(
 
 @pytest.mark.asyncio
 async def test_several_things_go_to_the_chat_which_steers_with_the_screen_tools(
-    async_client, no_auth_client, db, redis, heard, jev, monkeypatch
+    async_client, no_auth_client, db, redis, heard, decider, monkeypatch
 ):
     frame = await todo_frame(async_client, db, redis, monkeypatch)
     heard["text"]["value"] = "Add eggs and bread."
-    jev["answers"]["value"] = {"kind": {"type": "choice", "choice": "several", "confidence": 0.8, "probabilities": {"several": 0.9}}}
+    decider["answers"]["value"] = {"several": True, "kind": "several"}
     openai = ScriptedOpenAi([
         ("", [call("type_text", {"target": "2:20", "text": "Eggs", "submit": True}, "c1"),
               call("type_text", {"target": "2:20", "text": "Bread", "submit": True}, "c2")]),
@@ -1346,25 +1341,27 @@ async def test_several_things_go_to_the_chat_which_steers_with_the_screen_tools(
 
 
 @pytest.mark.asyncio
-async def test_no_fast_path_without_the_use_scenes_switch_or_a_typesafe_key(
-    async_client, no_auth_client, db, redis, heard, jev, monkeypatch
+async def test_no_fast_path_without_the_use_scenes_switch(
+    async_client, no_auth_client, db, redis, heard, decider, monkeypatch
 ):
     frame = await todo_frame(async_client, db, redis, monkeypatch, permissions={"voiceUseScenes": False})
     monkeypatch.setattr(ai_chat_agent, "stream_response", ScriptedOpenAi([("The owner switched that off.", [])]))
     await no_auth_client.post(screen_url(frame), content=json.dumps(SCREEN), headers=auth(frame))
     response = await no_auth_client.post(url(frame, 0, done=1), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
     assert response.json()["reply"] == "The owner switched that off." and "events" not in response.json()
-    assert jev["asked"] == []
-    monkeypatch.delenv("TYPESAFE_API_KEY")
-    # The switch back on; the microphone pins stay, or the voice gate refuses the turn.
-    frame.device_config = {k: v for k, v in (frame.device_config or {}).items() if k != "voiceUseScenes"}
-    db.add(frame)
-    db.commit()
+    assert decider["asked"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_decision_that_fails_goes_to_the_chat(async_client, no_auth_client, db, redis, heard, decider, monkeypatch):
+    from app.utils.voice_actions import VoiceDecisionError
+
+    frame = await todo_frame(async_client, db, redis, monkeypatch)
+    decider["answers"]["value"] = VoiceDecisionError("OpenAI refused (429)")
     monkeypatch.setattr(ai_chat_agent, "stream_response", ScriptedOpenAi([("Done.", [])]))
-    await no_auth_client.post(screen_url(frame, "fedcba9876543210"), content=json.dumps(SCREEN), headers=auth(frame))
-    response = await no_auth_client.post(url(frame, 0, done=1, session="fedcba9876543210"), content=SECOND_OF_SPEECH,
-                                         headers={**auth(frame), **PCM_HEADERS})
-    assert response.json()["reply"] == "Done." and jev["asked"] == []
+    await no_auth_client.post(screen_url(frame), content=json.dumps(SCREEN), headers=auth(frame))
+    response = await no_auth_client.post(url(frame, 0, done=1), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
+    assert response.json()["reply"] == "Done." and "events" not in response.json() and len(decider["asked"]) == 1
 
 
 def test_a_voice_turn_leaves_layouts_out():

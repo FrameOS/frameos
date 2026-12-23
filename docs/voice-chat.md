@@ -490,9 +490,9 @@ it sits on), `focus` for the field with the keyboard. What the plane holds of
 the scene (its custom events, docs/events.md) and of the frame (its other
 scenes) it does not send.
 
-At the closing chunk, after the transcription, the plane asks **TypeSafe's
-Jev** (`POST https://api.typesafe.ai/v1/systemone`, model `jev-latest`) one
-request of typed questions (`app/utils/voice_actions.py`,
+At the closing chunk, after the transcription, the plane asks **a small
+OpenAI model** (`gpt-6-sol`, no reasoning, on the key the turn transcribes
+with; metered on the cloud) one request of closed questions (`app/utils/voice_actions.py`,
 `src/lib/ai/voice-actions.ts`, pinned together by
 `docs/voice-action-fixtures.json`):
 
@@ -504,11 +504,15 @@ request of typed questions (`app/utils/voice_actions.py`,
 - `words`: which of the utterance's readings is the text to type (the whole
   of it, without "add" in front, without "to the list" behind, a rename's new
   name: `text_candidates`);
-- `submit` and `replace`: yes / no.
+- `several` (more than one thing asked), `absent` (about an item that is not on
+  the screen), `submit` and `replace`: yes / no.
 
-Jev answers them all in one pass (150-250 ms). A sure answer (`kind` at 0.45 or
-more, its target at 0.35 or more, not "several" or "something else") is the
-turn: the reply carries the frame's **`events`** and no chat runs.
+The answers are a strict JSON object whose schema is the same for every screen:
+OpenAI compiles each schema it has not seen, which would make a new screen
+slow. An answer that names something offered, and is not "several", "absent" or
+"something else", is the turn: the reply carries the frame's **`events`** and no
+chat runs. On the eval's 177 decisions (2026-12-23) it had 97% right at a median
+of 1.1 s; two lines of its prompt were written for misses of that same eval.
 
 ```
 200 {"ok":true,"transcript":"Add milk.","reply":"Added “Milk”.","tools":["voice_action"],
@@ -520,21 +524,20 @@ The frame dispatches them in order from the origin `voice`
 `uiAction` (docs/events.md), a custom event with `{text, at}`,
 `setCurrentScene` (a desktop's window brought to the front is the same).
 Anything else — several things, a question, a new scene, an unsure answer, a
-failed Jev call, no TypeSafe key — is the chat turn, which then has the
+decision that failed or took over 5 s — is the chat turn, which then has the
 screen in its context and three more tools: `press {target}`, `type_text
 {target, text, submit?, replace?}` and `scene_action {name, text?}`, each adding
 an event to the same `events` (so "add eggs and bread" is two `type_text`
 calls). All three, and the fast path, answer to **Use installed scenes**.
 
-The key: a backend's Settings → `typeSafe.apiKey`, else its
-`TYPESAFE_API_KEY`; the cloud's `TYPESAFE_API_KEY`. The exchange is the three
-voice chat rows as ever; the log row is `voice_action {"did": {...}}`.
+The exchange is the three voice chat
+rows as ever; the log row is `voice_action {"did": {...}}`.
 
 The samples: **To-do** (its circle and bin say `title="Mark done"` /
 `"Delete"`: "add milk", "tick off the dentist", "delete the bike light one",
 "rename X to Y") and **Text memos** (its `voiceMemo` is the scene's
 `fallback`: what matches nothing on the screen is saved as a memo).
-`cloud/apps/auth-web/evals/voice-actions` measures the decisions against Jev.
+`cloud/apps/auth-web/evals/voice-actions` measures the decisions, `--model` with another model.
 
 ## What is not here yet
 
