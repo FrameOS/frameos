@@ -5660,6 +5660,14 @@ static void client_task(void *arg)
                 }
                 s_render_in_flight = true;
                 __atomic_store_n(&s_render_begun, true, __ATOMIC_SEQ_CST);
+                /* What this pass delivered before its render (the press that
+                 * woke the chip, the ones key_gather_wait took) asked for this
+                 * picture: left standing, the ask was a second whole render
+                 * the moment the wait below looked, and a photo scene's next
+                 * photo (a reTerminal E1004, 2026-12-23). Only this task sets
+                 * the bit, and render_once sets it again for a press it is
+                 * dropped for. */
+                if (s_events) xEventGroupClearBits(s_events, SCENE_RENDER_BIT);
                 render_once(quiet);
                 s_render_in_flight = false;
                 /* A picture shown put a switch's loading mark away; a render

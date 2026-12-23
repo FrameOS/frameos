@@ -733,6 +733,11 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "esp32": true,
       "wasm": true
     },
+    "schedule": {
+      "label": "Display on",
+      "description": "Switch the display on, at the picture the scene has by then.",
+      "since": "2026.9.21"
+    },
     "cloud": {
       "verb": "set_display_power",
       "profiles": [
@@ -760,6 +765,11 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "linux": true,
       "esp32": true,
       "wasm": true
+    },
+    "schedule": {
+      "label": "Display off",
+      "description": "Switch the display off. FrameOS and the scene keep running, and a touch or a key at the frame switches it on again. Add Display on for the morning.",
+      "since": "2026.9.21"
     },
     "cloud": {
       "verb": "set_display_power",

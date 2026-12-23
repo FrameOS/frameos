@@ -1029,6 +1029,9 @@ taking every press meanwhile, and draws once where they went
   is of the scene the last press asked for. `render:keys` logs how long it
   waited (`waitedMs`), the quiet asked (`quietMs`) and whether a key came
   meanwhile (`more`).
+- **Once**: what the scene asked for before the render starts is that render's
+  (`SCENE_RENDER_BIT` is cleared right before `render_once`). A press while
+  it runs is still a render of its own.
 
 ### A switch that takes a while: the loading mark
 
