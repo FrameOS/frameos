@@ -279,15 +279,15 @@ const WhenBar = memo(({ i, t, small, twelve }) => {
   )
 })
 
-// `small`: a watch, a 2.8" LCD, the 4.2" and 5.79" e-paper or a small
-// circle, where every pixel of the row's width goes to the to-do's words
-// (and a row with no reminder has no bell: a time typed with it gives one).
-const Row = memo(({ i, t, small, twelve }) => {
+// `small`: a watch, a 2.8" LCD, the 4.2" and 5.79" e-paper, a small circle,
+// or an upright panel at a render scale that leaves it narrow, where every
+// pixel of the row's width goes to the to-do's words (and a row with no
+// reminder has no bell: a time typed with it gives one).
+const Row = memo(({ i, t, small, words, twelve }) => {
   const r = rows[i]
   const done = r.done.value
   const text = r.text.value
   const due = r.due.value
-  const words = small ? 'text-base' : 'text-lg'
   // The row the reminder bar is about shows its bell lit.
   const picked = r.timing.value
   const label = due ? dueLabel(due, new Date(Math.max(Date.now(), today.value)), twelve, true) : ''
@@ -302,7 +302,7 @@ const Row = memo(({ i, t, small, twelve }) => {
       </div>
     </div>
   ) : (
-    <div className={S(`flex items-center ${small ? 'gap-2 rounded-xl pl-2 pr-1 py-1' : 'gap-3 rounded-2xl pl-4 pr-2 py-2'} ${t.card}`)}>
+    <div className={S(`flex items-center ${small ? 'gap-1 rounded-xl pl-2 pr-1 py-1' : 'gap-3 rounded-2xl pl-4 pr-2 py-2'} ${t.card}`)}>
       <div className={S(`${small ? 'w-7 h-7' : 'w-8 h-8'} shrink-0 rounded-full flex items-center justify-center ${done ? t.boxOn : t.box}`)}
         title={done ? 'Mark not done' : 'Mark done'}
         onClick={() => change(i, { done: !done })}>
@@ -336,8 +336,8 @@ const Row = memo(({ i, t, small, twelve }) => {
 
 // What is typed into the new to-do: the app's own, kept between renders (an
 // ESP32 starts each with a fresh module).
-const Draft = memo(({ t, small }) => (
-  <input className={S(`flex-1 min-w-0 ${small ? 'h-10 px-3 text-base' : 'h-12 px-4 text-lg'} rounded-xl ${t.card} ${t.field}`)}
+const Draft = memo(({ t, small, words }) => (
+  <input className={S(`flex-1 min-w-0 ${small ? 'h-10 px-3' : 'h-12 px-4'} ${words} rounded-xl ${t.card} ${t.field}`)}
     value={draft.value} placeholder="Add a to-do"
     onChange={(e) => { frameos.remember('draft', e.target.value); draft.value = e.target.value }}
     onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
@@ -370,6 +370,7 @@ const roundList = (t, W, H, twelve, picking) => {
   // A small circle (the 1.46") takes the smaller type, the compact rows and
   // a head measured from its type, so the tally never slips under the list.
   const small = R < 200
+  const words = small ? 'text-base' : 'text-lg'
   const headTop = Math.round(R * 0.92)
   const headH = small ? 32 + 24 : 36 + 28
   const headW = chord(headTop)
@@ -395,12 +396,12 @@ const roundList = (t, W, H, twelve, picking) => {
           <WhenBar i={picking} t={t} small={small} twelve={twelve} />
         ) : (
           <div className="flex flex-col gap-2">
-            {todos.map((_, i) => <Row i={i} t={t} small={small} twelve={twelve} />)}
+            {todos.map((_, i) => <Row i={i} t={t} small={small} words={words} twelve={twelve} />)}
           </div>
         )}
       </div>
       <div className={`absolute left-[${Math.round(cx - addW / 2)}px] top-[${Math.round(cy + addTop)}px] w-[${addW}px] h-[${addH}px] flex items-center gap-2`}>
-        <Draft t={t} small={small} />
+        <Draft t={t} small={small} words={words} />
         <div className={`${small ? 'h-10 px-3 text-base' : 'h-11 px-4 text-lg'} rounded-xl flex items-center font-bold ${t.add}`} onClick={add}>
           Add
         </div>
@@ -450,7 +451,12 @@ export function get(app, context) {
   // rows' words wider.
   const W = context?.imageWidth ?? app.frame.width
   const H = context?.imageHeight ?? app.frame.height
-  const small = Math.min(W, H) < 320
+  const tiny = Math.min(W, H) < 320
+  // An upright panel at a render scale of 1.5 (the reTerminal Sticky: 320 px
+  // across) is as narrow but tall: the same tight rows, its type as large as
+  // the scale asks for.
+  const small = tiny || W < 420
+  const words = tiny ? 'text-base' : 'text-lg'
   K = Math.min(W, H) >= 900 ? Math.min(3, Math.floor((Math.min(W, H) / 480) * 2) / 2) : 1
   // The list's box holds whole rows: what is around it is of known height
   // (Tailwind's: text-4xl's line is 40 px, h-12 48, ...), and so is a row
@@ -488,7 +494,7 @@ export function get(app, context) {
       <div className="flex-1 min-h-0 flex flex-col">
         <div className={`${boxH ? `h-[${boxH}px] min-h-0` : 'flex-1 min-h-0'} overflow-y-auto`}>
           <div className={S('flex flex-col gap-2')}>
-            {todos.map((_, i) => <Row i={i} t={t} small={small} twelve={twelve} />)}
+            {todos.map((_, i) => <Row i={i} t={t} small={small} words={words} twelve={twelve} />)}
           </div>
         </div>
       </div>
@@ -496,8 +502,8 @@ export function get(app, context) {
         r ? <div className={ends}><WhenBar i={picking} t={t} small={small} twelve={twelve} /></div> : <WhenBar i={picking} t={t} small={small} twelve={twelve} />
       ) : (
         <div className={S(`flex items-center ${small ? 'gap-2' : 'gap-3'}`) + ends}>
-          <Draft t={t} small={small} />
-          <div className={S(`${small ? 'h-10 px-4 text-base' : 'h-12 px-5 text-lg'} rounded-xl flex items-center font-bold ${t.add}`)} onClick={add}>
+          <Draft t={t} small={small} words={words} />
+          <div className={S(`${small ? 'h-10 px-4' : 'h-12 px-5'} ${words} rounded-xl flex items-center font-bold ${t.add}`)} onClick={add}>
             Add
           </div>
         </div>

@@ -2,7 +2,7 @@
   "name": "To-do",
   "category": "data",
   "description": "A to-do list with reminders: tick, edit, delete and add to-dos, \"milk at 5\" due at five. The list scrolls and is kept.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "fields": [],
   "output": [
     {
