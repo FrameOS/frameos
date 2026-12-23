@@ -16,6 +16,7 @@ import {
   readVoicePermissions,
   VOICE_MAX_AUDIO_BYTES,
   voiceChatId,
+  ownScreenName,
   voiceContextBlock,
   voiceHistoryForModel,
   voiceSessions,
@@ -433,6 +434,23 @@ describe("voiceTools", () => {
     expect(editors).toContain("from the scene editor, 3 minutes ago");
     expect(editors).toContain(`"id":"${scenes[0]!.id}"`);
     expect(voiceContextBlock("frame", null, 0, [], defaultVoicePermissions, null, now)).not.toContain("Preview on the frame");
+  });
+
+  it("says when the frame shows a screen of its own, not a scene", () => {
+    const contract = JSON.parse(
+      readFileSync(new URL("../../../../../../docs/events-contract.json", import.meta.url), "utf8"),
+    ) as { scenes: { settings: string; switcher: string } };
+    expect(ownScreenName(contract.scenes.switcher)).toBe("the scene list");
+    expect(ownScreenName(contract.scenes.settings)).toBe("the settings");
+    expect(ownScreenName(`${contract.scenes.settings}#clock`)).toBe("the settings");
+    expect(ownScreenName("clock")).toBeNull();
+    expect(ownScreenName(undefined)).toBeNull();
+    // A preview standing on the frame is not what shows then.
+    const now = new Date("2026-10-25T12:00:00Z");
+    const preview = { at: "2026-10-25T11:57:00Z", name: "Voice: a banana", scene_id: "p-1", source: "voice" };
+    const context = voiceContextBlock("frame", null, 0, [], defaultVoicePermissions, preview, now, "the scene list");
+    expect(context).toContain("- Showing now: the scene list, a screen of the frame's own. No scene is on the panel.");
+    expect(context.match(/- Showing now/g)).toHaveLength(1);
   });
 
   it("lists the albums and plays one through the route's own photo library", async () => {

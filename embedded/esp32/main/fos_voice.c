@@ -197,7 +197,7 @@ static void wifi_notice(char *out, size_t len, const char *lead)
 /* What the panel says for an error the frame can explain itself. */
 static const char *error_notice(const char *error)
 {
-    if (strcmp(error, "nothing_heard") == 0) return "I didn't catch that. Hold both buttons and speak after the chime.";
+    if (strcmp(error, "nothing_heard") == 0) return "I didn't catch that. Hold the button and speak after the chime.";
     if (strcmp(error, "no_control_plane") == 0) return VOICE_NEEDS_PLANE;
     if (strcmp(error, "unauthorized") == 0) return "Voice chat: the frame's key was refused by its control plane.";
     if (strcmp(error, "upload_failed") == 0) return "Voice chat: could not reach the control plane.";

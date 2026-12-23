@@ -127,6 +127,22 @@ export async function ownScenesRemovedBy(
   return held.ids.filter((id) => !pushed.has(id) && !sent.has(id)).length;
 }
 
+/**
+ * Whether the frame has the scene with this runtime id beside scenes of its
+ * own. A switch to it is a plain select then: pushing the assigned set to
+ * carry the switch is what the hub refuses for the frame's own scenes.
+ */
+export async function heldBesideOwnScenes(
+  db: Database,
+  frame: FrameFacts,
+  runtimeSceneId: string,
+): Promise<boolean> {
+  return (
+    reportedStore(frame.hardware).ids?.includes(runtimeSceneId) === true &&
+    (await ownScenesRemovedBy(db, frame, [])) > 0
+  );
+}
+
 /** The refusal's words, for whoever shows an error as it comes. */
 export function ownScenesDetail(count: number): string {
   return count === 1
