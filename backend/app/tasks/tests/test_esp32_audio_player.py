@@ -26,10 +26,11 @@ SUITES = {
     "test_fos_id3": (["fos_id3.c", "fos_audio_stream.c"], []),
     "test_fos_wav_read": (["fos_wav_read.c"], ["-lm"]),
     "test_fos_audio_pcm": (["fos_audio_pcm.c"], []),
+    "test_fos_piezo": (["fos_piezo.c"], ["-lm"]),
     "test_fos_mp3": ([str(MINIMP3_DIR / "minimp3.c")], ["-I", str(MINIMP3_DIR)]),
 }
 
-PURE = ["fos_audio_ring.c", "fos_audio_stream.c", "fos_id3.c", "fos_wav_read.c", "fos_audio_pcm.c"]
+PURE = ["fos_audio_ring.c", "fos_audio_stream.c", "fos_id3.c", "fos_wav_read.c", "fos_audio_pcm.c", "fos_piezo.c"]
 
 
 def test_the_player_s_readers_are_pure():

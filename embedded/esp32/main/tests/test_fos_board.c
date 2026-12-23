@@ -248,6 +248,9 @@ static void test_buzzer_pins(void)
     /* The Sticky's 4 kHz electromagnetic buzzer, on GPIO48. */
     CHECK(fos_board_buzzer_pin("seeed_reterminal_sticky") == 48, "sticky buzzer");
     CHECK(fos_board_buzzer_tone_hz("seeed_reterminal_sticky") == 4000, "sticky tone");
+    CHECK(fos_board_buzzer_plays("seeed_reterminal_sticky"), "the sticky's plays sounds");
+    CHECK(!fos_board_buzzer_plays("seeed_reterminal_e1001"), "the e1001's was not listened to");
+    CHECK(!fos_board_buzzer_plays(NULL), "no preset plays none");
     /* The Elecrow CrowPanel drives its EPD chip-select on GPIO45 and BUSY on
      * GPIO48: a board without a buzzer must never get one, or a press would
      * toggle a panel line. */

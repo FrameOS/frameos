@@ -3097,3 +3097,12 @@ generic S3 image, a local build of the branch against the 2026.12.7 release
 asset (two commits apart): 3,422,496 → 3,447,792, 95.7 % of the 3520 KB slot.
 LittleFS's asserts are out (`CONFIG_LITTLEFS_ASSERTS`). SPIFFS and
 `fos_spiffs_gc.c` go when there is a migration.
+
+## Sound on the reTerminal Sticky's buzzer: +4,080 (2026-12-23)
+
+The sound player's second output (docs/audio.md "Playing on a buzzer"): the
+shaping (`fos_piezo.c`), the interrupt and its buffers (`fos_buzzer_pcm.c`)
+and the player's choice between the two. The 32 MB S3 image, one tree built
+with and without it: 3,466,288 → 3,470,368. The sample timer is set on its
+registers: ESP-IDF's gptimer driver alone was 2.7 KB more, on the bench build
+before it.

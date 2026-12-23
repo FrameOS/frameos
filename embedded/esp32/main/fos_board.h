@@ -37,6 +37,9 @@ int fos_board_buzzer_pin(const char *hardware_preset);
 /* The pitch that board's buzzer sounds best at, in Hz; 0 when the preset has
  * no buzzer (the caller keeps its default). Same table, same two users. */
 int fos_board_buzzer_tone_hz(const char *hardware_preset);
+/* The board's buzzer plays sounds as well as notes (docs/audio.md "Playing
+ * on a buzzer"): one that was listened to. Same table. */
+bool fos_board_buzzer_plays(const char *hardware_preset);
 
 /* The frame's event map a hardware preset ships with (docs/events.md, "Event
  * map"; docs/buttons.md): what the board's keys and glass do whatever scene

@@ -49,7 +49,7 @@ built"); the rest is decided here so that it lands without a redesign.
 
 | kind | what it is | where | id |
 |---|---|---|---|
-| `buzzer` | a piezo on a PWM pin: one pitch at a time | ESP32 (`buzzer_pin`) | `buzzer` |
+| `buzzer` | a buzzer on a PWM pin: one pitch at a time, and on the reTerminal Sticky speech and music too ("Playing on a buzzer") | ESP32 (`buzzer_pin`) | `buzzer` |
 | `speaker` | a codec's DAC and amplifier (ES8311) | ESP32 PhotoPainter, 13.3E6, RLCD-4.2, AMOLED 1.75 and 2.06, ESP-Mosaico | `speaker` |
 | `hdmi` | a monitor's or TV's speakers over HDMI | Pi (`vc4hdmi0`, `vc4hdmi1` under KMS; `b1`, `b2`, the firmware's, on a Buildroot Pi 0 to 4) | `alsa:vc4hdmi0` |
 | `headphones` | the Pi's 3.5 mm jack (PWM audio) | Pi 1 to 4 (`dtparam=audio=on`) | `alsa:Headphones` |
@@ -802,8 +802,9 @@ before.
   `fos_frame_settings.c`, the report (`hardware.volume`, `hardware.muted`,
   `hardware.soundOutputs`, `hardware.soundInputs`; a backend gets the last
   two from a `sound:outputs` line at boot).
-- **The buzzer boards stay tones.** A piezo plays one pitch at a time; their
-  store leaves out scenes that need `sound`.
+- **The buzzer boards stay tones, but for the reTerminal Sticky**, whose
+  buzzer plays sounds too ("Playing on a buzzer" below). The others' store
+  leaves out scenes that need `sound`.
 
 ### Playing on a codec board
 
@@ -884,6 +885,34 @@ PhotoPainter, 13.3E6, RLCD 4.2, AMOLED 1.75 and AMOLED 2.06, the ESP-Mosaico) pl
   first. The console's `audio` says what plays, how far it has read ahead,
   how many of the speaker's buffers were late, and the decoder's time a
   frame; `audio play <url|path>` plays one on the bench.
+
+### Playing on a buzzer
+
+The reTerminal Sticky's 5 mm buzzer plays `frameos.audio` as a codec's
+speaker does: the same player, files, streams, mixer, clock and Sounds page,
+with another output under them. `app.frame.sound.media` says `buzzer`. It
+sounds like a small telephone: speech is understood, music is thin.
+
+- **Which boards** is a column of `fos_board.c`'s buzzer table
+  (`fos_board_buzzer_plays`), true once somebody listened to that board's.
+  A codec's speaker comes first where a board has both.
+- **The output** (`fos_buzzer_pcm.c`, the ESP32-S3's alone): the buzzer's PWM
+  at a 78 kHz carrier, 10 bits, its duty the sample. A timer's interrupt
+  writes one each sample, 16000 to 24000 a second. It is in internal RAM
+  with its eight buffers of 256 (4 KB, held only while it plays), so a flash
+  write does not stop it. The player task fills them every 20 ms.
+- **The shaping** (`fos_piezo.c`, pure, host-tested): 44.1 and 48 kHz are
+  halved behind a low-pass; what is under 450 Hz, which the buzzer cannot
+  give, goes; and the level is held up, so that a quiet memo is heard. That
+  would undo the volumes in the mix, so the frame's volume and the loudest
+  source's own gain are applied after it. With two sounds at once the
+  quieter one keeps its place under the louder.
+- **Silence draws nothing**: the coil's current follows the mean duty, which
+  rises as a sound starts and falls to 0 after 1.5 s without one, both over
+  tens of ms, so neither is a click.
+- **Notes** while a sound plays (taps, keys, a scene's tones) go into its mix.
+- **The microphone** hears the buzzer, so a sound waits (state `loading`)
+  while a recording or the voice chat has it.
 
 ### Recording on an ESP32
 
@@ -1244,7 +1273,8 @@ for scenes that sound by themselves at times nobody is there.
   ffmpeg's log) for Linux and any host after it.
 - The ESP32: the two rows, applied to the buzzer, the codec and the clicks;
   the commands; the frame page; the report; the volume keys of a board
-  rendered on the server. On a board with a codec, MP3 (minimp3) and WAV
+  rendered on the server. On a board with a codec, and on the
+  reTerminal Sticky's buzzer, MP3 (minimp3) and WAV
   from the assets and radio streams through `frameos.audio`, `frameos.record`
   as IMA ADPCM WAV, and the recording mark for any open microphone (the
   section "ESP32" above).

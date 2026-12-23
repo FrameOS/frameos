@@ -441,9 +441,15 @@ Everything else is open:
 - [ ] **Sleep and power:** `sound:awake` holds a deep sleep while a sound
   plays and lets it go after a pause; the amplifier goes off 3 s after the
   last sound and the idle current is back where it was before playback.
+- [ ] **The reTerminal Sticky's buzzer** (docs/audio.md "Playing on a
+  buzzer"; run 2026-12-23: a 128 kbps radio, Internet radio and Voice memos
+  with no late buffer through renders, a scene written to flash, a note and a
+  mute; a sound waits while the microphone is open): the volume from 1 to
+  100 % by ear, Mixtape with files on a card, an hour of radio on the cell
+  and what it draws, and the other buzzer boards listened to.
 - [ ] **Recording on the boards with a buzzer** (a reTerminal E1001, the
-  Sticky): Voice memos records from the PDM microphone and says the memo
-  plays elsewhere; on the E1001 (whole refresh) no extra refresh for the
+  Sticky): Voice memos records from the PDM microphone and, on the E1001,
+  says the memo plays elsewhere; there (whole refresh) no extra refresh for the
   mark, the LED on while it records; on the Sticky (partial) the mark up at
   once and off at the stop.
 - [ ] **The voice key and a recording:** the voice key during a recording

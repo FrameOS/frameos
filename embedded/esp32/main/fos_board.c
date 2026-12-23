@@ -71,21 +71,22 @@ static const struct {
     const char *preset;
     int pin;
     int tone_hz;
+    bool plays; /* speech and music too, heard to be good enough (docs/audio.md "Playing on a buzzer") */
 } k_buzzers[] = {
-    {"seeed_reterminal_e1001", 45, 2000},
-    {"seeed_reterminal_e1002", 45, 2000},
-    {"seeed_reterminal_e1003", 45, 2000},
-    {"seeed_reterminal_e1004", 45, 2000},
-    {"seeed_reterminal_sticky", 48, 4000},
+    {"seeed_reterminal_e1001", 45, 2000, false},
+    {"seeed_reterminal_e1002", 45, 2000, false},
+    {"seeed_reterminal_e1003", 45, 2000, false},
+    {"seeed_reterminal_e1004", 45, 2000, false},
+    {"seeed_reterminal_sticky", 48, 4000, true},
     /* The Elecrow CrowPanel 2.01" watch has a speaker on I2S, whose port the
      * PDM microphone takes; its linear vibration motor (enabled high on
      * GPIO45, Elecrow's config.h) plays the buzzer's notes instead: a tap's
      * click is a tick on the wrist. */
-    {"elecrow_crowpanel_watch_2in01", 45, 2000},
+    {"elecrow_crowpanel_watch_2in01", 45, 2000, false},
     /* The CrowPanel Advance 2.8"'s passive 5025 buzzer behind a transistor on
      * GPIO8 (V1.2 schematic, B1/Q5); its speaker is an NS4168 on I2S, not
      * driven. A 5 mm buzzer like the Sticky's, at its 4 kHz. */
-    {"elecrow_crowpanel_advance_2in8", 8, 4000},
+    {"elecrow_crowpanel_advance_2in8", 8, 4000, false},
 };
 
 static int buzzer_index(const char *hardware_preset)
@@ -107,6 +108,12 @@ int fos_board_buzzer_tone_hz(const char *hardware_preset)
 {
     int index = buzzer_index(hardware_preset);
     return index < 0 ? 0 : k_buzzers[index].tone_hz;
+}
+
+bool fos_board_buzzer_plays(const char *hardware_preset)
+{
+    int index = buzzer_index(hardware_preset);
+    return index >= 0 && k_buzzers[index].plays;
 }
 
 /* What each board's keys do (docs/buttons.md): its event map and its keys'

@@ -46,8 +46,14 @@ def test_everything_that_sounds_reads_the_volume():
     note = note[: note.index("\n}\n")]
     assert "fos_volume_duty(" in note
     assert "ledc_set_duty(BUZZER_MODE, BUZZER_CHANNEL, BUZZER_HALF_DUTY)" not in buzzer
-    # Every sound of the buzzer module goes through the one note.
-    assert buzzer.count("ledc_set_duty(") == 1
+    # Every sound of the buzzer module goes through the one note; the other
+    # duty is the 0 a sound of its own starts from (fos_buzzer_lend), whose
+    # volume the player applies (feed_buzzer).
+    assert buzzer.count("ledc_set_duty(") == 2
+    assert "ledc_set_duty(BUZZER_MODE, BUZZER_CHANNEL, 0);" in buzzer
+    player = (MAIN_DIR / "fos_audio_player.c").read_text()
+    feed = player[player.index("static void feed_buzzer(") :]
+    assert "fos_volume_gain_q16(config->volume)" in feed[: feed.index("\n}\n")]
     codec = (MAIN_DIR / "fos_codec.c").read_text()
     tone = codec[codec.index("void fos_codec_tone(") :]
     tone = tone[: tone.index("\n}\n")]

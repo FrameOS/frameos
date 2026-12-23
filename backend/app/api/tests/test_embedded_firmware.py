@@ -1808,7 +1808,7 @@ def _board_buzzer_pins() -> dict[str, dict[str, str]]:
     return {
         preset: {"pin": pin, "tone_hz": tone_hz}
         for preset, pin, tone_hz in re.findall(
-            r'\{"([a-z0-9_]+)",\s*(-?\d+),\s*(\d+)\}', table.group(1)
+            r'\{"([a-z0-9_]+)",\s*(-?\d+),\s*(\d+),\s*(?:true|false)\}', table.group(1)
         )
     }
 

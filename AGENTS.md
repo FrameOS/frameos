@@ -1107,6 +1107,11 @@
   `without=sound`): keep the three alike, as `video`'s. `app.frame.sound`
   says the volume and where each kind goes, `app.frame.video` whether
   `frameos.video` plays at all: a scene asks them, never an error's words.
+- The reTerminal Sticky's buzzer is an output for `media` (docs/audio.md
+  "Playing on a buzzer"): the ESP32 player's second output, never a second
+  player. Another board's is a column in `fos_board.c`, set once somebody
+  has listened to it. Its sample interrupt runs while flash is written:
+  nothing in it may call or read flash.
 
 ## Home Assistant: `docs/home-assistant.md`
 
