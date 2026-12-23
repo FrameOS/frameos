@@ -45,7 +45,8 @@ type
     ## networks in range; "btPair" / "btStop" open and close a minute of
     ## Bluetooth pairing, "btConnect <address>" pairs one of those found,
     ## "btForget <address>" forgets one device; "showAccessKey" /
-    ## "hideAccessKey" and "newAccessKey", the HTTP access key's.
+    ## "hideAccessKey" and "newAccessKey", the HTTP access key's;
+    ## "hotspotOn" / "hotspotOff", the setup hotspot's switch (a Pi).
 
 var
   frameSettingsRead*: FrameSettingsRead

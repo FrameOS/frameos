@@ -598,6 +598,11 @@
   (`frameSettingsRead` / `Apply` / `Action`): the ESP32's
   `main/fos_frame_settings.c` (via `embedded_runtime.nim`) and the Pi's
   `frameos/frame_settings_linux.nim` (portal Wi-Fi code on its own thread).
+  Its Wi-Fi section turns a Pi's setup hotspot on and off and joins a network
+  while it is on (doc section "The setup hotspot"): the radio is the hotspot
+  then, so what it is on is never `wifi.ssid`, the network picked is `asked`
+  until the frame is on it, and a failed join raises the hotspot without
+  taking the page away. No ESP32 has the switch: its hotspot parks the page.
   The screens a frame shows with no scene of its own lead there by a button
   where something can tap it (an ESP32's are the status screen's app,
   `system/apps/statusScreen/`, a Pi's `utils/status_screen.nim` draws, and

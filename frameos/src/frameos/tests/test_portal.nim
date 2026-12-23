@@ -364,6 +364,20 @@ suite "portal network orchestration":
     check ev[1] == "setCurrentScene"
     check ev[2]["sceneId"].getStr() == "system/wifiHotspot"
 
+  test "startAp for the frame page raises the hotspot and leaves the screen alone":
+    hookMode = hmStartApOk
+    let frame = makeFrameOS()
+    startAp(frame, frame.frameConfig, showScene = false)
+    check frame.network.hotspotStatus == HotspotStatus.enabled
+    check not eventChannel.tryRecv()[0]
+
+  test "a network to join is waited for until it is heard, a few scans at most":
+    let frame = makeFrameOS()
+    awaitNetworkInRange(frame, "wifi-b")
+    check runWifiListCalls == 1 and sleepCallCount == 0
+    awaitNetworkInRange(frame, "hidden")
+    check runWifiListCalls == 6 and sleepCallCount == 4
+
   test "startAp marks hotspot error when hotspot command fails":
     hookMode = hmStartApFail
     let frame = makeFrameOS()

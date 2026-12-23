@@ -34,7 +34,7 @@ import frameos/local_access
 from frameos/cloud/device_flow import activeLinkCode, writePendingLinkCode, pendingLinkCodeQueued,
   clearPendingLinkCode, loadPendingLinkCode, dropPanelLinkAtStart, PANEL_LINK_SECONDS, cloudRequest
 from frameos/cloud/hub_client import refreshLocalNetworkPolicy
-from frameos/cloud/enrollment import otherControlPlaneActive, loadPendingEnrollment
+from frameos/cloud/enrollment import otherControlPlaneActive, loadPendingEnrollment, requestEnrollmentNudge
 import frameos/server/api
 import frameos/frame_service_keys
 from frameos/utils/system import readFileNoFollow, writePrivateFile
@@ -62,7 +62,7 @@ var brightnessPath* = "./state/brightness"
   ## (the kernel forgets it): under state/, the frame's own and no plane's.
 
 type
-  JobKind = enum jkStatus, jkScan, jkJoin, jkUnlink
+  JobKind = enum jkStatus, jkScan, jkJoin, jkUnlink, jkHotspotOn, jkHotspotOff
   Job = object
     kind: JobKind
     ssid, password: string
@@ -77,6 +77,8 @@ type
     networks: seq[string]
     scannedAt: float
     scanning, joining: bool
+    asked: string     ## the network the last join was for, until the frame is on it
+    switching: string ## the setup hotspot on its way: "on", "off", or ""
     note: string      ## what the last join could not do
 
 var
@@ -129,7 +131,7 @@ proc readStatus(handle: netportal.RuntimeHandle) {.gcsafe.} =
       status = netportal.activeConnectionStatus(frameOS)
     except CatchableError:
       status = %*{}
-    let hotspot = netportal.isHotspotActive(frameOS)
+    let hotspot = netportal.hotspotUp(frameOS)
     let ssid = status{"ssid"}.getStr()
     let connected = status{"connected"}.getBool() and not hotspot
     let ip = if connected: addressOf(device) else: ""
@@ -141,8 +143,14 @@ proc readStatus(handle: netportal.RuntimeHandle) {.gcsafe.} =
       facts.device = device
       facts.connected = connected
       facts.hotspot = hotspot
-      if ssid.len > 0 or not connected:
+      # On the hotspot the network the radio is on is the hotspot: never one to
+      # join, and the page would offer it as the frame's own.
+      if hotspot:
+        if facts.ssid == hotspotSsid: facts.ssid = ""
+      elif ssid.len > 0 or not connected:
         facts.ssid = ssid
+      if connected and not facts.joining and facts.ssid == facts.asked:
+        facts.asked = ""
       facts.hotspotSsid = hotspotSsid
       facts.ip = ip
 
@@ -170,13 +178,16 @@ proc join(handle: netportal.RuntimeHandle, ssid, password: string) {.gcsafe.} =
       let config = netportal.portalRequestConfig(frameOS)
       # A frame on its setup hotspot lets it go first, as the portal's form
       # does, and raises it again when the join fails.
-      let hotspot = netportal.isHotspotActive(frameOS)
+      let hotspot = netportal.hotspotUp(frameOS)
       if hotspot:
         netportal.stopAp(frameOS)
+        netportal.awaitNetworkInRange(frameOS, ssid)
       # The panel stays up: no switch to the first scene after the join.
       ok = netportal.attemptConnect(frameOS, config, ssid, password, showFirstScene = false)
-      if not ok and hotspot:
-        netportal.startAp(frameOS, config)
+      if ok:
+        requestEnrollmentNudge()
+      elif hotspot:
+        netportal.startAp(frameOS, config, showScene = false)
     except CatchableError:
       ok = false
     withLock factsLock:
@@ -185,6 +196,32 @@ proc join(handle: netportal.RuntimeHandle, ssid, password: string) {.gcsafe.} =
       if ok:
         facts.ssid = ssid
     log(%*{"event": "settings:frame:wifi", "origin": "panel", "ok": ok})
+
+proc switchHotspot(handle: netportal.RuntimeHandle, on: bool) {.gcsafe.} =
+  ## The setup hotspot raised or let go from the frame page. On, the frame
+  ## leaves its network and shows how a phone joins the hotspot, until a join
+  ## works, the hotspot's time is up or it is turned off here; off, it goes
+  ## back to the network it had.
+  {.cast(gcsafe).}:
+    let frameOS {.cursor.} = cast[FrameOS](pointer(handle))
+    var ok = false
+    try:
+      let config = netportal.portalRequestConfig(frameOS)
+      if on:
+        netportal.startAp(frameOS, config)
+        ok = netportal.hotspotUp(frameOS)
+      else:
+        netportal.stopAp(frameOS)
+        ok = not netportal.hotspotUp(frameOS)
+      if ok != on:
+        netportal.restoreStation(frameOS, netportal.effectiveWifiCountry(config))
+    except CatchableError:
+      ok = false
+    withLock factsLock:
+      facts.switching = ""
+      facts.note = if ok: "" elif on: "Could not turn the setup hotspot on"
+                   else: "Could not turn the setup hotspot off"
+    log(%*{"event": "settings:frame:hotspot", "origin": "panel", "on": on, "ok": ok})
 
 proc unlink() {.gcsafe.} =
   ## The frame page's Unlink, asked twice there (docs/scene-settings.md
@@ -240,6 +277,9 @@ proc workerLoop(handle: netportal.RuntimeHandle) {.thread.} =
       scan(handle)
     of jkJoin:
       join(handle, job.ssid, job.password)
+      readStatus(handle)
+    of jkHotspotOn, jkHotspotOff:
+      switchHotspot(handle, job.kind == jkHotspotOn)
       readStatus(handle)
     of jkUnlink:
       try:
@@ -474,12 +514,19 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
             elif f.connected: "connected"
             elif f.ssid.len == 0: "unset"
             else: "off"
-          var wifi = %*{"state": state, "ssid": f.ssid, "scanning": f.scanning,
+          var wifi = %*{"state": state, "ssid": (if f.joining: f.asked else: f.ssid), "scanning": f.scanning,
             # The runtime never holds the password (NetworkManager or the
             # supplicant does): an empty one is an open network.
             "password": false, "networks": f.networks}
           if f.hotspot:
             wifi["hotspot"] = %f.hotspotSsid
+          # Picked, and not joined (yet): what the page's field goes on saying.
+          if f.asked.len > 0:
+            wifi["asked"] = %f.asked
+          if f.switching.len > 0:
+            wifi["switching"] = %f.switching
+          elif f.known and not f.joining:
+            result["actions"].add %(if f.hotspot: "hotspotOff" else: "hotspotOn")
           if f.connected and f.ip.len > 0:
             wifi["ip"] = %f.ip
           result["wifi"] = wifi
@@ -535,6 +582,8 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
         var fresh = false
         withLock factsLock:
           pageOpen = true
+          if not facts.joining:
+            facts.asked = "" # what an earlier visit could not join
           fresh = facts.scanning or nowSeconds() - facts.scannedAt < ScanFreshSeconds
           if not fresh:
             facts.scanning = true
@@ -555,6 +604,16 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
         # a window beside it): a pairing code lives only while its page is up
         # (docs/scene-settings.md "Connecting the frame").
         endPendingLinks()
+      of "hotspotOn", "hotspotOff":
+        var busy = false
+        withLock factsLock:
+          busy = facts.joining or facts.switching.len > 0
+          if not busy:
+            facts.switching = if action == "hotspotOn": "on" else: "off"
+            facts.note = ""
+        if not busy:
+          queue(Job(kind: if action == "hotspotOn": jkHotspotOn else: jkHotspotOff))
+          sendEvent(evRender, newJObject(), eoSystem)
       of "unlink":
         queue(Job(kind: jkUnlink))
       of "linkCloud", "adopt", "cancelLink":
@@ -691,10 +750,11 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
           let password = changes{"wifiPassword"}.getStr()
           withLock factsLock:
             if ssid.len == 0:
-              ssid = facts.ssid
+              ssid = if facts.asked.len > 0: facts.asked else: facts.ssid
             same = ssid.len == 0 or facts.connected and facts.ssid == ssid and password.len == 0
             if not same:
               facts.joining = true
+              facts.asked = ssid
               facts.note = ""
           if not same:
             queue(Job(kind: jkJoin, ssid: ssid, password: password))

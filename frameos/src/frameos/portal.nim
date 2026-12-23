@@ -5,6 +5,7 @@ import frameos/hdmi_panels
 import frameos/types
 import frameos/scenes
 import frameos/channels
+from frameos/events import isSceneSettings
 import frameos/server/hotspot_listener
 import frameos/utils/process
 import frameos/utils/system
@@ -32,6 +33,8 @@ const
   hotspotStartRetryDelayMs = 5000
   hotspotDeviceWaitAttempts = 12
   hotspotDeviceWaitDelayMs = 2500
+  rangeScanAttempts = 5
+  rangeScanDelayMs = 2000
 
 var logger: Logger
 var lastErrorLock: Lock
@@ -1353,6 +1356,14 @@ proc hotspotRunning(frameOS: FrameOS): bool =
     result = output.strip().len > 0
   frameOS.network.hotspotStatus = if result: HotspotStatus.enabled else: HotspotStatus.disabled
 
+proc hotspotUp*(frameOS: FrameOS): bool =
+  ## Whether the radio is the setup hotspot now, one this runtime did not
+  ## raise included (NetworkManager and hostapd keep theirs through a restart
+  ## of FrameOS). One on its way up or down is left to who is at it.
+  if frameOS.network.hotspotStatus in {HotspotStatus.starting, HotspotStatus.stopping}:
+    return false
+  hotspotRunning(frameOS)
+
 proc anyWifiConfigured(frameOS: FrameOS): bool =
   if activeNetworkBackend() == nbSupplicant:
     return wpa.anyWifiConfigured(networkContext(), supplicantWifiDevice())
@@ -1420,7 +1431,7 @@ proc stopAp*(frameOS: FrameOS) {.gcsafe.} =
     stopHotspotListener(frameOS.server.mummy)
   pLog("portal:stopAp:done")
 
-proc finishStartedHotspot(frameOS: FrameOS, frameConfig: FrameConfig): bool {.gcsafe.} =
+proc finishStartedHotspot(frameOS: FrameOS, frameConfig: FrameConfig, showScene = true): bool {.gcsafe.} =
   ## Shared by both backends: once the AP is up the rest of the portal
   ## (hotspot listener, hotspot scene, auto-timeout) behaves identically.
   frameOS.network.hotspotStatus = HotspotStatus.enabled
@@ -1431,7 +1442,8 @@ proc finishStartedHotspot(frameOS: FrameOS, frameConfig: FrameConfig): bool {.gc
   let hotspotStarted = getMonoTime()
   frameOS.network.hotspotStartedAt = epochTime()
   pLog("portal:startAp:done")
-  sendEvent("setCurrentScene", %*{"sceneId": "system/wifiHotspot".SceneId}, eoSystem)
+  if showScene:
+    sendEvent("setCurrentScene", %*{"sceneId": "system/wifiHotspot".SceneId}, eoSystem)
   if portalAutoTimeoutEnabledHook():
     # The timeout thread outlives this call: it gets the two values it needs,
     # not a config.
@@ -1440,7 +1452,7 @@ proc finishStartedHotspot(frameOS: FrameOS, frameConfig: FrameConfig): bool {.gc
                                  effectiveWifiCountry(frameConfig))
   true
 
-proc startApSupplicant(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
+proc startApSupplicant(frameOS: FrameOS, frameConfig: FrameConfig, showScene: bool) {.gcsafe.} =
   let device = supplicantWifiDevice()
   if device.len == 0:
     frameOS.network.hotspotStatus = HotspotStatus.error
@@ -1455,7 +1467,7 @@ proc startApSupplicant(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
                                networkToolProbe())
     if res.ok:
       pLog("portal:startAp:supplicant", %*{"device": device, "dhcp": res.message})
-      discard finishStartedHotspot(frameOS, frameConfig)
+      discard finishStartedHotspot(frameOS, frameConfig, showScene)
       return
     rememberError(res.message)
     pLog("portal:startAp:supplicantFailed",
@@ -1466,12 +1478,14 @@ proc startApSupplicant(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
   frameOS.network.hotspotStatus = HotspotStatus.error
   pLog("portal:startAp:error")
 
-proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
+proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig, showScene = true) {.gcsafe.} =
   ## Bring up the setup hotspot with the name and password in `frameConfig`.
   ## That config is one the calling thread owns: the runtime's own at boot,
   ## the connect thread's portalRequestConfig after a failed join, where a
   ## string read off the live config could tear under a reload (AGENTS.md,
   ## "Refs do not cross threads").
+  ## `showScene`: the screen that tells a phone how to join comes up with it;
+  ## the frame page raising it again after a failed join stays up instead.
   when defined(android):
     # Android has no hostapd to drive and the app owns the radio.
     return
@@ -1485,7 +1499,7 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
     discard run("sudo rfkill unblock wifi || true")
 
   if activeNetworkBackend() == nbSupplicant:
-    startApSupplicant(frameOS, frameConfig)
+    startApSupplicant(frameOS, frameConfig, showScene)
     return
 
   if useDoor:
@@ -1512,7 +1526,7 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
         "device": wifiDevice, "ssid": wifiHotspotSsid, "psk": wifiHotspotPassword,
       })
       if rc == 0:
-        discard finishStartedHotspot(frameOS, frameConfig)
+        discard finishStartedHotspot(frameOS, frameConfig, showScene)
         return
       pLog("portal:startAp:retry", %*{"attempt": attempt, "attempts": hotspotStartAttempts})
       if attempt < hotspotStartAttempts:
@@ -1535,7 +1549,11 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
   proc buildHotspotUpCmd(): string =
     fmt"sudo nmcli --wait 15 connection up {shQuote(nmHotspotName)}"
 
-  proc startConfiguredHotspot(wifiDevice: string): bool =
+  # The refs are arguments, not captured: a closure's environment holds a
+  # counted one, and letting it go files the runtime's own FrameOS among this
+  # thread's cycle roots (AGENTS.md, "Refs do not cross threads").
+  proc startConfiguredHotspot(frameOS: FrameOS, frameConfig: FrameConfig, wifiDevice: string,
+                              showScene: bool): bool =
     if run("sudo nmcli device set " & shQuote(wifiDevice) & " managed yes || true")[1] != 0:
       frameOS.network.hotspotStatus = HotspotStatus.error
       pLog("portal:startAp:managedFailed", %*{"device": wifiDevice})
@@ -1556,7 +1574,7 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
       return false
 
     discard run("sudo nmcli connection modify " & shQuote(nmHotspotName) & " 802-11-wireless.ap-isolation 1 || true")
-    return finishStartedHotspot(frameOS, frameConfig)
+    return finishStartedHotspot(frameOS, frameConfig, showScene)
 
   for attempt in 1..hotspotStartAttempts:
     discard run("sudo nmcli connection delete " & shQuote(nmHotspotName) & " 2>/dev/null || true")
@@ -1567,7 +1585,7 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
       pLog("portal:startAp:error")
       return
 
-    if startConfiguredHotspot(wifiDevice):
+    if startConfiguredHotspot(frameOS, frameConfig, wifiDevice, showScene):
       return
 
     pLog("portal:startAp:retry", %*{"attempt": attempt, "attempts": hotspotStartAttempts})
@@ -1578,33 +1596,57 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
   pLog("portal:startAp:error")
 
 
+proc restoreStation*(frameOS: FrameOS, wifiCountry: string) {.gcsafe.} =
+  ## Back on the saved network after `stopAp`. NetworkManager autoconnects once
+  ## the AP profile is down; the supplicant backend has to be told. Without
+  ## this a frame whose boot join was merely slow spent the hotspot's 5 minutes
+  ## offline and then had no network at all until the next reboot.
+  if activeNetworkBackend() != nbSupplicant:
+    return
+  let device = supplicantWifiDevice()
+  let res = wpa.repairStation(networkContext(), device, networkToolProbe(), wifiCountry)
+  pLog("portal:stopAp:stationRestored", %*{"device": device, "ok": res.ok, "detail": res.message})
+  frameOS.network.status = if res.ok: NetworkStatus.connected else: NetworkStatus.error
+  if res.ok:
+    requestEnrollmentNudge()
+
+proc awaitNetworkInRange*(frameOS: FrameOS, ssid: string) {.gcsafe.} =
+  ## After `stopAp`: the radio saw nothing while it was the hotspot, and a join
+  ## to a network it has not seen yet fails at once. Returns when `ssid` is
+  ## heard, or after a few scans (a hidden one never is).
+  for attempt in 1..rangeScanAttempts:
+    {.cast(gcsafe).}: # as the page's scan calls it, on the same worker
+      if ssid in availableNetworks(frameOS):
+        return
+    if attempt < rangeScanAttempts:
+      portalSleepHook(rangeScanDelayMs)
+
 proc hotspotAutoTimeoutLoop(handle: RuntimeHandle, startedAt: MonoTime, timeoutSeconds: float,
                             wifiCountry: string) {.gcsafe, nimcall.} =
   ## Its own thread: the timeout and the Wi-Fi country arrive as values,
   ## copied from the config of the thread that raised the hotspot.
   let frameOS {.cursor.} = frameOSOf(handle)
+  let raisedAt = frameOS.network.hotspotStartedAt
   while true:
     portalSleepHook(1000)
     if frameOS.network.hotspotStatus != HotspotStatus.enabled:
       return
+    if frameOS.network.hotspotStartedAt != raisedAt:
+      return # let go and raised again since: that one has a timeout of its own
     if timeoutSeconds <= 0:
       return # disabled or mis-configured - bail out immediately
 
     if (getMonoTime() - startedAt) >= initDuration(milliseconds = int(timeoutSeconds * 1000)):
       pLog("portal:stopAp:autoTimeout")
       stopAp(frameOS)
-      # NetworkManager autoconnects once the AP profile is down; the
-      # supplicant backend has to be told. Without this a frame whose boot
-      # join was merely slow spent the hotspot's 5 minutes offline and then
-      # had no network at all until the next reboot.
-      if activeNetworkBackend() == nbSupplicant:
-        let device = supplicantWifiDevice()
-        let res = wpa.repairStation(networkContext(), device, networkToolProbe(), wifiCountry)
-        pLog("portal:stopAp:stationRestored", %*{"device": device, "ok": res.ok, "detail": res.message})
-        frameOS.network.status = if res.ok: NetworkStatus.connected else: NetworkStatus.error
-        if res.ok:
-          requestEnrollmentNudge()
-      sendEvent("setCurrentScene", %*{"sceneId": getFirstSceneId()}, eoSystem)
+      restoreStation(frameOS, wifiCountry)
+      # Somebody typing a network's password on the frame page keeps the page.
+      var onPage = false
+      {.cast(gcsafe).}:
+        onPage = isSceneSettings(getLastPublicSceneState()[0].string)
+      if not onPage:
+        sendEvent("setCurrentScene", %*{"sceneId": getFirstSceneId()}, eoSystem)
+      return
 
 proc attemptConnectSupplicant(frameConfig: FrameConfig, ssid, password: string): bool {.gcsafe.} =
   ## No post-connect grace sleep here (unlike the nmcli path): wpa.connect

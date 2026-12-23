@@ -3005,6 +3005,63 @@ check "the_local_api_section":
   frameSettingsRead = nil
   frameSettingsAction = nil
   echo "the Local API section ok"
+check "the_setup_hotspot":
+  # docs/scene-settings.md "The setup hotspot": turned on (asked twice) and off
+  # from the Wi-Fi section, and a network picked while it is on stays picked
+  # while the frame joins it and after it could not.
+  var facts = %*{"rotate": 0, "renderScale": 0, "actions": ["hotspotOn"], "wifi": {"state": "connected",
+    "ssid": "Home", "ip": "192.168.1.20", "networks": ["Home", "Attic"], "scanning": false, "password": false}}
+  var actions: seq[string]
+  var applied: seq[JsonNode]
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: copy(facts)
+  frameSettingsApply = proc (changes: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add copy(changes)
+  frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: actions.add action
+  proc picked(): string =
+    ## The network the select box holds.
+    for el in elements():
+      if el.node.tag == "select":
+        for (key, value) in el.node.attrs:
+          if key == "value": return value
+  let scene = opened(frameConfig, %*{"from": "", "opened": "frame"})
+  scene.openSection(SWifi)
+  scene.draw().preview("settings-frame-hotspot-off")
+  actions.setLen(0)
+  scene.tap(withText("Turn on setup hotspot"))
+  doAssert actions.len == 0, $actions
+  discard scene.draw()
+  scene.tap(withText("Tap again"))
+  doAssert actions == @["hotspotOn"], $actions
+  facts["actions"] = %*["hotspotOff"]
+  facts["wifi"] = %*{"state": "hotspot", "hotspot": "FrameOS-Setup", "ssid": "", "networks": ["Home", "Attic"],
+    "scanning": false, "password": false}
+  var said = scene.words()
+  doAssert "Setup hotspot" in said and "Turn off setup hotspot" in said, said
+  doAssert picked() == "", picked()
+  scene.draw().preview("settings-frame-hotspot-on")
+  # A save under way, then one that failed: the network picked is still there.
+  facts["wifi"]["asked"] = %"Attic"
+  facts["wifi"]["state"] = %"connecting"
+  facts["wifi"]["ssid"] = %"Attic"
+  facts["actions"] = %*[]
+  said = scene.words()
+  doAssert "Connecting to \xe2\x80\x9cAttic\xe2\x80\x9d" in said and picked() == "Attic", said & picked()
+  facts["wifi"]["state"] = %"hotspot"
+  facts["wifi"]["ssid"] = %""
+  facts["actions"] = %*["hotspotOff"]
+  facts["note"] = %"Could not join \xe2\x80\x9cAttic\xe2\x80\x9d"
+  said = scene.words()
+  doAssert "Could not join" in said and picked() == "Attic", said & picked()
+  scene.draw().preview("settings-frame-hotspot-failed")
+  scene.tap(withText("Turn off setup hotspot"))
+  doAssert actions[^1] == "hotspotOff", $actions
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  frameSettingsAction = nil
+  echo "the setup hotspot ok"
 check "the_frame_page_lists_its_sections":
   # docs/scene-settings.md "The frame page": a frame with all of it (an ESP32
   # with a battery, a buzzer, a clock, an accelerometer, layouts and keys to

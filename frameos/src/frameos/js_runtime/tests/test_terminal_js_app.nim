@@ -142,6 +142,9 @@ suite "frameos.frame":
     for action in ["showAccessKey", "newAccessKey"]:
       check call(%*["frame"], "frameos.frame('action', '" & action & "')")["error"].getStr() ==
         "frameos.frame: " & action & " is the frame page's alone"
+    for switch in ["hotspotOn", "hotspotOff"]:
+      let refused = call(%*["frame"], "frameos.frame('action', '" & switch & "')")
+      check refused["error"].getStr() == "frameos.frame: " & switch & " is the frame page's alone"
     check actions == @["scan"]
 
   test "changes nothing while the frame's settings are off its screen":
