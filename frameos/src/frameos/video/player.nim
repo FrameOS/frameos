@@ -33,6 +33,7 @@ import frameos/utils/canvas_log
 import frameos/utils/redacted_url
 export shownName # a source as a message names it (redacted_url.nim)
 import frameos/video/args
+import frameos/video/live_lag
 import frameos/video/planes
 import frameos/video/turn
 import frameos/sound
@@ -173,6 +174,7 @@ type
     playLate: int          ## ... more than LateFrames frame times after they were due
     playWorst: float       ## ... the latest, seconds after it was due
     playDropped: int       ## frames decoded and never shown (too late)
+    playReopened: int      ## times a camera that fell behind was opened again
     taken: int             ## frames shown since the player was made (liveRate)
     takenAt: float         ## monotonic seconds of the last of them
     planeSrcX, planeSrcY: int ## where the picture starts in the frames shown (a decoder's, 0 else)
@@ -583,6 +585,8 @@ proc handOverSound(arg: ReaderArg, readFd: cint, started: bool, startAt: float) 
 type LaunchEnd = enum
   leSuperseded, leEof, leFailed, leIdle
   leSlow ## a decoder without the shortcuts fell behind: again with them
+  leBehind ## a camera whose picture fell behind now (live_lag.nim): opened again
+  leNoSource ## a camera that sent nothing: again in a while, no decoder's fault
 
 proc played(s: ptr Shared, lateBy, frameTime: float) =
   ## A frame shown `lateBy` seconds after it was due (< 0: no clock to say,
@@ -723,7 +727,8 @@ proc showWhenDue(s: ptr Shared, gen, plane: int, run: var PlaneRun, fill: int, s
 proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixels: VideoPixels,
     srcWidth, srcHeight: int, startAt, fps: float, loopFile: bool, firstSeq: int64, decode: VideoDecode,
     made: var int64, exitCode: var int, why: var string, busy: var bool, run: ptr PlaneRun = nil,
-    plane = -1, audio = false): LaunchEnd =
+    plane = -1, audio = false,
+    reopenWait = ReopenWaitLeast): LaunchEnd =
   ## One ffmpeg, its frames into the ring until it ends, is told to stop or
   ## nobody takes them. `made`: frames it put in the ring; `exitCode`
   ## ffmpeg's, -1 when it was stopped; `why` its reason when it failed or
@@ -790,6 +795,10 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
       discard
   handOverSound(arg, sound.readFd, not demux.isNil, startAt)
   var errText = ""
+  let live = isLiveScheme(arg.source.scheme)
+  var progress: ProgressReader ## a camera's ffmpeg says how far it got
+  var lag = initLiveLag(nowSeconds(), reopenWait)
+  var reports = 0
   result = leEof
   try:
     # Decoding is the frame's background work: the render thread and the
@@ -815,7 +824,6 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
     let frameTime = 1.0 / fps
     let launchedAt = nowSeconds()
     let hardware = decode.decoder.len > 0 or decode.hwaccel.len > 0
-    let live = isLiveScheme(arg.source.scheme)
     # Since when, and from which count, the renders' pace is measured (liveRate).
     var paceFrom = 0.0
     var paceTaken = 0
@@ -828,8 +836,10 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
         while true:
           let n = posix.read(errFd, addr errBuf[0], errBuf.len)
           if n > 0:
-            for i in 0 ..< n:
-              errText.add errBuf[i]
+            if live: progress.add(errBuf.toOpenArray(0, n - 1), errText)
+            else:
+              for i in 0 ..< n:
+                errText.add errBuf[i]
             if errText.len > 8192:
               errText = errText[^4096 .. ^1]
           elif n == 0:
@@ -842,8 +852,10 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
         while true:
           let n = posix.read(demuxErrFd, addr errBuf[0], errBuf.len)
           if n > 0:
-            for i in 0 ..< n:
-              errText.add errBuf[i]
+            if live: progress.add(errBuf.toOpenArray(0, n - 1), errText)
+            else:
+              for i in 0 ..< n:
+                errText.add errBuf[i]
             if errText.len > 8192:
               errText = errText[^4096 .. ^1]
           elif n == 0:
@@ -898,6 +910,11 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
               result = leSuperseded
               break frames
           drainErr()
+          if progress.reports != reports:
+            reports = progress.reports
+            if lag.behind(nowSeconds(), progress.outTime):
+              result = leBehind
+              break frames
           if hardware and made == 0 and nowSeconds() - launchedAt > hardwareFirstFrameSeconds:
             errText.add "\nthe hardware decoder made no frame in " & $hardwareFirstFrameSeconds & " s\n"
             result = leFailed
@@ -985,8 +1002,10 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
         while true:
           let n = posix.read(demuxErr, addr tail[0], tail.len)
           if n <= 0: break
-          for i in 0 ..< n:
-            errText.add tail[i]
+          if live: progress.add(tail.toOpenArray(0, n - 1), errText)
+          else:
+            for i in 0 ..< n:
+              errText.add tail[i]
           if errText.len > 16384: break
       except CatchableError:
         discard
@@ -998,11 +1017,14 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
       while true:
         let n = posix.read(errFd, addr tail[0], tail.len)
         if n <= 0: break
-        for i in 0 ..< n:
-          errText.add tail[i]
+        if live: progress.add(tail.toOpenArray(0, n - 1), errText)
+        else:
+          for i in 0 ..< n:
+            errText.add tail[i]
         if errText.len > 16384: break
     except CatchableError:
       discard
+    progress.finish(errText)
     let code = p.peekExitCode()
     exitCode = code
     p.close()
@@ -1030,7 +1052,8 @@ const
 proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixels: VideoPixels,
     probe: ProbeResult, caps: DecodeCaps, startAt, fps: float, loopFile: bool, firstSeq: int64,
     decode: VideoDecode, made: var int64, exitCode: var int, why: var string, busy: var bool,
-    planeRun: ptr PlaneRun = nil, plane = -1): LaunchEnd =
+    planeRun: ptr PlaneRun = nil, plane = -1,
+    reopenWait = ReopenWaitLeast): LaunchEnd =
   ## One launch through the VideoCore's own decoder and ISP (video/isp.nim):
   ## ffmpeg only demuxes the H.264 (demuxArgs); its access units go to the
   ## decoder (video/annexb.nim, video/v4l2_decoder.nim), each decoded frame
@@ -1106,6 +1129,10 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
       return leFailed
     handOverSound(arg, sound.readFd, true, startAt)
     var errText = ""
+    let live = isLiveScheme(arg.source.scheme)
+    var progress: ProgressReader ## a camera's ffmpeg says how far it got
+    var lag = initLiveLag(nowSeconds(), reopenWait)
+    var reports = 0
     var reason = ""  ## the V4L2 side's, when it is what failed
     var dec = V4l2Decoder(fd: -1)
     var sink = IspSink(fd: -1)
@@ -1132,6 +1159,7 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
         decodedCount: int64 = 0   ## frames out of the decoder past the skip
         roomAt = -1.0             ## when the ring last had room and no picture came yet
       let launchedAt = nowSeconds()
+      var streamAt = 0.0        ## when ffmpeg's first bytes came: a camera on a bad network takes its time
       # The coded buffers hold an access unit each: 1.5 MB at 1080p (ffmpeg's).
       let (codedW, codedH) = codedSize(probe)
       dec = openDecoder(caps.v4l2Device, codedW, codedH, codedSize = max(codedW * codedH * 3 div 4, 256 * 1024))
@@ -1140,8 +1168,10 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
           while true:
             let n = posix.read(errFd, addr errBuf[0], errBuf.len)
             if n > 0:
-              for i in 0 ..< n:
-                errText.add errBuf[i]
+              if live: progress.add(errBuf.toOpenArray(0, n - 1), errText)
+              else:
+                for i in 0 ..< n:
+                  errText.add errBuf[i]
               if errText.len > 8192:
                 errText = errText[^4096 .. ^1]
             elif n == 0:
@@ -1197,7 +1227,13 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
             result = leFailed
             break run
           drainErr()
-          if made == 0 and nowSeconds() - launchedAt > hardwareFirstFrameSeconds:
+          if progress.reports != reports:
+            reports = progress.reports
+            if lag.behind(nowSeconds(), progress.outTime):
+              result = leBehind
+              break run
+          if made == 0 and (not live or streamAt > 0) and
+              nowSeconds() - (if live: streamAt else: launchedAt) > hardwareFirstFrameSeconds:
             reason = "the hardware decoder made no frame in " & $hardwareFirstFrameSeconds & " s"
             result = leFailed
             break run
@@ -1207,6 +1243,7 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
             let got = posix.read(outFd, dst, 65536)
             if got > 0:
               splitter.added(got)
+              if streamAt == 0: streamAt = nowSeconds()
             elif got == 0:
               streamEnded = true
             elif osLastError().int32 notin [EAGAIN, EWOULDBLOCK, EINTR]:
@@ -1222,8 +1259,9 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
             unitFirst = -1
           if streamEnded and unitFirst < 0 and splitter.pending == 0 and not dec.draining:
             if dec.fed == 0:
-              # ffmpeg ended with no video: its reason says why.
-              result = leFailed
+              # ffmpeg ended with no video: its reason says why. A camera that
+              # sent nothing is not one the hardware cannot play.
+              result = if live: leNoSource else: leFailed
               break run
             dec.drain()
           # A new set of frames (the decoder's size, after its source change): a new ISP.
@@ -1371,17 +1409,20 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
         while true:
           let n = posix.read(errFd, addr tail[0], tail.len)
           if n <= 0: break
-          for i in 0 ..< n:
-            errText.add tail[i]
+          if live: progress.add(tail.toOpenArray(0, n - 1), errText)
+          else:
+            for i in 0 ..< n:
+              errText.add tail[i]
           if errText.len > 16384: break
       except CatchableError:
         discard
+      progress.finish(errText)
       let code = p.peekExitCode()
       exitCode = code
       p.close()
       if result == leEof and made == 0:
         result = leFailed
-      if result == leFailed:
+      if result in {leFailed, leNoSource}:
         let said = if reason.len > 0: reason else: cleaned(errText, arg.shownSource, arg.source.input)
         why = if said.len > 0: said else: "the VideoCore's decoder and ISP could not play it"
         withLock s.lock:
@@ -1410,7 +1451,8 @@ proc dropLingering(s: ptr Shared, lingering: var PlaneBuffer) =
 
 proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: DecodeCaps, plane: int,
     startAt, fps: float, loopFile: bool, firstSeq: int64, decode: VideoDecode, lingering: var PlaneBuffer,
-    made: var int64, exitCode: var int, why: var string, busy: var bool): LaunchEnd =
+    made: var int64, exitCode: var int, why: var string, busy: var bool,
+    reopenWait = ReopenWaitLeast): LaunchEnd =
   ## One launch for display plane `plane` with nothing copied (docs/video.md
   ## "Zero copy"): ffmpeg only demuxes (demuxArgs), the VideoCore's decoder
   ## decodes (video/v4l2_decoder.nim), and each of its frames is a
@@ -1456,6 +1498,10 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
       return leFailed
     handOverSound(arg, sound.readFd, true, startAt)
     var errText = ""
+    let live = isLiveScheme(arg.source.scheme)
+    var progress: ProgressReader ## a camera's ffmpeg says how far it got
+    var lag = initLiveLag(nowSeconds(), reopenWait)
+    var reports = 0
     var reason = ""
     var dec = V4l2Decoder(fd: -1)
     # The decoder's buffers as framebuffers, by its index, of one configuration.
@@ -1491,7 +1537,8 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
         clockStart = 0.0          ## frame `clockSeq` was shown then
         clockSeq: int64 = 0
       let launchedAt = nowSeconds()
-      let live = probe.duration <= 0
+      var streamAt = 0.0        ## when ffmpeg's first bytes came: a camera on a bad network takes its time
+      let endless = probe.duration <= 0
       dec = openDecoder(caps.v4l2Device, probe.width, probe.height,
         codedSize = max(probe.width * probe.height * 3 div 4, 256 * 1024), extraFrames = ZeroCopyHeld)
       template drainErr() =
@@ -1499,8 +1546,10 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
           while true:
             let n = posix.read(errFd, addr errBuf[0], errBuf.len)
             if n > 0:
-              for i in 0 ..< n:
-                errText.add errBuf[i]
+              if live: progress.add(errBuf.toOpenArray(0, n - 1), errText)
+              else:
+                for i in 0 ..< n:
+                  errText.add errBuf[i]
               if errText.len > 8192:
                 errText = errText[^4096 .. ^1]
             elif n == 0:
@@ -1604,7 +1653,8 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
               result = leIdle
               break run
             paused = s.paused
-          if dec.decoded == 0 and nowSeconds() - launchedAt > hardwareFirstFrameSeconds:
+          if dec.decoded == 0 and (not live or streamAt > 0) and
+              nowSeconds() - (if live: streamAt else: launchedAt) > hardwareFirstFrameSeconds:
             reason = "the hardware decoder made no frame in " & $hardwareFirstFrameSeconds & " s"
             result = leFailed
             break run
@@ -1618,7 +1668,7 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
               timeoutMs = 50
             else:
               let now = nowSeconds()
-              let due = if clockStart <= 0 or live: now
+              let due = if clockStart <= 0 or endless: now
                         else: clockStart + float(waitingSeq - clockSeq) * frameTime
               # A frame late by a whole frame time asks the decoder for a newer one.
               var newer: DecodedFrame
@@ -1645,7 +1695,7 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
               of psShow, psResync:
                 var onGlass = false
                 if presentPlane(plane, cast[pointer](s), imported[hold.waiting].id, onGlass):
-                  let lateBy = if clockStart > 0 and not live: nowSeconds() - due else: -1.0
+                  let lateBy = if clockStart > 0 and not endless: nowSeconds() - due else: -1.0
                   if clockStart <= 0 or step == psResync:
                     clockStart = nowSeconds()
                     clockSeq = waitingSeq
@@ -1702,11 +1752,17 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
             result = leFailed
             break run
           drainErr()
+          if progress.reports != reports:
+            reports = progress.reports
+            if lag.behind(nowSeconds(), progress.outTime):
+              result = leBehind
+              break run
           if wantStream:
             let dst = splitter.room(65536)
             let got = posix.read(outFd, dst, 65536)
             if got > 0:
               splitter.added(got)
+              if streamAt == 0: streamAt = nowSeconds()
             elif got == 0:
               streamEnded = true
             elif osLastError().int32 notin [EAGAIN, EWOULDBLOCK, EINTR]:
@@ -1721,7 +1777,7 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
             unitFirst = -1
           if streamEnded and unitFirst < 0 and splitter.pending == 0 and not dec.draining:
             if dec.fed == 0:
-              result = leFailed
+              result = if live: leNoSource else: leFailed
               break run
             dec.drain()
           if dec.started:
@@ -1771,17 +1827,20 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
         while true:
           let n = posix.read(errFd, addr tail[0], tail.len)
           if n <= 0: break
-          for i in 0 ..< n:
-            errText.add tail[i]
+          if live: progress.add(tail.toOpenArray(0, n - 1), errText)
+          else:
+            for i in 0 ..< n:
+              errText.add tail[i]
           if errText.len > 16384: break
       except CatchableError:
         discard
+      progress.finish(errText)
       let code = p.peekExitCode()
       exitCode = code
       p.close()
       if result == leEof and made == 0:
         result = leFailed
-      if result == leFailed:
+      if result in {leFailed, leNoSource}:
         let said = if reason.len > 0: reason else: cleaned(errText, arg.shownSource, arg.source.input)
         why = if said.len > 0: said else: "the VideoCore's decoder could not play it on the plane"
         withLock s.lock:
@@ -1833,8 +1892,30 @@ proc readerMain(arg: ReaderArg) {.thread.} =
   var run = PlaneRun(shown: -1)
   var lingering: PlaneBuffer ## a decoder's frame a zero-copy launch left on the glass
   try:
-    let probe = probeSource(arg)
+    var probe = probeSource(arg)
+    # A camera nobody could ask yet (a frame that starts before its network
+    # does): asked again until it answers, not opened unknown. Its codec
+    # decides the decoder and its rate the frames, once for the whole player.
+    while not probe.ok and isLiveScheme(arg.source.scheme) and findExe(ffprobeCommand()).len > 0:
+      var again = false
+      withLock s.lock:
+        again = s.loop and not s.stop
+        if again:
+          s.setMessage(probe.error)
+          s.failed = true
+          s.retrying = true
+          let until = nowSeconds() + retrySeconds
+          while not s.stop and nowSeconds() < until:
+            s.waitFor(500)
+          again = not s.stop
+      if not again:
+        break
+      probe = probeSource(arg)
     withLock s.lock:
+      s.failed = false
+      s.retrying = false
+      if probe.ok:
+        s.messageLen = 0
       s.probed = true
       s.probeOk = probe.ok
       s.duration = probe.duration
@@ -1862,6 +1943,7 @@ proc readerMain(arg: ReaderArg) {.thread.} =
     var zeroCopyOff = false ## the zero-copy launch gave way for this player: ffmpeg's YUV on the plane
     let zeroCopyAllowed = getEnv("FRAMEOS_VIDEO_ZERO_COPY") != "0"
     var suspectZeroCopy = false ## ... and it is the launch's fault once that plays
+    var reopenWait = ReopenWaitLeast ## how long a camera's next connection is left alone (live_lag.nim)
     while true:
       var
         gen, width, height: int
@@ -1977,17 +2059,19 @@ proc readerMain(arg: ReaderArg) {.thread.} =
         var code = 0
         var why = ""
         var busy = false
+        let openedAt = nowSeconds()
         let ended =
           if decode.zeroCopy:
             runZeroCopyLaunch(arg, gen, probe, caps, plane, launchAt, fps, loopFile, seqNo, decode, lingering,
-              made, code, why, busy)
+              made, code, why, busy, reopenWait)
           elif decode.isp or decode.ispPlane:
             runIspLaunch(arg, gen, width, height, fit, pixels, probe, caps, launchAt, fps, loopFile, seqNo,
-              decode, made, code, why, busy, (if decode.ispPlane: addr run else: nil), plane)
+              decode, made, code, why, busy, (if decode.ispPlane: addr run else: nil), plane,
+              reopenWait)
           else:
             runLaunch(arg, gen, width, height, fit, pixels, probe.width, probe.height, launchAt, fps,
               loopFile, seqNo, decode, made, code, why, busy, (if onPlane: addr run else: nil), plane,
-              audio = probe.audio)
+              audio = probe.audio, reopenWait = reopenWait)
         seqNo += made
         if suspectZeroCopy and not decode.zeroCopy and onPlane and made > 0:
           # ffmpeg's YUV played on the plane where the decoder's own frames
@@ -2011,6 +2095,13 @@ proc readerMain(arg: ReaderArg) {.thread.} =
         if loopFile and probe.duration > 0:
           reached = reached mod probe.duration
         let atEnd = not loopFile and probe.duration > 0 and reached >= probe.duration - 1.0
+        if ended == leBehind:
+          # The network held the camera up: opened again it starts at now.
+          # The picture on show stays until its first frame.
+          reopenWait = nextReopenWait(reopenWait, nowSeconds() - openedAt)
+          withLock s.lock:
+            inc s.playReopened
+          continue
         if ended == leSlow:
           fast = true
           launchAt = reached
@@ -2080,18 +2171,18 @@ proc readerMain(arg: ReaderArg) {.thread.} =
           break
         var again, retry = false
         withLock s.lock:
-          if s.loop and not s.stop and s.gen == gen and (ended == leEof or ended == leFailed):
+          if s.loop and not s.stop and s.gen == gen and ended in {leEof, leFailed, leNoSource}:
             # A stream or a URL that ended: from its start again, the frames
             # numbered on. One that failed (a camera not there yet): again
             # in a while, its error shown meanwhile.
             again = true
-            retry = ended == leFailed
+            retry = ended in {leFailed, leNoSource}
             if retry:
               s.failed = true
               s.retrying = true
           else:
             s.ended = true
-            s.failed = ended == leFailed and seqNo == 0
+            s.failed = ended in {leFailed, leNoSource} and seqNo == 0
             broadcast(s.cond)
         if not again:
           break
@@ -2785,6 +2876,7 @@ type VideoPlayback* = object
   late*: int         ## ... more than LateFrames frame times after they were due: a stutter
   worstLate*: float  ## ... the latest, seconds after it was due
   dropped*: int      ## decoded and never shown
+  reopened*: int     ## a camera that fell behind now, opened again (live_lag.nim)
 
 proc playback*(player: VideoPlayer): VideoPlayback =
   ## Its frames since the last time asked (or since it was made), counted
@@ -2800,10 +2892,12 @@ proc playback*(player: VideoPlayer): VideoPlayback =
     result.late = s.playLate
     result.worstLate = s.playWorst
     result.dropped = s.playDropped
+    result.reopened = s.playReopened
     s.playFrames = 0
     s.playLate = 0
     s.playWorst = 0
     s.playDropped = 0
+    s.playReopened = 0
 
 type VideoFallback* = object
   ## The last hardware launch of a player that gave way to ffmpeg's own.

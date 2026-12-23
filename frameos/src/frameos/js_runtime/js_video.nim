@@ -161,13 +161,16 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
       return
     video.playbackLogged = now
     let p = video.player.playback()
-    if p.frames == 0 and p.dropped == 0:
+    if p.frames == 0 and p.dropped == 0 and p.reopened == 0:
       return
     let st = video.player.status()
-    logSignal(owner, %*{"event": "video:playback", "src": shownName(video.src), "decoder": st.decoder,
+    var line = %*{"event": "video:playback", "src": shownName(video.src), "decoder": st.decoder,
       "plane": video.player.onPlane, "seconds": round(p.seconds, 1), "frames": p.frames,
       "fps": round(p.frames.float / max(p.seconds, 0.001), 1), "rate": round(st.fps, 2),
-      "late": p.late, "worstLateMs": int(round(p.worstLate * 1000)), "dropped": p.dropped})
+      "late": p.late, "worstLateMs": int(round(p.worstLate * 1000)), "dropped": p.dropped}
+    if p.reopened > 0:
+      line["reopened"] = %p.reopened
+    logSignal(owner, line)
 
   proc closeVideos(runtime: JsAppRuntime) {.raises: [].} =
     ## The interpreter goes: its videos and its sounds stop.

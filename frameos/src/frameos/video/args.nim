@@ -9,6 +9,7 @@
 ## (docs/video.md "How it plays").
 
 import std/[json, math, strutils]
+import frameos/video/live_lag
 import frameos/video/turn
 
 export turn.turnedSize
@@ -344,6 +345,8 @@ proc decodeArgs*(source: VideoSource, width, height: int, fit: VideoFit, pixels:
   if fromPipe:
     result.add @["-protocol_whitelist", "pipe", "-copyts", "-f", "nut"]
   else:
+    if isLiveScheme(source.scheme):
+      result.add ProgressArgs # how far it got (live_lag.nim)
     result.add source.inputArgs()
   if decode.hwaccel.len > 0:
     # Frames come back to memory for the scaler: no -hwaccel_output_format.
@@ -389,6 +392,8 @@ proc relayDemuxArgs*(source: VideoSource, startAt: float, loopFile: bool, soundF
   ## from `startAt` exactly. The picture's packets start at the keyframe
   ## before it; the decode drops what comes before.
   result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-nostats"]
+  if isLiveScheme(source.scheme):
+    result.add ProgressArgs
   result.add source.inputArgs()
   if startAt > 0.001:
     result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
@@ -458,6 +463,8 @@ proc demuxArgs*(source: VideoSource, startAt: float, loopFile: bool, soundFd: ci
   ## not a keyframe starts at the keyframe before it (a stream copy cannot
   ## cut): the player drops the frames up to it (startSkip).
   result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-nostats"]
+  if isLiveScheme(source.scheme):
+    result.add ProgressArgs
   result.add source.inputArgs()
   if startAt > 0.001:
     result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
