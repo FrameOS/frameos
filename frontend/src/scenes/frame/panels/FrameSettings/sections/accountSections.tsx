@@ -23,7 +23,12 @@ import {
   setCloudFrameTelemetryEnabled,
 } from '../../../../../utils/cloudFrameApi'
 import type { CloudFrameSceneRow } from '../../../../../utils/cloudFrameScenes'
-import { collectSecretSettingsFromScenes, getSettingsValue, settingsDetails } from '../../secretSettings'
+import {
+  collectSecretSettingsFromScenes,
+  getSettingsValue,
+  settingsDetails,
+  settingsDetailsFor,
+} from '../../secretSettings'
 import { frameLogic } from '../../../frameLogic'
 import { frameAdminUpgradeLogic } from '../frameAdminUpgradeLogic'
 import {
@@ -343,8 +348,8 @@ export function CloudServiceSettingsSection(): JSX.Element {
             ) : (
               <div className="flex flex-wrap gap-2">
                 {groups.map((group) => {
-                  const details = settingsDetails[group]
-                  const saved = details
+                  const details = settingsDetailsFor(group, [], savedSettings)
+                  const saved = details?.fields.length
                     ? details.fields.every((field) =>
                         hasSettingsFieldValue(getSettingsValue(savedSettings, field.path))
                       )

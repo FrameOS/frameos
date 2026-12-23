@@ -42,6 +42,7 @@ import {
   STORE_PERMISSION_FROM,
   buildScenesPayloadForFrame,
   enqueueFrameCommand,
+  enqueueServiceSettingsRefreshIfScoped,
   frameCommandsNotifyChannel,
   frameForLinkedClient,
   frameHardwareIsEsp32,
@@ -1716,6 +1717,13 @@ export async function startFrameHub(
       return;
     }
     const frameId = session.frame.id;
+    if (
+      !frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, fromVersion) &&
+      frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, toVersion)
+    ) {
+      // It reads the owner's own keys now, which the pull left out before.
+      await enqueueServiceSettingsRefreshIfScoped(db, frameId);
+    }
     try {
       const [row] = await db
         .select()

@@ -13,6 +13,14 @@ import { reportError } from "./log";
 import { previewSettingsGroups } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { decryptSecret, encryptSecret } from "./secrets";
 import { isMaskedSettingValue, maskSettingValue } from "./setting-mask";
+import {
+  CUSTOM_KEYS_GROUP,
+  customKeyName,
+  MAX_CUSTOM_KEYS,
+  MAX_CUSTOM_KEYS_BYTES,
+  withCustomKeyGroups,
+  type CustomKeys,
+} from "../../../../../frontend/src/utils/settingsKey";
 
 export { isMaskedSettingValue, maskSettingValue } from "./setting-mask";
 
@@ -122,7 +130,7 @@ export async function storedAccountSettings(
 
 /**
  * The account's service settings with their secrets opened, narrowed to
- * {group: {field: string}}. For the two consumers the keys are for: a frame's
+ * {group: {field: string}}, each service of the owner's own a group. For the two consumers the keys are for: a frame's
  * service-settings pull, and the hub rendering a virtual frame (which is that
  * frame's device). buildServiceSettingsPayload filters it again against what
  * a device may receive and what the frame's scenes were granted.
@@ -133,7 +141,7 @@ export async function revealedServiceSettings(
 ): Promise<Record<string, Record<string, string>>> {
   const revealed = await storedAccountSettings(db, accountId, { reveal: true });
   const stored: Record<string, Record<string, string>> = {};
-  for (const [group, value] of Object.entries(revealed)) {
+  for (const [group, value] of Object.entries(withCustomKeyGroups(revealed))) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       continue;
     }
@@ -193,6 +201,9 @@ function openStoredGroup(
   value: unknown,
   accountId: string,
 ): { masked: unknown; revealed: unknown; reseal?: Record<string, unknown> } {
+  if (group === CUSTOM_KEYS_GROUP) {
+    return openCustomKeys(value, accountId);
+  }
   if (
     !value ||
     typeof value !== "object" ||
@@ -229,6 +240,72 @@ function openStoredGroup(
   return { masked, revealed, ...(reseal ? { reseal } : {}) };
 }
 
+// The owner's own keys (docs/service-keys.md), `{service: {field: sealed}}`:
+// every one a secret.
+function openCustomKeys(value: unknown, accountId: string): { masked: CustomKeys; revealed: CustomKeys } {
+  const masked: CustomKeys = {};
+  const revealed: CustomKeys = {};
+  for (const [service, fields] of Object.entries((value ?? {}) as CustomKeys)) {
+    for (const [field, sealed] of Object.entries(fields)) {
+      let secret = "";
+      try {
+        secret = openSettingValue(sealed);
+      } catch (error) {
+        reportError("settings.secret_open_failed", error, { accountId, field, group: service });
+      }
+      masked[service] = { ...masked[service], [field]: maskSettingValue(secret) };
+      revealed[service] = { ...revealed[service], [field]: secret };
+    }
+  }
+  return { masked, revealed };
+}
+
+/** The owner's own keys are more, together, than a frame reads. */
+export class CustomKeysTooLargeError extends Error {}
+
+function sealCustomKeys(posted: CustomKeys, stored: Record<string, unknown> | undefined): CustomKeys {
+  const sealed: CustomKeys = {};
+  let bytes = 0;
+  for (const [service, fields] of Object.entries(posted)) {
+    for (const [field, value] of Object.entries(fields)) {
+      const kept = isMaskedSettingValue(value) ? (stored as CustomKeys | undefined)?.[service]?.[field] : undefined;
+      if (isMaskedSettingValue(value) && !kept) {
+        continue; // a mask is never a value
+      }
+      bytes += Buffer.byteLength(kept ? openSettingValue(kept) : value);
+      sealed[service] = { ...sealed[service], [field]: kept ?? sealSettingValue(value) };
+    }
+  }
+  if (bytes > MAX_CUSTOM_KEYS_BYTES) {
+    throw new CustomKeysTooLargeError();
+  }
+  return sealed;
+}
+
+// `custom` as posted: valid names, strings, nothing empty. null when it is not.
+function filterCustomKeys(value: unknown): CustomKeys | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const keys: CustomKeys = {};
+  let count = 0;
+  for (const [service, fields] of Object.entries(value)) {
+    if (!customKeyName(`${service}.key`) || !fields || typeof fields !== "object" || Array.isArray(fields)) {
+      return null;
+    }
+    for (const [field, key] of Object.entries(fields)) {
+      if (!customKeyName(`${service}.${field}`) || typeof key !== "string") {
+        return null;
+      }
+      if (key.trim()) {
+        keys[service] = { ...keys[service], [field]: key.trim() };
+        count += 1;
+      }
+    }
+  }
+  return count > MAX_CUSTOM_KEYS ? null : keys;
+}
+
 // The raw sealed rows, for the write path: a masked value posted back means
 // "keep what is stored", and what is stored is the sealed string itself —
 // no need to open it just to seal it again.
@@ -262,6 +339,10 @@ export async function sealAccountSettingsForWrite(
   const stored = await storedRawGroups(db, accountId);
   const sealed: FilteredAccountSettings = {};
   for (const [group, value] of Object.entries(settings)) {
+    if (group === CUSTOM_KEYS_GROUP) {
+      sealed[group] = sealCustomKeys(value as CustomKeys, stored[group]);
+      continue;
+    }
     if (group === "ssh_keys" || !storableAccountSettingsFields.has(group)) {
       sealed[group] = value;
       continue;
@@ -384,7 +465,7 @@ export const storableAccountSettingsFields: ReadonlyMap<
 
 export type FilteredAccountSettings = Record<
   string,
-  Record<string, string> | { keys: StoredSshKey[] }
+  Record<string, string> | CustomKeys | { keys: StoredSshKey[] }
 >;
 
 // Reduce a settings POST body to what the account may store.
@@ -408,6 +489,14 @@ export function filterAccountSettings(payload: Record<string, unknown>):
         return { error: filtered.error };
       }
       settings.ssh_keys = { keys: filtered.keys };
+      continue;
+    }
+    if (group === CUSTOM_KEYS_GROUP) {
+      const custom = filterCustomKeys(value);
+      if (!custom) {
+        return { error: "invalid_settings" };
+      }
+      settings[group] = custom;
       continue;
     }
     const allowedFields = storableAccountSettingsFields.get(group);

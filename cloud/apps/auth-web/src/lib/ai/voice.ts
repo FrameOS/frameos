@@ -597,13 +597,13 @@ export function buildImageScene(source: ImageSource, query: string): JsonObject 
  * `settings` is the service-settings payload the device pulls
  * ({unsplash: {accessKey}, openAI: {apiKey}}, the granted groups only). */
 export function imageSourcesForSettings(
-  settings: Record<string, Record<string, string> | undefined>,
+  settings: Record<string, Record<string, unknown> | undefined>,
 ): ImageSource[] {
   const sources: ImageSource[] = [];
-  if (settings.unsplash?.accessKey?.trim()) {
+  if (String(settings.unsplash?.accessKey ?? "").trim()) {
     sources.push("photo");
   }
-  if (settings.openAI?.apiKey?.trim()) {
+  if (String(settings.openAI?.apiKey ?? "").trim()) {
     sources.push("generated");
   }
   return sources;

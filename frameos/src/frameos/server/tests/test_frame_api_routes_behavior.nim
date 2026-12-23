@@ -577,6 +577,21 @@ suite "frame api route behavior":
       check savedConfig["settings"]["posthog"]["backendApiKey"].getStr() == "hidden-posthog"
       check savedConfig["settings"]["buildHost"]["sshKey"].getStr() == "hidden-build-host"
       check globalFrameConfig.settings["openAI"]["apiKey"].getStr() == "new-openai"
+
+      # The owner's own keys: a backend's push replaces them whole, a save that
+      # says nothing of them (this frame's own page) leaves them, no answer has them.
+      proc save(body: JsonNode): string =
+        httpRequest(server.port, "POST", "/api/settings",
+          headers = [("Cookie", adminCookie), ("Content-Type", "application/json")], body = $body).body
+      proc own(): JsonNode = parseFile(configPath)["settings"]{"custom"}
+      check "td-1" notin save(%*{"custom": {"todoist": {"token": "td-1"}}})
+      discard save(%*{"github": {"api_key": "g"}})
+      check own() == %*{"todoist": {"token": "td-1"}}
+      check globalFrameConfig.settings["custom"]["todoist"]["token"].getStr() == "td-1"
+      discard save(%*{"custom": {"plex": {"token": "px"}}})
+      check own() == %*{"plex": {"token": "px"}}
+      discard save(%*{"custom": {}})
+      check own() == nil
     finally:
       if hadConfigEnv:
         putEnv("FRAMEOS_CONFIG", oldConfigEnv)

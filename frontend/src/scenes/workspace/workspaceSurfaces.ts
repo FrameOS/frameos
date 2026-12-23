@@ -377,6 +377,7 @@ export const allowedGlobalSettingsSections: Record<WorkspaceMode, readonly strin
     'settings-github',
     'settings-immich',
     'settings-unsplash',
+    'settings-custom-keys',
     // Public keys for the SD card builder (the cloud stores no private keys).
     'settings-ssh',
   ],

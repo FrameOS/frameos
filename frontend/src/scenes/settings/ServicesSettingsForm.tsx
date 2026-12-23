@@ -12,6 +12,8 @@ import { TextInput } from '../../components/TextInput'
 import { sceneLogic } from '../sceneLogic'
 import { globalSettingsSectionIsAllowed, workspaceMode } from '../workspace/workspaceSurfaces'
 import { settingsLogic } from './settingsLogic'
+import { SecretField } from '../../components/SecretField'
+import { customKeyNames } from '../../utils/settingsKey'
 
 export function SettingsGroupDivider({ label }: { label: string }): JSX.Element {
   return (
@@ -38,8 +40,18 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
     openAiModelOverridesExpanded,
     isSyncingHomeAssistant,
     homeAssistantMqttHostDefault,
+    customKeyDraft,
+    customKeyDraftError,
   } = useValues(settingsLogic)
-  const { submitSettings, syncHomeAssistant, toggleOpenAiModelOverrides } = useActions(settingsLogic)
+  const {
+    submitSettings,
+    syncHomeAssistant,
+    toggleOpenAiModelOverrides,
+    setSettingsValue,
+    setCustomKeyDraft,
+    addCustomKey,
+    removeCustomKey,
+  } = useActions(settingsLogic)
   const { isHassioIngress } = useValues(sceneLogic)
   const mode = workspaceMode()
   const showSection = (sectionId: string): boolean => globalSettingsSectionIsAllowed(mode, sectionId)
@@ -344,6 +356,71 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
               </Field>
             </Box>
           </Group>
+        ) : null}
+        {showSection('settings-custom-keys') ? (
+          <div>
+            <H6 id="settings-custom-keys" className="pt-4">
+              Your own keys
+            </H6>
+            <Box className="p-2 space-y-3">
+              <p className="text-sm leading-loose">
+                Keys for any other service, saved once for every scene that uses them. A scene says which one it reads,
+                like <code>todoist.token</code>, and gets it only if you allow it.
+              </p>
+              {customKeyNames(settings).map((name) => {
+                const [service, field] = name.split('.') as [string, string]
+                const value = settings.custom?.[service]?.[field] ?? ''
+                return (
+                  <div key={name} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-sm" htmlFor={`custom-key-${name}`}>
+                        <code>{name}</code>
+                      </label>
+                      <Button size="small" color="secondary" onClick={() => removeCustomKey(name)}>
+                        Remove
+                      </Button>
+                    </div>
+                    {savedSettings?.custom?.[service]?.[field] ? (
+                      <SecretField value={value}>
+                        <TextInput
+                          id={`custom-key-${name}`}
+                          value={value}
+                          onChange={(next) => setSettingsValue(['custom', service, field], next)}
+                        />
+                      </SecretField>
+                    ) : (
+                      <TextInput
+                        id={`custom-key-${name}`}
+                        value={value}
+                        placeholder="Paste the key"
+                        onChange={(next) => setSettingsValue(['custom', service, field], next)}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+              <div className="space-y-1 border-t border-slate-500/20 pt-3">
+                <div className="flex items-center gap-2">
+                  <TextInput
+                    aria-label="Name of a new key"
+                    placeholder="todoist.token"
+                    value={customKeyDraft}
+                    onChange={setCustomKeyDraft}
+                  />
+                  <Button
+                    size="small"
+                    color="secondary"
+                    className="shrink-0"
+                    onClick={addCustomKey}
+                    disabled={!customKeyDraft.trim() || !!customKeyDraftError}
+                  >
+                    Add service key
+                  </Button>
+                </div>
+                {customKeyDraftError ? <p className="text-xs text-red-500">{customKeyDraftError}</p> : null}
+              </div>
+            </Box>
+          </div>
         ) : null}
       </Form>
     </>

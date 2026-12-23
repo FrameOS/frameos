@@ -314,6 +314,9 @@ describe("lintScenes", () => {
       ]).errors.toString();
     expect(app("openAI.apiKey", ["openAI"])).not.toContain("settingsKey");
     expect(app("openAi.apiKey", ["openAi"])).toContain('Use one of');
+    expect(app("todoist.token", ["todoist"])).not.toContain("settingsKey");
+    expect(app("todoist.token", [])).toContain('needs "todoist"');
+    expect(app("custom.token", ["custom"])).toContain("Use one of");
     expect(app("openAI.apiKey", [])).toContain('needs "openAI"');
     expect(messages([scene({ fields: field("openAI.apiKey") })]).errors.toString()).toContain("A scene of nodes cannot");
   });

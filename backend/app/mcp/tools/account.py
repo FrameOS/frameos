@@ -108,7 +108,7 @@ def register_account_tools(server: McpServer, ctx: ToolContext) -> None:
         name="settings_get",
         description=(
             "The project's settings: service API keys scenes use (openAI, unsplash, homeAssistant, immich, "
-            "github, frameOS), defaults for new frames, posthog, repositories, ssh_keys, the legacy build "
+            "github, frameOS, and `custom` for keys of your own), defaults for new frames, posthog, repositories, ssh_keys, the legacy build "
             "environment. Secrets are always masked (bullets plus the last four characters); the backend "
             "never reveals a stored key. Groups: " + ", ".join(SETTINGS_GROUPS) + "."
         ),
@@ -138,7 +138,9 @@ def register_account_tools(server: McpServer, ctx: ToolContext) -> None:
         description=(
             "Set keys in one settings group, merged over the current values (only the keys you pass change; "
             "a masked secret posted back keeps the stored one). E.g. group=openAI values={apiKey: 'sk-…'}; "
-            "group=unsplash values={accessKey: '…'}; group=homeAssistant values={url, accessToken}."
+            "group=unsplash values={accessKey: '…'}; group=homeAssistant values={url, accessToken}; "
+            "group=custom values={todoist: {token: '…'}} for a service of your own, whose fields are replaced together "
+            "({todoist: {}} removes it)."
         ),
         properties={
             "group": {"type": "string", "enum": list(SETTINGS_GROUPS)},

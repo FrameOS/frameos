@@ -110,7 +110,7 @@ import { sceneWorkspaceHost } from "./lib/host";
 import { lanAccessOption } from "./lib/scene-render-check";
 import { previewWorkerUrl } from "./lib/preview-worker";
 import { expandSceneApps } from "../utils/sceneApp";
-import { fieldPlaceholder } from "../utils/settingsKey";
+import { fieldPlaceholder, withCustomKeyGroups } from "../utils/settingsKey";
 
 type SceneLivePreviewPanelProps = {
   /** The store scene, or null for a scene that is not saved yet (then
@@ -865,7 +865,7 @@ export function SceneLivePreviewPanel({
           // {group: {field: value}} — keep the non-empty string fields; the
           // wasm runtime consumes exactly that shape.
           const data = (await response.json()) as Record<string, unknown>;
-          for (const [group, value] of Object.entries(data)) {
+          for (const [group, value] of Object.entries(withCustomKeyGroups(data))) {
             if (!value || typeof value !== "object" || Array.isArray(value)) {
               continue;
             }

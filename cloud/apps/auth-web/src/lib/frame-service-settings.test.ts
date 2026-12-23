@@ -65,6 +65,16 @@ describe("buildServiceSettingsPayload", () => {
     expect(payload.settings).not.toHaveProperty("immich");
   });
 
+  it("sends the owner's own keys by service in one group, to a frame that reads them", () => {
+    const own = { ...stored, plex: { token: "px" }, todoist: { token: "td", empty: "" } };
+    expect(buildServiceSettingsPayload(["todoist", "unsplash", "hue"], own)).toEqual({
+      groups: ["hue", "todoist", "unsplash"],
+      settings: { custom: { todoist: { token: "td" } }, unsplash: { accessKey: "unsplash-key" } },
+    });
+    expect(buildServiceSettingsPayload(["custom"], { ...own, custom: { token: "x" } }).settings).toEqual({});
+    expect(buildServiceSettingsPayload(["todoist"], own, { custom: false }).settings).toEqual({});
+  });
+
   it("drops fields the device may not receive", () => {
     const payload = buildServiceSettingsPayload(["homeAssistant"], {
       homeAssistant: {

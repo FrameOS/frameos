@@ -64,6 +64,26 @@ proc keepServiceKeys*(): bool =
   if not result:
     typed = nil
 
+const CustomKeysGroup* = "custom"
+  ## The settings group a plane sends the owner's own keys in, by service
+  ## (docs/service-keys.md): `{"todoist": {"token": "…"}}`.
+
+proc customKeys*(payload: JsonNode): JsonNode =
+  ## That group as a frame keeps it: strings with something in them. nil for none.
+  if payload.isNil or payload.kind != JObject:
+    return nil
+  for service, fields in payload.fields:
+    if fields.kind != JObject:
+      continue
+    var kept = newJObject()
+    for field, value in fields.fields:
+      if value.kind == JString and value.str.len > 0:
+        kept.fields[field] = newJString(value.str)
+    if kept.fields.len > 0:
+      if result.isNil:
+        result = newJObject()
+      result.fields[service] = kept
+
 proc withServiceKeys*(settings: JsonNode, group: string): JsonNode =
   ## `settings` as an app reads `group` of them: where keys of the group were
   ## typed on the frame, the group is a copy with those over what was sent.

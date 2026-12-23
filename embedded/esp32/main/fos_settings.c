@@ -240,14 +240,14 @@ static void log_service_settings_event(const char *origin, const char *status,
     frameos_nim_log_hook(line);
 }
 
-/* The six cloud-owned settings groups (docs/cloud-frames.md, "Service
- * settings"). Kept in sync with CloudServiceSettingsGroups in
+/* The cloud-owned settings groups (docs/cloud-frames.md, "Service
+ * settings"), the owner's own keys all in the last one. Kept in sync with CloudServiceSettingsGroups in
  * frameos/src/frameos/apps.nim, which does the actual merge. */
 static const char *const k_service_settings_groups[] = {
-    "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash",
+    "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash", "custom",
 };
 
-/* Hand the six groups to the Nim runtime, which replaces the ones present and
+/* Hand those groups to the Nim runtime, which replaces the ones present and
  * DELETES the ones absent.
  *
  * One parser, two payload shapes:

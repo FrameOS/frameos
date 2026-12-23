@@ -1007,7 +1007,9 @@ Response `200`:
 - `settings` — group → field → value, for every group that has a usable
   value. Deliverable groups and fields are exactly:
   `frameOS{apiKey}`, `github{api_key}`, `homeAssistant{url,accessToken}`,
-  `immich{url,apiKey}`, `openAI{apiKey}`, `unsplash{accessKey}`. An empty
+  `immich{url,apiKey}`, `openAI{apiKey}`, `unsplash{accessKey}`, and the
+  owner's own keys (`docs/service-keys.md`) by service in one more group,
+  `custom{service{field}}`, sent to FrameOS 2026.12.8 and later. An empty
   string counts as "not configured" and is omitted.
 - `groups` — every group the owner has **granted** the frame's assigned
   scenes, whether or not the owner has filled it in. A group in `groups` but

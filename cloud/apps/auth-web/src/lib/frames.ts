@@ -29,7 +29,7 @@ import {
   readBlob,
   storeBlob,
 } from "./blobs";
-import { deviceDeliverableFields } from "./frame-service-settings";
+import { isDeliverableGroup } from "./frame-service-settings";
 import { frameLanAccess } from "./frame-lan-access";
 import { frameOwningBackend } from "./frame-backend-owner";
 import { readVoicePermissions } from "./voice-permissions";
@@ -1969,7 +1969,7 @@ export async function frameTakesServiceSettings(
 // "never computed" (a NULL column, or garbage from a hand-edited row) and,
 // on the frame row, tells the pull route to compute and backfill it; an
 // empty array means "computed, nothing" and is NOT recomputed. Screened
-// through deviceDeliverableFields so a group retired from the deliverable
+// through isDeliverableGroup so a group retired from the deliverable
 // list can never reappear from an old row, and de-duplicated.
 export function readServiceSettingGroups(
   value: unknown,
@@ -1981,7 +1981,7 @@ export function readServiceSettingGroups(
     ...new Set(
       value.filter(
         (entry): entry is string =>
-          typeof entry === "string" && deviceDeliverableFields.has(entry),
+          typeof entry === "string" && isDeliverableGroup(entry),
       ),
     ),
   ];
@@ -1995,7 +1995,7 @@ export function readServiceSettingGroups(
 export function declaredServiceSettingGroups(scenes: unknown[]): string[] {
   return requiredSettingsForScenes(scenes as Record<string, unknown>[])
     .map((group) => group.key)
-    .filter((key) => deviceDeliverableFields.has(key));
+    .filter(isDeliverableGroup);
 }
 
 // What ONE assignment's scene may actually receive: the owner's grant,

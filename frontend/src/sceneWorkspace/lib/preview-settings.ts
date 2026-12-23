@@ -13,6 +13,7 @@
 
 import { keyedRepoAppSources } from "../../generated/keyedRepoApps";
 import { sceneNodes } from "../../utils/sceneApp";
+import { customKeyFieldsInScenes, isCustomKeyService } from "../../utils/settingsKey";
 
 export type PreviewSettingsField = {
   label: string;
@@ -123,6 +124,26 @@ function settingsFromSources(sources?: AppSources): string[] {
   }
 }
 
+// The groups of `keys`: the services every frame knows, then the owner's own
+// (docs/service-keys.md) with the keys the scenes name.
+function settingsGroups(keys: ReadonlySet<string>, scenes: readonly unknown[]): PreviewSettingsGroup[] {
+  return [
+    ...Object.values(previewSettingsGroups).filter((group) => keys.has(group.key)),
+    ...[...keys]
+      .filter(isCustomKeyService)
+      .sort()
+      .map((key) => ({
+        key,
+        title: key,
+        fields: customKeyFieldsInScenes(scenes, key).map((field): PreviewSettingsField => ({
+          label: field,
+          path: [key, field],
+          secret: true,
+        })),
+      })),
+  ];
+}
+
 // The settings groups the given scenes need, in a stable order. Accepts the
 // raw parsed scenes.json (shape narrowed internally).
 //
@@ -156,9 +177,7 @@ export function requiredSettingsForScenes(
       }
     }
   }
-  return Object.values(previewSettingsGroups).filter((group) =>
-    keys.has(group.key),
-  );
+  return settingsGroups(keys, rawScenes);
 }
 
 // The pay-per-request services the given scenes call (see `paid` above). The
@@ -259,9 +278,7 @@ export function embeddedSourceSettingsForScenes(
       }
     }
   }
-  return Object.values(previewSettingsGroups).filter((group) =>
-    keys.has(group.key),
-  );
+  return settingsGroups(keys, rawScenes);
 }
 
 // What the live preview must wait for a click on before rendering: paid
