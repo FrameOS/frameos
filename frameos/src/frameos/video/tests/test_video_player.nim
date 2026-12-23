@@ -211,6 +211,84 @@ suite "video player":
       check rates.len <= 3
       player.close()
 
+  test "a camera a stalled network left behind is opened again at now":
+    if not haveFfmpeg:
+      skip()
+    else:
+      # Its first connection says it is five seconds behind from its second
+      # report on, the frames coming all the while; the next one keeps up.
+      let fake = dir / "ffmpeg-late"
+      let launches = dir / "late-launches"
+      writeFile(fake, "#!/bin/sh\necho x >> " & quoteShell(launches) & "\nn=$(wc -l < " & quoteShell(launches) & ")\n" &
+        "if [ $n -eq 1 ]; then ( echo out_time_us=20000000; i=0; while [ $i -lt 60 ]; do sleep 0.5; " &
+        "i=$((i+1)); echo out_time_us=$((15000000 + i * 500000)); done ) >&2 & fi\n" &
+        "exec " & quoteShell(findExe("ffmpeg")) & " -hide_banner -loglevel error -nostdin -re " &
+        "-f lavfi -i color=c=blue:size=300x300:rate=10 -f rawvideo -pix_fmt rgba pipe:1\n")
+      let probe = dir / "ffprobe-late"
+      writeFile(probe, "#!/bin/sh\necho '{\"streams\": [{\"codec_type\": \"video\", \"codec_name\": \"h264\", " &
+        "\"width\": 300, \"height\": 300, \"avg_frame_rate\": \"10/1\"}], \"format\": {}}'\n")
+      for script in [fake, probe]:
+        setFilePermissions(script, {fpUserRead, fpUserWrite, fpUserExec})
+      putEnv("FRAMEOS_FFMPEG", fake)
+      putEnv("FRAMEOS_FFPROBE", probe)
+      setDecodeCapsForTest(DecodeCaps())
+      defer:
+        delEnv("FRAMEOS_FFMPEG")
+        delEnv("FRAMEOS_FFPROBE")
+      proc launched(): int =
+        if fileExists(launches): readFile(launches).countLines() - 1 else: 0
+      let player = newVideoPlayer(VideoSource(input: "rtsp://camera/late", scheme: "rtsp"), "rtsp://camera",
+        loop = true, maxFps = 10, startAt = 0)
+      discard player.playUntil(300, 300, vfFill, nil, 30, proc(p: VideoPlayer): bool = launched() >= 2)
+      check launched() == 2
+      # The picture stays while it is opened, and goes on after.
+      check player.state == "playing" and player.image.blue
+      let before = player.playback()
+      check before.reopened == 1
+      check player.playUntil(300, 300, vfFill, nil, 3) > 5
+      check launched() == 2
+      player.close()
+
+  test "a camera that could not be asked at first is asked again before it is opened":
+    if not haveFfmpeg:
+      skip()
+    else:
+      # A frame that started before its network: the first check fails.
+      let fake = dir / "ffmpeg-unasked"
+      let launches = dir / "unasked-launches"
+      let checks = dir / "unasked-checks"
+      writeFile(fake, "#!/bin/sh\nwc -l < " & quoteShell(checks) & " >> " & quoteShell(launches) & "\n" &
+        "exec " & quoteShell(findExe("ffmpeg")) & " -hide_banner -loglevel error -nostdin -re " &
+        "-f lavfi -i color=c=blue:size=300x300:rate=10 -f rawvideo -pix_fmt rgba pipe:1\n")
+      let probe = dir / "ffprobe-unasked"
+      writeFile(probe, "#!/bin/sh\necho x >> " & quoteShell(checks) & "\n" &
+        "if [ $(wc -l < " & quoteShell(checks) & ") -lt 3 ]; then echo 'Network is unreachable' >&2; exit 1; fi\n" &
+        "echo '{\"streams\": [{\"codec_type\": \"video\", \"codec_name\": \"h264\", " &
+        "\"width\": 300, \"height\": 300, \"avg_frame_rate\": \"10/1\"}], \"format\": {}}'\n")
+      for script in [fake, probe]:
+        setFilePermissions(script, {fpUserRead, fpUserWrite, fpUserExec})
+      putEnv("FRAMEOS_FFMPEG", fake)
+      putEnv("FRAMEOS_FFPROBE", probe)
+      setDecodeCapsForTest(DecodeCaps())
+      let retryWas = retrySeconds
+      retrySeconds = 1
+      defer:
+        retrySeconds = retryWas
+        delEnv("FRAMEOS_FFMPEG")
+        delEnv("FRAMEOS_FFPROBE")
+      let player = newVideoPlayer(VideoSource(input: "rtsp://camera/unasked", scheme: "rtsp"), "rtsp://camera",
+        loop = true, maxFps = 30, startAt = 0)
+      discard player.playUntil(300, 300, vfFill, nil, 20, proc(p: VideoPlayer): bool = p.state == "error")
+      check player.state == "error" and "unreachable" in player.status.error
+      check player.nextFrameIn() > 0 # it is looked at again
+      discard player.playUntil(300, 300, vfFill, nil, 20, proc(p: VideoPlayer): bool = p.state == "playing")
+      check player.state == "playing" and player.image.blue
+      check player.status.error == ""
+      check player.status.width == 300 and player.status.fps == 10
+      # Opened once, and only after the check that answered.
+      check readFile(launches).strip() == "3"
+      player.close()
+
   test "a file that is not a video fails with ffmpeg's reason":
     if not haveFfmpeg:
       skip()

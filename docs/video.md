@@ -130,7 +130,8 @@ opened again at a rate it keeps (`liveRate`: half more than are shown, 5 a
 second at the least). A 30 fps doorbell on a Zero 2 W (2026-12-22, in
 software, 1080x1080) was made at 18.5 frames a second and shown at 6: 20 s
 behind, all four cores busy, 70 C. At 10 a second nothing queued up, ffmpeg
-took 8 % and the board was at 54 C. A camera's next render is asked for when
+took 8 % and the board was at 54 C. One a bad network left behind is opened
+again ("A camera that fell behind", below). A camera's next render is asked for when
 its next frame should be in (`cameraWait`), not a whole frame after the last
 render ended. For anything else the wait
 asked for is the next frame's time less how late renders have been coming
@@ -142,6 +143,24 @@ reader keeps), a frame at least and a second at most, nothing taken off
 the time the decoder needs. Before that rule a Pi Zero rendered back to back
 every 2 ms and ffmpeg got a fifth of the core. After the last frame one more render is
 asked for, so the app's `get()` sees `ended` and can move on.
+
+**A camera that fell behind** (`video/live_lag.nim`, `tests/test_live_lag.nim`).
+A camera is read over TCP, so what a bad network holds up still comes, all of
+it and in order: after a Wi-Fi stall of ten seconds the picture is ten seconds
+old until the link has room to spare. Its ffmpeg says twice a second how far
+into the stream it got (`-progress`, by the stream's own times, so a camera
+that states the wrong rate is not taken for a late one). A picture 3 s further
+behind the clock than it was at its best, for 2 s with the stream coming in,
+is given up and the camera opened again, which starts at now; the last
+picture stays until the first new one. Nothing is opened again while nothing
+comes in (ffmpeg gives up a silent camera after 15 s), nor in a connection's
+first 10 s, twice as long after each that fell behind again, a minute at most:
+a network too slow for the camera shows less the more often it is opened. A
+camera that sent nothing is tried again in 10 s and is no fault of the
+hardware decoder's, which a slow connection used to turn off for the player.
+One that could not be asked what it sends when the player started (a frame up
+before its network) is asked again every 10 s and opened once it answers: its
+codec decides the decoder, and opened unknown it would stay in software.
 
 A scene's `get()` runs every frame: keep a player's light (no `fetch` in it,
 `useFetch` or `remember` for what it shows besides). On a desktop of windows
@@ -257,6 +276,8 @@ render-log pause does not hold it back.
   shows each frame; for the canvas, a render does.
 - `worstLateMs`: the latest frame.
 - `dropped`: frames decoded and never shown (too late).
+- `reopened`: times a camera that fell behind was opened again (only where it
+  was).
 - `decoder` and `plane`: the way it played.
 
 The bench's `video` suite judges a Linux frame by these lines
