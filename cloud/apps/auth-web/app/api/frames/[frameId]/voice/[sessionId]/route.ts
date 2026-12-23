@@ -837,7 +837,7 @@ export async function POST(
  * voice request can switch to: no layouts (docs/scene-layouts.md). And the
  * one the screen belongs to, whole. The rest of the bundle is let go. */
 async function screenScenesForVoice(
-  db: Parameters<typeof buildScenesPayloadForFrame>[0],
+  db: Parameters<typeof scenePreviewScene>[0],
   frameId: string,
   showing: string,
 ): Promise<VoiceScreenScenes> {

@@ -516,8 +516,10 @@ The answers are a strict JSON object whose schema is the same for every screen:
 OpenAI compiles each schema it has not seen, which would make a new screen
 slow. An answer that names something offered, and is not "several", "absent" or
 "something else", is the turn: the reply carries the frame's **`events`** and no
-chat runs. On the eval's 177 decisions (2026-12-23) it had 97% right at a median
-of 1.1 s; two lines of its prompt were written for misses of that same eval.
+chat runs. On the eval's 231 decisions (77 requests three times, 2026-12-23) it
+had 94% right at a median of 1.0 s; about half the misses were a memo typed into
+Text memos' own field instead of handed to its event. Two lines of its prompt
+were written for misses of that same eval.
 
 ```
 200 {"ok":true,"transcript":"Add milk.","reply":"Added “Milk”.","tools":["voice_action"],
