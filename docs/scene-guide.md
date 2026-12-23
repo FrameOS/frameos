@@ -218,7 +218,7 @@ in the render flow.
 
 The scene's state is a JSON object every node can read. `fields` declares the
 part people can see and change:
-`{ name, type, label?, description?, value, options?, access?, persist?, required?, role? }`.
+`{ name, type, label?, description?, value, options?, access?, persist?, required?, role?, settingsKey? }`.
 
 - Types: `string`, `text`, `float`, `integer`, `boolean`, `color`, `date`,
   `json`, `node`, `scene`, `image`, `font`, `select`, `path`.
@@ -411,6 +411,32 @@ calls, and it calls no other:
   [JS API reference](#js-api-reference).
 - `Date` reads local time in the frame's time zone. There are no `format`,
   `now` or `parseTs` here: those belong to code nodes.
+
+**Service keys.** The owner's API keys (OpenAI, Unsplash, Home Assistant and
+the like) are typed once, in the settings. A field takes one with
+`settingsKey`: while the field is empty, the app reads the key in its place,
+and a value typed into the field wins, so one scene can have a key of its own.
+
+```json
+{ "name": "apiKey", "label": "API key", "type": "string", "secret": true, "value": "", "settingsKey": "openAI.apiKey" }
+```
+
+- The app reads `app.config.apiKey` as any field, `""` when there is no key,
+  and puts it in the request itself, to that service alone:
+  ``headers: { Authorization: `Bearer ${app.config.apiKey}` }``. Never draw
+  it, log it or save it in state.
+  In a scene that is one app the field may be one of the scene's, read as
+  `app.state.apiKey`. In a scene of nodes it goes on the app's field.
+- The keys: `openAI.apiKey`, `unsplash.accessKey`, `homeAssistant.url`,
+  `homeAssistant.accessToken`, `immich.url`, `immich.apiKey`,
+  `github.api_key`, `frameOS.apiKey`.
+- Its group goes in the app's `config.json`, `"settings": ["openAI"]`: that
+  list is what the owner is asked to allow, and without it the field stays
+  empty. The scene editor adds it on save.
+- Mark a key `"secret": true`. A key for a service not listed here is a plain
+  secret field the owner fills in.
+- FrameOS 2026.12.8 and later; before, the field stays empty.
+  `frameos.getSetting("openAI", "apiKey")` reads the same key on every frame.
 
 **Where an app keeps its values.** Three places, the same on every device:
 

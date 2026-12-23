@@ -7,6 +7,7 @@ import { diagramLogic } from './diagramLogic'
 import { TextInput } from '../../../../components/TextInput'
 import { Select } from '../../../../components/Select'
 import { selectFieldOptions } from '../../../../utils/selectOptions'
+import { fieldPlaceholder } from '../../../../utils/settingsKey'
 import React, { useEffect, useState } from 'react'
 import { TextArea } from '../../../../components/TextArea'
 import { frameEditorsLogic } from '../../frameEditorsLogic'
@@ -441,7 +442,9 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
                             </td>
                             {isFieldWithInput ? (
                               <td className="cursor-text">
-                                {field.secret && !secretRevealed[field.name] ? (
+                                {field.secret &&
+                                !secretRevealed[field.name] &&
+                                !(field.settingsKey && !(data.config?.[field.name] ?? field.value)) ? (
                                   <RevealDots
                                     onClick={() => setSecretRevealed({ ...secretRevealed, [field.name]: true })}
                                   />
@@ -459,7 +462,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
                                   <PathInput
                                     theme="node"
                                     frameId={frameId}
-                                    placeholder={field.placeholder}
+                                    placeholder={fieldPlaceholder(field)}
                                     pick={field.pick}
                                     extensions={field.extensions}
                                     value={String(
@@ -490,7 +493,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
                                 ) : field.type === 'text' ? (
                                   <TextArea
                                     theme="node"
-                                    placeholder={field.placeholder}
+                                    placeholder={fieldPlaceholder(field)}
                                     value={String(
                                       (data.config && field.name in data.config
                                         ? data.config[field.name]
@@ -513,7 +516,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
                                 ) : field.type === 'color' ? (
                                   <ColorInput
                                     theme="node"
-                                    placeholder={field.placeholder}
+                                    placeholder={fieldPlaceholder(field)}
                                     value={String(
                                       (data.config && field.name in data.config
                                         ? data.config[field.name]
@@ -526,7 +529,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
                                   <TextInput
                                     theme="node"
                                     type="date"
-                                    placeholder={field.placeholder}
+                                    placeholder={fieldPlaceholder(field)}
                                     value={String(
                                       (data.config && field.name in data.config
                                         ? data.config[field.name]
@@ -537,7 +540,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
                                 ) : (
                                   <TextInput
                                     theme="node"
-                                    placeholder={field.placeholder}
+                                    placeholder={fieldPlaceholder(field)}
                                     value={String(
                                       (data.config && field.name in data.config
                                         ? data.config[field.name]

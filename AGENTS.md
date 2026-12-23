@@ -702,6 +702,17 @@
   checks at publish and every reader of a stored zip. A new reader goes
   through it, never its own walk of the entries.
 
+## A field that reads a service key: `docs/scene-guide.md` "Service keys"
+
+- `"settingsKey": "openAI.apiKey"` on an app's field (or a field of a scene
+  that is one app): while it is empty the app reads the account's key in its
+  place, off `app.config` / `app.state`. **The key's value is in the getter
+  alone** (`settingsLinks` / `settingAt` in `app_runtime.nim`, `configOf` in
+  `graph/core.js`), never written into state, a config or a log line. It goes
+  through the app's `settings` list as `getSetting` does, which a save fills
+  (`withAppPermissions`), so grants, tags and what a plane ships know nothing
+  new. A state field of a scene of nodes has none: any code node reads it.
+
 ## A scene reads the service keys it was granted
 
 - The keys a plane sends a frame are one set, every scene's groups together,

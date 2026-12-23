@@ -305,6 +305,12 @@ describe("the preview's gate and FrameOS's own repo apps", () => {
     expect(gated(moreKeys)).toEqual(["openAI", "immich"]);
     const morePermissions = { ...storeSources(), "config.json": JSON.stringify({ ...config, permissions: ["files"] }) };
     expect(gated(morePermissions)).toEqual(["immich"]);
+    // A key read into one of its fields goes wherever its code sends that field.
+    const [first, ...rest] = config.fields;
+    const linked = { ...config, fields: [{ ...first, settingsKey: "immich.apiKey" }, ...rest] };
+    expect(gated({ ...storeSources(), "config.json": JSON.stringify(linked) })).toEqual(["immich"]);
+    const inScene = sceneWith(storeSources()).map((entry) => ({ ...entry, fields: [{ name: "url", settingsKey: "immich.apiKey" }] }));
+    expect(gatedServicesForScenes(inScene).map((group) => group.key)).toEqual(["immich"]);
   });
 
   it("knows every repo app that reads a key, as it is on disk", () => {

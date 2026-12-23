@@ -409,6 +409,10 @@ type
     frameConfig*: FrameConfig
     logger*: Logger
     state*: JsonNode
+    settingsFields*: seq[tuple[name, key: string]]
+      ## The fields of a scene that is one app with a `settingsKey`
+      ## (docs/scene-guide.md "Service keys"). The key's value is never state:
+      ## `app.state` answers it as it is read (app_runtime.nim).
     refreshInterval*: float
     ## The interval is a state field (refresh_interval.nim): the key it is
     ## read back from after every run, and what applies when the state holds
@@ -839,6 +843,9 @@ type
     ## What the runtime uses the field for. "refreshInterval": this field's
     ## value is the scene's seconds between renders (refresh_interval.nim).
     role*: string
+    ## "openAI.apiKey": while the field is empty, the app of a scene that is
+    ## one app reads this service key in its place (FrameScene.settingsFields).
+    settingsKey*: string
 
   RunnerThread* = ref object
     frameConfig*: FrameConfig

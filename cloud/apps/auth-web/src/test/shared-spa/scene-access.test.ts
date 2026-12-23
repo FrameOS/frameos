@@ -107,6 +107,24 @@ describe("scene access corpus", () => {
   }
 });
 
+describe("a scene that is one app", () => {
+  it("asks for the groups its own fields' settingsKeys name", () => {
+    const scene = {
+      id: "s",
+      app: "main",
+      fields: [{ name: "token", type: "string", settingsKey: "homeAssistant.accessToken" }],
+      apps: { main: { sources: { "app.ts": "export function get() {}", "config.json": '{"permissions":[]}' } } },
+    };
+    const saved = withAppPermissions(scene);
+    expect(JSON.parse(saved.apps.main.sources["config.json"])).toEqual({
+      permissions: [],
+      settings: ["homeAssistant"],
+    });
+    expect(sceneAccessFlags([saved])).toEqual(["key:homeAssistant"]);
+    expect(withAppPermissions(saved)).toBe(saved);
+  });
+});
+
 describe("built-in apps", () => {
   // BUILTIN_APP_ACCESS mirrors what the built-in apps' config.json declare
   // (the cloud server cannot read frameos/src/apps): every key, both ways.

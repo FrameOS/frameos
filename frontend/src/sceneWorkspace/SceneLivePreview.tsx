@@ -110,6 +110,7 @@ import { sceneWorkspaceHost } from "./lib/host";
 import { lanAccessOption } from "./lib/scene-render-check";
 import { previewWorkerUrl } from "./lib/preview-worker";
 import { expandSceneApps } from "../utils/sceneApp";
+import { fieldPlaceholder } from "../utils/settingsKey";
 
 type SceneLivePreviewPanelProps = {
   /** The store scene, or null for a scene that is not saved yet (then
@@ -2700,7 +2701,7 @@ function StateFieldRow({ field, id, value, onChange, onLocate }: StateFieldRowPr
         className="live-preview__control"
         id={id}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={field.placeholder}
+        placeholder={fieldPlaceholder(field)}
         step={type === "float" ? "any" : type === "integer" ? 1 : undefined}
         type={
           type === "integer" || type === "float"

@@ -746,6 +746,15 @@ var link = (graph, mods) => {
     }
     Object.assign(values, node.config)
     for (var k in values) if (kinds[k]) values[k] = typed(kinds[k], values[k])
+    // An empty field with a `settingsKey` is that service key, asked for at each read:
+    // of a group its own app asks for, as the runtime's list is every app's together.
+    var own = obj(node.mod.config)
+    for (let f of own.fields || []) {
+      if (!obj(f).settingsKey || (values[f.name] ?? "") !== "") continue
+      const at = String(f.settingsKey).split(".")
+      if (!(own.settings || []).includes(at[0])) continue
+      Object.defineProperty(values, f.name, { enumerable: true, configurable: true, get: () => api.getSetting(at) ?? "" })
+    }
     return values
   }
   var baseOf = (node) => node.base || (node.base = configOf(node))

@@ -21,6 +21,7 @@ import {
   sceneAccess,
 } from "../../../../../../frontend/src/utils/sceneAccess";
 import { isBrokenLayout, sceneLayoutProblemText } from "../../../../../../frontend/src/utils/sceneLayoutRule";
+import { previewSettingsGroups } from "../../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { sceneIconProblem } from "../../../../../../frontend/src/utils/sceneIcon";
 import { typedFieldValue } from "../../../../../../frontend/src/utils/sceneValues";
 import { sceneEdges, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
@@ -850,6 +851,39 @@ export function lintScene(
       );
     }
   }
+  // --- service keys ---------------------------------------------------------
+  // `settingsKey` (docs/scene-guide.md "Service keys"): one the frame knows,
+  // its group in the app's `settings`, on a field an app reads.
+  const lintSettingsKeys = (where: string, fields: unknown, declared: unknown) => {
+    for (const raw of Array.isArray(fields) ? fields : []) {
+      const key = obj(raw)?.settingsKey;
+      if (key === undefined) {
+        continue;
+      }
+      const known = Object.values(previewSettingsGroups).flatMap((group) => group.fields.map((field) => field.path.join(".")));
+      const field = `${where} field "${str(obj(raw)?.name) ?? ""}"`;
+      if (typeof key !== "string" || !known.includes(key)) {
+        push("error", `${field}: settingsKey ${JSON.stringify(key)} is no service key. Use one of ${known.map((name) => `"${name}"`).join(", ")}.`);
+        continue;
+      }
+      const group = key.slice(0, key.indexOf("."));
+      if (!Array.isArray(declared) || !declared.includes(group)) {
+        push("error", `${field}: settingsKey "${key}" needs "${group}" in the "settings" list of the app's config.json.`);
+      }
+    }
+  };
+  const ownConfig = (keyword: string) =>
+    parseJsonString(obj(obj(sceneApps?.[keyword])?.sources)?.["config.json"]);
+  for (const keyword of Object.keys(sceneApps ?? {})) {
+    const config = ownConfig(keyword);
+    lintSettingsKeys(`Scene app "${keyword}"`, config?.fields, config?.settings);
+  }
+  if (typeof scene.app === "string") {
+    lintSettingsKeys("Scene", scene.fields, ownConfig(scene.app)?.settings);
+  } else if (Array.isArray(scene.fields) && scene.fields.some((field) => obj(field)?.settingsKey !== undefined)) {
+    push("error", "A scene of nodes cannot have a settingsKey on its own fields: put it on the field of the app that uses the key.");
+  }
+
   // --- permissions ----------------------------------------------------------
   // Each app asks for what it may do on the frame in its config.json; the
   // frame gives it exactly that (frontend/src/utils/sceneAccess.ts).

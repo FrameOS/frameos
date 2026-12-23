@@ -1174,6 +1174,8 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
       let seed = stateFieldSeed(field)
       if not seed.isNil:
         scene.state[field.name] = seed
+    if field.settingsKey.len > 0 and exportedScene.app.len > 0:
+      scene.settingsFields.add((field.name, field.settingsKey))
   stateFieldTypesByScene[sceneId] = typeMap
   scene.syncRefreshInterval()
 
@@ -2322,6 +2324,7 @@ proc readField(s: string, i: var int): StateField =
     of "access": result.access = readText(s, i)
     of "showIf", "show_if": result.showIf = readJson(s, i)
     of "role": result.role = readText(s, i)
+    of "settingsKey": result.settingsKey = readText(s, i)
     else: skipJson(s, i)
 
 proc readSettings(s: string, i: var int): FrameSceneSettings =
