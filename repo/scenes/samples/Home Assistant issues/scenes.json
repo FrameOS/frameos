@@ -1,0 +1,93 @@
+[
+  {
+    "id": "home-assistant-issues",
+    "name": "Home Assistant issues",
+    "fields": [
+      {
+        "name": "sortBy",
+        "label": "Sort by",
+        "type": "select",
+        "value": "severity",
+        "options": [
+          {
+            "value": "severity",
+            "label": "Severity"
+          },
+          {
+            "value": "area",
+            "label": "Area"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "silentHours",
+        "label": "Not reporting after (hours)",
+        "type": "integer",
+        "value": 24,
+        "hint": "A device that measures something and was not heard from for this long is a problem. Home Assistant starts counting again when it restarts, unless the device has a Last seen sensor. 0 turns this check off.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "lowBattery",
+        "label": "Battery is low at (%)",
+        "type": "integer",
+        "value": 20,
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "updates",
+        "label": "List updates",
+        "type": "boolean",
+        "value": true,
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "ignored",
+        "label": "Ignored",
+        "type": "text",
+        "value": "",
+        "rows": 6,
+        "placeholder": "Garden sensor\narea: Garage\nbattery: Hall motion sensor",
+        "hint": "What is not listed, one per line. The menu on a problem writes here. By hand: a device's name, area: and an area's name, or battery:, silent:, unavailable:, alarm:, problem:, update:, integration: or repair: and a name to ignore only that.",
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 600,
+      "backgroundColor": "#0f172a",
+      "windowSize": "800x480",
+      "icon": "M12 2 1 21h22zM11 9h2v6h-2zM11 16.5h2v2h-2z"
+    },
+    "app": "homeAssistantIssues",
+    "apps": {
+      "homeAssistantIssues": {
+        "name": "Home Assistant issues",
+        "category": "data",
+        "description": "Lists the problems of a Home Assistant, by severity or area, with an ignore list.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Home Assistant issues/config.json",
+          "app.tsx": "./Home Assistant issues/app.tsx",
+          "ha.ts": "./Home Assistant issues/ha.ts",
+          "app.test.ts": "./Home Assistant issues/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]
