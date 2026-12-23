@@ -1016,6 +1016,8 @@ export function readFrameSettings(value: unknown): Record<string, unknown> {
 export const maxScheduleEvents = 64;
 export const maxScheduleEventPayloadBytes = 4 * 1024;
 export const maxScheduleBytes = 32 * 1024;
+// A loop's round: all 64 entries a day each.
+export const maxScheduleLoopMinutes = 64 * 24 * 60;
 // UTC offsets of real zones span -12:00 (Etc/GMT+12) to +14:00 (Kiritimati).
 export const minScheduleUtcOffsetMinutes = -12 * 60;
 export const maxScheduleUtcOffsetMinutes = 14 * 60;
@@ -1028,6 +1030,11 @@ export interface FrameScheduleEvent {
   event: string;
   payload: Record<string, unknown>;
   disabled?: boolean;
+  // A turn of a loop (docs/schedule.md): minutes from one turn to its next,
+  // from the loop's start to its first, and which entries are one loop.
+  every?: number;
+  at?: number;
+  loop?: string;
 }
 
 export interface FrameSchedule {
@@ -1046,7 +1053,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 // exactly the bug this write path exists to fix. Shape per
 // embedded/esp32/main/fos_schedule.h and the Pi's config.nim loadSchedule:
 // {events: [{id, minute 0-59, hour 0-23, weekday 0-9, event, payload,
-// disabled?}], disabled?}.
+// disabled?, every?, at?, loop?}], disabled?}.
 export function validateFrameSchedule(
   value: unknown,
 ): { schedule?: FrameSchedule; error?: string } {
@@ -1061,7 +1068,7 @@ export function validateFrameSchedule(
     if (!isPlainObject(item)) {
       return { error: "invalid_schedule" };
     }
-    const { id, minute, hour, weekday, event, payload, disabled } = item;
+    const { id, minute, hour, weekday, event, payload, disabled, every, at, loop } = item;
     if (
       typeof id !== "string" ||
       id.length === 0 ||
@@ -1088,6 +1095,18 @@ export function validateFrameSchedule(
       // who wrote it can still see why.
       scheduleRefusedEvents.includes(event) ||
       (payload !== undefined && !isPlainObject(payload)) ||
+      // A turn of a loop (docs/schedule.md) has both numbers, shows a scene,
+      // and its place is inside the round.
+      (every === undefined
+        ? at !== undefined || loop !== undefined
+        : event !== "setCurrentScene" ||
+          !Number.isInteger(every) ||
+          (every as number) < 1 ||
+          (every as number) > maxScheduleLoopMinutes ||
+          !Number.isInteger(at) ||
+          (at as number) < 0 ||
+          (at as number) >= (every as number) ||
+          (loop !== undefined && (typeof loop !== "string" || loop.length === 0 || loop.length > 64))) ||
       (disabled !== undefined && typeof disabled !== "boolean")
     ) {
       return { error: "invalid_schedule" };
@@ -1109,6 +1128,8 @@ export function validateFrameSchedule(
       minute: minute as number,
       payload: eventPayload,
       weekday: (weekday ?? 0) as number,
+      ...(every === undefined ? {} : { every: every as number, at: at as number }),
+      ...(loop === undefined ? {} : { loop: loop as string }),
       ...(disabled === true ? { disabled: true } : {}),
     });
   }

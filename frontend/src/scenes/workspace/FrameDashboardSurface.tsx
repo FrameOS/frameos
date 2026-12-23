@@ -35,7 +35,8 @@ import {
 import { framesModel } from '../../models/framesModel'
 import { urls } from '../../urls'
 import type { FrameScene, FrameType, ScheduledEvent } from '../../types'
-import { scheduledEventTitle } from '../../utils/scheduleEvents'
+import { scheduleRowTitle } from '../../utils/scheduleEvents'
+import { scheduleRows } from '../../utils/scheduleLoops'
 import { DeployProgressBar } from '../../components/DeployProgressBar'
 import { frameLogic } from '../frame/frameLogic'
 import { onlyAwaitingDeviceAck } from '../frame/frameDeployUtils'
@@ -252,7 +253,12 @@ function FramePreviewPanel({ frame, scenes }: { frame: FrameType; scenes: FrameS
     sceneControlSelection.source === 'preview'
   const nextSchedule = nextScheduledEvent(frame.schedule)
   const nextScheduleTitle = nextSchedule
-    ? scheduledEventTitle(nextSchedule.event, (sceneId) => scenes.find((scene) => scene.id === sceneId)?.name)
+    ? scheduleRowTitle(
+        scheduleRows(frame.schedule?.events ?? []).find(
+          ({ first, loop }) => first === nextSchedule.event || loop?.includes(nextSchedule.event)
+        ) ?? { id: nextSchedule.event.id, first: nextSchedule.event, loop: null },
+        (sceneId) => scenes.find((scene) => scene.id === sceneId)?.name
+      )
     : null
   const openLivePreview = (): void => {
     openLiveSceneControl(frame.id, liveSceneControlId)

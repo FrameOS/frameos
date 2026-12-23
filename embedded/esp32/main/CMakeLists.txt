@@ -127,6 +127,7 @@ idf_component_register(
     PRIV_INCLUDE_DIRS
         "../../../frameos/src/frameos/motion"
         "../../../frameos/src/frameos/audio"
+        "../../../frameos/src/frameos/schedule"
     PRIV_REQUIRES
         nvs_flash
         esp_wifi

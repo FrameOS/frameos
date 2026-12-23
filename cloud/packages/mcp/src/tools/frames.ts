@@ -807,7 +807,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { idempotentHint: true },
       description:
-        "Replace the frame's schedule. Each event: {id, minute 0–59, hour 0–23, weekday? 0–9, event (e.g. \"setCurrentScene\", or \"turnOff\" / \"turnOn\" for the display of an LCD or HDMI frame), payload? (e.g. {\"sceneId\": \"<store scene id>\"}), disabled?}. Max 64 events. Hours are in the frame's local time; utc_offset_minutes overrides the offset used when the device lacks a zone.",
+        "Replace the frame's schedule. Each event: {id, minute 0–59, hour 0–23, weekday? 0–9, event (e.g. \"setCurrentScene\", or \"turnOff\" / \"turnOn\" for the display of an LCD or HDMI frame), payload? (e.g. {\"sceneId\": \"<store scene id>\"}), disabled?}. Max 64 events. A loop that cycles through N scenes, M minutes each, until the next scheduled scene is N setCurrentScene events with the same hour, minute, weekday and loop id, every = N*M, and at = 0, M, 2*M, … Hours are in the frame's local time; utc_offset_minutes overrides the offset used when the device lacks a zone.",
       inputSchema: {
         confirm: confirmed("changes when the physical frame switches scenes"),
         frame_id: frameId,
@@ -816,10 +816,13 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           events: z
             .array(
               z.object({
+                at: z.number().int().min(0).optional(),
                 disabled: z.boolean().optional(),
                 event: z.string().min(1).max(63),
+                every: z.number().int().min(1).optional(),
                 hour: z.number().int().min(0).max(23),
                 id: z.string().min(1).max(64),
+                loop: z.string().min(1).max(64).optional(),
                 minute: z.number().int().min(0).max(59),
                 payload: z.record(z.string(), z.unknown()).optional(),
                 weekday: z.number().int().min(0).max(9).optional(),

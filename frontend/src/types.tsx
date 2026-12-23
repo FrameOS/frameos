@@ -1009,6 +1009,10 @@ export interface ScheduledEvent {
   event: string
   payload: { sceneId?: string; state?: Record<string, any>; volume?: number; muted?: boolean }
   disabled?: boolean
+  /** A turn of a loop (utils/scheduleLoops.ts, docs/schedule.md): the round, its place in it, and whose it is. */
+  every?: number
+  at?: number
+  loop?: string
 }
 
 export interface TemplateType {

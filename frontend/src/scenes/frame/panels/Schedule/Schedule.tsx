@@ -9,7 +9,19 @@ import { FrameImage } from '../../../../components/FrameImage'
 import { useActions, useValues } from 'kea'
 import { scheduleLogic } from './scheduleLogic'
 import {
+  CompactScheduleField,
+  hourOptions,
+  minuteOptions,
+  SceneStateFields,
+  sceneName,
+  timeLabel,
+  weekDayOptions,
+  weekDays,
+} from './scheduleFields'
+import { ScheduleLoop } from './ScheduleLoop'
+import {
   ArrowPathIcon,
+  ArrowPathRoundedSquareIcon,
   BoltIcon,
   CalendarDaysIcon,
   LightBulbIcon,
@@ -18,7 +30,6 @@ import {
   SpeakerWaveIcon,
   SpeakerXMarkIcon,
 } from '@heroicons/react/24/outline'
-import { StateFieldEdit } from '../Scenes/StateFieldEdit'
 import { FrameScene, ScheduledEvent, StateField, FrameId } from '../../../../types'
 import {
   isScheduledCustomEvent,
@@ -40,11 +51,10 @@ import {
   scheduledVolumeTitle,
   type ScheduledVolumeChoice,
 } from '../../../../utils/scheduleEvents'
+import { scheduleLoopMinVersion } from '../../../../utils/scheduleLoops'
 import { cloudFrameSupportsSettingsFrom } from '../../../../utils/cloudFrameSettings'
 import { deviceSwitchesDisplay, frameDisplayDevice, workspaceMode } from '../../../workspace/workspaceSurfaces'
-import { visiblePublicStateFields } from '../../../../utils/showIf'
-import { REFRESH_INTERVAL_ROLE } from '../../../../utils/refreshInterval'
-import { type GeoLocation, locationFieldPair } from '../../../../utils/geolocation'
+import type { GeoLocation } from '../../../../utils/geolocation'
 import { Switch } from '../../../../components/Switch'
 import clsx from 'clsx'
 import { getFrameosSceneDragData, hasFrameosSceneDragData, setFrameosSceneDragData } from '../../../workspace/sceneDrag'
@@ -52,37 +62,6 @@ import { SceneDependencyConnector } from '../../../workspace/SceneDependencyConn
 import { SceneLinkedTag } from '../../../workspace/SceneLinkedTag'
 import { buildSceneDependencyEntries, buildSceneDependencyGraph } from '../../../workspace/sceneDependencyGrouping'
 import { sceneChildExpansionKey, sceneChildExpansionPath, workspaceLogic } from '../../../workspace/workspaceLogic'
-
-const weekDayOptions = [
-  { value: 0, label: 'Every day' },
-  { value: 8, label: 'Weekdays' },
-  { value: 9, label: 'Weekends' },
-  { value: 1, label: 'Mondays' },
-  { value: 2, label: 'Tuesdays' },
-  { value: 3, label: 'Wednesdays' },
-  { value: 4, label: 'Thursdays' },
-  { value: 5, label: 'Fridays' },
-  { value: 6, label: 'Saturdays' },
-  { value: 7, label: 'Sundays' },
-]
-const weekDays = Object.fromEntries(weekDayOptions.map((option) => [option.value, option.label]))
-
-const hourOptions = [...Array(24).keys()].map((hour) => ({
-  value: hour,
-  label: hour < 10 ? `0${hour}` : hour.toString(),
-}))
-const minuteOptions = [...Array(60).keys()].map((minute) => ({
-  value: minute,
-  label: minute < 10 ? `0${minute}` : minute.toString(),
-}))
-
-function timeLabel(event: ScheduledEvent): string {
-  return `${event.hour < 10 ? '0' : ''}${event.hour}:${event.minute < 10 ? '0' : ''}${event.minute}`
-}
-
-function sceneName(scene: FrameScene | null | undefined, fallback = 'Unspecified scene'): string {
-  return scene?.name || scene?.id || fallback
-}
 
 function entryTitle(event: ScheduledEvent, scene: FrameScene | null | undefined): string {
   return isScheduledSystemEvent(event.event) || isScheduledDisplayEvent(event.event)
@@ -413,23 +392,6 @@ interface EditRowProps {
   setEventLocation: (id: string, location: GeoLocation) => void
 }
 
-function CompactScheduleField({
-  label,
-  children,
-  className,
-}: {
-  label: string
-  children: JSX.Element
-  className?: string
-}): JSX.Element {
-  return (
-    <div className={clsx('min-w-0 space-y-1', className)}>
-      <div className="frame-tool-muted text-xs font-semibold uppercase tracking-wide">{label}</div>
-      {children}
-    </div>
-  )
-}
-
 function EditRow({
   frameId,
   event,
@@ -449,8 +411,6 @@ function EditRow({
   const displayEvent = isScheduledDisplayEvent(event.event)
   const settingEvent = isScheduledSettingEvent(event.event)
   const customEvent = isScheduledCustomEvent(event.event)
-  const stateFields = visiblePublicStateFields(eventFields, event.payload?.state ?? {})
-  const locationFields = locationFieldPair(stateFields)
   // An entry that already IS a system action stays editable even below the
   // firmware floor — hiding it would hide what the schedule will do. The same
   // goes for a display entry on a display that cannot be switched.
@@ -593,39 +553,12 @@ function EditRow({
       ) : null}
       <Group name="payload">
         {scheduledEventIsSceneChange(event) && event.payload?.sceneId ? (
-          <Group name="state">
-            <div className="mt-3 space-y-3">
-              <p className="frameos-muted text-xs">The scene&apos;s own settings, applied when this entry shows it.</p>
-              {stateFields.map((field) => (
-                <Field
-                  key={field.name}
-                  name={field.name}
-                  label={field.label || field.name}
-                  tooltip={
-                    field.role === REFRESH_INTERVAL_ROLE
-                      ? "The scene's refresh interval from this time on: how often it renders while it shows. The same setting as in the scene's own settings."
-                      : undefined
-                  }
-                >
-                  {({ value, onChange }) => (
-                    <StateFieldEdit
-                      field={field}
-                      value={value}
-                      onChange={onChange}
-                      currentState={{}}
-                      stateChanges={{}}
-                      frameId={frameId}
-                      onLocate={
-                        field.name === locationFields?.first
-                          ? (location) => setEventLocation(event.id, location)
-                          : undefined
-                      }
-                    />
-                  )}
-                </Field>
-              ))}
-            </div>
-          </Group>
+          <SceneStateFields
+            frameId={frameId}
+            event={event}
+            eventFields={eventFields}
+            setEventLocation={setEventLocation}
+          />
         ) : null}
       </Group>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-500/20 pt-4">
@@ -673,7 +606,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
     events,
     filteredScenes,
     sceneSearch,
-    sortedEvents,
+    rows,
     sortedScenes,
     fieldsForScene,
     customEventGroups,
@@ -685,6 +618,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
     editEvent,
     addEventForScene,
     addSystemEvent,
+    addLoop,
     setEventType,
     setEventLocation,
     closeEvent,
@@ -728,6 +662,14 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
       ? frame.frameos_version
         ? `A scheduled volume needs FrameOS ${settingEventsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to schedule it here.`
         : `A scheduled volume needs FrameOS ${settingEventsMinVersion} or newer on the frame. It has not reported a version yet.`
+      : null
+  // An older FrameOS takes a loop's entries for entries of their own, all at
+  // the loop's start: it would show the last and stay there.
+  const loopsUnavailableReason =
+    workspaceMode() === 'cloud' && !cloudFrameSupportsSettingsFrom(scheduleLoopMinVersion, frame.frameos_version)
+      ? frame.frameos_version
+        ? `A loop needs FrameOS ${scheduleLoopMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to add one here.`
+        : `A loop needs FrameOS ${scheduleLoopMinVersion} or newer on the frame. It has not reported a version yet.`
       : null
   const { setFrameAssetFolderExpanded } = useActions(workspaceLogic)
   const scenesById = Object.fromEntries(sortedScenes.map((scene) => [scene.id, scene]))
@@ -783,7 +725,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
       return
     }
     event.preventDefault()
-    addEventForScene(sceneId, dropIndex ?? sortedEvents.length)
+    addEventForScene(sceneId, dropIndex ?? rows.length)
   }
 
   const sceneCardLayout = drawerMode ? 'strip' : 'responsive'
@@ -927,12 +869,13 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
           showDropZone={showDropZone}
         />
       ) : null}
-      {sortedEvents.length === 0 ? (
+      {rows.length === 0 ? (
         <div className="frame-tool-card rounded-[22px] border-dashed p-5 text-center">
           <div className="text-sm font-semibold">Nothing scheduled. Drag a scene here, or add a frame action.</div>
         </div>
       ) : null}
-      {sortedEvents.map((event, sortedIndex) => {
+      {rows.map((row, sortedIndex) => {
+        const event = row.first
         const eventIndex = events.findIndex((candidate) => candidate.id === event.id)
         if (eventIndex === -1) {
           return null
@@ -942,8 +885,10 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
         const inactive = event.disabled || disabled
 
         return (
-          <Fragment key={event.id}>
-            {editingEvents[event.id] ? (
+          <Fragment key={row.id}>
+            {row.loop ? (
+              <ScheduleLoop frameId={frameId} row={row} inactive={inactive} />
+            ) : editingEvents[event.id] ? (
               <ScheduleEntryDropTarget
                 index={sortedIndex}
                 addEventForScene={addEventForScene}
@@ -1027,13 +972,25 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
 
   const scheduleColumn = (
     <div className="space-y-3">
-      <div className="flex justify-start px-1">
+      <div className="flex items-center justify-between gap-3 px-1">
         <Field name={['schedule', 'disabled']}>
           {({ value, onChange }) => (
             <Switch label="Enable schedule" value={!value} onChange={(enabled) => onChange(!enabled)} />
           )}
         </Field>
+        <Button
+          color="secondary"
+          size="small"
+          disabled={loopsUnavailableReason !== null}
+          onClick={() => addLoop()}
+          title={loopsUnavailableReason ?? 'Cycle through a few scenes until the next one on the schedule'}
+          className="flex shrink-0 items-center gap-1.5"
+        >
+          <ArrowPathRoundedSquareIcon className="h-4 w-4" />
+          Add loop
+        </Button>
       </div>
+      {loopsUnavailableReason ? <div className="frame-tool-muted px-1 text-xs">{loopsUnavailableReason}</div> : null}
       {scheduleEntries}
     </div>
   )
@@ -1059,7 +1016,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
           className={clsx(
             drawerMode
               ? 'space-y-4'
-              : 'grid gap-5 @5xl:grid-cols-[minmax(17rem,0.8fr)_minmax(24rem,1.2fr)] @5xl:items-start'
+              : 'grid grid-cols-[minmax(0,1fr)] gap-5 @5xl:grid-cols-[minmax(17rem,0.8fr)_minmax(24rem,1.2fr)] @5xl:items-start'
           )}
         >
           <div className="space-y-4">

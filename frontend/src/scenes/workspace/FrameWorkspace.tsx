@@ -16,7 +16,8 @@ import {
 } from '../../decorators/frame'
 import { FrameImage } from '../../components/FrameImage'
 import { FrameScene, FrameType, LogType, MetricsType, ScheduledEvent, FrameId } from '../../types'
-import { scheduledEventTitle } from '../../utils/scheduleEvents'
+import { scheduleRowTitle } from '../../utils/scheduleEvents'
+import { scheduleRows } from '../../utils/scheduleLoops'
 import { frameIdsEqual, parseRouteFrameId } from '../../utils/frameId'
 import { framesModel } from '../../models/framesModel'
 import { FrameosShell } from './FrameosShell'
@@ -1075,16 +1076,16 @@ function scheduleTimeLabel(event: ScheduledEvent): string {
 function OverviewScheduleCard({ frame, scenes }: { frame: FrameType; scenes: FrameScene[] }): JSX.Element {
   const { openScheduleDrawer } = useActions(workspaceLogic)
   const schedule = frame.schedule
-  const events = schedule?.events ?? []
-  const enabledEvents = events.filter((event) => !event.disabled)
+  const rows = scheduleRows(schedule?.events ?? [])
+  const enabledRows = rows.filter((row) => !row.first.disabled)
   const disabled = !!schedule?.disabled
-  const visibleEvents = enabledEvents.slice(0, 3)
+  const visibleRows = enabledRows.slice(0, 3)
   const sceneNameById = new Map(scenes.map((scene) => [scene.id, scene.name || 'Untitled scene']))
   const summary = disabled
     ? 'Paused'
-    : enabledEvents.length === 0
+    : enabledRows.length === 0
       ? 'No active entries'
-      : `${enabledEvents.length} active ${enabledEvents.length === 1 ? 'entry' : 'entries'}`
+      : `${enabledRows.length} active ${enabledRows.length === 1 ? 'entry' : 'entries'}`
 
   return (
     <div className="frame-tool-card rounded-[22px] p-4">
@@ -1094,13 +1095,13 @@ function OverviewScheduleCard({ frame, scenes }: { frame: FrameType; scenes: Fra
           <div
             className={clsx(
               'mt-1 truncate text-xl font-bold tracking-normal',
-              disabled || enabledEvents.length === 0 ? 'text-amber-500' : 'text-emerald-500'
+              disabled || enabledRows.length === 0 ? 'text-amber-500' : 'text-emerald-500'
             )}
           >
             {summary}
           </div>
           <div className="frame-tool-muted mt-0.5 truncate text-xs">
-            {events.length} total {events.length === 1 ? 'entry' : 'entries'}
+            {rows.length} total {rows.length === 1 ? 'entry' : 'entries'}
           </div>
         </div>
         <button
@@ -1111,16 +1112,16 @@ function OverviewScheduleCard({ frame, scenes }: { frame: FrameType; scenes: Fra
           Open
         </button>
       </div>
-      {visibleEvents.length > 0 ? (
+      {visibleRows.length > 0 ? (
         <div className="mt-4 space-y-2">
-          {visibleEvents.map((event) => (
-            <div key={event.id} className="flex items-center gap-3 rounded-xl bg-slate-500/10 px-3 py-2 text-sm">
-              <div className="shrink-0 font-bold text-[color:var(--tool-strong)]">{scheduleTimeLabel(event)}</div>
+          {visibleRows.map((row) => (
+            <div key={row.id} className="flex items-center gap-3 rounded-xl bg-slate-500/10 px-3 py-2 text-sm">
+              <div className="shrink-0 font-bold text-[color:var(--tool-strong)]">{scheduleTimeLabel(row.first)}</div>
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold text-[color:var(--tool-strong)]">
-                  {scheduledEventTitle(event, (sceneId) => sceneNameById.get(sceneId))}
+                  {scheduleRowTitle(row, (sceneId) => sceneNameById.get(sceneId))}
                 </div>
-                <div className="frame-tool-muted truncate text-xs">{scheduleWeekdayLabel(event.weekday)}</div>
+                <div className="frame-tool-muted truncate text-xs">{scheduleWeekdayLabel(row.first.weekday)}</div>
               </div>
             </div>
           ))}

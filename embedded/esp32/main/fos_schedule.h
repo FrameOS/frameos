@@ -10,7 +10,9 @@
  * — events fire when the wall-clock minute matches:
  *   {"events":[{"id","minute":0-59,"hour":0-23,
  *               "weekday":0(daily)|1-7(mon-sun)|8(weekdays)|9(weekends),
- *               "event":"setCurrentScene","payload":{...}}, ...]}
+ *               "event":"setCurrentScene","payload":{...},
+ *               "every"?, "at"?: minutes, a turn of a loop}, ...]}
+ * What is due when is docs/schedule.md and fos_schedule_due.h, the Pi's too.
  * Matching happens in frame-local time: UTC from SNTP plus the backend- or
  * cloud-provided offset (fos_schedule_set_utc_offset_minutes). Persisted to
  * /state/schedule.json; evaluated once per wall-clock minute on the render

@@ -86,7 +86,9 @@ fun ScheduleScreen(app: AppModel, model: FrameModel, back: () -> Unit) {
 }
 
 private fun LazyListScope.scheduleRows(schedule: FrameSchedule, scenes: List<InstalledScene>, change: (FrameSchedule) -> Unit) {
-    schedule.events.forEachIndexed { index, event ->
+    // A loop is one row: its switch and its deletion are all its entries'.
+    ScheduleEvent.rows(schedule.events).forEachIndexed { index, turns ->
+        val event = turns.first()
         row("event:$index:${event.id}") {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -98,12 +100,12 @@ private fun LazyListScope.scheduleRows(schedule: FrameSchedule, scenes: List<Ins
                         )
                         Text(ScheduleEvent.weekdayNames.getOrElse(event.weekday) { "" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(describe(event, scenes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(describe(turns, scenes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = !event.disabled, onCheckedChange = { on ->
-                    change(schedule.copy(events = schedule.events.toMutableList().also { it[index] = event.disabled(!on) }))
+                    change(schedule.copy(events = schedule.events.map { if (it in turns) it.disabled(!on) else it }))
                 })
-                IconButton(onClick = { change(schedule.copy(events = schedule.events.filterIndexed { at, _ -> at != index })) }) {
+                IconButton(onClick = { change(schedule.copy(events = schedule.events.filter { it !in turns })) }) {
                     Icon(painterResource(R.drawable.ic_delete), "Delete")
                 }
             }
@@ -111,10 +113,13 @@ private fun LazyListScope.scheduleRows(schedule: FrameSchedule, scenes: List<Ins
     }
 }
 
-private fun describe(event: ScheduleEvent, scenes: List<InstalledScene>): String {
-    if (event.event != "setCurrentScene") return ButtonBindings.actionTitles[event.event] ?: event.event
-    val name = scenes.firstOrNull { it.id == event.sceneId || it.storeSceneId == event.sceneId }?.name ?: event.sceneId ?: "a scene"
-    return "Show $name"
+private fun describe(turns: List<ScheduleEvent>, scenes: List<InstalledScene>): String {
+    val first = turns.first()
+    if (first.event != "setCurrentScene") return ButtonBindings.actionTitles[first.event] ?: first.event
+    val names = turns.joinToString(", ") { event ->
+        scenes.firstOrNull { it.id == event.sceneId || it.storeSceneId == event.sceneId }?.name ?: event.sceneId ?: "a scene"
+    }
+    return if (first.loop == null) "Show $names" else "Loop $names, ${first.every / turns.size} min each"
 }
 
 /** A time, the days, and the scene to show then. */

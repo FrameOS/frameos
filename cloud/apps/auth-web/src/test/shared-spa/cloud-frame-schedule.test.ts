@@ -26,6 +26,30 @@ function event(overrides: Record<string, unknown> = {}) {
   };
 }
 
+describe("a loop's entries", () => {
+  const turn = { at: 10, every: 30, loop: "loop-1" };
+
+  it("keep their two numbers and their loop", () => {
+    const { schedule } = validateFrameSchedule({ events: [event(turn)] });
+    expect(schedule?.events[0]).toMatchObject(turn);
+    // The device runs off the numbers; the loop's id is for its own admin page.
+    expect(scheduleDevicePayload(schedule!).events[0]).toEqual(event(turn));
+  });
+
+  it.each([
+    ["a place outside the round", { at: 30, every: 30 }],
+    ["no place", { every: 30 }],
+    ["a place in no round", { at: 10 }],
+    ["a loop of no round", { loop: "loop-1" }],
+    ["a round of nothing", { at: 0, every: 0 }],
+    ["half a minute", { at: 0, every: 1.5 }],
+    ["a turn that shows no scene", { ...turn, event: "reboot", payload: {} }],
+    ["a loop id that is no id", { ...turn, loop: "" }],
+  ])("are refused with %s", (_name, overrides) => {
+    expect(validateFrameSchedule({ events: [event(overrides)] }).error).toBe("invalid_schedule");
+  });
+});
+
 describe("validateFrameSchedule", () => {
   it("accepts the Schedule panel's shape and materializes defaults", () => {
     const { error, schedule } = validateFrameSchedule({

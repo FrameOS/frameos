@@ -138,4 +138,14 @@ import Testing
         event.disabled = false
         #expect(event.raw.keys.contains("disabled") == false)
     }
+
+    @Test func aLoopIsOneRowOfTheSchedule() {
+        func turn(_ id: String, _ at: Double) -> ScheduleEvent {
+            ScheduleEvent(raw: ["id": .string(id), "loop": "l", "every": 20, "at": .number(at)])
+        }
+        let alone = ScheduleEvent.new(sceneId: "s", hour: 7, minute: 0, weekday: 0)
+        let rows = ScheduleEvent.rows([turn("b", 10), alone, turn("a", 0)])
+        #expect(rows.map { $0.map(\.id) } == [["a", "b"], [alone.id]])
+        #expect(rows[0][0].every == 20)
+    }
 }

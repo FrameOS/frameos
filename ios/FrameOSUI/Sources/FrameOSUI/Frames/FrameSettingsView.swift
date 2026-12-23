@@ -436,19 +436,24 @@ struct ScheduleView: View {
             }
             Section {
                 if events.isEmpty { Text("Nothing scheduled.").foregroundStyle(.secondary) }
-                ForEach($events) { $event in
+                ForEach(rows, id: \.[0].id) { row in
+                    let event = row[0]
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(String(format: "%02d:%02d", event.hour, event.minute)).font(.headline.monospacedDigit())
                             Text(ScheduleEvent.weekdayNames[safe: event.weekday] ?? "").foregroundStyle(.secondary)
                             Spacer()
-                            Toggle("", isOn: Binding { !event.disabled } set: { event.disabled = !$0; changed = true })
+                            Toggle("", isOn: Binding { !event.disabled } set: { set(row, on: $0) })
                                 .labelsHidden()
                         }
-                        Text(describe(event)).font(.caption).foregroundStyle(.secondary)
+                        Text(describe(row)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .onDelete { events.remove(atOffsets: $0); changed = true }
+                .onDelete { offsets in
+                    let gone = Set(offsets.flatMap { rows[$0].map(\.id) })
+                    events.removeAll { gone.contains($0.id) }
+                    changed = true
+                }
                 Button { adding = true } label: { Label("Add", systemImage: "plus") }
             } header: {
                 Text("Events")
@@ -488,12 +493,24 @@ struct ScheduleView: View {
         }
     }
 
-    func describe(_ event: ScheduleEvent) -> String {
-        if event.event == "setCurrentScene" {
-            let name = scenes.first { $0.id == event.sceneId || $0.storeSceneId == event.sceneId }?.name ?? event.sceneId ?? "a scene"
-            return "Show \(name)"
+    /// A loop is one row: its switch and its deletion are all its entries'.
+    var rows: [[ScheduleEvent]] { ScheduleEvent.rows(events) }
+
+    func set(_ row: [ScheduleEvent], on: Bool) {
+        let ids = Set(row.map(\.id))
+        for index in events.indices where ids.contains(events[index].id) { events[index].disabled = !on }
+        changed = true
+    }
+
+    func describe(_ row: [ScheduleEvent]) -> String {
+        let event = row[0]
+        guard event.event == "setCurrentScene" else {
+            return ButtonBindings.actionTitles[event.event] ?? event.event
         }
-        return ButtonBindings.actionTitles[event.event] ?? event.event
+        let names = row.map { event in
+            scenes.first { $0.id == event.sceneId || $0.storeSceneId == event.sceneId }?.name ?? event.sceneId ?? "a scene"
+        }.joined(separator: ", ")
+        return event.loop == nil ? "Show \(names)" : "Loop \(names), \(event.every / row.count) min each"
     }
 }
 

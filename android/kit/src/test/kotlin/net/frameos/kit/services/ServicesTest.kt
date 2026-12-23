@@ -290,6 +290,15 @@ class ServicesTest {
     }
 
     @Test
+    fun `a loop is one row of the schedule`() {
+        fun turn(id: String, at: Int) = ScheduleEvent(jsonObject("id" to id, "loop" to "l", "every" to 20, "at" to at).entries)
+        val alone = ScheduleEvent.new("s", hour = 7, minute = 0, weekday = 0)
+        val rows = ScheduleEvent.rows(listOf(turn("b", 10), alone, turn("a", 0)))
+        assertEquals(listOf(listOf("a", "b"), listOf(alone.id)), rows.map { row -> row.map { it.id } })
+        assertEquals(20, rows[0][0].every)
+    }
+
+    @Test
     fun `a photo without colors has none`() {
         assertNull(PhotoEntry(jsonObject("path" to "a.jpg", "colors" to null).entries).colors)
         assertNotNull(PhotoEntry(jsonObject("path" to "a.jpg", "colors" to mapOf("exposure" to 1)).entries).colors)
