@@ -17,7 +17,7 @@ import { reportedActiveSceneId } from "./frame-events";
 import {
   assignScenesToFrame,
   currentSceneAssignments,
-  maxScenesPerFrame,
+  maxScenesForFrame,
   type RequestedScene,
 } from "./frame-scenes";
 import { buildScenesPayloadForFrame } from "./frames";
@@ -415,8 +415,8 @@ async function savePanelCode(db: Database, frame: FrameRow, body: Record<string,
       );
     }
   } else {
-    if (existing.length >= maxScenesPerFrame) {
-      return refused("too_many_scenes", 409, { max: maxScenesPerFrame });
+    if (existing.length >= maxScenesForFrame(frame)) {
+      return refused("too_many_scenes", 409, { max: maxScenesForFrame(frame) });
     }
     const name = typeof scene.name === "string" && scene.name.trim() ? scene.name.trim() : "Untitled scene";
     const created = await createFrameScene(db, frame, name, [scene]);

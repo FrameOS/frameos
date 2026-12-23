@@ -95,6 +95,12 @@ export function esp32SceneStoreScenesFor(frameosVersion: string | null | undefin
   return esp32SceneStoreFor(frameosVersion).scenes;
 }
 
+/** Whether a board running `frameosVersion` takes a set bigger than one message, in parts. */
+export function esp32TakesScenesInParts(frameosVersion: string | null | undefined): boolean {
+  const runs = versionParts(frameosVersion);
+  return runs !== null && atLeast(runs, versionParts(esp32SceneStoreSlotsVersion) as number[]);
+}
+
 function sceneId(scene: unknown): string | null {
   if (!scene || typeof scene !== "object" || Array.isArray(scene)) {
     return null;
@@ -183,6 +189,8 @@ export function buildScenesPatchMessage(
     no_patch: _noPatch,
     part: _part,
     add: _add,
+    replace_own: _replaceOwn,
+    kept_beside: _keptBeside,
     ...rest
   } = payload as Record<string, unknown>;
   if (!Array.isArray(scenes) || scenes.length === 0 || typeof rest.checksum !== "string" || !rest.checksum) {
@@ -255,6 +263,8 @@ export function buildScenesKeepMessage(command: { id: string; payload: unknown }
     no_patch: _noPatch,
     part: _part,
     add: _add,
+    replace_own: _replaceOwn,
+    kept_beside: _keptBeside,
     preview: _preview,
     ...rest
   } = payload as Record<string, unknown>;
@@ -407,6 +417,8 @@ export function nextScenesPart(
     no_patch: _noPatch,
     part: _part,
     add: _add,
+    replace_own: _replaceOwn,
+    kept_beside: _keptBeside,
     ...rest
   } = payload as Record<string, unknown>;
   const target = rest.checksum;

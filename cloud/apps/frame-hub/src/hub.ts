@@ -109,6 +109,7 @@ import {
   type HeldScenes,
   type ScenesPartRecord,
 } from "../../auth-web/src/lib/scenes-patch";
+import { frameHasOwnScenes, ownScenesRemovedBy } from "../../auth-web/src/lib/own-scenes";
 import { frameosVersionSatisfies } from "../../auth-web/src/lib/store-versions";
 import { frameOwningBackend } from "../../auth-web/src/lib/frame-backend-owner";
 import {
@@ -1170,7 +1171,7 @@ export async function startFrameHub(
     }
     await db
       .update(frameCommands)
-      .set({ payload: sql`${frameCommands.payload} - 'scene_hashes'` })
+      .set({ payload: sql`(${frameCommands.payload} - 'scene_hashes') || '{"kept_beside": true}'::jsonb` })
       .where(and(eq(frameCommands.id, command.id), eq(frameCommands.frameId, frameId)));
     return { message };
   }
@@ -1184,6 +1185,26 @@ export async function startFrameHub(
     session: DeviceSession,
     command: { id: string; type: string; payload: unknown },
   ): Promise<OutgoingCommand | { fail: string } | { skip: true }> {
+    // Last line for the scenes a frame holds and the cloud does not
+    // (lib/own-scenes.ts): the routes refuse such a push while somebody can
+    // answer; this covers a frame that got them after it was queued, and the
+    // pushes nobody asked for (a resync, a replay).
+    if (command.type === "set_scenes" && isRecord(command.payload) && command.payload.part === undefined) {
+      const [frame] = await db.select().from(frames).where(eq(frames.id, session.frame.id)).limit(1);
+      const adds =
+        addedSceneIds(command.payload) !== null &&
+        frame !== undefined &&
+        !planeKeepsSceneState(frame) &&
+        (await scenesHeldByFrame(frame.id, frame.scenesChecksum, null, true)) === null;
+      const removed =
+        frame && !adds && Array.isArray(command.payload.scenes)
+          ? await ownScenesRemovedBy(db, frame, command.payload.scenes)
+          : 0;
+      if (removed > 0) {
+        logWarn("device.own_scenes_kept", { commandId: command.id, frameId: session.frame.id, scenes: removed });
+        return { fail: frameHasOwnScenes };
+      }
+    }
     // A board the cloud renders for is sent nothing of its scenes
     // (docs/server-rendering.md "Nothing to keep on the board"), decided
     // when the command goes, so a push queued before the switch is covered.

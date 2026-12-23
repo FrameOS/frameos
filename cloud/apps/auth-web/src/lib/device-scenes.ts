@@ -31,9 +31,9 @@ export type FrameDeviceScenesRow = typeof frameDeviceScenes.$inferSelect;
 // already bounds it; this is the same number, stated where the importer can
 // see it.
 export const maxDeviceScenesBytes = 8 * 1024 * 1024;
-// A frame holds at most 20 assigned scenes; a device with far more than that
-// is reporting something other than a scene list.
-export const maxDeviceScenes = 200;
+// The most scenes a device holds (an ESP32's store, FOS_SCENE_STORE_SCENES);
+// one with more is reporting something other than a scene list.
+export const maxDeviceScenes = 256;
 // The banner's own list — names only, never scene bodies.
 const maxSummaryScenes = 50;
 const maxSceneIdChars = 256;
@@ -173,20 +173,21 @@ function canonicalJson(value: unknown, depth = 0): string {
   return JSON.stringify(value) ?? "null";
 }
 
-/** A scene without its `origin` stamp — the provenance the cloud stamps on
- *  every scene it serves, which the original on the device never carried. */
-export function withoutDeviceSceneOrigin<T extends Record<string, unknown>>(
+/** A scene without what a control plane writes on an installed copy: the
+ *  `origin` stamp, and the button map and layout of the install. With them a
+ *  scene that only wears a layout was a new draft, and no reuse. */
+export function deviceSceneContent<T extends Record<string, unknown>>(
   scene: T,
 ): T {
-  const { origin: _origin, ...rest } = scene;
+  const { origin: _origin, eventMap: _eventMap, layout: _layout, ...rest } = scene;
   return rest as T;
 }
 
-/** The dedupe key: sha256 of the scene's canonical JSON, `origin` excluded,
- *  so the copy the cloud pushed back still matches the one it was made from. */
+/** The dedupe key: sha256 of the scene's canonical JSON as
+ *  deviceSceneContent gives it, so the copy the cloud pushed back still matches the one it was made from. */
 export function deviceSceneContentSha256(scene: Record<string, unknown>): string {
   return createHash("sha256")
-    .update(canonicalJson(withoutDeviceSceneOrigin(scene)))
+    .update(canonicalJson(deviceSceneContent(scene)))
     .digest("hex");
 }
 

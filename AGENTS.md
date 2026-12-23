@@ -928,6 +928,20 @@
   (`fos_scene_store_remove_index` / `_remove_slots`; a wipe calls
   `fos_scene_store_forget`), and never add a stat to a per-change path.
 
+## A push never takes away scenes the cloud does not hold: `docs/cloud-frames.md` "Scenes a push would remove"
+
+- An ESP32's `set_scenes` replaces its whole set, and a frame that came from a
+  backend or its own store holds scenes no push of the cloud carried. One
+  module, `cloud/apps/auth-web/src/lib/own-scenes.ts`, says how many a push
+  would remove: `assignScenesToFrame` refuses it (`frame_has_own_scenes`)
+  until the owner's `replace_own_scenes`, and the hub asks again as it sends.
+  A new way to send a list goes through `assignScenesToFrame`, a preview names
+  what it adds (`add`), and the SPA posts through `postFrameScenes`, which
+  asks. A frame's `scenes_get` answer is its set whole or an error, never an
+  empty list for one it could not send (`fos_scene_store_stream`: a scene in
+  memory at a time). A cloud frame has 250 scenes at most, fewer on an
+  ESP32 whose firmware holds fewer (`maxScenesForFrame`; the SPA's, the flasher's and the MCP's numbers follow).
+
 ## Voice chat: `docs/voice-chat.md` is the contract
 
 - Holding the voice key — the key whose long press the frame's event map

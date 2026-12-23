@@ -759,7 +759,7 @@ describe("Esp32CloudFlasher", () => {
         expect(screen.queryByText(left)).toBeNull();
       }
       // It starts from the few that were ticked.
-      expect(screen.getByTestId("starter-scenes").textContent).toContain("3 of 20 picked");
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("3 of 250 picked");
       fireEvent.click(screen.getByRole("checkbox", { name: /Word clock/ }));
       fireEvent.change(screen.getByLabelText("Search the scenes"), { target: { value: "nixie" } });
       expect(screen.queryByText("Ticking clock")).toBeNull();

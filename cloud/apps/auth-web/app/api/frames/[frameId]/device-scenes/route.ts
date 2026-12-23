@@ -64,6 +64,10 @@ export async function GET(
 // already has, and pushes the set with the frame's active scene kept on
 // screen. Answers the per-scene outcome; `status: "partial"` means a quota
 // or an outage refused some and the same call can be repeated later.
+// More scenes than a frame may have here: the import saves them all, and then
+// answers 409 frame_has_own_scenes (`count` that would leave the frame, `fits`,
+// `saved`, `unsaved`) and pushes nothing until asked again with
+// `replace_own_scenes: true`.
 // POST {"action": "dismiss"} drops the snapshot and stops the asking. The
 // scenes on the device are never touched by either.
 export async function POST(
@@ -121,6 +125,7 @@ export async function POST(
     accountId: session.accountId,
     actor,
     frame,
+    replaceOwnScenes: body.replace_own_scenes === true,
   });
   if (!outcome.ok) {
     return jsonError(

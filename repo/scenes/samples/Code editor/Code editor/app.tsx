@@ -27,6 +27,8 @@ const WORDS = {
   ai_unavailable: "The control plane has no AI to ask (its OpenAI key, or the account's AI budget).",
   needs_owner:
     'This scene asks for more than the saved one could do (permissions or service keys). Install it from the control plane, where those are granted.',
+  frame_has_own_scenes:
+    'This frame has scenes its control plane does not hold, and this would remove them. Import them there first.',
   panel_locked: "The control plane has turned the settings on this frame's screen off.",
   rate_limited: 'Too many requests for now. Try again in a while.',
   plane_update_required: 'The control plane needs a newer FrameOS for this.',

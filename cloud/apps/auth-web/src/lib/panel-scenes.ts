@@ -7,7 +7,7 @@ import { reportedActiveSceneId } from "./frame-events";
 import {
   assignScenesToFrame,
   currentSceneAssignments,
-  maxScenesPerFrame,
+  maxScenesForFrame,
   redeployAssignedScenesToFrame,
   sceneUpdateTarget,
   updateAssignedScenesToLatest,
@@ -30,6 +30,7 @@ import {
   redPermissionsAsked,
   type DeclaredSceneGrants,
 } from "./panel-code-grants";
+import { previewedSceneIds } from "./scene-preview-list";
 import { versionIsLayout, type SceneLayouts } from "./scene-layouts";
 import { frameosVersionSatisfies } from "./store-versions";
 import type { RequestedScene } from "./frame-scenes";
@@ -315,8 +316,8 @@ export async function runPanelSceneAction(
         ? { body: { already_assigned: true, command_id: outcome.result.commandId, ok: true, status: "queued" }, status: 200 }
         : refused(outcome.failure.code, outcome.failure.status, outcome.failure.detail);
     }
-    if (existing.length >= maxScenesPerFrame) {
-      return refused("too_many_scenes", 409, { max: maxScenesPerFrame });
+    if (existing.length >= maxScenesForFrame(frame)) {
+      return refused("too_many_scenes", 409, { max: maxScenesForFrame(frame) });
     }
     const scene = await publicStoreSceneForFrame(db, frame, sceneId);
     if ("error" in scene) {
@@ -468,6 +469,9 @@ export async function runPanelSceneAction(
     createdByAccountId: accountId,
     frameId: frame.id,
     payload: {
+      // Beside what the frame holds when the cloud does not know that set
+      // (scene-preview-list.ts): a preview takes no scene away.
+      add: previewedSceneIds(previewed),
       checksum,
       preview: { name: scene.name, scene: shown, scene_id: shownId, source: "panel" },
       // Shown now, unless the store asks to stay: a layout tried is worn by

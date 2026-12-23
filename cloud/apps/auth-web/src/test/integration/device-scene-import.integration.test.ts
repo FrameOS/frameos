@@ -88,12 +88,13 @@ const actorFor = (accountId: string) => ({
   providerSubject: "device-import-test",
 });
 
-async function importFor(accountId: string, frameId: string) {
+async function importFor(accountId: string, frameId: string, replaceOwnScenes = false) {
   const [frame] = await db.select().from(frames).where(eq(frames.id, frameId));
   return importDeviceScenes(db, {
     accountId,
     actor: actorFor(accountId),
     frame: frame!,
+    replaceOwnScenes,
   });
 }
 
@@ -375,5 +376,63 @@ describe("importing a frame's own scenes", () => {
     expect(
       await dismissDeviceScenes(db, { accountId, actor: actorFor(accountId), frame }),
     ).toBe(false);
+  });
+
+  it("saves every scene and asks before the ones that do not fit leave the frame", async () => {
+    const accountId = await account();
+    const frame = await frameRow(accountId);
+    const app = {
+      sources: { "app.tsx": "export function get(app) { return <div><yield /></div> }", "config.json": "{}" },
+    };
+    const layout = {
+      app: "ui",
+      apps: { ui: app },
+      id: "contents",
+      name: "Table of Contents",
+      settings: { execution: "interpreted", isLayout: true },
+    };
+    const held = [
+      ...Array.from({ length: 43 }, (_, index) => ({ ...clock, id: `scene-${index}`, name: `Scene ${index}` })),
+      layout,
+      { ...photos, layout: { sceneId: "contents", state: { icons: true } } },
+    ];
+    await db
+      .update(frames)
+      .set({
+        // A scene store of 32, the fewest any firmware has.
+        frameosVersion: "2026.11.6",
+        hardware: {
+          platform: "esp32-s3",
+          storage: { sceneBytes: Object.fromEntries(held.map((scene) => [scene.id, 512])), sceneCount: held.length },
+        },
+        scenesChecksum: "local",
+      })
+      .where(eq(frames.id, frame.id));
+    await storeFrameDeviceScenes(db, frame.id, report(held, "photos"));
+
+    const asked = await importFor(accountId, frame.id);
+    expect(asked).toMatchObject({
+      failure: {
+        code: "frame_has_own_scenes",
+        detail: { count: 13, fits: 32, max: 32, saved: 45, unsaved: 0 },
+        status: 409,
+      },
+      ok: false,
+    });
+    const assignmentsOf = () =>
+      db.select().from(frameSceneAssignments).where(eq(frameSceneAssignments.frameId, frame.id));
+    expect(await assignmentsOf()).toHaveLength(0);
+    expect(await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.id))).toHaveLength(0);
+
+    // The owner's yes: nothing is minted twice, and what shows stays, in its layout.
+    const done = await importFor(accountId, frame.id, true);
+    expect(done).toMatchObject({ ok: true, result: { assigned: 32, imported: [] } });
+    expect(await assignmentsOf()).toHaveLength(32);
+    const [push] = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.id));
+    const payload = push!.payload as { replace_own?: boolean; scene_id: string; scenes: Record<string, unknown>[] };
+    expect(payload.replace_own).toBe(true);
+    expect(payload.scene_id).toBe("photos");
+    expect(payload.scenes.slice(0, 2).map((scene) => scene.id)).toEqual(["photos", "contents"]);
+    expect(payload.scenes[0]!.layout).toEqual({ sceneId: "contents", state: { icons: true } });
   });
 });

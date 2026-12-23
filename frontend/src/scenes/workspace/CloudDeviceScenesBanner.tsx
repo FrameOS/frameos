@@ -5,7 +5,7 @@ import { ArrowDownTrayIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { Spinner } from '../../components/Spinner'
 import { framesModel } from '../../models/framesModel'
 import type { FrameType } from '../../types'
-import { deviceScenesImportable, deviceScenesOffer } from '../../utils/cloudDeviceScenes'
+import { deviceScenesImportable, deviceScenesOffer, deviceScenesOfferDetail } from '../../utils/cloudDeviceScenes'
 import { workspaceMode } from './workspaceSurfaces'
 
 /**
@@ -52,11 +52,7 @@ export function CloudDeviceScenesBanner({ frame }: { frame: FrameType }): JSX.El
         {importable && deviceScenes ? (
           <p>
             {deviceScenesOffer(deviceScenes)}{' '}
-            <span className="font-normal">
-              Import them to see, edit and schedule them here. They become private scenes in your account and are sent
-              back to the frame; the copies on the frame itself are left alone, and none of your service keys are shared
-              with it.
-            </span>
+            <span className="font-normal">{deviceScenesOfferDetail(deviceScenes)}</span>
           </p>
         ) : null}
         {notice?.lines.map((line, index) => (

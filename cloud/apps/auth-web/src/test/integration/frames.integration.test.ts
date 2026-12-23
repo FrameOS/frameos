@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { zipSync } from "fflate";
 import { NextRequest } from "next/server";
 import {
@@ -2069,6 +2069,59 @@ describe("frame management API", () => {
     expect(commands).toHaveLength(1);
   });
 
+  it("sends an ESP32 250 scenes of 6 MB in their order, and older firmware the 32 it holds", async () => {
+    const { accountId, frame_id } = await enrolledFrame();
+    await confirmFrame(
+      postJson(`/api/frames/${frame_id}/confirm`, {}, { origin: baseUrl }),
+      routeParams(frame_id),
+    );
+    const runs = (frameosVersion: string) =>
+      db
+        .update(frames)
+        .set({ frameosVersion, hardware: { platform: "esp32-s3" } })
+        .where(eq(frames.id, frame_id));
+    const ids: string[] = [];
+    for (let index = 0; index < 250; index += 1) {
+      const scene = await createStoreScene(accountId, { name: `Scene ${index}` });
+      ids.push(scene.id);
+      const document = [
+        { edges: [], id: scene.id, name: `Scene ${index}`, nodes: [{ data: { blob: "x".repeat(25_000) } }] },
+      ];
+      await db
+        .update(storeSceneVersions)
+        .set({
+          content: Buffer.from(
+            zipSync({ "scene/scenes.json": new TextEncoder().encode(JSON.stringify(document)) }),
+          ),
+        })
+        .where(eq(storeSceneVersions.sceneId, scene.id));
+    }
+    const assign = () =>
+      assignFrameScenes(
+        postJson(
+          `/api/frames/${frame_id}/scenes`,
+          { scenes: ids.map((scene_id) => ({ scene_id })) },
+          { origin: baseUrl },
+        ),
+        routeParams(frame_id),
+      );
+
+    await runs("2026.11.6");
+    const old = await assign();
+    expect(old.status).toBe(409);
+    expect(await old.json()).toMatchObject({ error: "too_many_scenes", max: 32 });
+
+    await runs("2026.12.7");
+    expect((await assign()).status).toBe(200);
+    const [push] = await db
+      .select()
+      .from(frameCommands)
+      .where(and(eq(frameCommands.frameId, frame_id), eq(frameCommands.type, "set_scenes")));
+    const { scenes } = push!.payload as { scenes: { id: string }[] };
+    expect(scenes.map((scene) => scene.id)).toEqual(ids);
+    expect(JSON.stringify(scenes).length).toBeGreaterThan(maxScenesPayloadBytes * 2);
+  }, 60_000);
+
   it("refuses an assembled set_scenes payload larger than the device can take", async () => {
     const { accountId, frame_id } = await enrolledFrame();
     await confirmFrame(
@@ -2610,7 +2663,7 @@ describe("frame management API", () => {
       [mine.id, mine.id],
       ["not-a-uuid"],
       "Clock",
-      Array.from({ length: 21 }, () => crypto.randomUUID()),
+      Array.from({ length: 251 }, () => crypto.randomUUID()),
     ]) {
       const refused = await mintClaimToken(
         postJson("/api/frames/claim-tokens", { scene_ids }, { origin: baseUrl }),
