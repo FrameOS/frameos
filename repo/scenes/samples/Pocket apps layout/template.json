@@ -1,5 +1,5 @@
 {
-  "name": "Pocket reader layout",
+  "name": "Pocket apps layout",
   "description": "A thin bar over every scene with the time, the date, the signal and the battery, and the scene list as a home screen with the same, big, and how to get around with the keys the board has. Made for the Seeed reTerminal Sticky and the XTEINK X4 Pro, good on any board held any way up and on glass with rounded corners, and what an Android frame starts with.",
   "config": null,
   "image": "./image.jpg",

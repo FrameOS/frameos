@@ -280,12 +280,15 @@ struct FrameDetailView: View {
                 // A frame with no layout yet has "Add layout" there (the SPA's
                 // drawer); one with a layout has New layout under Layouts.
                 CatalogView(installTarget: frame,
-                            addLayout: model.layouts.isEmpty ? { starter in await model.addLayout(app, starter) } : nil)
+                            addLayouts: model.layouts.isEmpty
+                                ? { starters, first in await model.addLayouts(app, starters, defaultLayout: first) } : nil)
                     .pageSizedSheet()
             }
             .sheet(isPresented: $addingLayout) {
                 NavigationStack {
-                    LayoutStartersView { starter in await model.addLayout(app, starter) }
+                    LayoutStartersView(wearsNone: model.commonLayoutId == "") { starters, defaultLayout in
+                        await model.addLayouts(app, starters, defaultLayout: defaultLayout)
+                    }
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) { Button("Close") { addingLayout = false } }
                         }

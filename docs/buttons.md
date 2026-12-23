@@ -291,7 +291,7 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   The phone apps' add sheets offer the scene alone: a row added there has no
   marks. A preset's own map says neither: the scene underneath, faded, the
   marks always.
-- The Pocket reader layout says it on its home screen ("Two keys · Up+Down:
+- The Pocket apps layout says it on its home screen ("Two keys · Up+Down:
   lock", on the X4 Pro "Left+Right · press: light · hold: lock"), read off the
   frame's map.
 

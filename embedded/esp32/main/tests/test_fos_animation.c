@@ -207,7 +207,7 @@ static void test_a_scene_start_is_not_a_frame(void)
 
 static void test_a_frame_is_due_when_its_render_said(void)
 {
-    /* A watch face in the Pocket reader layout, 2026-12-21: the face asks for
+    /* A watch face in the Pocket apps layout, 2026-12-21: the face asks for
      * its next picture at the next second (frameos.setNextSleep), which a
      * scene in a layout says through the interval (the layout's wait is until
      * its scene is due), so each render leaves a different one. The next

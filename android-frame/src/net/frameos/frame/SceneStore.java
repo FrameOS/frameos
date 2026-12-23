@@ -61,11 +61,12 @@ final class SceneStore {
     // says otherwise: a bar with the time over every scene, and a tap on it is
     // the list of them. With none its scenes fill the glass one at a time, and
     // nothing on it leads to the next. It stands among the layouts made for
-    // one device each, by its old name where the store has not got the new one
+    // one device each, by an old name where the store has not got the new one
     // yet; the others there are about keys a tablet has not.
     private static final List<String> LAYOUTS = Arrays.asList("desktops", "layouts", "devices");
     private static final String DEVICE_LAYOUTS = "devices";
-    private static final String DEFAULT_LAYOUT = "Pocket reader", DEFAULT_LAYOUT_WAS = "reTerminal Sticky";
+    private static final String DEFAULT_LAYOUT = "Pocket apps";
+    private static final List<String> DEFAULT_LAYOUT_WAS = Arrays.asList("Pocket reader", "reTerminal Sticky");
     /** The runtime's word for no layout at all (frameos/layout_choice.nim). */
     static final String NO_LAYOUT = "none";
     // This frame has no ffmpeg, no Chromium and no shell.
@@ -274,7 +275,7 @@ final class SceneStore {
             if (!scene.id.matches("[0-9a-f-]{36}") || scene.name.isEmpty()
                     || cannotRun(entry)) continue;
             if (scene.category.equals(DEVICE_LAYOUTS)) {
-                if (scene.name.equals(DEFAULT_LAYOUT_WAS)) scene.name = DEFAULT_LAYOUT;
+                if (DEFAULT_LAYOUT_WAS.contains(scene.name)) scene.name = DEFAULT_LAYOUT;
                 if (!scene.name.equals(DEFAULT_LAYOUT)) continue;
             }
             scenes.add(scene);
@@ -394,14 +395,14 @@ final class SceneStore {
      * Downloads the scenes and saves them behind the ones the frame has, in
      * one save. A scene that did not download is left out and counted; a
      * scene the frame has under the same id stays as it is, since it may have
-     * been changed there. `wear`, one of the picks or null, is the layout every
-     * scene is shown in from then on.
+     * been changed there. `wear` is the layout every scene is shown in from then
+     * on: one of the picks, one the frame has, or null for what it is now.
      */
     static Installed install(MainActivity host, FrameState frame, List<Scene> picks, Scene wear,
                              Progress progress) throws Exception {
         Installed result = new Installed();
         List<JSONObject> fresh = new ArrayList<>();
-        String worn = null;
+        String worn = wear == null ? null : frame.idOf(wear);
         boolean limited = false;
         ExecutorService downloads = Executors.newFixedThreadPool(DOWNLOADS);
         try {

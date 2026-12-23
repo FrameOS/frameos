@@ -820,11 +820,11 @@ function OpenTemplateDrawer({ frame }: { frame: FrameType }): JSX.Element {
 }
 
 /** The layouts a frame can start from: a click adds one to the frame, unsaved
- * like any added scene. The list stays open for the next one, and the ones on
- * the frame are ticked. */
+ * like any added scene. The list stays open for the next one; the ones on the
+ * frame are ticked, and one of them is the default, worn by every scene. */
 function NewLayoutStarters({ frame }: { frame: FrameType }): JSX.Element {
-  const { addStarterLayout } = useActions(frameLayoutsLogic({ frameId: frame.id }))
-  const { addedStarterNames } = useValues(frameLayoutsLogic({ frameId: frame.id }))
+  const { addStarterLayout, chooseLayoutForEveryScene } = useActions(frameLayoutsLogic({ frameId: frame.id }))
+  const { addedStarterLayoutIds, commonLayoutId, contentScenes } = useValues(frameLayoutsLogic({ frameId: frame.id }))
   return (
     <div className="mb-4 space-y-5" data-layout-starter-list>
       {LAYOUT_STARTER_GROUPS.map((group) => (
@@ -839,39 +839,59 @@ function NewLayoutStarters({ frame }: { frame: FrameType }): JSX.Element {
           </div>
           <div className="grid gap-3">
             {group.items.map((starter) => {
-              const added = addedStarterNames.has(starter.name)
+              const layoutId = addedStarterLayoutIds.get(starter.name)
+              const added = layoutId !== undefined
               return (
-                <button
+                <div
                   key={starter.name}
-                  type="button"
-                  aria-pressed={added}
-                  title={added ? 'Added to this frame' : `Add ${starter.name} to this frame`}
-                  onClick={() => {
-                    if (!added) {
-                      addStarterLayout(starter.name)
-                    }
-                  }}
                   className={clsx(
-                    'frameos-template-action-button frameos-card group flex items-center gap-3 rounded-2xl border border-white/70 p-3 text-left transition',
-                    added ? 'cursor-default' : 'hover:-translate-y-0.5 hover:shadow-lg'
+                    'frameos-card group rounded-2xl border border-white/70 transition',
+                    added ? '' : 'hover:-translate-y-0.5 hover:shadow-lg'
                   )}
                   data-layout-starter-added={added ? 'true' : undefined}
                 >
-                  <img src={starter.image} alt="" className="h-[66px] w-[110px] shrink-0 rounded-lg object-cover" />
-                  <span className="min-w-0 flex-1">
-                    <span className="frameos-strong block truncate text-sm font-semibold">{starter.name}</span>
-                    <span className="frameos-muted block text-xs">{starter.description}</span>
-                  </span>
-                  <span
-                    aria-hidden
+                  <button
+                    type="button"
+                    aria-pressed={added}
+                    title={added ? 'Added to this frame' : `Add ${starter.name} to this frame`}
+                    onClick={() => {
+                      if (!added) {
+                        addStarterLayout(starter.name)
+                      }
+                    }}
                     className={clsx(
-                      'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition',
-                      added ? 'frameos-primary-action border-transparent' : 'border-slate-400/50'
+                      'frameos-template-action-button flex w-full items-center gap-3 rounded-2xl p-3 text-left',
+                      added && 'cursor-default'
                     )}
                   >
-                    {added ? <CheckIcon className="h-4 w-4" /> : null}
-                  </span>
-                </button>
+                    <img src={starter.image} alt="" className="h-[66px] w-[110px] shrink-0 rounded-lg object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="frameos-strong block truncate text-sm font-semibold">{starter.name}</span>
+                      <span className="frameos-muted line-clamp-3 text-xs">{starter.description}</span>
+                    </span>
+                    <span
+                      aria-hidden
+                      className={clsx(
+                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition',
+                        added ? 'frameos-primary-action border-transparent' : 'border-slate-400/50'
+                      )}
+                    >
+                      {added ? <CheckIcon className="h-4 w-4" /> : null}
+                    </span>
+                  </button>
+                  {added && contentScenes.length > 0 ? (
+                    <label className="frameos-strong flex cursor-pointer items-center gap-2 px-3 pb-3 text-xs font-semibold">
+                      <input
+                        type="radio"
+                        name={`default-layout-${frame.id}`}
+                        aria-label={`Make ${starter.name} the default layout`}
+                        checked={commonLayoutId === layoutId}
+                        onChange={() => chooseLayoutForEveryScene(layoutId)}
+                      />
+                      Default layout
+                    </label>
+                  ) : null}
+                </div>
               )
             })}
           </div>

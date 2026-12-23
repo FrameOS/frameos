@@ -19,7 +19,7 @@ import net.frameos.kit.models.SceneIds
 
 // A frame's layouts (docs/scene-layouts.md), as the SPA's Layouts settings
 // change them (frameLayoutsLogic, sceneLayoutLogic): which layout each scene
-// wears, its settings for that scene, and adding a starter. What a scene wears
+// wears, its settings for that scene, and adding starters. What a scene wears
 // is the install's: on a backend `layout` on the frame's scene entry (saved,
 // then deployed), on the cloud the assignment row's `layouts` by runtime scene
 // id (cloudFrameScenesSave.ts).
@@ -64,37 +64,43 @@ internal fun cloudLayouts(
 }
 
 /**
- * Adds a starter as a new layout. A frame whose scenes wear none puts it on
- * every scene; next to one already in use it waits to be picked (the SPA's
- * addStarterLayout). Cloud: the starter becomes a private scene of the account
- * first (each added layout its own), then joins the list.
+ * Adds [starters] as new layouts, in one save. [default], one of them, goes on
+ * every scene; with none said the first does on a frame whose scenes wear no
+ * layout, and next to one already in use they wait to be picked (the SPA's
+ * addStarterLayout). Cloud: each starter becomes a private scene of the account
+ * first, then joins the list.
  */
-suspend fun FrameOsService.addLayout(frame: Frame, starter: LayoutStarter, installed: List<InstalledScene>): ActionOutcome {
-    val scene = LayoutStarters.newScene(starter)
-    val newId = scene["id"].string.orEmpty()
+suspend fun FrameOsService.addLayouts(
+    frame: Frame, starters: List<LayoutStarter>, installed: List<InstalledScene>, default: LayoutStarter? = null,
+): ActionOutcome {
+    if (starters.isEmpty()) return ActionOutcome.done("Nothing changed.")
+    val added = starters.map { it to LayoutStarters.newScene(it) }
     val contents = installed.filter { !it.isLayout && !SceneIds.isBuiltIn(it.id) }
     val layoutIds = installed.filter { it.isLayout }.map { it.id }.toSet()
     val wearsNone = SceneLayouts.commonId(contents.map { it.scene }, layoutIds) == ""
+    val worn = added.firstOrNull { it.first == default } ?: if (wearsNone) added.first() else null
+    val wornId = worn?.second["id"].string.orEmpty()
     if (kind == PlaneKind.BACKEND) {
-        val scenes = frame["scenes"].items + scene
-        return saveBackendScenes(frame, if (wearsNone) SceneLayouts.onEveryScene(scenes, newId) else scenes)
+        val scenes = frame["scenes"].items + added.map { it.second }
+        return saveBackendScenes(frame, if (worn != null) SceneLayouts.onEveryScene(scenes, wornId) else scenes)
     }
-    val storeId = createStoreScene(starter.name, listOf(scene))
-        ?: throw ApiError(0, "The layout could not be saved to your scenes.")
+    val newRows = added.map { (starter, scene) ->
+        val storeId = createStoreScene(starter.name, listOf(scene))
+            ?: throw ApiError(0, "The layout could not be saved to your scenes.")
+        jsonObject("scene_id" to storeId, "granted_settings_groups" to jsonArray())
+    }
     val rows = cloudRows(frame)
-    val layouts = if (wearsNone) {
-        cloudLayouts(rows, installed, contents.associate { it.id to SceneLayouts.ref(newId) })
+    val layouts = if (worn != null) {
+        cloudLayouts(rows, installed, contents.associate { it.id to SceneLayouts.ref(wornId) })
     } else {
         emptyMap()
     }
-    pushCloudRows(
-        frame, rows + jsonObject("scene_id" to storeId, "granted_settings_groups" to jsonArray()), layouts = layouts,
-    )
+    pushCloudRows(frame, rows + newRows, layouts = layouts)
     return ActionOutcome.queued(
-        if (wearsNone) {
-            "Added and put on every scene. The frame gets it when it next checks in."
+        if (worn != null) {
+            "Added, with ${worn.first.name} on every scene. The frame gets it when it next checks in."
         } else {
-            "Added. Pick it for the scenes that should wear it."
+            "Added. Pick one for the scenes that should wear it."
         },
     )
 }

@@ -99,7 +99,7 @@ suite "glass with rounded corners":
     # A scene under a layout's bar, a window in a corner: views of the frame's
     # canvas (interpreter.drawIntoHole), whose corner the glass cuts as it
     # cuts the panel's. Before, a hole heard none, and a reader under the
-    # Pocket reader layout's bar ran its last row into the glass's lower
+    # Pocket apps layout's bar ran its last row into the glass's lower
     # corners on the watch (2026-12-21).
     let ui = newUi(told, "tests/corners-room", Mosaico)
     let canvas = newImage(480, 480)

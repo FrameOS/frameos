@@ -33,7 +33,7 @@ enum LayoutRoundTrip {
 
         // A starter: a new layout, with an id of its own.
         let starter = try #require(LayoutStarters.all.first { $0.name == "Top bar" })
-        _ = try await service.addLayout(frame, starter: starter, installed: installed)
+        _ = try await service.addLayouts(frame, starters: [starter], installed: installed)
         frame = try await service.frame(frameId)
         installed = try await service.installedScenes(frame)
         let layout = try #require(installed.first { $0.isLayout && !layoutsBefore.contains($0.id) }, "the layout is not on the list")
@@ -44,6 +44,22 @@ enum LayoutRoundTrip {
             #expect(SceneLayouts.commonId(installed.filter { !$0.isLayout }.map(\.scene), layoutIds: layoutIds) == layout.id,
                     "a frame wearing none puts the first on every scene")
         }
+
+        // Two more at once, the second the default: on every scene, whatever they wore.
+        let pair = try ["Bottom bar", "Polaroid"].map { name in try #require(LayoutStarters.all.first { $0.name == name }) }
+        _ = try await service.addLayouts(frame, starters: pair, installed: installed, defaultLayout: pair[1])
+        frame = try await service.frame(frameId)
+        installed = try await service.installedScenes(frame)
+        let two = installed.filter { $0.isLayout && !layoutIds.contains($0.id) }
+        let polaroid = try #require(two.first { $0.name == "Polaroid" })
+        #expect(two.count == 2)
+        #expect(SceneLayouts.commonId(installed.filter { !$0.isLayout }.map(\.scene),
+                                      layoutIds: Set(installed.filter(\.isLayout).map(\.id))) == polaroid.id)
+        for extra in two {
+            _ = try await service.removeScene(frame, extra)
+            frame = try await service.frame(frameId)
+        }
+        installed = try await service.installedScenes(frame)
 
         // One scene: this layout, with settings.
         _ = try await service.setSceneLayouts(frame, installed: installed, changes: [

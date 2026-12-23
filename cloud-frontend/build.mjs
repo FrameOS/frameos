@@ -80,6 +80,7 @@ await fs.copyFile(path.resolve(__dirname, 'src/flasher/index.html'), path.join(o
         title: typeof meta.name === 'string' ? meta.name : entry.name,
         description: String(meta.description ?? ''),
         hasImage,
+        frameosVersion: typeof meta.frameosVersion === 'string' ? meta.frameosVersion : null,
         image: hasImage ? image : null,
         scenes: Array.isArray(scenes) ? scenes : [],
       })
