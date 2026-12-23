@@ -23,7 +23,14 @@
       "placeholder": "Write your prompt here. Keep it short and clear."
     },
     { "name": "model", "type": "string", "value": "gpt-6.1-terra", "required": true, "label": "Model" },
-    { "name": "apiKey", "type": "string", "secret": true, "value": "", "label": "API key", "settingsKey": "openAI.apiKey" }
+    {
+      "name": "apiKey",
+      "type": "string",
+      "secret": true,
+      "value": "",
+      "label": "API key",
+      "settingsKey": "openAI.apiKey"
+    }
   ],
   "output": [{ "name": "reply", "type": "string" }],
   "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "600" }
