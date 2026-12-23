@@ -93,9 +93,11 @@ A palette panel cannot show a photo's whites, so the frame fits every image
 it draws. `frame.json`'s `colors` block:
 
 ```json
-{ "autoFit": "default", "global": { "whites": -10, "hues": { "blue": { "saturation": 20 } } } }
+{ "dither": "neutral", "autoFit": "default", "global": { "whites": -10, "hues": { "blue": { "saturation": 20 } } } }
 ```
 
+* `dither`: `neutral` (FrameOS Neutral, the default) or `warm` (FrameOS Warm),
+  the look of a color e-paper: "The two dithers" below. From 2026.12.8.
 * `autoFit`: `default` (on when the panel dithers to color inks: Spectra 6,
   seven-color and four-color panels; off on full-color, grayscale and
   two-color displays), `on` or `off`. On a Pi the palette comes from the
@@ -164,17 +166,30 @@ frame while a panel is chosen: **Auto colors** (on by default) and a
 preview has only the finished frame, so the whole picture stands in for the
 photo; both are display only and remembered per browser.
 
-## Dithering in light
+## The two dithers
 
-**The runtime alone has it.** It was judged picture by picture on a 13.3"
+"Dither" in a frame's Colors settings, on panels of color inks:
+
+* **FrameOS Neutral** (`neutral`, the default): the dither FrameOS always had,
+  over sRGB numbers, with the fit above. Nothing below is made or kept for it.
+* **FrameOS Warm** (`warm`): dithered in light, with a fit that looks after a
+  photo's colors. The rest of this section is about it.
+
+Both go through one row loop (`frameos/src/frameos/utils/dither_rows.nim`),
+`uint8` rows for Neutral and `int16` rows for Warm. The choice is one flag a
+thread (`setDitherWarm`, set by `setFrameColorSettings`), and a Pi's driver
+library, which has a copy of its own, is told before each render
+(`frameos_driver_set_dither_warm`, optional: an older library draws Neutral).
+
+**The runtime alone has Warm.** It was judged picture by picture on a 13.3"
 Spectra 6 beside the old dither and OpenDisplay's (2026-12-23). The editor's preview, the
 preview package, the cloud's packer and the backend's still dither over sRGB
 numbers, so what they show and what they pack for a board they render for is
-the old look until they are ported.
+FrameOS Neutral until they are ported (`frameos_wasm_set_frame` turns Warm off).
 
 A panel of color inks (Spectra 6, seven colors, black / white / yellow / red)
 is dithered in light (`frameos/src/frameos/utils/ink_light.nim`; every
-palette whose colors are a body in RGB, `inkLightFor(palette).mixes`). The eye
+palette whose colors are a body in RGB; `inkLightFor` is nil for the others and for Neutral). The eye
 averages the light of the dots, and the average of two sRGB numbers is not the
 number of their average light: a flat grey of 96 came out like 120, and faces
 washed out. The error rows hold linear light, 12 bits a channel; the ink is

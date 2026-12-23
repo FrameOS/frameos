@@ -164,12 +164,21 @@ suite "asset colour profiles":
       0, 160, 83, 116, 177, 87, 240, 190, 130, 248, 198, 135,
       0, 238, 1, 190, 255, 71, 252, 255, 110, 255, 255, 114]
 
-  test "the dither of a small gradient, pinned":
+  test "dither parity vector for the frontend preview":
     # forEachPaletteDithered on the same gradient against the Spectra table
-    # (hole included), the inks' jitter. The TypeScript port
-    # (frontend/src/utils/assetColors/dither.ts) still has the dither over
-    # sRGB numbers, and its own vector (docs/asset-color-profiles.md
-    # "Dithering in light").
+    # (hole included), jitter amplitude 8: the indices the TypeScript port
+    # (frontend/src/utils/assetColors/dither.ts) must reproduce exactly.
+    let image = gradient(8, 4)
+    var indices: seq[int] = @[]
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index):
+      indices.add(index)
+    check indices == @[0, 0, 0, 3, 3, 3, 3, 3, 5, 5, 5, 5, 1, 3, 1, 3,
+      6, 6, 1, 2, 1, 1, 2, 1, 5, 6, 6, 1, 2, 1, 2, 1]
+
+  test "the dither of a small gradient, pinned: FrameOS Warm":
+    # The runtime alone has it (docs/asset-color-profiles.md "The two dithers").
+    setDitherWarm(true)
+    defer: setDitherWarm(false)
     let image = gradient(8, 4)
     var indices: seq[int] = @[]
     image.forEachPaletteDithered(spectra6ColorPalette, x, y, index):
@@ -270,8 +279,8 @@ suite "the frame's automatic fit":
       profile.whites = endPoints.get().whites
       profile.blacks = endPoints.get().blacks
       var lut = linearLut(profile)
-      if inkLightFor(assetColorsPanelPalette).mixes:
-        lut = lightFitLut(histogram, total, assetColorsPanelPalette).get()
+      if ditherIsWarm():
+        check inkLightFor(assetColorsPanelPalette).lightFitLut(histogram, total, lut)
       for y in y0 ..< y0 + height:
         for x in x0 ..< x0 + width:
           let p = image.unsafe[x, y]
@@ -307,8 +316,9 @@ suite "the frame's automatic fit":
         for x in x0 ..< x0 + width:
           let p = image.unsafe[x, y]
           inc histogram[luminanceBin(p.r, p.g, p.b)]
-      let lut = lightFitLut(histogram, width * height, assetColorsPanelPalette).get()
       let light = inkLightFor(assetColorsPanelPalette)
+      var lut: array[256, uint8]
+      check light.lightFitLut(histogram, width * height, lut)
       var colors = newSeq[uint32](width * height)
       var lumas = newSeq[uint8](width * height)
       for y in 0 ..< height:
@@ -354,53 +364,41 @@ suite "the frame's automatic fit":
     # Big enough to be shared between the workers (64 K pixels).
     for make in makers(331, 211): cases.add make
 
-    let light = inkLightFor(assetColorsPanelPalette).mixes
-    for make in cases:
-      proc reference(image: Image, x0, y0, width, height: int) =
-        if light and image.format in {pfRgb565, pfRgbx}: referencePhotoFit(image, x0, y0, width, height)
-        else: referenceFit(image, x0, y0, width, height)
-      # The whole image, a rectangle of it, and a view of it.
-      let (fast, slow) = (make(), make())
-      photoInto(fast)
-      photoInto(slow)
-      applyAutoFitToDrawn(fast, 0, 0, fast.width, fast.height)
-      reference(slow, 0, 0, slow.width, slow.height)
-      check samePixels(fast, slow)
+    for light in [false, true]:
+     setDitherWarm(light)
+     for make in cases:
+       proc reference(image: Image, x0, y0, width, height: int) =
+         if light and image.format in {pfRgb565, pfRgbx}: referencePhotoFit(image, x0, y0, width, height)
+         else: referenceFit(image, x0, y0, width, height)
+       # The whole image, a rectangle of it, and a view of it.
+       let (fast, slow) = (make(), make())
+       photoInto(fast)
+       photoInto(slow)
+       applyAutoFitToDrawn(fast, 0, 0, fast.width, fast.height)
+       reference(slow, 0, 0, slow.width, slow.height)
+       check samePixels(fast, slow)
 
-      let (fastRect, slowRect) = (make(), make())
-      photoInto(fastRect)
-      photoInto(slowRect)
-      applyAutoFitToDrawn(fastRect, 7, 5, 40, 23)
-      reference(slowRect, 7, 5, 40, 23)
-      check samePixels(fastRect, slowRect)
+       let (fastRect, slowRect) = (make(), make())
+       photoInto(fastRect)
+       photoInto(slowRect)
+       applyAutoFitToDrawn(fastRect, 7, 5, 40, 23)
+       reference(slowRect, 7, 5, 40, 23)
+       check samePixels(fastRect, slowRect)
 
-      let (fastBase, slowBase) = (make(), make())
-      photoInto(fastBase)
-      photoInto(slowBase)
-      let (fastView, slowView) = (fastBase.view(9, 3, 30, 20), slowBase.view(9, 3, 30, 20))
-      applyAutoFitToDrawn(fastView, 0, 0, fastView.width, fastView.height)
-      reference(slowView, 0, 0, slowView.width, slowView.height)
-      check samePixels(fastBase, slowBase)
-
-  test "the fit leaves what is clear clear, and a color under its alpha":
-    let image = newImage(64, 64)
-    for y in 0 ..< 64:
-      for x in 0 ..< 64:
-        let v = uint8(x * 3 + 20)
-        image[x, y] = if y < 16: rgbx(0, 0, 0, 0) elif y < 32: rgba(v, v, v, 128).rgbx else: rgbx(v, v, v, 255)
-    applyAssetColors(image, AssetColorProfile(whites: -40, blacks: 40))
-    for x in 0 ..< 64:
-      check image[x, 0] == rgbx(0, 0, 0, 0)
-      let (half, whole) = (image[x, 20], image[x, 40])
-      check half.a == 128
-      check half.r <= half.a
-      check abs(half.r.int * 255 div 128 - whole.r.int) <= 4
+       let (fastBase, slowBase) = (make(), make())
+       photoInto(fastBase)
+       photoInto(slowBase)
+       let (fastView, slowView) = (fastBase.view(9, 3, 30, 20), slowBase.view(9, 3, 30, 20))
+       applyAutoFitToDrawn(fastView, 0, 0, fastView.width, fastView.height)
+       reference(slowView, 0, 0, slowView.width, slowView.height)
+       check samePixels(fastBase, slowBase)
 
   test "a level more or less at a picture's darkest tone hardly moves the fit of color inks":
+    setDitherWarm(true)
     proc curve(lo, hi: int): array[256, uint8] =
       var histogram: array[256, int]
       for level in lo .. hi: histogram[level] = 100
-      lightFitLut(histogram, 100 * (hi - lo + 1), spectra6ColorPalette).get()
+      check inkLightFor(spectra6ColorPalette).lightFitLut(histogram, 100 * (hi - lo + 1), result)
     for (lo, hi) in [(0, 255), (30, 157), (54, 182), (90, 140)]:
       let (one, other) = (curve(lo, hi), curve(lo + 1, hi))
       for level in 0 .. 255:
@@ -410,22 +408,25 @@ suite "the frame's automatic fit":
         if level > 0: check one[level] >= one[level - 1]
 
   test "the fit of color inks: a midtone between its share of the light and of the numbers":
+    setDitherWarm(true)
     var histogram: array[256, int]
     histogram[0] = 500
     histogram[255] = 500
-    let lut = lightFitLut(histogram, 1000, spectra6ColorPalette).get()
-    let (dark, grey, bright) = (lightOf((lut[0].int, 0, 0)).r, lightOf((lut[128].int, 0, 0)).r,
+    let light = inkLightFor(spectra6ColorPalette)
+    var lut, dull: array[256, uint8]
+    check light.lightFitLut(histogram, 1000, lut)
+    let (dark, grey, white) = (lightOf((lut[0].int, 0, 0)).r, lightOf((lut[128].int, 0, 0)).r,
       lightOf((lut[255].int, 0, 0)).r)
-    check (grey - dark) / (bright - dark) > lightOf((128, 0, 0)).r + 0.05 # faces were too dark
+    check (grey - dark) / (white - dark) > lightOf((128, 0, 0)).r + 0.05 # faces were too dark
     check lut[128].int < (lut[0].int + lut[255].int) div 2 + 24           # and bleached
     for level in 1 .. 255:
       check lut[level] >= lut[level - 1]
     # Nothing to fit in a flat picture, and a dull one is not torn apart.
     var one: array[256, int]
     one[90] = 1000
-    check lightFitLut(one, 1000, spectra6ColorPalette).isNone
+    check not light.lightFitLut(one, 1000, dull)
     one[110] = 1000
-    let dull = lightFitLut(one, 2000, spectra6ColorPalette).get()
+    check light.lightFitLut(one, 2000, dull)
     check dull[110].int - dull[90].int < 100
 
   proc asPhoto(r, g, b: int): tuple[r, g, b, skin: int] =
@@ -438,6 +439,7 @@ suite "the frame's automatic fit":
     (int(color and 255), int((color shr 8) and 255), int((color shr 16) and 255), int(color shr 24))
 
   test "what the fit makes of a photo's colors: greys, blues and pure colors stay":
+    setDitherWarm(true)
     for level in 0 .. 255:
       check asPhoto(level, level, level) == (level, level, level, 0)
       check asPhoto(level div 2, level div 2, level) == (level div 2, level div 2, level, 0)
@@ -449,6 +451,7 @@ suite "the frame's automatic fit":
       check red.r == r and red.g == g and red.b in b div 2 .. b
 
   test "what the fit makes of a photo's colors: skin and lips lose color, lips more, and stay pink":
+    setDitherWarm(true)
     proc strength(c: tuple[r, g, b, skin: int]): float = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(c.r, max(c.g, c.b))
     proc before(r, g, b: int): float = strength((r, g, b, 0))
     for (r, g, b) in [(205, 150, 120), (160, 110, 85), (230, 180, 150)]:
@@ -462,6 +465,7 @@ suite "the frame's automatic fit":
     check strength(lips) / before(180, 100, 110) < strength(asPhoto(180, 120, 90)) / before(180, 120, 90)
 
   test "what the fit makes of a photo's colors: leaves are calmer, yellower and no paler":
+    setDitherWarm(true)
     for (r, g, b) in [(110, 130, 70), (90, 120, 60), (150, 160, 90)]:
       let leaf = asPhoto(r, g, b)
       check leaf.skin == 0
@@ -470,12 +474,14 @@ suite "the frame's automatic fit":
       check leaf.r - leaf.b >= r - b # the yellow stays: a forest was cold without
 
   test "what the fit makes of a photo's colors: a pale blue near white is whiter, a dim or a strong one stays":
+    setDitherWarm(true)
     proc blueness(c: tuple[r, g, b, skin: int]): int = c.b - c.r
     check blueness(asPhoto(200, 212, 235)) < 25
     check asPhoto(100, 106, 118) == (100, 106, 118, 0)
     check asPhoto(110, 130, 220) == (110, 130, 220, 0)
 
   test "in light: a pale blue stays bright, a dark grey has less of the paper's tint than a light one":
+    setDitherWarm(true)
     proc inLight(r, g, b: int): array[3, float] =
       var row = [r.int16, g.int16, b.int16]
       inkLightFor(spectra6ColorPalette).rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
@@ -490,6 +496,7 @@ suite "the frame's automatic fit":
     check dark[0] / dark[1] > light[0] / light[1] + 0.02
 
   test "the fit of color inks sharpens leaves, and skin the more the darker it is":
+    setDitherWarm(true)
     proc contrast(a, b: ColorRGBA): float =
       ## Between stripes 6 pixels wide, of what the same colors have in blocks.
       proc drawn(stripe: int): float =
@@ -510,21 +517,20 @@ suite "the frame's automatic fit":
     check bright in 1.0 .. 1.3
     check shaded > bright + 0.1 # a small face in a dark room had no eyes
 
-  test "the fit of color inks sees a color under its alpha":
-    setAssetColorsPanelPalette(spectra6ColorPalette)
+  test "the fit of color inks leaves a pixel one sees through as drawn":
+    setDitherWarm(true)
     let image = newImage(64, 64)
     for y in 0 ..< 64:
       for x in 0 ..< 64:
         let v = uint8(x * 3 + 20)
         image[x, y] = rgba(v, v div 2, v div 3, if y < 32: 128 else: 255).rgbx
+    let before = image.copy
     applyAutoFitToDrawn(image, 0, 0, 64, 64)
-    for x in 0 ..< 64:
-      let (half, whole) = (image[x, 10], image[x, 50])
-      check half.a == 128
-      check half.r <= half.a and half.b <= half.a
-      check abs(half.b.int * 255 div 128 - whole.b.int) <= 8 # a level at half alpha is two, in the red and in the blue
+    for x in 0 ..< 64: check image[x, 10] == before[x, 10]
+    check image[60, 50] != before[60, 50]
 
   test "the fit and the dither share one set of tables":
+    setDitherWarm(true)
     var noHole: seq[(int, int, int)]
     for color in spectra6ColorPalette:
       if color[0] < 999: noHole.add color
@@ -533,10 +539,9 @@ suite "the frame's automatic fit":
     var alone, after: seq[int]
     discard inkLightFor(saturated7ColorPalette)
     image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): alone.add index
-    let kept = inkLightFor(spectra6ColorPalette).inkR.len
-    check inkLightForFit(noHole).inkR.len == kept # the dither's, hole and all
     discard inkLightFor(saturated7ColorPalette)
-    check inkLightForFit(noHole).inkR.len == noHole.len
+    let fits = inkLightFor(noHole, grid = false)
+    check inkLightFor(spectra6ColorPalette) == fits
     image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): after.add index
     check alone == after
 
@@ -571,6 +576,7 @@ suite "the frame's automatic fit":
     check canvas.unsafe[3, 3] != rgbx(240, 240, 255, 255)
 
   test "a caption over a fitted photo leaves the photo's look alone, a new photo gets its own":
+    setDitherWarm(true)
     forgetFittedPhotos()
     let leaf = rgba(100, 130, 60, 255)
     proc drawn(): Image =
@@ -650,6 +656,11 @@ suite "the frame's automatic fit":
     # Neutral settings touch nothing.
     setFrameColorSettings(parseFrameColorSettings(parseJson("""{"autoFit": "nonsense", "global": {}}""")))
     check frameColorSettings.autoFit == "default"
+    check not ditherIsWarm() and not frameColorSettings.warm
+    for (word, warm) in [("warm", true), ("neutral", false), ("hot", false)]:
+      setFrameColorSettings(parseFrameColorSettings(%*{"dither": word}))
+      check ditherIsWarm() == warm
+    setFrameColorSettings(parseFrameColorSettings(nil))
     applyGlobalColorCorrection(canvas)
     check canvas.unsafe[1, 0].r == 120
 

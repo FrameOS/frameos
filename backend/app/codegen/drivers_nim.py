@@ -435,6 +435,7 @@ type
     panelCanvas: DriverPanelCanvasProc
     displayBattery: DriverDisplayBatteryProc
     setRenderPalette: DriverSetRenderPaletteProc
+    setDitherWarm: DriverSetDitherWarmProc
     setRenderRotation: DriverSetRenderRotationProc
     toPng: DriverToPngProc
     turnOn: DriverActionProc
@@ -575,6 +576,10 @@ proc init*(frameOS: FrameOS) =
       # a `.so` from before it keeps the panel's built-in palette.
       loaded.setRenderPalette = loadOptionalSymbol[DriverSetRenderPaletteProc](library,
           "frameos_driver_set_render_palette")
+      # Which of the two dithers (frameos/utils/ink_light). Optional: a `.so`
+      # from before it has the one, FrameOS Neutral.
+      loaded.setDitherWarm = loadOptionalSymbol[DriverSetDitherWarmProc](library,
+          "frameos_driver_set_dither_warm")
       # The rotation the frame still owes, for a driver that turns it itself
       # (frameos/driver_render_hint). Optional: a `.so` from before it is
       # handed the frame turned by the host, as before.
@@ -619,6 +624,8 @@ proc render*(image: Image, rotation = 0) =
       if not driver.setRenderPalette.isNil:
         driver.setRenderPalette(driver.instance,
           (if paletteCount > 0: paletteInts[0].addr else: nil), paletteCount)
+      if not driver.setDitherWarm.isNil:
+        driver.setDitherWarm(driver.instance, cint(ditherIsWarm()))
       if not driver.setRenderRotation.isNil:
         driver.setRenderRotation(driver.instance, cint(if onPanel: rotation else: 0))
       driver.render(driver.instance, cast[pointer](frame))
@@ -769,6 +776,11 @@ proc frameos_driver_set_render_palette*(driver: pointer, colors: ptr cint, count
     for i in 0 ..< count.int:
       palette.add((values[i * 3].int, values[i * 3 + 1].int, values[i * 3 + 2].int))
   setRenderPaletteOverride(palette)
+
+proc frameos_driver_set_dither_warm*(driver: pointer, warm: cint) {{.cdecl, exportc, dynlib.}} =
+  ## Host -> driver: FrameOS Warm or FrameOS Neutral (frame.json
+  ## `colors.dither`), into THIS library's copy of frameos/utils/ink_light.
+  setDitherWarm(warm != 0)
 """
 
     png_proc = ""

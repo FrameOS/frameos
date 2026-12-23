@@ -2173,6 +2173,12 @@
   finished canvas. A new control-plane key goes through the cloud contract
   (`docs/cloud-frames-contract.json` + generator), the backend column, the SPA
   key lists AND the settings nav list in `FrameWorkspace.tsx`.
+- **Two dithers** (`colors.dither`, the doc's "The two dithers"): FrameOS
+  Neutral, the default, is the dither over sRGB numbers and stays byte for byte
+  what it was; FrameOS Warm (`utils/ink_light.nim`) dithers color inks in light.
+  One row loop for both (`utils/dither_rows.nim`, `uint8` or `int16` rows), and
+  nothing of Warm is made or kept for Neutral. The runtime alone has Warm: the
+  previews and the planes' packers draw Neutral until they are ported.
 
 - **A palette of color inks is dithered in light** (`utils/ink_light.nim`, the
   doc's "Dithering in light"): the error rows are linear light, a color the

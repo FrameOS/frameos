@@ -1,15 +1,6 @@
 import math, pixie
-import ink_light
-export ink_light
-
-when defined(frameosEmbedded):
-  # The ESP32's internal SRAM, for the few KB of working rows the streamed
-  # dither touches four times per pixel: a seq would land in PSRAM through
-  # the patched allocator, behind the same cache the canvas and the packed
-  # buffer are streaming through. nil when internal RAM has no room — the
-  # seq path below is the fallback, never a failure.
-  proc fosNimInternalAlloc(size: csize_t): pointer {.importc: "fos_nim_internal_alloc", cdecl.}
-  proc fosNimInternalFree(p: pointer) {.importc: "fos_nim_internal_free", cdecl.}
+import ink_light, dither_rows
+export ink_light, dither_rows.ditherJitterFor, dither_rows.inkJitterRow, dither_rows.inkJitterFor, dither_rows.InkJitterTimes
 
 # 4-color screen colors, as presented by the manufacturer
 const desaturated4ColorPalette* = @[
@@ -148,23 +139,6 @@ const DitherJitterDefaultAmp* = 8
 
 var ditherJitterAmp* = DitherJitterDefaultAmp
 
-template ditherJitterFor*(index, amp: int): int =
-  ## Deterministic per-pixel offset in [-amp, amp], hashed from the flat
-  ## pixel index (a pattern keyed on x alone would repeat row over row).
-  ((((index.uint32 * 0x9E3779B1'u32) shr 24).int * (2 * amp + 1)) shr 8) - amp
-
-# A palette of color inks dithers in light (ink_light.nim) and needs more than
-# the hash: a cheek lying between two mixes settled into one uniform patch of
-# red and green dots (seen on a 13.3" Spectra 6). Five times the amplitude in
-# interleaved gradient noise (Jimenez) breaks it, where a hash that strong is
-# grain: neighbours there differ about evenly, so the noise is all fine.
-const InkJitterTimes* = 5
-
-template inkJitterRow*(y: int): uint32 = y.uint32 * 25070368'u32 ## 0.00583715 of 2^32
-template inkJitterFor*(row: uint32, x, amp: int): int =
-  ## In [-amp, amp]: frac(52.9829 * frac(0.0671106 x + 0.0058372 y)).
-  (((((row + x.uint32 * 288237660'u32) shr 8) * 13564'u32) shr 24).int * (2 * amp + 1) shr 8) - amp
-
 proc floydSteinberg*(pixels: var seq[float], width, height: int,
     jitterUnit: float = 0.0) =
   ## `jitterUnit` is the float value of one 8-bit unit on this scale (pass
@@ -227,186 +201,25 @@ template forEachPaletteDithered*(
   x, y, index: untyped, body: untyped
 ) =
   ## Runs `body` for every pixel in scan order with `x`, `y` and the
-  ## palette `index` the dither chose for it.
-  ##
-  ## This is the hot loop of every ESP32 render (1.92 M pixels on a 13.3"
-  ## panel) and it is compiled there with `--opt:size` and checks on, so
-  ## the shape is deliberately flat: the palette is copied into three plain
-  ## int arrays and searched inline (no tuple returns, no seq-of-tuples
-  ## indexing), the error rows are walked through unchecked pointers, and a
-  ## row is read straight out of the canvas buffer — `rgb565ToRgbx` on a
-  ## 565 canvas, the RGBX word otherwise — instead of one `unsafe[]` call
-  ## (format branch + `dataIndex`) per pixel. The arithmetic is untouched:
-  ## first-minimum Manhattan search, `div 16` error split clipped into the
-  ## neighbour at every step, threshold jitter on the pick only — so the
-  ## packed bytes are the same as before on every panel
-  ## (utils/tests/test_dither.nim checks that against the in-place
-  ## reference, on RGBX, 565 and views). Measured on the 2026-08-27 E1004
-  ## log the old loop cost ~22 s per 1200x1600 render, half the awake time
-  ## of every battery wake.
-  ##
-  ## A palette of color inks is dithered in light, held to what the inks can
-  ## mix (ink_light.nim): the rows hold light then, and the picked ink's light
-  ## is what the error is measured from. Any other palette has the sRGB
-  ## numbers in its rows, as before.
+  ## palette `index` the dither chose for it. The loop itself is
+  ## dither_rows.nim's, shared by every caller: here a row of indices is
+  ## walked at a time. A row is walked once the canvas's next one has been
+  ## read, so `body` may write over the pixel it is at.
   block:
-    let
-      ditherWidth = image.width
-      ditherHeight = image.height
-    if ditherWidth > 0 and ditherHeight > 0:
-      let paletteLen = palette.len
-      var
-        palRSeq = newSeq[int](paletteLen)
-        palGSeq = newSeq[int](paletteLen)
-        palBSeq = newSeq[int](paletteLen)
-      for i in 0 ..< paletteLen:
-        palRSeq[i] = palette[i][0]
-        palGSeq[i] = palette[i][1]
-        palBSeq[i] = palette[i][2]
-      let
-        light = inkLightFor(palette)
-        inkAmp = if light.mixes: ditherJitterAmp * InkJitterTimes else: 0
-        numbers = light.numbersOf
-        lightTop = light.top
-        lightLow = light.low
-        lightHigh = light.high
-        inkRs = cast[ptr UncheckedArray[int]](light.inkR[0].addr)
-        inkGs = cast[ptr UncheckedArray[int]](light.inkG[0].addr)
-        inkBs = cast[ptr UncheckedArray[int]](light.inkB[0].addr)
-        palRs = cast[ptr UncheckedArray[int]](palRSeq[0].addr)
-        palGs = cast[ptr UncheckedArray[int]](palGSeq[0].addr)
-        palBs = cast[ptr UncheckedArray[int]](palBSeq[0].addr)
-      # Adjusted RGB of the current row and the next: the pixel values after
-      # the error already pushed into them, which is what the in-place
-      # version stored back into the image.
-      var
-        rowsInternal: pointer = nil
-        curRowSeq: seq[int16]
-        nextRowSeq: seq[int16]
-        curRow: ptr UncheckedArray[int16]
-        nextRow: ptr UncheckedArray[int16]
-      when defined(frameosEmbedded):
-        rowsInternal = fosNimInternalAlloc(csize_t(ditherWidth * 12))
-      if rowsInternal != nil:
-        curRow = cast[ptr UncheckedArray[int16]](rowsInternal)
-        nextRow = cast[ptr UncheckedArray[int16]](cast[uint](rowsInternal) + uint(ditherWidth * 6))
-      else:
-        curRowSeq = newSeq[int16](ditherWidth * 3)
-        nextRowSeq = newSeq[int16](ditherWidth * 3)
-        curRow = cast[ptr UncheckedArray[int16]](curRowSeq[0].addr)
-        nextRow = cast[ptr UncheckedArray[int16]](nextRowSeq[0].addr)
-      defer:
-        when defined(frameosEmbedded):
-          if rowsInternal != nil: fosNimInternalFree(rowsInternal)
-      let
-        is565 = image.isRgb565
-        isGray = image.isGray8
-        isGray4 = image.format == pfGray4
-      template loadRow(row: ptr UncheckedArray[int16], ry: int) =
-        # Rows are contiguous within themselves for owners and views alike
-        # (`dataIndex` = origin + stride * y + x), so one base index per row
-        # and a plain walk is exactly what `unsafe[rx, ry]` would address.
-        let rowStart = image.dataIndex(0, ry)
-        if is565:
-          let src = image.data16
-          for rx in 0 ..< ditherWidth:
-            # rgb565ToRgbx, written out: a call per pixel otherwise (clip8).
-            let
-              p = src[rowStart + rx].uint32
-              r5 = (p shr 11) and 31
-              g6 = (p shr 5) and 63
-              b5 = p and 31
-            row[rx * 3 + 0] = ((r5 shl 3) or (r5 shr 2)).int16
-            row[rx * 3 + 1] = ((g6 shl 2) or (g6 shr 4)).int16
-            row[rx * 3 + 2] = ((b5 shl 3) or (b5 shr 2)).int16
-        elif isGray:
-          let src = image.data8
-          for rx in 0 ..< ditherWidth:
-            let luma = src[rowStart + rx].int16
-            row[rx * 3 + 0] = luma
-            row[rx * 3 + 1] = luma
-            row[rx * 3 + 2] = luma
-        elif isGray4:
-          let src = image.data8
-          for rx in 0 ..< ditherWidth:
-            let luma = int16(gray4Level(src, rowStart + rx) * 17)
-            row[rx * 3 + 0] = luma
-            row[rx * 3 + 1] = luma
-            row[rx * 3 + 2] = luma
-        else:
-          let src = image.data
-          for rx in 0 ..< ditherWidth:
-            let p = src[rowStart + rx]
-            row[rx * 3 + 0] = p.r.int16
-            row[rx * 3 + 1] = p.g.int16
-            row[rx * 3 + 2] = p.b.int16
-        light.rowIntoLight(row, ditherWidth)
-      template push(row: ptr UncheckedArray[int16], rx: int, er, eg, eb: int, weight: int) =
-        let first = row[rx * 3 + 0].int
-        if first < SolidInk: # a solid ink takes no error
-          row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, first + (er * weight div 16))))
-          row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
-          row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
-      loadRow(curRow, 0)
-      for yy in 0 ..< ditherHeight:
+    let ditherImage = image
+    if ditherImage.width > 0 and ditherImage.height > 0:
+      var rows: PaletteRows
+      rows.start(ditherImage, palette, ditherJitterAmp, 2)
+      defer: rows.finish()
+      for yy in 0 ..< ditherImage.height:
         breathe()
-        let hasNext = yy + 1 < ditherHeight
-        if hasNext:
-          loadRow(nextRow, yy + 1)
-        let
-          rowIndex = yy * ditherWidth
-          inkRow = inkJitterRow(yy)
-        for xx in 0 ..< ditherWidth:
+        rows.addr.ditherRow(yy)
+        for xx in 0 ..< ditherImage.width:
           let
-            imageR = curRow[xx * 3 + 0].int
-            imageG = curRow[xx * 3 + 1].int
-            imageB = curRow[xx * 3 + 2].int
-            # The jitter moves only which palette colour is picked; the
-            # error the neighbours inherit is measured against the true
-            # value, so the mean stays exact (threshold modulation).
-            solid = imageR >= SolidInk
-            jitter =
-              if inkAmp > 0:
-                inkJitterFor(inkRow, xx, inkAmp)
-              elif ditherJitterAmp > 0:
-                ditherJitterFor(rowIndex + xx, ditherJitterAmp)
-              else:
-                0
-            pickR = clip8(numbers[max(0, min(lightTop, imageR))].int + jitter).int
-            pickG = clip8(numbers[max(0, min(lightTop, imageG))].int + jitter).int
-            pickB = clip8(numbers[max(0, min(lightTop, imageB))].int + jitter).int
-          # closestPalette, inlined: first minimum of the Manhattan distance.
-          var
-            palIndex = 0
-            bestDistance = high(int)
-          if solid:
-            palIndex = imageR - SolidInk
-          else:
-            for i in 0 ..< paletteLen:
-              let distance = abs(pickR - palRs[i]) + abs(pickG - palGs[i]) + abs(pickB - palBs[i])
-              if distance < bestDistance:
-                bestDistance = distance
-                palIndex = i
-          let
-            errorR = imageR - inkRs[palIndex]
-            errorG = imageG - inkGs[palIndex]
-            errorB = imageB - inkBs[palIndex]
-          block:
-            let
-              x {.inject.} = xx
-              y {.inject.} = yy
-              index {.inject.} = palIndex
-            body
-          if not solid:
-            if xx + 1 < ditherWidth:
-              push(curRow, xx + 1, errorR, errorG, errorB, 7)
-            if hasNext:
-              if xx - 1 >= 0:
-                push(nextRow, xx - 1, errorR, errorG, errorB, 3)
-              push(nextRow, xx, errorR, errorG, errorB, 5)
-              if xx + 1 < ditherWidth:
-                push(nextRow, xx + 1, errorR, errorG, errorB, 1)
-        swap(curRow, nextRow)
+            x {.inject.} = xx
+            y {.inject.} = yy
+            index {.inject.} = rows.indexAt(xx)
+          body
 
 proc packGray4Canvas*(image: Image; buf: ptr UncheckedArray[uint8];
     frameWidth, frameHeight, rotate: int): bool =

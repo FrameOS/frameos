@@ -124,6 +124,8 @@ const CloudContractSettings* = @[
     ProfileSpec(profile: "esp32", since: "2026.10.4")]),
   SettingSpec(key: "colors", rule:
     Rule(kind: rkObject, keys: @[
+      KeyRule(name: "dither", rule:
+        Rule(kind: rkString, strEnum: @["neutral", "warm"])),
       KeyRule(name: "autoFit", rule:
         Rule(kind: rkString, strEnum: @["default", "on", "off"])),
       KeyRule(name: "global", rule:

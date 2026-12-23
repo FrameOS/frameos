@@ -1855,7 +1855,7 @@ proc fitPlaced(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect = (0, 0, 0, 0), 
   ## decoded apart was put (drawnImageRect: under contain, center, a host's
   ## every photo), which is the rectangle the image node fitted; without
   ## one, all of `placed` (a decode straight into it covers it).
-  if not e.context.isNil and e.context.fitByApp and not placed.isNil:
+  if not e.context.isNil and e.context.fitByApp and not placed.isNil and not isImageGraded(placed):
     if drawn.width > 0: applyAutoFitToDrawn(placed, drawn.x, drawn.y, drawn.width, drawn.height, source)
     else: applyAutoFitToDrawn(placed, 0, 0, placed.width, placed.height, source)
 

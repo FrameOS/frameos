@@ -99,9 +99,9 @@ suite "dither helpers":
 # ---------------------------------------------------------------------------
 # The row-streamed dither must produce the bytes the in-place version did.
 # The reference below IS the old implementation, kept here so the equivalence
-# is checked rather than remembered. A palette of color inks is dithered in
-# light since (ink_light.nim), which this reference has written out plainly:
-# whole-picture arrays, `rowIntoLight` a pixel at a time.
+# is checked rather than remembered. FrameOS Warm (ink_light.nim) dithers color
+# inks in light, which `referenceLight` has written out plainly: whole-picture
+# arrays, `rowIntoLight` a pixel at a time.
 
 proc referenceLight(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
   let
@@ -125,7 +125,7 @@ proc referenceLight(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
       proc pick(c: int): int = max(0, min(255, numbers[max(0, min(LightTop, values[i * 3 + c]))].int + jitter))
       let
         index = if solid: values[i * 3] - SolidInk else: closestPalette(palette, pick(0), pick(1), pick(2))[0]
-        ink = [light.inkR[index], light.inkG[index], light.inkB[index]]
+        ink = [light.levelOf(palette[index][0]), light.levelOf(palette[index][1]), light.levelOf(palette[index][2])]
       if palette.len <= 4:
         result[y * rowWidth + x div 4] = result[y * rowWidth + x div 4] or uint8(index shl ((3 - x mod 4) * 2))
       else:
@@ -135,10 +135,10 @@ proc referenceLight(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
             values[(i + dy * width + dx) * 3] < SolidInk:
           for c in 0 .. 2:
             let at = (i + dy * width + dx) * 3 + c
-            values[at] = max(light.low, min(light.high, values[at] + (values[i * 3 + c] - ink[c]) * weight div 16))
+            values[at] = max(LightLow, min(LightHigh, values[at] + (values[i * 3 + c] - ink[c]) * weight div 16))
 
 proc referencePaletteIndexed(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
-  if inkLightFor(palette).mixes:
+  if not inkLightFor(palette).isNil:
     return referenceLight(image, palette)
   let
     img = image.copy
@@ -212,24 +212,27 @@ suite "row-streamed dither equals the in-place reference":
         for i in 0 .. 16: p.add((i * 15, i * 15, i * 15))
         p),
     ]
-    for (w, h) in [(37, 23), (64, 8), (1, 5), (9, 1)]:
-      let image = noisyImage(w, h, uint32(w * 31 + h))
-      for palette in palettes:
-        check ditherPaletteIndexed(image, palette) == referencePaletteIndexed(image, palette)
-        # A 565 canvas holding the quantised picture dithers like the RGBX
-        # image holding that same quantised picture.
-        let packed = image.toRgb565Image()
-        check ditherPaletteIndexed(packed, palette) ==
-          referencePaletteIndexed(packed.toRgbxImage(), palette)
-        # And a grey canvas like the RGBX image of its greys (the
-        # reTerminal E1003's: a grey panel past RGBX draws in luma).
-        let grey = image.toGray8Image()
-        check ditherPaletteIndexed(grey, palette) ==
-          referencePaletteIndexed(grey.toRgbxImage(), palette)
-        # And a view dithers as the sub-image it addresses.
-        if w >= 8 and h >= 4:
-          let v = image.view(2, 1, w - 4, h - 2)
-          check ditherPaletteIndexed(v, palette) == referencePaletteIndexed(v.copy(), palette)
+    for warm in [false, true]:
+     setDitherWarm(warm)
+     for (w, h) in [(37, 23), (64, 8), (1, 5), (9, 1)]:
+       let image = noisyImage(w, h, uint32(w * 31 + h))
+       for palette in palettes:
+         check ditherPaletteIndexed(image, palette) == referencePaletteIndexed(image, palette)
+         # A 565 canvas holding the quantised picture dithers like the RGBX
+         # image holding that same quantised picture.
+         let packed = image.toRgb565Image()
+         check ditherPaletteIndexed(packed, palette) ==
+           referencePaletteIndexed(packed.toRgbxImage(), palette)
+         # And a grey canvas like the RGBX image of its greys (the
+         # reTerminal E1003's: a grey panel past RGBX draws in luma).
+         let grey = image.toGray8Image()
+         check ditherPaletteIndexed(grey, palette) ==
+           referencePaletteIndexed(grey.toRgbxImage(), palette)
+         # And a view dithers as the sub-image it addresses.
+         if w >= 8 and h >= 4:
+           let v = image.view(2, 1, w - 4, h - 2)
+           check ditherPaletteIndexed(v, palette) == referencePaletteIndexed(v.copy(), palette)
+    setDitherWarm(false)
 
   test "grey dither equals toGrayscaleFloat + floydSteinberg":
     for maxLevel in [1, 3, 15]:
@@ -372,7 +375,10 @@ suite "render palette override":
     check activePalette(spectra6ColorPalette) == spectra6ColorPalette
 
 
-suite "a palette of color inks is dithered in light":
+suite "FrameOS Warm: a palette of color inks is dithered in light":
+  setup: setDitherWarm(true)
+  teardown: setDitherWarm(false)
+
   proc flat(color: (int, int, int), size = 96): Image =
     result = newImage(size, size)
     result.fill(rgbx(color[0].uint8, color[1].uint8, color[2].uint8, 255))
@@ -395,12 +401,14 @@ suite "a palette of color inks is dithered in light":
     image.forEachPaletteDithered(palette, x, y, index): result.incl index.uint8
 
   test "which palettes":
-    check inkLightFor(spectra6ColorPalette).mixes
-    check inkLightFor(saturated7ColorPalette).mixes
-    check inkLightFor(saturated4ColorPalette).mixes
-    check not inkLightFor(@[(0, 0, 0), (255, 255, 255)]).mixes
-    check not inkLightFor(@[(0, 0, 0), (255, 0, 0), (255, 255, 255)]).mixes
-    check not inkLightFor(@[(0, 0, 0), (80, 80, 80), (160, 160, 160), (255, 255, 255)]).mixes
+    check not inkLightFor(spectra6ColorPalette).isNil
+    check not inkLightFor(saturated7ColorPalette).isNil
+    check not inkLightFor(saturated4ColorPalette).isNil
+    check inkLightFor(@[(0, 0, 0), (255, 255, 255)]).isNil
+    check inkLightFor(@[(0, 0, 0), (255, 0, 0), (255, 255, 255)]).isNil
+    check inkLightFor(@[(0, 0, 0), (80, 80, 80), (160, 160, 160), (255, 255, 255)]).isNil
+    setDitherWarm(false) # FrameOS Neutral has no tables
+    check inkLightFor(spectra6ColorPalette).isNil
 
   test "a grey gives back its light, in the panel's own white":
     for palette in [spectra6ColorPalette, saturated7ColorPalette]:
@@ -493,7 +501,8 @@ suite "a palette of color inks is dithered in light":
       light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
       if row[0].int >= SolidInk:
         let ink = row[0].int - SolidInk
-        return [light.inkR[ink], light.inkG[ink], light.inkB[ink]]
+        return [light.levelOf(spectra6ColorPalette[ink][0]), light.levelOf(spectra6ColorPalette[ink][1]),
+          light.levelOf(spectra6ColorPalette[ink][2])]
       [row[0].int, row[1].int, row[2].int]
     var worst = 0
     template walk(steps: int, color: untyped) =

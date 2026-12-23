@@ -32,9 +32,10 @@
 ## White is the white ink, black the black one and an ink's own color that
 ## ink, solid: such a pixel takes no error and passes none on (`SolidInk`).
 ##
-## A palette that is no body in RGB (black and white, greys, black, white and
-## one accent) keeps the arithmetic it had, on the sRGB numbers: the same
-## loops run with tables that change nothing.
+## All of this is FrameOS Warm, which a frame asks for (`setDitherWarm`, from
+## frame.json `colors.dither`). FrameOS Neutral, the default, and a palette
+## that is no body in RGB (black and white, greys, black, white and one accent)
+## have none of it: `inkLightFor` is nil for them, and nothing is made or kept.
 
 import math
 
@@ -46,10 +47,13 @@ else:
 
 const
   LightTop* = 4095
-  LightSlack = 1024 ## how far past black and white a row's error may carry a pixel
+  LightLow* = -1024 ## how far past black and white a row's error may carry a pixel
+  LightHigh* = LightTop + 1024
   InkGridStep = 15
   InkGridSize = 18 ## 255 / InkGridStep + 1
-  InkMaxColors = 14
+  InkMaxColors = 8
+  InkMaxFaces = 56 ## every three of them
+  InkMaxBands = 6
   SolidWhite = 1'u16 shl 14 ## beside a bit an ink, in `solids`
   SolidBlack = 1'u16 shl 15
   SolidInk* = 16384 ## a row's first value at or over this: the pixel is ink `value - SolidInk`
@@ -93,32 +97,41 @@ type
     at, flat, wide: int
     ink: Vec
   InkLight* = object
-    palette: seq[(int, int, int)]
-    mixes*: bool  ## the rows are light, held to what the inks mix
-    top*: int     ## a row's white: 4095, or 255 for the numbers themselves
-    low*, high*: int ## what a pixel with its neighbours' error is held to
-    inkR*, inkG*, inkB*: seq[int] ## the inks as the rows have them
-    numbers: seq[uint8] ## a row's value -> its sRGB number
-    light: array[256, int16] ## an sRGB number -> light
-    adapted: array[3, array[256, int16]] ## the same for a pixel's channels
-    faces: seq[InkFace]
-    bands: seq[InkBand]
-    solids: array[3, array[256, uint16]] ## which inks a channel's number can be
+    ## One block without a pointer in it, made once a thread and kept: 27 KB,
+    ## which an ESP32 has in PSRAM.
+    inkCount: int
+    inks: array[InkMaxColors, array[3, uint8]] ## the palette's colors, without its hole
+    mixes: bool   ## the inks have a body: there is something to work out
+    hasGrid: bool
+    hole: int     ## the palette's entry that is no color (a Spectra's index 4)
+    faceCount, bandCount: int
+    faces: array[InkMaxFaces, InkFace]
+    bands: array[InkMaxBands, InkBand]
     whiteIndex, blackIndex: int
     bright: int   ## the white ink's brightness, in light
-    grid: seq[uint8] ## at each grid point of sRGB, the color it becomes: 3 bytes, r major
+    black, white: Vec
+    light: array[256, int16] ## an sRGB number -> light
+    adapted: array[3, array[256, int16]] ## the same for a pixel's channels
+    solids: array[3, array[256, uint16]] ## which inks a channel's number can be
+    numbers: array[LightTop + 1, uint8] ## light -> its sRGB number
+    grid: array[InkGridSize * InkGridSize * InkGridSize * 3, uint8]
+      ## at each grid point of sRGB, the color it becomes: 3 bytes, r major
 
-proc linear(level: int): float32 =
+{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+
+proc linear*(level: int): float32 =
   let v = level.float32 / 255'f32
-  if v <= 0.04045'f32: v / 12.92'f32 else: pow((v + 0.055'f32) / 1.055'f32, 2.4'f32)
+  if v <= 0.04045'f32: v / 12.92'f32 else: pow((v.float + 0.055) / 1.055, 2.4).float32 # the pow the image has
 
 proc luma(c: Vec): float32 = c[0] * LumaR + c[1] * LumaG + c[2] * LumaB
-proc dot(a, b: Vec): float32 = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+template dot(a, b: Vec): float32 = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 proc mix(a, b: Vec, t: float32): Vec =
   for i in 0 .. 2: result[i] = a[i] + (b[i] - a[i]) * t
 
 proc lightOf*(color: (int, int, int)): tuple[r, g, b: float32] =
   (linear(color[0]), linear(color[1]), linear(color[2]))
+
+template nearest(v: float32): int = int(v + (if v < 0: -0.5'f32 else: 0.5'f32)) ## `round`
 
 proc paperShare(y: float32): float32 =
   ## The panel white's share in a grey of brightness `y`: `InkDarkPaper` up to
@@ -129,12 +142,13 @@ proc paperShare(y: float32): float32 =
 proc isInk(color: (int, int, int)): bool =
   color[0] in 0 .. 255 and color[1] in 0 .. 255 and color[2] in 0 .. 255
 
-proc inkFaces(inks: seq[Vec]): seq[InkFace] =
+proc findFaces(light: ptr InkLight, inks: ptr UncheckedArray[Vec]) =
   ## The convex hull's faces; none for inks that lie in one plane. Every three
   ## inks are tried: a panel has seven at most.
-  for i in 0 ..< inks.len:
-    for j in i + 1 ..< inks.len:
-      for k in j + 1 ..< inks.len:
+  let count = light.inkCount
+  for i in 0 ..< count:
+    for j in i + 1 ..< count:
+      for k in j + 1 ..< count:
         var u, v, n: Vec
         for c in 0 .. 2:
           u[c] = inks[j][c] - inks[i][c]
@@ -146,27 +160,31 @@ proc inkFaces(inks: seq[Vec]): seq[InkFace] =
         for c in 0 .. 2: n[c] = n[c] / size
         let d = dot(n, inks[i])
         var above, below = false
-        for m in inks:
-          let side = dot(n, m) - d
+        for m in 0 ..< count:
+          let side = dot(n, inks[m]) - d
           if side > 1e-4'f32: above = true
           elif side < -1e-4'f32: below = true
         if above == below: # inside the body, or every ink in this plane
           continue
         let sign = if above: -1'f32 else: 1'f32
-        var face = InkFace(d: d * sign)
+        let face = light.faces[light.faceCount].addr
+        face.d = d * sign
         for c in 0 .. 2:
           face.n[c] = n[c] * sign
-          face.ni[c] = int32(round(face.n[c] * InkFaceScale))
-        face.di = int32(round(face.d * InkFaceScale * LightTop.float32)) + InkFaceSlack
-        result.add(face)
+          face.ni[c] = nearest(face.n[c] * InkFaceScale).int32
+        face.di = nearest(face.d * InkFaceScale * LightTop.float32).int32 + InkFaceSlack
+        inc light.faceCount
 
-proc reach(faces: seq[InkFace], start, to: Vec): float32 =
+proc reach(light: ptr InkLight, start, to: Vec): float32 =
   ## How far from `start`, inside the hull, towards `to` the inks go: 0 .. 1.
   result = 1
-  for f in faces:
-    let along = dot(f.n, to) - dot(f.n, start)
+  for i in 0 ..< light.faceCount:
+    let
+      f = light.faces[i].addr
+      from0 = dot(f.n, start)
+      along = dot(f.n, to) - from0
     if along > 1e-7'f32:
-      result = min(result, max(0'f32, (f.d - dot(f.n, start)) / along))
+      result = min(result, max(0'f32, (f.d - from0) / along))
 
 proc okLab(c: Vec): Vec =
   let
@@ -177,69 +195,68 @@ proc okLab(c: Vec): Vec =
     1.9779985'f32 * l - 2.4285922'f32 * m + 0.4505937'f32 * s,
     0.0259040'f32 * l + 0.7827718'f32 * m - 0.8086758'f32 * s]
 
-proc inkBands(inks: seq[Vec], black, white: Vec): seq[InkBand] =
+proc findBands(light: ptr InkLight, inks: ptr UncheckedArray[Vec]) =
   ## The bands of the inks the palette has: one without a blue has no blue
   ## band, and cyan, which is no ink, needs both its neighbours.
-  proc nearest(want: Vec, found: var Vec): bool =
-    ## The ink of a pure color's hue, by the angle between their colorfulness.
-    proc color(c: Vec): Vec =
-      let mean = (c[0] + c[1] + c[2]) / 3
-      [c[0] - mean, c[1] - mean, c[2] - mean]
-    let target = color(want)
+  const
+    pure: array[4, Vec] = [[1'f32, 0, 0], [1'f32, 1, 0], [0'f32, 1, 0], [0'f32, 0, 1]]
+    around = [(0, 32, 144, 0), (5760, 32, 224, 0), (960, 100, 288, 1), (1920, 96, 400, 2), (3840, 128, 400, 3),
+      (2960, 192, 512, 4)] ## at, flat, wide, and of which: red, yellow, green, blue, cyan
+  var
+    found: array[5, Vec]
+    has: array[5, bool]
+  proc color(c: Vec): Vec =
+    let mean = (c[0] + c[1] + c[2]) / 3
+    [c[0] - mean, c[1] - mean, c[2] - mean]
+  for p in 0 .. 3:
+    # The ink of a pure color's hue, by the angle between their colorfulness.
+    let target = color(pure[p])
     var best = 0.8'f32
-    for ink in inks:
+    for i in 0 ..< light.inkCount:
       let
-        own = color(ink)
+        own = color(inks[i])
         size = sqrt(dot(own, own))
-      if ink == black or ink == white or size < 1e-6'f32:
+      if i == light.blackIndex or i == light.whiteIndex or size < 1e-6'f32:
         continue
       let near = dot(own, target) / (size * sqrt(dot(target, target)))
       if near > best:
         best = near
-        found = ink
-        result = true
-  template band(degrees, flatTo, wideTo: float, color: Vec) =
-    result.add InkBand(at: int(degrees * 16), flat: int(flatTo * 16), wide: int(wideTo * 16), ink: color)
-  var red, yellow, green, blue: Vec
-  if nearest([1'f32, 0, 0], red):
-    band(0, 2, 9, red)
-    band(360, 2, 14, red)
-  if nearest([1'f32, 1, 0], yellow):
-    band(60, 6.3, 18, yellow)
-  let hasGreen = nearest([0'f32, 1, 0], green)
-  let hasBlue = nearest([0'f32, 0, 1], blue)
-  if hasGreen:
-    band(120, 6, 25, green)
-  if hasBlue:
-    band(240, 8, 25, blue)
-  if hasGreen and hasBlue:
-    var cyan: Vec
-    for c in 0 .. 2: cyan[c] = 0.45'f32 * blue[c] + 0.35'f32 * white[c] + 0.2'f32 * green[c]
-    band(185, 12, 32, cyan)
+        found[p] = inks[i]
+        has[p] = true
+  has[4] = has[2] and has[3]
+  for c in 0 .. 2: found[4][c] = 0.45'f32 * found[3][c] + 0.35'f32 * light.white[c] + 0.2'f32 * found[2][c]
+  for (at, flat, wide, which) in around:
+    if has[which]:
+      light.bands[light.bandCount] = InkBand(at: at, flat: flat, wide: wide, ink: found[which])
+      inc light.bandCount
 
 template eased(v: int): int = (v * v * (768 - 2 * v)) shr 16 ## 0 .. 256, smooth at both ends
 
-template pureShare(bands: ptr UncheckedArray[InkBand], bandCount, r, g, b: int; share, band: untyped) =
-  ## How pure a color of sRGB numbers is, 0 .. 256, and of which band. Nothing
-  ## under a saturation of 0.6 is: greys, skin, wood.
+proc pureShare(light: ptr InkLight, r, g, b: int): int {.gcsafe, raises: [], noinline, hotLoop.} =
+  ## How pure a color of sRGB numbers is, 0 .. 256, and above it of which band.
+  ## Nothing under a saturation of 0.6 is (`mayBePure`): greys, skin, wood.
   let
     top = max(r, max(g, b))
     span = top - min(r, min(g, b))
-  if span * 10 > top * 6:
-    var hue =
-      if top == r: 960 * (g - b) div span
-      elif top == g: 1920 + 960 * (b - r) div span
-      else: 3840 + 960 * (r - g) div span
-    if hue < 0: hue += 5760
-    var near = 0
-    for n in 0 ..< bandCount:
-      let here = min(256, (bands[n].wide - abs(hue - bands[n].at)) * 256 div (bands[n].wide - bands[n].flat))
-      if here > near:
-        near = here
-        band = n
-    if near > 0:
-      let full = min(256, (span * 2560 div top - 1536) div 3)
-      share = eased(full) * eased(near) shr 8
+  var hue =
+    if top == r: 960 * (g - b) div span
+    elif top == g: 1920 + 960 * (b - r) div span
+    else: 3840 + 960 * (r - g) div span
+  if hue < 0: hue += 5760
+  var near, band = 0
+  for n in 0 ..< light.bandCount:
+    let
+      own = light.bands[n].addr
+      here = min(256, (own.wide - abs(hue - own.at)) * 256 div (own.wide - own.flat))
+    if here > near:
+      near = here
+      band = n
+  if near > 0:
+    let full = min(256, (span * 2560 div top - 1536) div 3)
+    result = (eased(full) * eased(near) shr 8) or (band shl 9)
+
+template mayBePure(r, g, b: int): bool =
+  (let top = max(r, max(g, b)); (top - min(r, min(g, b))) * 10 > top * 6)
 
 proc towardsInk(c, ink, black, white: Vec): Vec =
   ## A pure color as its ink shows it: paler as the color is, and no brighter.
@@ -250,52 +267,53 @@ proc towardsInk(c, ink, black, white: Vec): Vec =
     dark = luma(black)
   mix(black, pale, min(1'f32, max(0'f32, (luma(c) - dark) / max(1e-6'f32, luma(pale) - dark))))
 
-proc fillGrid(light: var InkLight, black, white: Vec) {.hotLoop.} =
+proc fillGrid(light: ptr InkLight) =
   ## What every 15th level of each channel becomes. A color the inks can mix
   ## is itself.
-  let (dark, bright) = (luma(black), luma(white))
+  let
+    (black, white) = (light.black, light.white)
+    (dark, bright) = (luma(black), luma(white))
   var neutral: Vec
   for c in 0 .. 2: neutral[c] = white[c] / bright
   let greyLab = okLab(neutral)
-  proc greyAt(faces: seq[InkFace], y: float32): Vec =
+  proc greyAt(y: float32): Vec =
     ## The grey of a brightness, as near as the inks have it: at the ends it
     ## is the black ink and the white one.
     let mixed = mix(black, white, (y - dark) / max(1e-6'f32, bright - dark))
     var grey: Vec
     let share = paperShare(y)
     for c in 0 .. 2: grey[c] = (1 + (neutral[c] - 1) * share) * y
-    mix(mixed, grey, reach(faces, mixed, grey))
+    mix(mixed, grey, light.reach(mixed, grey))
   # Worked out once per wake of a battery frame, on an FPU with no division:
   # so what a face says of the greys and of a color is worked out once, and a
   # step down the brightness is a few products a face (202 M instructions on
   # an ESP32-S3 as it was first written).
-  let faceCount = light.faces.len
+  let faceCount = light.faceCount
   var
     axis: array[InkAxisLevels + 1, Vec]
-    axisDots = newSeq[float32]((InkAxisLevels + 1) * faceCount)
-    colorDots = newSeq[float32](faceCount)
+    colorDots: array[InkMaxFaces, float32]
+  let axisDots = cast[ptr UncheckedArray[float32]](alloc((InkAxisLevels + 1) * faceCount * sizeof(float32)))
   for level in 0 .. InkAxisLevels:
-    axis[level] = greyAt(light.faces, dark + (bright - dark) * level.float32 / InkAxisLevels.float32)
+    axis[level] = greyAt(dark + (bright - dark) * level.float32 / InkAxisLevels.float32)
     for f in 0 ..< faceCount:
       axisDots[level * faceCount + f] = dot(light.faces[f].n, axis[level])
   let perLevel = InkAxisLevels.float32 / max(1e-6'f32, bright - dark)
-  light.grid = newSeq[uint8](InkGridSize * InkGridSize * InkGridSize * 3)
-  let bands = cast[ptr UncheckedArray[InkBand]](if light.bands.len > 0: light.bands[0].addr else: nil)
-  {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
   var at = 0
   for i in 0 ..< InkGridSize:
     for j in 0 ..< InkGridSize:
       for k in 0 ..< InkGridSize:
         const unit = 1'f32 / LightTop.float32
-        var pure, band = 0
-        pureShare(bands, light.bands.len, i * InkGridStep, j * InkGridStep, k * InkGridStep, pure, band)
+        let
+          at3 = [i * InkGridStep, j * InkGridStep, k * InkGridStep]
+          packed = if mayBePure(at3[0], at3[1], at3[2]): light.pureShare(at3[0], at3[1], at3[2]) else: 0
+          pure = packed and 511
+        var plain, own: Vec
+        for c in 0 .. 2:
+          plain[c] = light.light[at3[c]].float32 * unit
+          own[c] = light.adapted[c][at3[c]].float32 * unit
         let
           share256 = pure.float32 * (1'f32 / 256)
-          plain: Vec = [light.light[i * InkGridStep].float32 * unit, light.light[j * InkGridStep].float32 * unit,
-            light.light[k * InkGridStep].float32 * unit]
-          color = mix([light.adapted[0][i * InkGridStep].float32 * unit,
-            light.adapted[1][j * InkGridStep].float32 * unit,
-            light.adapted[2][k * InkGridStep].float32 * unit], plain, share256)
+          color = mix(own, plain, share256)
         var
           found = color
           inside = true
@@ -344,7 +362,8 @@ proc fillGrid(light: var InkLight, black, white: Vec) {.hotLoop.} =
                 grey = low + (axisDots[(level + 1) * faceCount + f] - low) * part
                 along = colorDots[f] * share - grey
               if along > 1e-7'f32:
-                let room = max(0'f32, light.faces[f].d - grey)
+                var room = light.faces[f].d - grey
+                if room < 0: room = 0
                 if room * under < over * along:
                   over = room
                   under = along
@@ -358,119 +377,112 @@ proc fillGrid(light: var InkLight, black, white: Vec) {.hotLoop.} =
                 let grey = axis[level][c] + (axis[level + 1][c] - axis[level][c]) * part
                 found[c] = grey + (color[c] * share - grey) * kept
         if pure > 0:
-          found = mix(found, towardsInk(plain, bands[band].ink, black, white), share256)
+          found = mix(found, towardsInk(plain, light.bands[packed shr 9].ink, black, white), share256)
         for c in 0 .. 2:
           light.grid[at] = light.numbers[max(0, min(LightTop, int(found[c] * LightTop.float32 + 0.5'f32)))]
           inc at
-  {.pop.}
+  dealloc(axisDots)
+  light.hasGrid = true
 
-proc initInkLight*(palette: seq[(int, int, int)], grid = true): InkLight =
-  result.palette = palette
-  var inks: seq[Vec]
-  for color in palette:
-    if color.isInk:
-      let ink = lightOf(color)
-      inks.add([ink.r, ink.g, ink.b])
-  if inks.len >= 4 and palette.len <= InkMaxColors:
-    result.faces = inkFaces(inks)
-  result.mixes = result.faces.len > 0
-  if not result.mixes:
-    result.top = 255
-    result.high = 255
-    result.numbers = newSeq[uint8](256)
-    for level in 0 .. 255: result.numbers[level] = level.uint8
-    for color in palette:
-      result.inkR.add(color[0])
-      result.inkG.add(color[1])
-      result.inkB.add(color[2])
-    return
-  result.top = LightTop
-  result.low = -LightSlack
-  result.high = LightTop + LightSlack
+proc work(light: ptr InkLight) =
+  ## Everything but the grid, from the inks.
+  var inks: array[InkMaxColors, Vec]
+  for i in 0 ..< light.inkCount:
+    for c in 0 .. 2: inks[i][c] = linear(light.inks[i][c].int)
+  let own = cast[ptr UncheckedArray[Vec]](inks.addr)
+  if light.inkCount >= 4: light.findFaces(own)
+  light.mixes = light.faceCount > 0
+  if not light.mixes: return
   for level in 0 .. 255:
-    result.light[level] = int16(round(linear(level) * LightTop.float32))
+    light.light[level] = nearest(linear(level) * LightTop.float32).int16
   # The nearest number of each light, walked up the table: no root to take.
-  result.numbers = newSeq[uint8](LightTop + 1)
   var level = 0
   for value in 0 .. LightTop:
-    while level < 255 and result.light[level + 1].int - value <= value - result.light[level].int:
+    while level < 255 and light.light[level + 1].int - value <= value - light.light[level].int:
       inc level
-    result.numbers[value] = level.uint8
-  for channel in 0 .. 2: result.adapted[channel] = result.light
-  var white, black = inks[0]
-  for ink in inks:
-    if min(ink[0], min(ink[1], ink[2])) > min(white[0], min(white[1], white[2])): white = ink
-    if luma(ink) < luma(black): black = ink
+    light.numbers[value] = level.uint8
+  for i in 0 ..< light.inkCount:
+    if min(inks[i][0], min(inks[i][1], inks[i][2])) >
+        min(inks[light.whiteIndex][0], min(inks[light.whiteIndex][1], inks[light.whiteIndex][2])): light.whiteIndex = i
+    if luma(inks[i]) < luma(inks[light.blackIndex]): light.blackIndex = i
+  light.white = inks[light.whiteIndex]
+  light.black = inks[light.blackIndex]
+  light.bright = int(luma(light.white) * LightTop.float32)
   for channel in 0 .. 2:
+    let solids = light.solids[channel].addr
     for v in 0 .. 255:
-      let own = result.light[v].float32
-      result.adapted[channel][v] = int16(min(LightTop.float32,
-        round(own * (1 + (white[channel] / luma(white) - 1) * paperShare(own / LightTop.float32)))))
-  result.bands = inkBands(inks, black, white)
-  result.bright = int(luma(white) * LightTop.float32)
-  for index, color in palette:
-    if color.isInk:
-      let ink = lightOf(color)
-      if [ink.r, ink.g, ink.b] == white: result.whiteIndex = index
-      if [ink.r, ink.g, ink.b] == black: result.blackIndex = index
-      for channel, value in [color[0], color[1], color[2]]:
-        for v in max(0, value - 1) .. min(255, value + 1):
-          result.solids[channel][v] = result.solids[channel][v] or (1'u16 shl index)
-  for channel in 0 .. 2:
-    for v in [0, 1]: result.solids[channel][v] = result.solids[channel][v] or SolidBlack
-    for v in [254, 255]: result.solids[channel][v] = result.solids[channel][v] or SolidWhite
-  for color in palette:
-    let ink = color.isInk
-    result.inkR.add(if ink: result.light[color[0]].int else: LightTop)
-    result.inkG.add(if ink: result.light[color[1]].int else: LightTop)
-    result.inkB.add(if ink: result.light[color[2]].int else: LightTop)
-  if grid:
-    result.fillGrid(black, white)
+      let number = light.light[v].float32
+      light.adapted[channel][v] = nearest(min(LightTop.float32,
+        number * (1 + (light.white[channel] / luma(light.white) - 1) * paperShare(number / LightTop.float32)))).int16
+      if v < 2: solids[v] = SolidBlack
+      if v > 253: solids[v] = SolidWhite
+      for i in 0 ..< light.inkCount:
+        if abs(light.inks[i][channel].int - v) <= 1: solids[v] = solids[v] or (1'u16 shl i)
+  light.findBands(own)
 
-var inkLightKept {.threadvar.}: InkLight
+var
+  ditherWarm {.threadvar.}: bool
+  inkLightKept {.threadvar.}: ptr InkLight
 
-proc inkLightFor*(palette: seq[(int, int, int)]): ptr InkLight =
+proc setDitherWarm*(warm: bool) =
+  ## Which of the two dithers this thread's pictures get (FrameOS Warm, or
+  ## FrameOS Neutral). A driver library has its own copy (frameos/driver_abi).
+  ditherWarm = warm
+
+proc ditherIsWarm*(): bool = ditherWarm
+
+proc inkLightFor*(palette: seq[(int, int, int)], grid = true): ptr InkLight =
   ## The palette's tables, kept on this thread for the next picture: a panel
-  ## dithers to one palette.
-  if inkLightKept.palette.len == 0 or inkLightKept.palette != palette or
-      (inkLightKept.mixes and inkLightKept.grid.len == 0):
-    inkLightKept = initInkLight(palette)
-  inkLightKept.addr
-
-proc inkLightForFit*(palette: seq[(int, int, int)]): ptr InkLight =
-  ## The same for the automatic fit, which reads the light of numbers and no
-  ## grid, and whose palette has no holes in it (a Spectra's index 4): what the
-  ## dither keeps does for it, and it never makes a grid the dither would make
-  ## again.
-  var at = 0
-  var same = palette.len > 0
-  for color in inkLightKept.palette:
-    if color.isInk:
-      if at >= palette.len or palette[at] != color:
-        same = false
-        break
-      inc at
-  if not same or at != palette.len:
-    inkLightKept = initInkLight(palette, grid = false)
-  inkLightKept.addr
+  ## dithers to one palette. The automatic fit asks without the grid, which
+  ## only the dither reads, and its palette has no hole in it: the same
+  ## tables. Nil where the picture is dithered over the numbers.
+  if not ditherWarm: return
+  var
+    inks: array[InkMaxColors, array[3, uint8]]
+    count = 0
+    hole = high(int)
+  for i, color in palette:
+    if not color.isInk:
+      if hole < high(int): return
+      hole = i
+    elif count == InkMaxColors: return
+    else:
+      inks[count] = [color[0].uint8, color[1].uint8, color[2].uint8]
+      inc count
+  if inkLightKept.isNil: inkLightKept = create(InkLight)
+  let light = inkLightKept
+  if light.inkCount != count or light.inks != inks:
+    zeroMem(light, sizeof(InkLight))
+    light.inkCount = count
+    light.inks = inks
+    light.work()
+  if light.mixes:
+    light.hole = hole
+    if grid and not light.hasGrid: light.fillGrid()
+    result = light
 
 proc numbersOf*(light: ptr InkLight): ptr UncheckedArray[uint8] =
-  cast[ptr UncheckedArray[uint8]](light.numbers[0].addr)
+  cast[ptr UncheckedArray[uint8]](light.numbers.addr)
 
-{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+proc inkRange*(light: ptr InkLight): tuple[lo, hi: float32] =
+  ## The light of the darkest ink and of the brightest.
+  result = (1'f32, 0'f32)
+  for i in 0 ..< light.inkCount:
+    let y = luma([linear(light.inks[i][0].int), linear(light.inks[i][1].int), linear(light.inks[i][2].int)])
+    result = (min(result.lo, y), max(result.hi, y))
+
+proc levelOf*(light: ptr InkLight, number: int): int =
+  ## The light of a palette's number on the rows; its hole is as far as white.
+  if number in 0 .. 255: light.light[number].int else: LightTop
 
 proc rowIntoLight*(light: ptr InkLight, row: ptr UncheckedArray[int16], width: int) {.gcsafe, raises: [], hotLoop.} =
   ## A row of sRGB numbers, 3 a pixel, made what the dither works on, before
   ## any error reaches it. Runs on either core of an ESP32: it reads the
   ## tables and allocates nothing.
-  if not light.mixes:
-    return
   let
-    faces = cast[ptr UncheckedArray[InkFace]](light.faces[0].addr)
-    faceCount = light.faces.len
-    bands = cast[ptr UncheckedArray[InkBand]](if light.bands.len > 0: light.bands[0].addr else: nil)
-    bandCount = light.bands.len
-    grid = cast[ptr UncheckedArray[uint8]](light.grid[0].addr)
+    faces = cast[ptr UncheckedArray[InkFace]](light.faces.addr)
+    faceCount = light.faceCount
+    grid = cast[ptr UncheckedArray[uint8]](light.grid.addr)
   var
     lastKey = -1
     lastR, lastG, lastB: int16
@@ -489,9 +501,10 @@ proc rowIntoLight*(light: ptr InkLight, row: ptr UncheckedArray[int16], width: i
         elif (solid and SolidBlack) != 0: index = light.blackIndex
         else:
           while (solid and (1'u16 shl index)) == 0: inc index
+        if index >= light.hole: inc index
         lastR = int16(SolidInk + index)
-        lastG = light.inkG[index].int16
-        lastB = light.inkB[index].int16
+        lastG = 0
+        lastB = 0
         row[x * 3 + 0] = lastR
         row[x * 3 + 1] = lastG
         row[x * 3 + 2] = lastB
@@ -500,8 +513,7 @@ proc rowIntoLight*(light: ptr InkLight, row: ptr UncheckedArray[int16], width: i
       lastG = light.adapted[1][g]
       lastB = light.adapted[2][b]
       # A pure color aims at an ink, not at the ink's place under the panel's white.
-      var pure, band = 0
-      pureShare(bands, bandCount, r, g, b, pure, band)
+      let pure = if mayBePure(r, g, b): light.pureShare(r, g, b) and 511 else: 0
       if pure > 0:
         lastR = int16(lastR.int + (light.light[r].int - lastR.int) * pure div 256)
         lastG = int16(lastG.int + (light.light[g].int - lastG.int) * pure div 256)

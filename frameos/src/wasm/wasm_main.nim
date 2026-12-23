@@ -811,7 +811,9 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
     if node.hasKey("colors"):
       let colors = if node["colors"].kind == JObject: node["colors"] else: newJObject()
       frameConfig.colors = colors
-      setFrameColorSettings(parseFrameColorSettings(colors))
+      var settings = parseFrameColorSettings(colors)
+      settings.warm = false # what packs this picture (a plane, the page) has FrameOS Neutral alone
+      setFrameColorSettings(settings)
     let inches = node{"panelInches"}
     if not inches.isNil and inches.kind in {JInt, JFloat} and inches.getFloat() >= 0.0:
       frameConfig.panelInches = inches.getFloat()

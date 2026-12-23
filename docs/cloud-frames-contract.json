@@ -170,10 +170,11 @@
       "profiles": {"linux": {"since": "2026.8.31", "restart": true}, "esp32": {"since": "2026.10.4"}}
     },
     "colors": {
-      "$comment": "frame.json's colors: the automatic fit of drawn images into the panel's range (default = on when the panel dithers to a palette) and a frame-wide colour correction with the sidecar's slider set (docs/asset-color-profiles.md).",
+      "$comment": "frame.json's colors: which of the two dithers a color e-paper gets (`dither`: neutral, the default, or warm; from 2026.12.8, newer than the key itself, whose `since` stays: firmware before it refuses the whole push on the sub-key, so both the cloud route and the SPA hold it back below that floor), the automatic fit of drawn images into the panel's range (default = on when the panel dithers to a palette) and a frame-wide colour correction with the sidecar's slider set (docs/asset-color-profiles.md).",
       "rule": {
         "type": "object",
         "keys": {
+          "dither": {"type": "string", "enum": ["neutral", "warm"]},
           "autoFit": {"type": "string", "enum": ["default", "on", "off"]},
           "global": {
             "type": "object",

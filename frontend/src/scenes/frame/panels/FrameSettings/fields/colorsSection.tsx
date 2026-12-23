@@ -24,6 +24,7 @@ import {
 import type { FrameColorGlobal, FrameColors, FrameType } from '../../../../../types'
 import { ColorAdjustmentControls } from '../../Assets/ColorAdjustmentControls'
 import { deviceLabelFor } from '../../Assets/assetColorsLogic'
+import { cloudFrameSupportsDither, ditherCloudFrameSettingsMinVersion } from '../../../../../utils/cloudFrameSettings'
 import { useFrameSettings } from '../frameSettingsContext'
 
 /** frame.json's `colors.global` → the editor's profile (no palette there). */
@@ -176,6 +177,40 @@ export function ColorsSection(): JSX.Element {
     <>
       <H6 id="frame-settings-colors">Colors</H6>
       <div className="pl-2 @md:pl-8 space-y-3">
+        {fitsByDefault || colors.dither === 'warm' ? (
+          <>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="flex items-center gap-1 @md:w-1/3">
+                Dither
+                <Tooltip
+                  title={
+                    <>
+                      How a picture is made of the panel&apos;s few inks. FrameOS Neutral is the look FrameOS always
+                      had. FrameOS Warm mixes the inks by their light: deeper, warmer pictures with more detail and more
+                      natural faces. It takes the frame a little longer to draw.
+                    </>
+                  }
+                />
+              </span>
+              <Select
+                value={colors.dither ?? 'neutral'}
+                onChange={(value) => setColors({ ...colors, dither: value === 'warm' ? 'warm' : 'neutral' })}
+                options={[
+                  { value: 'neutral', label: 'FrameOS Neutral' },
+                  { value: 'warm', label: 'FrameOS Warm' },
+                ]}
+                className="min-w-0 flex-1"
+              />
+            </label>
+            {colors.dither === 'warm' ? (
+              <p className="frameos-muted text-xs">
+                {frame.frameos_version && !cloudFrameSupportsDither(frame.frameos_version)
+                  ? `This frame needs FrameOS ${ditherCloudFrameSettingsMinVersion} or newer for FrameOS Warm. Until it is updated it draws FrameOS Neutral.`
+                  : 'Previews here, and pictures rendered on a server, are still drawn in FrameOS Neutral.'}
+              </p>
+            ) : null}
+          </>
+        ) : null}
         <label className="flex flex-wrap items-center gap-2 text-sm">
           <span className="flex items-center gap-1 @md:w-1/3">
             Auto color correction

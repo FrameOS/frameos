@@ -978,6 +978,8 @@ export interface FrameColorGlobal {
 
 /** frame.json's `colors` (docs/asset-color-profiles.md). */
 export interface FrameColors {
+  /** The look of a color e-paper: FrameOS Neutral (the default) or FrameOS Warm. */
+  dither?: 'neutral' | 'warm'
   /** The automatic fit of drawn images into the panel's range: `default` = on when the panel dithers to a palette. */
   autoFit?: 'default' | 'on' | 'off'
   global?: FrameColorGlobal
