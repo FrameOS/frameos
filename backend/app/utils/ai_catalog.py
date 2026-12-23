@@ -10,6 +10,7 @@ from app.models.apps import get_offered_app_configs
 from app.utils.repo_apps import repo_app_configs
 from app.utils.repo_scenes import load_scenes
 from app.utils.scene_app import scene_edges, scene_nodes
+from app.utils.services_gen import KNOWN_SERVICES
 
 MAX_DESCRIPTION_LENGTH = 220
 MAX_COMPACT_ITEMS_PER_SECTION = 120
@@ -22,13 +23,6 @@ CORE_CONTEXT_PATHS = {
     "frameos/src/apps/logic/setAsState",
     "repo/scenes/samples/XKCD",
     "repo/scenes/samples/Split agenda",
-}
-
-SERVICE_SECRET_FIELDS: dict[str, dict[str, Any]] = {
-    "openAI": {"fields": ("apiKey",)},
-    "unsplash": {"fields": ("accessKey",)},
-    "homeAssistant": {"fields": ("accessToken",)},
-    "github": {"fields": ("api_key",), "free_limited_usage": True},
 }
 
 
@@ -66,17 +60,16 @@ def _has_value(value: Any) -> bool:
 
 def missing_service_keys(settings: dict[str, Any]) -> set[str]:
     missing: set[str] = set()
-    for service_key, details in SERVICE_SECRET_FIELDS.items():
-        fields = details.get("fields", ())
-        service_settings = settings.get(service_key) or {}
-        if any(not _has_value(service_settings.get(field)) for field in fields):
-            missing.add(service_key)
+    for service, known in KNOWN_SERVICES.items():
+        group = settings.get(service) or {}
+        if any(not _has_value(group.get(field)) for field in known["fields"]):
+            missing.add(service)
     return missing
 
 
 def _settings_available(required_settings: list[str], missing_keys: set[str]) -> bool:
     return not any(
-        setting in missing_keys and not SERVICE_SECRET_FIELDS.get(setting, {}).get("free_limited_usage")
+        setting in missing_keys and not KNOWN_SERVICES[setting]["optional"]
         for setting in required_settings
     )
 

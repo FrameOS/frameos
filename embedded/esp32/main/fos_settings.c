@@ -240,25 +240,25 @@ static void log_service_settings_event(const char *origin, const char *status,
     frameos_nim_log_hook(line);
 }
 
-/* The cloud-owned settings groups (docs/cloud-frames.md, "Service
- * settings"), the owner's own keys all in the last one. Kept in sync with CloudServiceSettingsGroups in
- * frameos/src/frameos/apps.nim, which does the actual merge. */
-static const char *const k_service_settings_groups[] = {
-    "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash", "custom",
-};
-
-/* Hand those groups to the Nim runtime, which replaces the ones present and
- * DELETES the ones absent.
+/* Hand a pull's service keys to the Nim runtime, a group a service
+ * (docs/service-keys.md), which holds those and no others from then on.
  *
  * One parser, two payload shapes:
- *   backend  {"homeAssistant": {…}, "openAI": {…}, "frame": {…}, "schedule": …}
+ *   backend  {"homeAssistant": {…}, "todoist": {…}, "frame": {…}, "schedule": …}
  *            — the groups sit at the ROOT, next to `frame`/`schedule`.
  *   cloud    {"settings": {"homeAssistant": {…}}, "groups": [...]}
  *            — the groups sit under `settings`, and `groups` lists what the
  *              frame's scenes declare (advisory; not a source of values).
- * So: use `settings` when the payload has one, else scan the root for the
- * known group names. Only those names are ever forwarded — `frame`,
- * `schedule` and `groups` never reach the Nim side. */
+ * So: use `settings` when the payload has one, else every object at the root
+ * but `frame` and `schedule`, which no service may be called. */
+static void add_group_name(char *names, size_t size, const char *name)
+{
+    size_t len = strlen(names);
+    if (len + strlen(name) + 2 > size) return;
+    if (len) names[len++] = ',';
+    strcpy(names + len, name);
+}
+
 static void apply_service_settings(const cJSON *root, const char *origin, const char *etag)
 {
     const cJSON *settings = cJSON_GetObjectItem(root, "settings");
@@ -267,18 +267,13 @@ static void apply_service_settings(const cJSON *root, const char *origin, const 
     cJSON *out = cJSON_CreateObject();
     if (out == NULL) return; /* no memory: keep the current copy, retry later */
     char names[160] = "";
-    size_t names_len = 0;
-    for (size_t i = 0; i < sizeof(k_service_settings_groups) / sizeof(k_service_settings_groups[0]); i++) {
-        const char *name = k_service_settings_groups[i];
-        const cJSON *group = cJSON_GetObjectItem(settings, name);
-        if (!cJSON_IsObject(group)) continue;
+    const cJSON *group;
+    cJSON_ArrayForEach(group, settings) {
+        const char *name = group->string;
+        if (!cJSON_IsObject(group) || strcmp(name, "frame") == 0 || strcmp(name, "schedule") == 0) continue;
         /* A reference: cJSON_Delete(out) below will not free the parsed tree. */
         if (!cJSON_AddItemReferenceToObject(out, name, (cJSON *)group)) continue;
-        int written = snprintf(names + names_len, sizeof(names) - names_len,
-                               "%s%s", names_len ? "," : "", name);
-        if (written > 0 && (size_t)written < sizeof(names) - names_len) {
-            names_len += (size_t)written;
-        }
+        add_group_name(names, sizeof(names), name);
     }
     char *printed = cJSON_PrintUnformatted(out);
     cJSON_Delete(out);
@@ -418,12 +413,9 @@ bool fos_settings_boot_apply_cache(void)
     }
     /* Names only in the log, never a value (see apply_service_settings). */
     char names[160] = "";
-    size_t names_len = 0;
-    for (size_t i = 0; i < sizeof(k_service_settings_groups) / sizeof(k_service_settings_groups[0]); i++) {
-        if (!cJSON_IsObject(cJSON_GetObjectItem(root, k_service_settings_groups[i]))) continue;
-        int written = snprintf(names + names_len, sizeof(names) - names_len, "%s%s",
-                               names_len ? "," : "", k_service_settings_groups[i]);
-        if (written > 0 && (size_t)written < sizeof(names) - names_len) names_len += (size_t)written;
+    const cJSON *group;
+    cJSON_ArrayForEach(group, root) {
+        if (cJSON_IsObject(group)) add_group_name(names, sizeof(names), group->string);
     }
     cJSON_Delete(root);
     frameos_nim_apply_service_settings(blob);

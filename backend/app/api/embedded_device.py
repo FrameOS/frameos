@@ -76,7 +76,6 @@ from app.models.frame import (
     with_setting_grants,
 )
 from app.models.settings import get_settings_dict
-from app.utils.custom_keys import CUSTOM_KEYS_GROUP
 from app.redis import get_redis
 from app.utils.embedded_render import RenderQueueFull, render_scene_rgba_and_state
 from app.utils.embedded_scene_import import scene_import_pending, start_scene_import
@@ -1980,8 +1979,6 @@ def embedded_settings_payload(db: Session, frame: Frame) -> dict:
         stand_in = cast(Frame, SimpleNamespace(scenes=[s for s in preview if isinstance(s, dict)],
                                                service_setting_groups=frame.service_setting_groups))
         for key, value in shipped_frame_settings(stand_in, get_settings_dict(db, project_id=frame.project_id)).items():
-            if key == CUSTOM_KEYS_GROUP:
-                value = {**value, **(frame_settings.pop(key, None) or {})}
             frame_settings.setdefault(key, value)
     payload: dict = {}
     if not isinstance(frame_settings, dict):

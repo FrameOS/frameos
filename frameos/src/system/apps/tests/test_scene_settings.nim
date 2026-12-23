@@ -25,7 +25,6 @@ import frameos/scene_store_hooks
 import frameos/frame_service_keys
 import frameos/js_runtime/runtime
 import frameos/ui/theme
-from frameos/apps import CloudServiceSettingsFields
 from frameos/events import settingsWindowId
 from frameos/epaper_waveforms_gen import EpaperWaveformRisk
 import system/apps
@@ -3187,7 +3186,8 @@ check "the_frame_page_types_service_keys":
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: %*{"rotate": 0, "renderScale": 0, "version": "2026.11.25"}
   let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch", scalingMode: "cover",
-    saveAssets: %*false, settings: %*{"homeAssistant": {"url": "http://ha.local:8123", "accessToken": "plane-token"}})
+    saveAssets: %*false, settings: %*{"homeAssistant": {"url": "http://ha.local:8123", "accessToken": "plane-token"},
+      "todoist": {"token": "plane-token"}})
   let scene = newSettings(config)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
@@ -3208,15 +3208,15 @@ check "the_frame_page_types_service_keys":
     scene.draw().writeFile(previews / "settings-service-keys-end.png")
   doAssert scene.state{"page"}.getStr() == "keys", $scene.state
   let form = scene.state["pageForm"]
-  # Every key a plane may send, so a frame with no plane can have each one.
-  doAssert form["fields"].len == CloudServiceSettingsFields.len
-  for (group, name) in CloudServiceSettingsFields:
-    doAssert ("['" & group & "', '" & name & "', '") in AppSource, group & "." & name
+  # Every service FrameOS knows (docs/services.json), the owner's own that was
+  # sent, and the two fields to name another.
+  doAssert form["fields"].elems.mapIt(it["name"].getStr())[^4 .. ^1] ==
+    @["FrameOS Gallery API key", "todoist.token", "Another service", "Its key"], $form["fields"]
   doAssert form["values"] == %*{"OpenAI API key": "sk-typed"}, $form["values"]
   for field in form["fields"].elems:
-    let placeholder = field["placeholder"].getStr()
+    let placeholder = field{"placeholder"}.getStr()
     case field["name"].getStr()
-    of "Home Assistant access token": doAssert placeholder == "Saved (type to change)" and field["secret"].getBool()
+    of "Home Assistant access token", "todoist.token": doAssert placeholder == "Saved (type to change)" and field["secret"].getBool()
     of "Home Assistant URL": doAssert placeholder == "http://ha.local:8123" and field{"secret"}.isNil
     of "Unsplash access key": doAssert placeholder == "Not set" and field["secret"].getBool()
     else: discard
@@ -3241,11 +3241,29 @@ check "the_frame_page_types_service_keys":
   discard scene.draw()
   block:
     var changed = scene.state["pageForm"].copy()
-    changed["values"]["GitHub API key"] = %"gh"
-    changed["edited"] = %*{"GitHub API key": true}
+    changed["values"]["GitHub personal access token"] = %"gh"
+    changed["edited"] = %*{"GitHub personal access token": true}
     scene.state["pageForm"] = changed
   scene.tap(regionWith(0))
   doAssert kept.len == 1 and scene.state{"page"}.getStr() == "frame", $kept
+  # Another service: a name that is none, or a known one's, stays on the page.
+  for (name, key, saves) in [("todoist", "k", false), ("openai.key", "k", false), ("hue.key", "", false), ("hue.key", " h1 ", true)]:
+    discard scene.draw()
+    if scene.state{"page"}.getStr() != "keys":
+      scene.scrollTo(0)
+      discard scene.draw()
+      scene.tap(regionWith(RowOf + SKeys))
+      discard scene.draw()
+    var changed = scene.state["pageForm"].copy()
+    changed["values"]["Another service"] = %name
+    changed["values"]["Its key"] = %key
+    changed["edited"] = %*{"Another service": true, "Its key": true}
+    scene.state["pageForm"] = changed
+    discard scene.draw()
+    scene.tap(regionWith(1))
+    doAssert (kept.len == 2) == saves and (scene.state["page"].getStr() == "frame") == saves, name & $kept
+    doAssert saves or scene.state["pageForm"]{"problem"}.getBool(), name
+  doAssert parseJson(kept[1])["hue"] == %*{"key": "h1"}, kept[1]
   frameSettingsRead = nil
   serviceKeysLoad = nil
   serviceKeysSave = nil

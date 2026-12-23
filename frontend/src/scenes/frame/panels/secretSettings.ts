@@ -1,82 +1,49 @@
 import { AppConfig, FrameOSSettings, FrameScene } from '../../../types'
 import { sceneAppToAppConfig } from '../../../utils/sceneApps'
-// Titles shared with the scene tags ("uses OpenAI key"), so the two cannot drift.
-import { settingsKeyTitle } from '../../../utils/sceneAccess'
+import { KNOWN_SERVICES } from '../../../generated/services.gen'
 import { sceneNodes } from '../../../utils/sceneApp'
-import { CUSTOM_KEYS_GROUP, customKeyFieldsInScenes, isCustomKeyService, isServiceKeyGroup } from '../../../utils/settingsKey'
+import { isOwnService, isService, serviceFields } from '../../../utils/services'
 
-export const settingsDetails: Record<
-  string,
-  {
-    title: string
-    tagLabel: string
-    description?: string
-    freeLimitedUsage?: boolean
-    fields: { label: string; secret?: boolean; path: (keyof FrameOSSettings | string)[] }[]
-  }
-> = {
-  openAI: {
-    title: settingsKeyTitle('openAI'),
-    tagLabel: 'OpenAI API key missing',
-    description: 'The OpenAI API key is used within OpenAI apps on frames.',
-    fields: [{ label: 'API key for frames', secret: true, path: ['openAI', 'apiKey'] }],
-  },
-  unsplash: {
-    title: settingsKeyTitle('unsplash'),
-    tagLabel: 'Unsplash access key missing',
-    fields: [{ label: 'Access key', secret: true, path: ['unsplash', 'accessKey'] }],
-  },
-  homeAssistant: {
-    title: settingsKeyTitle('homeAssistant'),
-    tagLabel: 'Home Assistant access token missing',
-    fields: [
-      { label: 'Home assistant URL', path: ['homeAssistant', 'url'] },
-      {
-        label: 'Access token (Profile → Long-Lived Access Tokens)',
-        secret: true,
-        path: ['homeAssistant', 'accessToken'],
-      },
-    ],
-  },
-  immich: {
-    title: settingsKeyTitle('immich'),
-    tagLabel: 'Immich API key missing',
-    fields: [
-      { label: 'Server URL', path: ['immich', 'url'] },
-      { label: 'API key (Account Settings → API Keys)', secret: true, path: ['immich', 'apiKey'] },
-    ],
-  },
-  github: {
-    title: settingsKeyTitle('github'),
-    tagLabel: 'GitHub personal access token missing',
-    freeLimitedUsage: true,
-    fields: [{ label: 'API key', secret: true, path: ['github', 'api_key'] }],
-  },
-  frameOS: {
-    title: settingsKeyTitle('frameOS'),
-    tagLabel: 'FrameOS Gallery API key missing',
-    fields: [{ label: 'API key', secret: true, path: ['frameOS', 'apiKey'] }],
-  },
+interface SettingsDetails {
+  title: string
+  tagLabel: string
+  description?: string
+  freeLimitedUsage?: boolean
+  fields: { label: string; secret?: boolean; path: (keyof FrameOSSettings | string)[] }[]
 }
 
-/**
- * What a form shows for a settings group a scene asks for: a service every frame knows, or one of the owner's own with
- * the keys `scenes` name and those the settings have.
- */
+/** The services FrameOS knows (docs/services.json), as the forms that ask for their keys show them. */
+export const settingsDetails: Record<string, SettingsDetails> = Object.fromEntries(
+  KNOWN_SERVICES.map(({ id, title, key, about, optional, fields }) => [
+    id,
+    {
+      title,
+      tagLabel: `${key} missing`,
+      description: about,
+      freeLimitedUsage: !!optional,
+      fields: fields.map(({ name, label, secret }) => ({ label, secret: !!secret, path: [id, name] })),
+    },
+  ])
+)
+
+/** The same for any service: one of the owner's own has the keys `scenes` name and those the settings hold. */
 export function settingsDetailsFor(
-  group: string,
+  service: string,
   scenes: readonly unknown[] = [],
   settings: FrameOSSettings | null = null
-): (typeof settingsDetails)[string] | null {
-  if (!isCustomKeyService(group)) {
-    return settingsDetails[group] ?? null
+): SettingsDetails | null {
+  if (!isOwnService(service)) {
+    return settingsDetails[service] ?? null
   }
-  const names = new Set([...customKeyFieldsInScenes(scenes, group), ...Object.keys(settings?.custom?.[group] ?? {})])
   return {
-    title: group,
-    tagLabel: `${group} key missing`,
-    description: 'A key of your own. Every scene you allow to use it reads it from here.',
-    fields: [...names].map((name) => ({ label: name, secret: true, path: [CUSTOM_KEYS_GROUP, group, name] })),
+    title: service,
+    tagLabel: `${service} key missing`,
+    description: 'Every scene you allow to use it reads it from here.',
+    fields: serviceFields(service, settings, scenes).map(({ name, label, secret }) => ({
+      label,
+      secret,
+      path: [service, name],
+    })),
   }
 }
 
@@ -119,7 +86,7 @@ export function collectSecretSettingsFromScenes(
         const sceneApp = keyword ? scene.apps?.[keyword] : undefined
         const appConfig = sceneApp ? sceneAppToAppConfig(sceneApp) : resolveAppConfig(apps, keyword)
         for (const setting of appConfig?.settings ?? []) {
-          if (isServiceKeyGroup(setting)) {
+          if (isService(setting)) {
             settingsKeys.add(setting)
           }
         }
@@ -135,8 +102,8 @@ export function getMissingSecretSettingKeys(
 ): Set<string> {
   const missing = new Set<string>()
   for (const settingKey of settingKeys) {
-    if (isCustomKeyService(settingKey)) {
-      const keys = Object.values(settings?.custom?.[settingKey] ?? {})
+    if (isOwnService(settingKey)) {
+      const keys = Object.values(getSettingsValue(settings, [settingKey]) ?? {})
       if (!keys.some(hasValue)) {
         missing.add(settingKey)
       }

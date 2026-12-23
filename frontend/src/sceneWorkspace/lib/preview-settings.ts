@@ -1,7 +1,6 @@
 // Which frame settings a scene's apps need to actually render — so the live
 // preview can ask for them instead of drawing "please provide an API key".
-// Mirrors frameos' settings groups (frontend/src/scenes/frame/panels/
-// secretSettings.ts) and the `settings` lists in the apps' config.json files.
+// The services are docs/services.json's and any other the scenes name.
 // Keys TYPED into the preview stay in the browser: they go straight into the
 // wasm runtime and out with its requests, never to our server — except for
 // hosts that need the CORS fallback proxy (/api/store/preview-proxy), which
@@ -13,7 +12,8 @@
 
 import { keyedRepoAppSources } from "../../generated/keyedRepoApps";
 import { sceneNodes } from "../../utils/sceneApp";
-import { customKeyFieldsInScenes, isCustomKeyService } from "../../utils/settingsKey";
+import { KNOWN_SERVICES } from "../../generated/services.gen";
+import { isOwnService, serviceFields } from "../../utils/services";
 
 export type PreviewSettingsField = {
   label: string;
@@ -30,56 +30,27 @@ export type PreviewSettingsGroup = {
   paid?: boolean;
 };
 
-// Also the source of truth for which settings an ACCOUNT may persist
-// (account-settings.ts derives its allow-list from these groups) — one list,
-// two consumers, so the preview and the stored settings cannot drift.
+function previewGroup(service: string, scenes: readonly unknown[] = []): PreviewSettingsGroup {
+  const known = KNOWN_SERVICES.find(({ id }) => id === service);
+  return {
+    key: service,
+    title: known?.title ?? service,
+    fields: serviceFields(service, null, scenes).map(({ name, label, secret }) => ({
+      label,
+      path: [service, name],
+      ...(secret ? { secret } : {}),
+    })),
+    ...(known?.paid ? { paid: true } : {}),
+  };
+}
+
 export const previewSettingsGroups: Readonly<
   Record<string, PreviewSettingsGroup>
-> = {
-  frameOS: {
-    key: "frameOS",
-    title: "FrameOS Gallery",
-    fields: [{ label: "API key", path: ["frameOS", "apiKey"], secret: true }],
-  },
-  github: {
-    key: "github",
-    title: "GitHub",
-    fields: [{ label: "API key", path: ["github", "api_key"], secret: true }],
-  },
-  homeAssistant: {
-    key: "homeAssistant",
-    title: "Home Assistant",
-    fields: [
-      { label: "Server URL", path: ["homeAssistant", "url"] },
-      {
-        label: "Access token",
-        path: ["homeAssistant", "accessToken"],
-        secret: true,
-      },
-    ],
-  },
-  immich: {
-    key: "immich",
-    title: "Immich",
-    fields: [
-      { label: "Server URL", path: ["immich", "url"] },
-      { label: "API key", path: ["immich", "apiKey"], secret: true },
-    ],
-  },
-  openAI: {
-    key: "openAI",
-    title: "OpenAI",
-    fields: [{ label: "API key", path: ["openAI", "apiKey"], secret: true }],
-    paid: true,
-  },
-  unsplash: {
-    key: "unsplash",
-    title: "Unsplash",
-    fields: [
-      { label: "Access key", path: ["unsplash", "accessKey"], secret: true },
-    ],
-  },
-};
+> = Object.fromEntries(
+  KNOWN_SERVICES.map(({ id }) => id)
+    .sort((a, b) => a.localeCompare(b))
+    .map((id) => [id, previewGroup(id)]),
+);
 
 // App keyword → settings groups, from the apps' config.json `settings` lists.
 // Retired Nim apps (retired-apps.ts: data/immich, data/unsplash, …) stay
@@ -130,17 +101,9 @@ function settingsGroups(keys: ReadonlySet<string>, scenes: readonly unknown[]): 
   return [
     ...Object.values(previewSettingsGroups).filter((group) => keys.has(group.key)),
     ...[...keys]
-      .filter(isCustomKeyService)
+      .filter(isOwnService)
       .sort()
-      .map((key) => ({
-        key,
-        title: key,
-        fields: customKeyFieldsInScenes(scenes, key).map((field): PreviewSettingsField => ({
-          label: field,
-          path: [key, field],
-          secret: true,
-        })),
-      })),
+      .map((key) => previewGroup(key, scenes)),
   ];
 }
 

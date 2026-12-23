@@ -1,0 +1,69 @@
+{
+  "about": "The services FrameOS knows (docs/service-keys.md): what they are called, the fields of their settings group, and which of those a frame gets. Any other service is a name with keys of the owner's own and needs no row here. After an edit run python3 frameos/tools/generate_services.py.",
+  "services": [
+    {
+      "id": "openAI",
+      "title": "OpenAI",
+      "key": "OpenAI API key",
+      "about": "Pictures, texts and stories made with OpenAI. Each one costs money.",
+      "link": "https://platform.openai.com/api-keys",
+      "paid": true,
+      "fields": [{ "name": "apiKey", "label": "API key", "secret": true }],
+      "planeFields": [
+        { "name": "backendApiKey", "secret": true, "cloud": true },
+        { "name": "chatModel", "cloud": true },
+        { "name": "chatReasoningEffort", "cloud": true }
+      ]
+    },
+    {
+      "id": "unsplash",
+      "title": "Unsplash",
+      "key": "Unsplash access key",
+      "about": "Photos by search.",
+      "link": "https://unsplash.com/oauth/applications",
+      "fields": [{ "name": "accessKey", "label": "Access key", "secret": true }]
+    },
+    {
+      "id": "homeAssistant",
+      "title": "Home Assistant",
+      "key": "Home Assistant URL and access token",
+      "about": "Sensors and switches. The token is under your profile, Security, Long-lived access tokens.",
+      "fields": [
+        { "name": "url", "label": "URL", "placeholder": "http://homeassistant.local:8123" },
+        { "name": "accessToken", "label": "Access token", "secret": true }
+      ],
+      "planeFields": [{ "name": "mqttPassword", "secret": true }]
+    },
+    {
+      "id": "immich",
+      "title": "Immich",
+      "key": "Immich URL and API key",
+      "about": "Your own photo server. The key is under Account Settings, API Keys.",
+      "fields": [
+        { "name": "url", "label": "URL", "placeholder": "https://immich.example.com" },
+        { "name": "apiKey", "label": "API key", "secret": true }
+      ]
+    },
+    {
+      "id": "github",
+      "title": "GitHub",
+      "key": "GitHub token",
+      "about": "Higher limits for scenes that read GitHub.",
+      "link": "https://github.com/settings/tokens",
+      "optional": true,
+      "fields": [{ "name": "api_key", "label": "Personal access token", "secret": true }]
+    },
+    {
+      "id": "frameOS",
+      "title": "FrameOS Gallery",
+      "key": "FrameOS Gallery API key",
+      "about": "Pictures from gallery.frameos.net. Use 2024 for now.",
+      "link": "https://gallery.frameos.net/",
+      "fields": [{ "name": "apiKey", "label": "API key", "secret": true }]
+    }
+  ],
+  "otherGroups": [
+    "defaults", "posthog", "repositories", "personal", "ssh_keys",
+    "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings"
+  ]
+}

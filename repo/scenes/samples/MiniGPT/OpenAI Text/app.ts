@@ -13,7 +13,8 @@ const fail = (message) => (frameos.error(message), message)
 export function get(app) {
   const { system, user, model } = app.config
   if (!system && !user) return fail('No system or user prompt provided in app config.')
-  const apiKey = frameos.getSetting('openAI', 'apiKey')
+  // getSetting: a FrameOS before 2026.12.8 leaves a settingsKey field empty.
+  const apiKey = app.config.apiKey || frameos.getSetting('openAI', 'apiKey')
   if (!apiKey) return fail('Add an OpenAI API key in Settings.')
 
   frameos.log({ model, systemPromptChars: bytes(system), userPromptChars: bytes(user) })

@@ -124,7 +124,7 @@ export async function GET(
   const payload = buildServiceSettingsPayload(
     groups,
     planeKeepsSceneState(auth.frame) ? {} : await revealedServiceSettings(db, auth.frame.accountId),
-    { custom: frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, auth.frame.frameosVersion) },
+    { own: frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, auth.frame.frameosVersion) },
   );
   const { body, etag } = serviceSettingsResponseBody(payload);
 

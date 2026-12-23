@@ -21,7 +21,7 @@ import {
 import { booleanFieldValue } from '../../../../utils/booleanField'
 import { fieldValueText, isMarkdownEntry, type AppConfigEntry } from '../../../../utils/appConfigForm'
 import { selectFieldOptions, selectOptionsFromText, selectOptionsToText } from '../../../../utils/selectOptions'
-import { customKeyName, customKeyNames } from '../../../../utils/settingsKey'
+import { ownKeyName, ownKeyNames } from '../../../../utils/services'
 import { settingsLogic } from '../../../settings/settingsLogic'
 import { settingsDetails } from '../secretSettings'
 import { ShowIfEditor, type ShowIfConditions } from '../Fields/ShowIfEditor'
@@ -232,7 +232,7 @@ function settingsKeyOptions(): { value: string; label: string }[] {
   return [
     { value: '', label: 'Nothing' },
     ...SETTINGS_KEYS.map(({ value, label }) => ({ value, label })),
-    ...customKeyNames(settingsLogic.findMounted()?.values.savedSettings).map((name) => ({ value: name, label: name })),
+    ...ownKeyNames(settingsLogic.findMounted()?.values.savedSettings).map((name) => ({ value: name, label: name })),
     { value: OTHER_KEY, label: 'Another key...' },
   ]
 }
@@ -255,7 +255,7 @@ function SettingsKeyInput({
         onChange={(next) =>
           next === OTHER_KEY
             ? onChange('', true)
-            : onChange(next || undefined, isSecretSettingsKey(next) || customKeyName(next) !== null)
+            : onChange(next || undefined, isSecretSettingsKey(next) || ownKeyName(next) !== null)
         }
       />
       {!listed ? (
@@ -266,9 +266,9 @@ function SettingsKeyInput({
             value={value}
             onChange={(name) => onChange(name.trim(), true)}
           />
-          <p className={value && !customKeyName(value) ? 'text-xs text-red-500' : 'frameos-muted text-xs'}>
+          <p className={value && !ownKeyName(value) ? 'text-xs text-red-500' : 'frameos-muted text-xs'}>
             A service and a key, like todoist.token. Whoever uses the scene saves theirs under that name in Settings,
-            Your own keys.
+            Service keys.
           </p>
         </>
       ) : null}
@@ -682,7 +682,7 @@ function SettingsSection({ logicProps }: { logicProps: EditAppLogicProps }): JSX
           />
         ))}
       </div>
-      <Row label="Other settings" hint="Comma separated names of other settings groups.">
+      <Row label="Other services" hint="Comma separated names, like todoist.">
         <ListInput
           value={custom}
           onChange={(others) =>

@@ -12,7 +12,8 @@ const SIZES = {
 export function get(app, context) {
   const { prompt, model, size: wanted, style, quality, metadataStateKey, saveAssets } = app.config
   if (!prompt) throw new Error('No prompt provided in app config.')
-  const apiKey = frameos.getSetting('openAI', 'apiKey')
+  // getSetting: a FrameOS before 2026.12.8 leaves a settingsKey field empty.
+  const apiKey = app.config.apiKey || frameos.getSetting('openAI', 'apiKey')
   if (!apiKey) throw new Error('Please provide an OpenAI API key in the settings.')
 
   const { embedded } = app.frame

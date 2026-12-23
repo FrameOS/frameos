@@ -1,6 +1,6 @@
 import { useActions, useValues } from 'kea'
 import { chatLogic, type ChatInstallProposal, type ChatMessage } from './chatLogic'
-import { cloudSettingsGroupLabels } from '../../../../utils/cloudAiChat'
+import { serviceKeyLabel } from '../../../../utils/services'
 import { settingsLogic } from '../../../settings/settingsLogic'
 import { Button } from '../../../../components/Button'
 import { Markdown } from '../../../../components/Markdown'
@@ -371,7 +371,7 @@ export function Chat({ frameId, sceneId = null }: { frameId: FrameId | null; sce
   const renderInstallProposal = (messageId: string, card: ChatInstallProposal) => {
     const { proposal, status } = card
     const groups = proposal.declared_settings_groups
-    const groupNames = groups.map((group) => cloudSettingsGroupLabels[group] ?? group).join(', ')
+    const groupNames = groups.map((group) => serviceKeyLabel(group)).join(', ')
     const busyCard = status.state === 'approving'
     return (
       <div

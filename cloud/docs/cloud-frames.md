@@ -365,8 +365,8 @@ every save. The GET lists it as `event_maps`; the workspace hydrates each
 runtime scene's `eventMap` from it, and "Map buttons" in the scene's menu
 edits it.
 The response also lists the granted groups that are *not* configured, so the
-UI can say "this frame needs an Unsplash key" — and so the device knows those
-six groups are cloud-owned: a group absent from `settings` is deleted
+UI can say "this frame needs an Unsplash key". On the device every service is
+cloud-owned: a group absent from `settings` is deleted
 on-device rather than left stale. A declared-but-ungranted group appears
 nowhere in the answer.
 

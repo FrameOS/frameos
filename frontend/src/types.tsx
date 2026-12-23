@@ -1723,6 +1723,7 @@ export interface FrameEvent {
   origins?: EventOrigin[]
 }
 
+/** The settings by group. A service of the owner's own is a group too, read through utils/services.ts. */
 export interface FrameOSSettings {
   defaults?: {
     timezone?: string
@@ -1781,8 +1782,6 @@ export interface FrameOSSettings {
   unsplash?: {
     accessKey?: string
   }
-  /** Keys of the owner's own, by service (docs/service-keys.md). */
-  custom?: Record<string, Record<string, string>>
   buildEnvironment?: {
     provider?: 'none' | 'docker' | 'buildHost' | 'modal'
   }
