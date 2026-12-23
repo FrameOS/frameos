@@ -558,8 +558,9 @@ proc photoRow*(light: ptr InkLight, colors: ptr UncheckedArray[uint32], lumas: p
   ## * warmth: an eighth of the light by which blue is less than red comes off
   ##   the blue, never more than twice what green is less than red, so grass
   ##   gets none, and pink none either, whose lips it made red;
-  ## * leaves and grass: a third of the way from green to yellow, and a fifth
-  ##   less color;
+  ## * leaves and grass: more than half of the way from green to yellow, and a
+  ##   fifth of the blue off: calmer, and as warm as they were (paler too, a
+  ##   forest was cold);
   ## * skin: a fifth less color, a little more light in the shade and a tenth
   ##   less where it is bright; lips, which are pinker, lose more color, or
   ##   they stood out red in a paler face;
@@ -605,13 +606,14 @@ proc photoRow*(light: ptr InkLight, colors: ptr UncheckedArray[uint32], lumas: p
           let leaf = (share256((lg * 256 div max(1, lr) - 192) * 5) * share256((lg - lb) * 256 div lg * 5) shr 8) *
             share256((236 - saturation) * 5) shr 8
           if leaf > 0:
-            lg -= max(0, lg - max(lr, lb)) * leaf * 90 shr 16
+            lg -= max(0, lg - max(lr, lb)) * leaf * 150 shr 16
             let
               y = (lr * 54 + lg * 183 + lb * 19) shr 8
-              kept = 256 - (leaf * 51 shr 8)
+              kept = 256 - (leaf * 20 shr 8)
             lr = y + ((lr - y) * kept) div 256
             lg = y + ((lg - y) * kept) div 256
             lb = y + ((lb - y) * kept) div 256
+            lb -= lb * leaf * 46 shr 16
         var y = (lr * 54 + lg * 183 + lb * 19) shr 8
         let lips = pink * (256 - skin) shr 8 # pinker than skin
         if skin + pink > 0:

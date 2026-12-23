@@ -2181,7 +2181,7 @@
   their ink in narrow bands of hue (wider ones turned an orange hat tan), and
   white, black and each ink are solid. The fit lifts midtones and looks after a
   photo's colors (`photoRow`: warmth, calmer leaves, paler skin and lips,
-  whiter whites, sharper leaves), in place with a few rows kept, never a second
+  whiter whites, sharper leaves and shaded faces), in place with a few rows kept, never a second
   picture. Every number of it was judged by the owner on a 13.3" Spectra 6
   (2026-12-23), so a change to one is judged on glass again. Both walks
   (`forEachPaletteDithered`, `palette_pack.nim`) read the same tables. The

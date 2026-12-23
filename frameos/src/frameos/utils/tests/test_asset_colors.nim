@@ -328,7 +328,8 @@ suite "the frame's automatic fit":
           let
             color = colors[y * width + x]
             skin = int(color shr 24)
-            off = clamp(25 * lumas[y * width + x].int - sum, -1200, 1200) * (255 - skin)
+            shade = clamp((200 - lumas[y * width + x].int) / 64, 0.0, 1.0)
+            off = clamp(25 * lumas[y * width + x].int - sum, -1200, 1200) * (255 - skin + int(2 * skin.float * shade))
             add = (off * 41 + (1 shl 18)) shr 19
           template channel(shift: int): uint8 = clamp(int((color shr shift) and 255) + add, 0, 255).uint8
           image.unsafe[x0 + x, y0 + y] = rgbx(channel(0), channel(8), channel(16), 255)
@@ -460,13 +461,13 @@ suite "the frame's automatic fit":
     check lips.b > lips.g # pink: the warmth made them red
     check strength(lips) / before(180, 100, 110) < strength(asPhoto(180, 120, 90)) / before(180, 120, 90)
 
-  test "what the fit makes of a photo's colors: leaves are calmer and a little yellower":
+  test "what the fit makes of a photo's colors: leaves are calmer, yellower and no paler":
     for (r, g, b) in [(110, 130, 70), (90, 120, 60), (150, 160, 90)]:
       let leaf = asPhoto(r, g, b)
       check leaf.skin == 0
       check leaf.g > leaf.r and leaf.g < g
       check leaf.g - leaf.r < g - r
-      check leaf.g - leaf.b < g - b
+      check leaf.r - leaf.b >= r - b # the yellow stays: a forest was cold without
 
   test "what the fit makes of a photo's colors: a pale blue near white is whiter, a dim or a strong one stays":
     proc blueness(c: tuple[r, g, b, skin: int]): int = c.b - c.r
@@ -488,7 +489,7 @@ suite "the frame's automatic fit":
     check light[0] < light[1]
     check dark[0] / dark[1] > light[0] / light[1] + 0.02
 
-  test "the fit of color inks sharpens leaves, not skin":
+  test "the fit of color inks sharpens leaves, and skin the more the darker it is":
     proc contrast(a, b: ColorRGBA): float =
       ## Between stripes 6 pixels wide, of what the same colors have in blocks.
       proc drawn(stripe: int): float =
@@ -502,7 +503,12 @@ suite "the frame's automatic fit":
       drawn(6) / drawn(96)
     setAssetColorsPanelPalette(spectra6ColorPalette)
     check contrast(rgba(110, 130, 70, 255), rgba(70, 85, 45, 255)) > 1.1
-    check contrast(rgba(205, 150, 120, 255), rgba(180, 130, 104, 255)) in 0.9 .. 1.1
+    let
+      bright = contrast(rgba(250, 205, 180, 255), rgba(235, 188, 162, 255))
+      shaded = contrast(rgba(120, 80, 62, 255), rgba(95, 62, 48, 255))
+    checkpoint("bright skin " & $bright & ", in the shade " & $shaded)
+    check bright in 1.0 .. 1.3
+    check shaded > bright + 0.1 # a small face in a dark room had no eyes
 
   test "the fit of color inks sees a color under its alpha":
     setAssetColorsPanelPalette(spectra6ColorPalette)

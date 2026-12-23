@@ -454,13 +454,17 @@ proc blurRow(lumas, blurred: ptr UncheckedArray[uint8], width: int) {.gcsafe, ra
 proc sharpenRow(colors: ptr UncheckedArray[uint32], lumas: ptr UncheckedArray[uint8],
     sums: ptr UncheckedArray[int16], width: int) {.gcsafe, raises: [], hotLoop.} =
   ## Half of what a pixel differs from its surroundings by is added to it, 24
-  ## levels at most, and none on skin. The dither of six inks lost a tenth to
-  ## a fifth of the contrast of leaves and grass; this is that much.
+  ## levels at most: the dither of six inks lost a tenth to a fifth of the
+  ## contrast of leaves and grass, and this is that much. Skin in the shade
+  ## gets twice as much, or a small face there had no eyes; the brighter the
+  ## skin, the less, for it gets rough: about as much as leaves where it is
+  ## as bright as the fit leaves skin (160), none from 200 up.
   for x in 0 ..< width:
     let
       color = colors[x]
       skin = int(color shr 24)
-      off = max(-1200, min(1200, 25 * lumas[x].int - sums[x].int)) * (255 - skin)
+      shade = max(0, min(64, 200 - lumas[x].int)) # all of it from 136 down
+      off = max(-1200, min(1200, 25 * lumas[x].int - sums[x].int)) * (255 - skin + (skin * shade shr 5))
       add = (off * 41 + (1 shl 18)) shr 19 # a 12750th
     if add != 0:
       template channel(shift: int): uint32 =

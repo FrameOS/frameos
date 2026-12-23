@@ -218,15 +218,18 @@ On color inks the fit also looks after a photo's colors (`photoRow` in
 * **Warmth**: an eighth of the light by which blue is less than red comes off
   the blue, so skin and wood get warmer. Greys, blues and grass stay, and so
   does pink: the warmth made lips red.
-* **Leaves and grass** go a third of the way from green to yellow and lose a
-  fifth of their color. As they were, they came out too green.
+* **Leaves and grass** go more than half of the way from green to yellow and
+  lose a fifth of their blue. As they were, they came out too green; with less
+  color altogether a forest was cold.
 * **Skin** loses a fifth of its color, gets a little lighter in the shade and
   a tenth darker where it is bright. Lips lose more, or they stood out red. A
   red jacket is too saturated to be skin and stays red.
 * **A pale blue nearly as bright as the white ink** is made whiter.
 * **Sharpening**: half of how much a pixel is brighter or darker than what is
   around it (`sharpenRow`, a 9 x 9 blur, 24 levels at most) is added, so
-  leaves have detail. Skin gets none.
+  leaves have detail. Skin in the shade gets twice as much, or a small face
+  there had no eyes; the brighter the skin the less, for it gets rough: the
+  brightest gets about what leaves do.
 
 It is done in place, a row at a time, with 36 bytes a pixel of the width kept
 (43 KB on a 1200-pixel canvas), never a second picture. A grey canvas gets the
