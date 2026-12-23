@@ -2,9 +2,10 @@
 
 A frame with one of a few e-paper panels can run a waveform other than the
 panel's own: faster updates, at the panel's risk. It is one setting, off
-(`stock`) by default, with its options beside it, set in a frame's settings on
-either control plane or on the frame's own page, and every place that shows it
-says whose work the waveform is and whose risk it is.
+(`stock`) by default on every panel but the reTerminal Sticky's SSD2677 glass,
+with its options beside it, set in a frame's settings on either control plane
+or on the frame's own page, and every place that shows it says whose work the
+waveform is and whose risk it is.
 
 **Experimental, and at the owner's own risk.** These waveforms drive panels
 outside what their makers sell them for. Fast updates wear the glass, ghosts
@@ -57,6 +58,17 @@ It also holds the cloud contract (`docs/cloud-frames-contract.json`
 The backend suite runs its `--check` (`app/utils/tests/test_epaper_waveform.py`).
 
 ## The setting
+
+**Where nobody chose one**, a panel runs its own waveform, but for a panel in
+a waveform's `defaultPanels`: the reTerminal Sticky's SSD2677 glass runs
+`grey-partial` (owner, 2026-12-22). The ESP32 keeps "nobody chose"
+(`EPD_WAVEFORM_UNSET`, 255) apart from stock and asks
+`EPD_WaveformDefaultForPanel` once the display is up and the glass is known;
+from then on it reports, shows and keeps that waveform. Stock chosen stays
+stock. A board set up before this has stock written in its NVS by its first
+save, which nothing tells from a choice, so it stays on stock until somebody
+picks another. A backend is told of a choice alone: with none held it shows
+the panel's default. The risk and the credit show with it as with one picked.
 
 | where | how |
 |---|---|
@@ -344,18 +356,21 @@ update before the full refresh that clears them. The DVD logo bounce on
 four greys flashed every 10 s at 1 (2026-12-20).
 
 **While it moves, black and white** (`grey_quick`, on by default): on four
-greys, while pictures come quickly (`fos_pictures_fast`: an animation, a
-clock's seconds, somebody tapping), a pixel that changes to a grey goes up
+greys, while the picture moves (`fos_grey_moving`: a finger on the glass, held
+still included; the scene's next picture within a second, as an animation, a
+glide or a clock's seconds; one tap or key right after another), a pixel that changes to a grey goes up
 black or white where it stands, a 2x2 pattern (the dark grey one pixel in
 four white, the light grey three: `fos_ssd2677_halftone`), so an update is
 the first pass alone and its table stays in the controller. The glass copy
 holds what was drawn (`fos_ssd2677_grey_drawn`, which the ghost count reads
 too), the picture the scene drew stays as it was, and the greys are owed:
-the settle draws them once the pictures have stopped for 1.5 s
-(`fos_display_settle_due`, `settle_panel`; the IT8951's GC16 flashes and
+the settle draws them once nothing moves, 0.6 s after the last picture and
+the last touch (`fos_grey_settles`, `settle_panel`; the IT8951's GC16 flashes and
 waits 4.5 s, this settle is a pass that flashes nothing), as an update that
 is not quick does. The pass to black and white is then the frame: 189 ms at
 the default drives, 131 ms with `grey 8 10 5` (7 frames a second, paler ends).
+A picture that stays (a tap opened a scene that draws again in an hour) gets
+its greys with it, in the two passes: nobody waits for a settle.
 
 **The voltages go down a second after the last update**
 (`FOS_PANEL_GREY_ANALOG_US`, the settle it owes first; every other partial

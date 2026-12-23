@@ -10,6 +10,9 @@
 #define EPD_WAVEFORM_PULSE 3
 #define EPD_WAVEFORM_GREY_PARTIAL 4
 #define EPD_WAVEFORM_COUNT 5
+/* Nobody chose one: the panel's default (EPD_WaveformDefaultForPanel). An
+ * ESP32 keeps it apart from stock, which somebody may have chosen. */
+#define EPD_WAVEFORM_UNSET 255
 
 /* The options (docs/epaper-waveforms.md "Options"), a place each: the
  * frame's text names them (`stock_every=100 stock_quiet_ms=1000`). */
@@ -104,6 +107,14 @@ static inline unsigned EPD_WaveformsForPanel(const char *panel)
     if (strcmp(panel, "EPD_3in97_SSD2677") == 0) mask |= 1u << EPD_WAVEFORM_PULSE;
     if (strcmp(panel, "EPD_3in97_SSD2677") == 0 || strcmp(panel, "EPD_3in97_SSD2677_4G") == 0) mask |= 1u << EPD_WAVEFORM_GREY_PARTIAL;
     return mask;
+}
+
+/* The waveform a panel runs where nobody chose one. */
+static inline int EPD_WaveformDefaultForPanel(const char *panel)
+{
+    if (panel == NULL) return EPD_WAVEFORM_STOCK;
+    if (strcmp(panel, "EPD_3in97_SSD2677") == 0 || strcmp(panel, "EPD_3in97_SSD2677_4G") == 0) return EPD_WAVEFORM_GREY_PARTIAL;
+    return EPD_WAVEFORM_STOCK;
 }
 
 #endif

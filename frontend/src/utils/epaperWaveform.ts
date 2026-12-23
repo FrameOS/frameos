@@ -39,6 +39,18 @@ export function epaperWaveform(id: unknown): EpaperWaveform {
   return EPAPER_WAVEFORMS.find((wave) => wave.id === id) ?? EPAPER_WAVEFORMS[0]!
 }
 
+/**
+ * The waveform a panel runs where nobody chose one (the table's
+ * `defaultPanels`), the panel's own on most: what a backend, which is told of
+ * a choice alone, shows while it holds none. The cloud has the frame's report.
+ */
+export function defaultEpaperWaveformId(...names: (string | null | undefined)[]): EpaperWaveformId {
+  const panels = names.map(panelOfDevice)
+  return (
+    EPAPER_WAVEFORMS.find((wave) => wave.defaultPanels.some((panel) => panels.includes(panel))) ?? EPAPER_WAVEFORMS[0]!
+  ).id
+}
+
 /** Whether `id` is one of the table's. */
 export function isEpaperWaveformId(id: unknown): id is EpaperWaveformId {
   return EPAPER_WAVEFORMS.some((wave) => wave.id === id)

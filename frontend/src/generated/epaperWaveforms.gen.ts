@@ -8,6 +8,7 @@ export interface EpaperWaveform {
   title: string
   summary: string
   panels: string[]
+  defaultPanels: string[]
   stockEvery: number
   options: Record<string, number>
   optionsText: string
@@ -208,6 +209,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "title": "Stock",
     "summary": "The panel's own waveforms, as its maker wrote them.",
     "panels": [],
+    "defaultPanels": [],
     "stockEvery": 0,
     "options": {},
     "optionsText": "",
@@ -233,6 +235,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
       "EPD_5in79",
       "EPD_5in79_BW"
     ],
+    "defaultPanels": [],
     "stockEvery": 10,
     "options": {
       "stock_every": 10,
@@ -259,6 +262,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "panels": [
       "EPD_7in3e"
     ],
+    "defaultPanels": [],
     "stockEvery": 10,
     "options": {
       "stock_every": 10,
@@ -284,6 +288,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "panels": [
       "EPD_3in97_SSD2677"
     ],
+    "defaultPanels": [],
     "stockEvery": 0,
     "options": {
       "pulse_white": 12,
@@ -311,6 +316,10 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "title": "Grey partial",
     "summary": "Partial updates that drive only the pixels that change, in one update of a fifth of a second or so, and leave every other pixel alone, greys included. On the Sticky's four grey panel they make greys too; in black and white they are a faster partial update than the panel's own. A full refresh clears the ghosts when FrameOS counts enough of them.",
     "panels": [
+      "EPD_3in97_SSD2677",
+      "EPD_3in97_SSD2677_4G"
+    ],
+    "defaultPanels": [
       "EPD_3in97_SSD2677",
       "EPD_3in97_SSD2677_4G"
     ],

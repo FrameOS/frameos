@@ -493,13 +493,13 @@
   into every runtime, a system app (above): `frameos/src/system/apps/sceneSwitcher/`,
   every scene on the frame as a tile. The `sceneSwitcher` scene command opens it
   and the dispatcher resolves it (`event_loop.nim` hands it `state.from`;
-  while it or the scene settings show, either command goes back there, but
-  its header's gear, `sceneSettings {page: "frame"}`, opens the frame page,
-  shown only while the frame offers one, `{swap: true}` the list over a
-  scene's settings, and on a desktop the other one always opens beside), never
+  while it shows, either command goes back there, but its header's gear,
+  `sceneSettings {page: "frame"}`, opens the frame page, shown only while the
+  frame offers one; over the settings it is the list, settings opened from the
+  list go back to the list, and on a desktop the other one opens beside), never
   a host. An ESP32 that takes taps and on which nothing was ever picked (no
   remembered scene, none marked `default`) starts on it as the frame's home
-  (`state.home`: no Close, no timeout, back stays; `fos_boot_scene_home`,
+  (`state.home`: no Close, back stays; `fos_boot_scene_home`,
   `openHome`; doc section "The frame's home"). It is a JSX app in the
   system runtime, lists the
   host's scene order through `sceneSwitcherListing`, grouped by category as
@@ -1376,6 +1376,11 @@
   `utils/fullScreen.ts`, doc section "Full screen"); the interpreter reads it
   each render pass where it reads `typing`, the layout hears
   `app.frame.fullScreen` and decides (a bare `<yield />`). Never a host's.
+- **A layout may draw a home of its own in the scene list's place** (no
+  `<yield />` over `system/sceneSwitcher`; doc section "A home of its own",
+  `standsIn` in `interpreter.nim`): the keys and `back` are then the
+  runtime's rule there, never a layout's or a host's code, and it stays until
+  something is picked. The sample is `Contents`.
 - `<Scene id>` and `<yield />` are holes in the canvas wherever they can be
   (`seekHoles` in `ui/layout.nim`, `holesOf` in `app_runtime.nim`; a slot with
   `hole` set): `renderListAround` draws the chrome, each scene goes through

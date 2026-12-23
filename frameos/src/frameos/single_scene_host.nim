@@ -273,6 +273,22 @@ proc dropScene*(host: SingleSceneHost) =
     host.scene = nil
     host.exported = nil
 
+proc layoutChanged*(host: SingleSceneHost, layoutId: string) =
+  ## The layout on flash under `layoutId` is another one now, or gone: the one
+  ## worn, parked and read in goes, and the next pass starts the new one. The
+  ## scene that wears it stays, so nothing else would let go of it: a layout
+  ## the frame chose is named in no scene, and an updated one ran as it was
+  ## until the frame restarted (the reTerminal Sticky, 2026-12-23).
+  for scene in [host.scene, host.covered]:
+    if not scene.isNil and not scene.wornLayout.isNil and scene.wornLayout.id.string == layoutId:
+      let layout = scene.wornLayout
+      scene.wornLayout = nil
+      cleanupScene(layout)
+      host.renderRequested = true
+  if not parkedLayout.isNil and parkedLayout.id.string == layoutId:
+    dropParkedLayout()
+  removeInterpretedSceneFromCache(layoutId.SceneId)
+
 proc dropCovered*(host: SingleSceneHost) =
   ## Let go of the scene a built-in scene opened over.
   if not host.covered.isNil:
@@ -422,10 +438,7 @@ proc keepsInWindow*(host: SingleSceneHost, sceneId: SceneId, coming = SceneId(""
 
 proc desktopShown(host: SingleSceneHost): bool =
   ## The frame's scene wears a desktop: a layout with scenes open.
-  let layout = if host.scene.isNil: parkedLayout else: host.scene.wornLayout
-  if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
-    let open = layout.state{"openScenes"}
-    result = not open.isNil and open.kind == JArray and open.len > 0
+  isDesktopOpen(if host.scene.isNil: parkedLayout else: host.scene.wornLayout)
 
 proc followDesktop(host: SingleSceneHost) =
   ## Where only a few scenes run at once, the built-in scenes stay open for a

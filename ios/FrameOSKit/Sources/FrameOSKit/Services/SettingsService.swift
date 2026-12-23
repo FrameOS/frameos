@@ -538,12 +538,16 @@ extension FrameOSService {
         }
     }
 
-    /// The waveform the frame is set to (cloud: else what it reports), `stock` by default.
+    /// The waveform the frame is set to: on the cloud else what it reports, on
+    /// a backend (told of a choice alone) else its panel's default.
     public func epaperWaveform(_ frame: Frame) -> String {
         let value: JSONValue?
         switch kind {
         case .cloud: value = frame["epaper_waveform"].nonNull ?? frame.hardware["epaperWaveform"]
-        case .backend: value = frame.deviceConfig["epaperWaveform"].nonNull ?? frame.deviceConfig["epaper_waveform"]
+        case .backend: value = frame.deviceConfig["epaperWaveform"].nonNull ?? frame.deviceConfig["epaper_waveform"].nonNull
+        }
+        if kind == .backend, value == nil {
+            return EpaperWaveforms.defaultWaveform(for: [frame.device, frame.hardware["panel"]?.stringValueIfString]).id
         }
         return EpaperWaveforms.waveform(value?.stringValueIfString).id
     }

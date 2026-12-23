@@ -99,6 +99,27 @@ export function get(app) {
 }
 """
 
+# A home of its own in the scene list's place (docs/scene-layouts.md "A home
+# of its own"): the list only when asked, two things to press, and a page
+# `back` leaves first.
+const homeUi = """
+export function onEvent(app, context) {
+  if (context.event !== 'back' || !app.state.page) return false
+  frameos.setState('page', false)
+  return true
+}
+export function get(app) {
+  if (!app.frame.systemScene || app.state.all) return <yield />
+  const pick = (name) => frameos.setState('picked', name)
+  return (
+    <div className="flex flex-col w-full h-full bg-white">
+      <div className="h-[20px] bg-[#ff0000]" onClick={() => pick('first')} />
+      <div className="h-[20px] bg-[#0000ff]" onClick={() => pick('second')} />
+    </div>
+  )
+}
+"""
+
 # Two scenes side by side under a bar, counting the UI's own runs.
 const twoScenesUi = """
 export function get(app) {
@@ -422,6 +443,7 @@ let scenesJson = "[" & [
   jsxScene("tests/scrolledScene", scrolledSceneUi, 300.0),
   listeningScene("tests/holeHears", listenerYieldUi, """["button"]""").replace(""""refreshInterval": 300""", """"refreshInterval": 300, "isLayout": true"""),
   panel("tests/wearsHoleListener", "#0000ff", 600.0).withLayout("tests/holeHears"),
+  listeningScene("tests/homeLayout", homeUi, """["back", "forward"]""").replace(""""refreshInterval": 300""", """"refreshInterval": 300, "isLayout": true"""),
 ].join(",") & "]"
 
 let parsed = parseInterpretedScenes(scenesJson)
@@ -903,6 +925,28 @@ suite "the loading mark and a layout":
     check rhythmAwaited(scene)
     rhythmClockOverride = 1001.0
     discard pass(scene) # the pass that request asked for
+
+  test "a render the runtime asks for runs the scene inside its layout, not only the layout":
+    # A link's code came and the frame page was asked to show it: in a layout
+    # it kept its old picture until its own 300 seconds were up (a Sticky,
+    # 2026-12-23). A scene's own ask leaves the clocks alone.
+    let scene = newScene("tests/content")
+    discard pass(scene)
+    let runs = scene.state{"runs"}.getInt()
+    var host = EventHost()
+    host.requestRender = proc () = discard
+    host.sceneFor = proc (target: Option[SceneId]): FrameScene = scene
+    host.runScene = proc (scene: FrameScene, event: string, payload: JsonNode) = discard
+    host.log = proc (entry: JsonNode) = discard
+    let loop = newEventLoop(host, config)
+    rhythmClockOverride = 1001.0
+    discard loop.dispatchNow(eoScene, "render", %*{})
+    discard pass(scene)
+    check scene.state{"runs"}.getInt() == runs
+    discard loop.dispatchNow(eoSystem, "render", %*{})
+    check rhythmAwaited(scene)
+    discard pass(scene)
+    check scene.state{"runs"}.getInt() == runs + 1
 
   test "a scene that repeats within seconds is not waited for, layout or none":
     let inLayout = newScene("tests/fastInHole")
@@ -1527,6 +1571,65 @@ suite "a layout around the built-in scenes":
     check canvas.color(5, 5) != colored("#ffffff")
     check scene.wornLayout.holeIn.y == 0 and scene.wornLayout.holeIn.h == H
 
+  proc press(scene: FrameScene, role: string) =
+    runEvent(scene, ExecutionContext(scene: scene, event: "button", payload: %*{"role": role, "action": "press"},
+      loopIndex: 0, loopKey: ".", nextSleep: -1))
+
+  proc drainedEvents(): seq[string] =
+    while true:
+      let (ok, message) = eventChannel.tryRecv()
+      if not ok: break
+      result.add message[1]
+
+  proc said(scene: FrameScene, event: string) =
+    runEvent(scene, ExecutionContext(scene: scene, event: event, payload: %*{}, loopIndex: 0, loopKey: ".",
+      nextSleep: -1))
+
+  let listingBefore = sceneSwitcherListing
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "tests/content", name: "Content"),
+      SwitcherEntry(id: "tests/child", name: "Child"), SwitcherEntry(id: "tests/panel", name: "Panel")]
+
+  test "a layout with no yield over the scene list has its keys, and the list hears none":
+    let scene = opened("tests/homeLayout")
+    discard drawn(scene)
+    let home = scene.wornLayout
+    check home.slots.len == 0
+    let lit = scene.state{"highlight"}.getStr()
+    # Action with nothing ringed presses the first thing there is.
+    scene.press("primary")
+    check home.state{"picked"}.getStr() == "first"
+    scene.press("next")
+    scene.press("primary")
+    check home.state{"picked"}.getStr() == "second"
+    check scene.state{"highlight"}.getStr() == lit
+    # Its own page first, then the list's way out.
+    home.state["page"] = %true
+    discard drainedEvents()
+    scene.said("back")
+    check not home.state{"page"}.getBool()
+    check "sceneSwitcher" notin drainedEvents()
+    scene.said("back")
+    check "sceneSwitcher" in drainedEvents()
+    # A screenful of tiles nobody sees does not move.
+    scene.said("forward")
+    check scene.state{"highlight"}.getStr() == lit
+
+  test "a layout that yields to the scene list leaves it its keys":
+    let scene = opened("tests/homeLayout")
+    discard drawn(scene)
+    scene.wornLayout.state["all"] = %true
+    rhythmMarkDue(scene.wornLayout)
+    rhythmClockOverride = 1001.0
+    discard drawn(scene)
+    check scene.wornLayout.slots.len == 1
+    let lit = scene.state{"highlight"}.getStr()
+    scene.press("next")
+    check scene.state{"highlight"}.getStr() != lit
+    check scene.wornLayout.state{"picked"}.isNil
+
+  sceneSwitcherListing = listingBefore
+
   test "opened from a scene with no layout it wears none":
     let scene = newSceneList()
     discard drawn(scene)
@@ -1543,6 +1646,10 @@ suite "the starter layouts":
     resetInterpretedScenes()
 
   let samples = currentSourcePath().parentDir / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
+  # The Contents draws nothing around a scene where the frame lists none, as
+  # here: it has the whole glass. Its home and its foot are
+  # test_contents_layout.nim's.
+  const Bare = ["Table of Contents layout"]
   var found = 0
   for kind, path in walkDir(samples):
     if kind != pcDir or not fileExists(path / "scenes.json"):
@@ -1562,13 +1669,13 @@ suite "the starter layouts":
       let layout = scene.layoutOf
       let hole = layout.holeIn
       check hole.found and hole.w > 0 and hole.h > 0
-      check hole.w * hole.h < W * H
+      check (hole.w * hole.h == W * H) == (path.extractFilename in Bare)
       check canvas.color(hole.x + hole.w div 2, hole.y + hole.h div 2) == colored("#0000ff")
       check not ($logged).contains("error")
     # A layout that shows the signal says "no network" too (app.frame.wifiRssi
     # null), and shows nothing where the frame cannot tell (undefined).
     # FRAMEOS_LAYOUT_SHOTS=<dir> writes the pictures there.
-    if "wifiRssi" in $starter["apps"]:
+    if "wifiRssi" in $starter["apps"] and path.extractFilename notin Bare:
       test path.extractFilename & " draws a frame on no network its own way":
         let content = parseJson(panel("tests/starterContent", "#0000ff", 600.0))
         content["layout"] = %*{"sceneId": starter["id"].getStr()}
@@ -1596,7 +1703,7 @@ suite "the starter layouts":
     # A layout that marks a battery that charges (app.frame.batteryCharging)
     # draws it when the cable goes in and takes it away when it comes out, at
     # once, its own clock not due; the scene in it does not run for that.
-    if "batteryCharging" in $starter["apps"]:
+    if "batteryCharging" in $starter["apps"] and path.extractFilename notin Bare:
       test path.extractFilename & " marks a battery that charges":
         let content = parseJson(panel("tests/starterContent", "#0000ff", 600.0))
         content["layout"] = %*{"sceneId": starter["id"].getStr()}

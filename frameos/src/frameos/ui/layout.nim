@@ -646,6 +646,7 @@ var
   memo {.threadvar.}: UiMemo ## the layout's, while layoutUi runs
   ui {.threadvar.}: ptr UiInput ## and the input it was asked for
   focusSeen {.threadvar.}: bool ## the focused field was laid out
+  autoFocused* {.threadvar.}: int ## the first field that says `autoFocus` in the last layout, its key + 1 (0: none)
   revealCaret {.threadvar.}: bool ## and is scrolled to show its caret (an edit, a key, a tap)
   revealLine {.threadvar.}: array[2, float32] ## reveal(): the caret's line in the field, y and height
   ends {.threadvar.}: array[2, array[4, float32]] ## a selection made by touch: its start and end
@@ -2764,6 +2765,8 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
   if clips:
     sx = clamp(sx, 0, n.maxX)
     sy = clamp(sy, 0, n.maxY)
+    if n.field > 0 and autoFocused == 0 and n.src.attr("auto-focus") == "true":
+      autoFocused = n.key + 1
     if n.field > 0 and n.key == ui.focus - 1 and n.children.len > 0:
       focusSeen = true
       caret = n.emitField(x, y, w, h, sx, sy, marks)
@@ -3604,6 +3607,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     input.pressedDrawn = true
   input.glideDrawn = true
   focusSeen = false
+  autoFocused = 0
   endsFound = false
   # The frame's keyboard, when it is this UI's (layoutUiDocked): laid out in
   # the whole of its image, the keyboard over the frame instead.

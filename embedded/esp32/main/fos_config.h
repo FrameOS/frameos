@@ -375,7 +375,9 @@ typedef struct {
                                     * NVS `epd_waveform`): handed to the panel
                                     * driver at the display's init, so a change
                                     * reboots. A panel that does not offer it
-                                    * runs its own. Default stock (0). */
+                                    * runs its own. EPD_WAVEFORM_UNSET until
+                                    * somebody chooses: the panel's default,
+                                    * known once the display is up (main.c). */
     char epaper_waveform_options[129]; /* that waveform's options as the frame
                                     * keeps them, `name=value` pairs (the
                                     * contract's `epaper_waveform_options`,

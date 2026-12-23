@@ -864,6 +864,11 @@ proc fos_nim_request_fresh_pass_impl() {.exportc, cdecl.} =
   ## a button, the schedule): every embedded scene runs, due or not.
   rhythmRequestFreshPass()
 
+proc fos_nim_request_scene_pass_impl() {.exportc, cdecl.} =
+  ## The firmware asked for this render itself: the scene showing runs, due or
+  ## not, and those beside it by their own clocks.
+  requestScenePass()
+
 proc fos_nim_load_scene_impl(payload: cstring): cint {.exportc, cdecl.} =
   ## Lazy path: make ONE scene resident, replacing whatever was live. The
   ## previous scene's QuickJS context and app instances are torn down first,

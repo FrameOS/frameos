@@ -187,6 +187,7 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "title": "Stock",
         "summary": "The panel's own waveforms, as its maker wrote them.",
         "panels": [],
+        "defaultPanels": [],
         "stockEvery": 0,
         "options": {},
         "optionsText": "",
@@ -212,6 +213,7 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
             "EPD_5in79",
             "EPD_5in79_BW"
         ],
+        "defaultPanels": [],
         "stockEvery": 10,
         "options": {
             "stock_every": 10,
@@ -238,6 +240,7 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "panels": [
             "EPD_7in3e"
         ],
+        "defaultPanels": [],
         "stockEvery": 10,
         "options": {
             "stock_every": 10,
@@ -263,6 +266,7 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "panels": [
             "EPD_3in97_SSD2677"
         ],
+        "defaultPanels": [],
         "stockEvery": 0,
         "options": {
             "pulse_white": 12,
@@ -290,6 +294,10 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
         "title": "Grey partial",
         "summary": "Partial updates that drive only the pixels that change, in one update of a fifth of a second or so, and leave every other pixel alone, greys included. On the Sticky's four grey panel they make greys too; in black and white they are a faster partial update than the panel's own. A full refresh clears the ghosts when FrameOS counts enough of them.",
         "panels": [
+            "EPD_3in97_SSD2677",
+            "EPD_3in97_SSD2677_4G"
+        ],
+        "defaultPanels": [
             "EPD_3in97_SSD2677",
             "EPD_3in97_SSD2677_4G"
         ],

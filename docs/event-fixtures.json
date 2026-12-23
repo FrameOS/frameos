@@ -6057,6 +6057,117 @@
        "from": "fixtures/dispatcher/weather",
        "opened": null
       }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings"
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/weather"
+      }
+     }
+    ]
+   },
+   {
+    "name": "the layout's settings open straight over the scene list",
+    "why": "`sceneSettings {page: \"layout\"}` is the frame page (`{page: \"frame\"}`) opened on its Layout page: the Table of Contents layout's title sends it. The settings are told so (`state.opened`), and going back from them is going back to the list, as from the frame page.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/weather",
+      "name": "weather",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": [
+       {
+        "name": "city",
+        "label": "City",
+        "type": "string",
+        "value": "Tallinn",
+        "access": "public",
+        "persist": "memory"
+       }
+      ]
+     }
+    ],
+    "scene": "fixtures/dispatcher/weather",
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "eventMap",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "trace": [
+       "select system/sceneSwitcher",
+       "run weather close",
+       "run sceneSwitcher setCurrentScene",
+       "run sceneSwitcher open",
+       "render"
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/weather",
+       "fields": [
+        {
+         "name": "city",
+         "label": "City",
+         "type": "string",
+         "placeholder": "",
+         "secret": false
+        },
+        {
+         "name": "refreshInterval",
+         "label": "Refresh interval (seconds)",
+         "type": "float",
+         "placeholder": "",
+         "secret": false
+        }
+       ]
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings",
+        "payload": {
+         "page": "layout"
+        }
+       }
+      ],
+      "trace": [
+       "select system/sceneSettings",
+       "run sceneSwitcher close",
+       "run sceneSettings setCurrentScene",
+       "run sceneSettings open",
+       "render"
+      ],
+      "current": "system/sceneSettings",
+      "state": {
+       "from": "fixtures/dispatcher/weather",
+       "opened": "layout"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings"
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/weather"
+      }
      }
     ]
    },
@@ -6281,7 +6392,7 @@
    },
    {
     "name": "the scene settings open from the scene showing, with its fields; Save is a switch back with state",
-    "why": "`sceneSettings` is the dispatcher's to resolve, like `sceneSwitcher`: it selects the built-in scene `scenes.settings` with `state.from`, the scene showing, and that scene's public fields and their values read before the switch (`state.fields`, `state.values`: a host that holds one scene lets the scene go). While it shows, the same event goes back without saving, and so does `sceneSwitcher`; over the switcher, `sceneSettings` goes back to the scene too. A touch screen's event map binds the two to swipes in from the top and the bottom edge, so the swipe that opened one built-in scene closes it, and the other edge's does as well. Save is a `setCurrentScene` back with the values as its state, which the scene applies to its public fields. The frame's `back` (a swipe in from the left edge) closes it unsaved too, as a phone's back does.",
+    "why": "`sceneSettings` is the dispatcher's to resolve, like `sceneSwitcher`: it selects the built-in scene `scenes.settings` with `state.from`, the scene showing, and that scene's public fields and their values read before the switch (`state.fields`, `state.values`: a host that holds one scene lets the scene go). While it shows, the same event goes back without saving, and `sceneSwitcher` opens the list over the same scene; over the switcher, `sceneSettings` goes back to the scene too. A touch screen's event map binds the two to swipes in from the top and the bottom edge, so the swipe that opened one built-in scene closes it. Save is a `setCurrentScene` back with the values as its state, which the scene applies to its public fields. The frame's `back` (a swipe in from the left edge) closes it unsaved too, as a phone's back does.",
     "scenes": [
      {
       "id": "fixtures/dispatcher/settingsA",
@@ -6485,12 +6596,31 @@
       ],
       "trace": [
        "mapped frame edgeSwipe -> sceneSwitcher",
-       "select fixtures/dispatcher/settingsA",
+       "select system/sceneSwitcher",
        "run sceneSettings close",
-       "run settingsA open",
+       "run sceneSwitcher setCurrentScene",
+       "run sceneSwitcher open",
        "render"
       ],
       "handled": 2,
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/settingsA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "eventMap",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/settingsA",
+       "run sceneSwitcher close",
+       "run settingsA open",
+       "render"
+      ],
       "current": "fixtures/dispatcher/settingsA",
       "state": {
        "name": "Ann"
@@ -7101,8 +7231,8 @@
     ]
    },
    {
-    "name": "the scene list opens straight from the settings when asked to swap, the scene behind staying behind",
-    "why": "A taskbar's Start over the settings means the scene list, not back to the scene: `sceneSwitcher {swap: true}`. Plain `sceneSwitcher` still goes back.",
+    "name": "the scene list opens straight from the settings, the scene behind staying behind",
+    "why": "The scene list asked for over the settings (a swipe up, a taskbar's Start) is the scene list, not a way back to the scene, `{swap: true}` or not (until 2026.12.8 it took `swap`).",
     "scene": "fixtures/dispatcher/swapA",
     "scenes": [
      {
@@ -7161,6 +7291,18 @@
        }
       ],
       "current": "system/sceneSettings"
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/swapA"
+      }
      },
      {
       "send": [
@@ -7364,7 +7506,7 @@
    },
    {
     "name": "the frame page opens straight from the scene list, the scene behind staying behind",
-    "why": "The switcher's gear (`sceneSettings {page: \"frame\"}` while the switcher shows) opens the frame page over the scene the switcher was opened from, in its layout, as the settings' `sceneSwitcher {swap: true}` opens the list: the switcher can be all a layout that broke the scenes left reachable, and the frame page is where the layout is changed. A plain `sceneSettings` there still goes back, and so does the frame page's own Back.",
+    "why": "The switcher's gear (`sceneSettings {page: \"frame\"}` while the switcher shows) opens the frame page over the scene the switcher was opened from, in its layout, as `sceneSwitcher` over the settings opens the list: the switcher can be all a layout that broke the scenes left reachable, and the frame page is where the layout is changed. Going back from it, by its own command or its Back, is the list again, with the scene still behind it. A plain `sceneSettings` over the list goes back to the scene.",
     "scene": "fixtures/dispatcher/gearA",
     "scenes": [
      {
@@ -7414,16 +7556,35 @@
         "event": "sceneSettings"
        }
       ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/gearA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings"
+       }
+      ],
       "current": "fixtures/dispatcher/gearA"
      },
      {
       "send": [
        {
         "origin": "scene",
-        "event": "sceneSwitcher"
+        "event": "sceneSettings",
+        "payload": {
+         "page": "frame"
+        }
        }
       ],
-      "current": "system/sceneSwitcher"
+      "current": "system/sceneSettings",
+      "state": {
+       "from": "fixtures/dispatcher/gearA",
+       "list": null
+      }
      },
      {
       "send": [
@@ -7440,6 +7601,7 @@
     "name": "on a desktop the frame page opens from the scene list, and each built-in scene over the other",
     "why": "Where built-in scenes stay open as windows, the switcher's gear opens the frame page's one window over the scene the switcher was opened from (`settingsWindows`), not back to that scene. The swipe down over the list opens the settings of that scene in their window, and the swipe up over those settings the list, each beside the other (they stay open in their windows); only the same command again goes back.",
     "windows": true,
+    "desktop": true,
     "scene": "fixtures/dispatcher/gearB",
     "scenes": [
      {
@@ -7517,6 +7679,75 @@
        {
         "origin": "scene",
         "event": "sceneSwitcher"
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/gearB"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "current": "fixtures/dispatcher/gearB"
+     }
+    ]
+   },
+   {
+    "name": "where built-in scenes stay open and no desktop shows, settings opened from the scene list go back to it",
+    "why": "A Raspberry Pi keeps its built-in scenes as windows whatever layout it wears (`windows`). With no desktop around them, one shows at a time, so going back from the settings the list opened is the list again, as on a frame that keeps one scene.",
+    "windows": true,
+    "scene": "fixtures/dispatcher/gearB",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/gearB",
+      "name": "gearB",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [],
+      "edges": []
+     }
+    ],
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/gearB"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings",
+        "payload": {
+         "page": "frame"
+        }
+       }
+      ],
+      "current": "system/sceneSettings",
+      "state": {
+       "from": "fixtures/dispatcher/gearB",
+       "opened": "frame"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings"
        }
       ],
       "current": "system/sceneSwitcher",

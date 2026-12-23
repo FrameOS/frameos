@@ -9,7 +9,7 @@
 // `state.from`, that scene's `fields` and their `values`, read before the
 // switch (an ESP32 lets the scene go while this shows). Save is a
 // `setCurrentScene` back to `from` with the values as its state; Cancel, the
-// command again and the idle timeout go back without them.
+// command again go back without them.
 //
 // The frame page is built here from facts: the host's through `frameos.frame`
 // (read, apply, action: what any app with the "frame" permission has, and the
@@ -37,7 +37,7 @@ const CHEVRON = 'M15 9.5 18.5 6l18 18-18 18-3.5-3.5L29.5 24z'
 
 // How long it waits for a touch or a key before it goes back unsaved: as long
 // as an ESP32 that deep-sleeps stays up for it (fos_scenes.c BUILT_IN_SCENE_AWAKE_MS).
-const IDLE = 300
+const UNWATCHED = 300 // how often it draws again by itself: it stays until somebody closes it
 const ROUND_INSET = 12 // panel_shape.RoundInset: how far in from a round panel's rim it stays
 const SETTINGS_ID = 'system/sceneSettings'
 const CODE_EDITOR_ID = 'code-editor'
@@ -71,7 +71,7 @@ const NO_LAYOUT = 'none' // layout_choice.NoLayout: the choice that takes every 
 // The types the panel cannot edit: what they hold is not text.
 const UNEDITED = ['node', 'scene', 'image']
 // The scales offered (frontend/src/utils/renderScale.ts RENDER_SCALE_STEPS).
-const SCALES = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '2', '2.5', '3', '4']
+const SCALES = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '2', '2.5', '3']
 const PLANE_WORDS = 'Link it to manage it from FrameOS Cloud or from your own FrameOS backend.'
 const WIFI_STATES = ['connected', 'hotspot', 'notFound', 'auth', 'connecting', 'unset']
 const WIFI_BEFORE = ['Connected to ', 'Setup hotspot ', "Can't find ", 'Wrong password for ', 'Connecting to ']
@@ -134,7 +134,7 @@ const LINK_FAILED_WORDS = [
   'The code was approved, but the frame could not join. Try again.',
 ]
 // What the dispatcher hands over with the switch that opens it.
-const HANDED = ['from', 'fields', 'values', 'opened', 'layout', 'noLayout', 'home']
+const HANDED = ['from', 'fields', 'values', 'opened', 'layout', 'noLayout', 'home', 'list']
 // What a page keeps while it shows.
 const KEPT = [
   'page', 'section', 'confirm', 'frameValues', 'edited', 'shown', 'unlinking', 'address', 'restarting', 'pageForm',
@@ -232,7 +232,9 @@ const opener = () => str(S().from)
 const formScene = () => str(S().picked) || opener()
 // Opened straight on the frame page (`sceneSettings {page: "frame"}`): Back
 // goes to the scene, not by way of its form.
-const openedOnFrame = () => S().opened === 'frame'
+// Opened straight on Layout (`{page: "layout"}`): leaving that page is leaving.
+const openedOnLayout = () => S().opened === 'layout'
+const openedOnFrame = () => S().opened === 'frame' || openedOnLayout()
 // A scene's own settings on a desktop (event_loop.settingsWindows): its gear
 // brings the frame page's window forward instead of turning its page.
 const ownWindow = () => !!own().stay && own().id !== SETTINGS_ID
@@ -249,7 +251,7 @@ function formSet(key, value) {
   else set(key, value)
 }
 
-// Somebody did something: the idle timeout starts over. Every touch moves the
+// Somebody did something. Every touch moves the
 // stamp, two in one millisecond included.
 let lastTouch = 0
 const touch = () => {
@@ -477,6 +479,12 @@ function frameFields(read) {
   if (sect === S_BLUETOOTH && read.bluetooth != null) fields.push(field('bluetooth', 'Bluetooth keyboards and mice', 'boolean'))
   if (sect === S_LAYOUT) layoutFields(fields, read)
   if (sect === S_DISPLAY) {
+    const scale = field('renderScale', 'Scale', 'float')
+    // One set elsewhere to a scale not offered (4) keeps its place in the list.
+    const now = text(read.renderScale || 0)
+    const steps = now === '0' || SCALES.includes(now) ? SCALES : [...SCALES, now]
+    scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...steps.map((step) => option(step, scaleLabel(step)))]
+    fields.push(scale)
     const rotate = field('rotate', 'Rotation', 'integer')
     rotate.options = ['0', '90', '180', '270'].map((angle) => option(angle, `${angle}°`))
     fields.push(rotate)
@@ -500,9 +508,6 @@ function frameFields(read) {
         fields.push(typed)
       }
     }
-    const scale = field('renderScale', 'Scale', 'float')
-    scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...SCALES.map((step) => option(step, scaleLabel(step)))]
-    fields.push(scale)
   }
   // The frame's mute, under its volume's bar, where the host hands it over
   // (what plays now goes under it: frameList).
@@ -670,7 +675,8 @@ function save() {
 // The frame page's Save: what was edited there to the host, which applies what
 // differs from what it has, or on Layout to the frame's own choice (the layout
 // picked, for every scene, and what was changed of its settings: no host's).
-// The page stays up so what it did shows.
+// The page stays up so what it did shows, but Layout, done with once saved,
+// goes back to the list.
 function saveFrame(fields) {
   const changes = collect(fields, obj('frameValues'))
   if (changes.microphone !== undefined) {
@@ -687,9 +693,11 @@ function saveFrame(fields) {
   const changed = (name) => changes[name] !== undefined && str(changes[name]) !== str(before[name])
   if (before && changes.rotate !== undefined && int(changes.rotate, -1) !== int(before.rotate, -1)) set('restarting', true)
   else if (before && (changed('epaperWaveform') || changed('epaperWaveformOptions'))) set('restarting', 'waveform')
-  if (!Object.keys(changes).length) return
+  const onLayout = str(fields[0]?.name) === 'layout'
+  const done = () => (openedOnLayout() ? leave() : openSection(-1))
+  if (!Object.keys(changes).length) return onLayout ? done() : undefined
   fresh()
-  if (str(fields[0]?.name) !== 'layout') return host('apply', changes)
+  if (!onLayout) return host('apply', changes)
   const names = []
   const edits = {}
   for (const f of fields) {
@@ -699,6 +707,7 @@ function saveFrame(fields) {
     if (changes[name] !== undefined) edits[name.slice(1)] = changes[name]
   }
   host('setLayout', JSON.stringify({ id: layout, names, changes: edits, choose: changes.layout !== undefined }))
+  done()
 }
 
 // The service keys (docs/scene-settings.md "Service keys"): one field each,
@@ -770,7 +779,7 @@ function stepBack() {
   else if (frame && read.link != null) {
     set('frameValues', {})
     cancelLink()
-  } else if (frame && section() >= 0) openSection(-1)
+  } else if (frame && section() >= 0 && !(openedOnLayout() && section() === S_LAYOUT)) openSection(-1)
   else if (frame && !openedOnFrame()) showPage(false)
   else if (!onFrame() && openedOnFrame() && read) showPage(true)
   else {
@@ -806,11 +815,11 @@ const typedIn = (e) => str(e?.value ?? e?.target?.value)
 const grey = () => (L.paper ? '' : 'text-zinc-400')
 
 function button(label, onClick, primary, extra) {
-  let c = `shrink-0 flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.size)}`
+  let c = `${L.tight ? 'max-w-full' : 'shrink-0'} flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.inset)}`
   c += L.paper ? ' border-2 border-black' : primary ? ' bg-sky-600 active:bg-sky-500' : ' bg-zinc-800 active:bg-zinc-600'
   return (
     <div className={c + (extra || '')} look={primary ? 'primary' : 'button'} onClick={onClick}>
-      {label}
+      {L.tight ? <span className="truncate">{label}</span> : label}
     </div>
   )
 }
@@ -843,7 +852,7 @@ function iconButton(lit, path, onClick, wide) {
 // has the room.
 function gearButton(named, onClick) {
   if (!named) return iconButton(false, GEAR, onClick, true)
-  let c = `shrink-0 flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.size)}`
+  let c = `shrink-0 flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.inset)}`
   c += px('gap', div(L.size, 2)) + (L.paper ? ' border-2 border-black' : ' bg-zinc-800 active:bg-zinc-600')
   return (
     <div className={c} look="button" onClick={onClick}>
@@ -1040,8 +1049,16 @@ function pressButton(label, run, asks) {
 function linkPage(link, width, height, address) {
   const backend = link.to === 'backend'
   const code = str(link.code)
-  const side = Math.min(div(height * 45, 100), div(width * 2, 5))
   const failed = str(link.failed)
+  // The words beside the QR code where the code and the longest button fit
+  // there (11 letters' heights), else under it: a panel held upright, or a
+  // large render scale on a small one.
+  const inner = width - 2 * L.pad
+  const least = L.size * 11
+  const beside = Math.min(div(height * 45, 100), div(width * 2, 5))
+  const under = inner - beside - L.gap < least
+  // Under it the words and the buttons still show without scrolling.
+  const side = under ? Math.min(Math.max(height - L.size * 20, 96), div(height * 2, 5), inner) : beside
   const qr = code && side >= 96 && str(link.qr) ? frameos.qr(link.qr) : null
   // A module a whole number of the panel's pixels, so its edges are sharp (a
   // dither on e-paper would grey them): the code in the middle of its box,
@@ -1075,7 +1092,7 @@ function linkPage(link, width, height, address) {
     </div>
   )
   return (
-    <div className={`flex items-center${px('p', L.pad)}${px('gap', L.gap)}`}>
+    <div className={`flex ${under ? 'flex-col' : 'items-center'}${px('p', L.pad)}${px('gap', L.gap)}`}>
       {qr ? (
         <div className={`shrink-0 bg-white${px('w', side)}${px('h', side)}${px('pl', div(side - sharp, 2))}${px('pt', div(side - sharp, 2))}`}>
           <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} className={`shrink-0${px('w', sharp)}${px('h', sharp)}`}>
@@ -1083,7 +1100,7 @@ function linkPage(link, width, height, address) {
           </svg>
         </div>
       ) : null}
-      <div className={`flex-1 min-w-0 flex flex-col${px('gap', div(L.gap, 2))}`}>{words}</div>
+      <div className={`${under ? '' : 'flex-1 '}min-w-0 flex flex-col${px('gap', div(L.gap, 2))}`}>{words}</div>
     </div>
   )
 }
@@ -1160,14 +1177,16 @@ function aboutWords(about, key) {
 // (cut short where it does not fit), and a chevron. The whole row is one
 // button, a stop of the keys' ring.
 function menuRow(label, summary, onClick) {
-  let c = `flex items-center rounded-lg${px('h', L.line)}${px('px', div(L.size * 2, 3))}${px('gap', div(L.size, 2))}`
+  let c = `flex items-center rounded-lg${px('h', L.line)}${px('px', div(L.inset * 2, 3))}${px('gap', div(L.size, 2))}`
   c += L.paper ? ' border-2 border-black' : ' bg-zinc-900 active:bg-zinc-700'
   return (
     <div className={c} look="button" onClick={onClick}>
-      <span className="shrink-0">{label}</span>
-      <span className={`flex-1 min-w-0 truncate text-right ${grey()}`} look="muted">
-        {summary}
-      </span>
+      <span className={L.tight ? 'flex-1 truncate' : 'shrink-0'}>{label}</span>
+      {L.tight ? null : (
+        <span className={`flex-1 min-w-0 truncate text-right ${grey()}`} look="muted">
+          {summary}
+        </span>
+      )}
       {icon(CHEVRON, L.size)}
     </div>
   )
@@ -1659,20 +1678,16 @@ export function get(app, context) {
     set('fresh', null)
     set('slot', S().slot === 1 ? 0 : 1)
   }
-  // Back by itself once nobody has touched it for a while; left open in a
-  // window, it waits for whoever brings it forward again.
-  if (S().away === true) frameos.setNextSleep(IDLE)
-  else {
-    const now = Date.now()
-    const since = (now - (typeof S().touchedAt === 'number' ? S().touchedAt : now)) / 1000
-    if (since >= IDLE) leave()
-    frameos.setNextSleep(since >= IDLE ? IDLE : Math.max(IDLE - since, 1))
-  }
+  frameos.setNextSleep(UNWATCHED)
 
   const paper = !!app.frame.paper
   const unit = unitOf()
-  const size = clamp(div(unit * 4, 100), 14, 28)
-  L = { paper, size, pad: clamp(div(unit * 4, 100), 8, 32), gap: size, line: div(size * 23, 10), color: app.frame.color !== false }
+  const size = Math.min(clamp(div(unit * 4, 100), 14, 28), Math.max(div(width * 15, 100), 10))
+  // Fewer than 11 of its letters across (a large render scale on a small
+  // panel held upright): margins give way, a label is cut short and a row
+  // says its name alone, so that Back and Save are always on the panel.
+  const tight = !app.frame.round && width < size * 11
+  L = { paper, size, tight, inset: tight ? div(width, 30) : size, pad: clamp(div(Math.min(unit, tight ? width : unit) * 4, 100), tight ? 4 : 8, 32), gap: size, line: div(size * 23, 10), color: app.frame.color !== false }
   // On glass with rounded corners (the panel's whole canvas, not a window or a
   // layout's hole) the page keeps clear of them: its margin at least as far in
   // as keeps a row's corner on the glass, the header's buttons where the glass
@@ -1692,7 +1707,7 @@ export function get(app, context) {
     let soonest = 0
     for (const source of arr(read.soundSources)) {
       const at = isObj(source) && typeof source.stopAt === 'number' ? source.stopAt : 0
-      if (at > now && at - now < IDLE * 1000 && (!soonest || at < soonest)) soonest = at
+      if (at > now && at - now < UNWATCHED * 1000 && (!soonest || at < soonest)) soonest = at
     }
     if (soonest) frameos.setNextSleep(Math.max((soonest - now) / 1000 + 0.5, 0.5))
   }
@@ -1783,14 +1798,14 @@ export function get(app, context) {
   // buttons, the title and the name (36 with the code button beside them).
   const header = (
     <div
-      className={`shrink-0 flex items-center${px('h', div(L.line * 3, 2))}${px('px', ends)}${px('gap', div(L.gap, 2))}${paper ? ' border-b-2 border-black' : ' border-b border-zinc-800'}`}
+      className={`shrink-0 flex items-center${px('h', div(L.line * 3, 2))}${px('px', ends)}${px('gap', tight ? 2 : div(L.gap, 2))}${paper ? ' border-b-2 border-black' : ' border-b border-zinc-800'}`}
       look="bar"
     >
-      {button(back, onBack, false)}
-      <span className="grow truncate text-center font-bold">{title}</span>
-      {coded ? iconButton(false, CODE, onCode, true) : null}
+      {button(back, onBack, false, ' shrink-0')}
+      <span className="grow truncate text-center font-bold">{tight && saves ? '' : title}</span>
+      {coded && !tight ? iconButton(false, CODE, onCode, true) : null}
       {gear ? gearButton(width >= size * (coded ? 36 : 31), onGear) : null}
-      {saves ? button('Save', onSave, saveLit) : null}
+      {saves ? button('Save', onSave, saveLit, ' shrink-0') : null}
     </div>
   )
   const body = frame ? frameList(read, fields, width, height) : formList(L.pad, L.pad)
@@ -1832,7 +1847,7 @@ export function onEvent(app, context) {
       // for. Safe mode (no layout around it) is for a layout that left the
       // frame unusable: it opens on Layout.
       const safe = 'noLayout' in state
-      if ((S().page == null || safe) && (!opener() || openedOnFrame()) && info()) showPage(true, safe && layoutName() ? S_LAYOUT : -1)
+      if ((S().page == null || safe) && (!opener() || openedOnFrame()) && info()) showPage(true, (safe || openedOnLayout()) && layoutName() ? S_LAYOUT : -1)
       return false
     }
     case 'open':

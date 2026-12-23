@@ -1134,7 +1134,7 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   layout gets more room than the panel has and everything is drawn smaller.
   Out-of-range values (above 4) are ignored.
 - **What follows it.** A .tsx/.jsx app's UI (above); the built-in scenes,
-  laid out at it between 0.75 and a 320 px layout and sized for a 480 px
+  laid out at it between 0.75 and a 160 px layout and sized for a 480 px
   panel (sceneSwitcher's `uiRoom` / `panelUnit`, docs/scene-settings.md "At
   the frame's scale"); and the pixel sizes of three Nim apps:
   render/text's font size, padding, border and offsets (rich text's own
@@ -1429,6 +1429,11 @@ export function get(app) {
   landed. A tap anywhere else (a button, the page) takes it away and then
   does what it does; so do Enter in an `<input>` (a `<textarea>` gets a new
   line) and Escape.
+- **`autoFocus`** gives a field the keyboard without a tap, once: when it first
+  shows saying so, or first says so (`autoFocus={searchOpen}`, for a search a
+  button opens). The render that shows the field shows the keyboard with it.
+  Put away, it stays away until the field stops saying it and says it again. A
+  runtime from before it waits for the tap.
 - **The frame's `back`** (a swipe in from the left edge, a Back key, two keys
   held together on a board without one: docs/buttons.md) puts the keyboard away as Escape does, and
   goes no further: the scene, its layout and their apps never hear that
@@ -1441,13 +1446,14 @@ export function get(app) {
   US layout under the UI, which is laid out in what is left and scrolled so
   the field shows. Its pages are letters (shift for one capital, shift
   tapped twice for all of them), `123` and `#+=`; a `type="number"` field
-  gets a number pad, four keys by four, every key one wide. Its keys stop growing on a wide panel, and every row is
-  then as wide as the page's widest one, the space bar taking what the keys
-  beside it leave (not the panel's width). A key is a region of the UI like a button, so it works
-  with a finger, a pen or the mouse over the preview, and on e-paper too, a
-  refresh a key (it shows no press there). An ESP32 board has no keyboard of
-  its own: a Bluetooth one (`fos_bt.c`) puts the one on the screen away as on
-  a Pi.
+  gets a number pad, four keys by four, every key one wide. Its keys stop
+  growing on a wide panel (on a narrow one a key is about as tall as a tenth
+  of the width), and every row is then as wide as the page's widest one, the
+  space bar taking what the keys beside it leave (not the panel's width). A
+  key is a region of the UI like a button, so it works with a finger, a pen or
+  the mouse over the preview, and on e-paper too, a refresh a key (it shows no
+  press there). An ESP32 board has no keyboard of its own: a Bluetooth one
+  (`fos_bt.c`) puts the one on the screen away as on a Pi.
 - **On a round panel** (the HyperPixel 2.1" Round, `panel_shape.nim`
   `panelIsRound`) a UI that is the whole canvas gets the keyboard higher up,
   its last row four fifths of the way from the circle's centre to its rim,
@@ -1606,6 +1612,8 @@ inside the scene's `<yield />`:
   as the panel's keyboard would be, across the whole width at the bottom, and
   the layout is laid out in what it leaves above it, so its bars move up or
   shrink with the scene and the focused field is scrolled into sight there. A
+  field of the layout's own runs its whole `get()` as the keyboard comes and
+  goes, with the canvas that is left. A
   layout that returns a bare `<yield />` while `app.frame.typing` is true
   gives the scene all of it (docs/scene-layouts.md, "While a scene types").
   The layout has the whole panel again when the field lets go.

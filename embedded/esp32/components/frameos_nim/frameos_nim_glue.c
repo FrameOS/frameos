@@ -89,6 +89,7 @@ extern int fos_nim_set_scene_catalog_impl(const char *index_json);
 extern int fos_nim_load_scene_impl(const char *scene_json);
 extern void fos_nim_drop_scene_impl(void);
 extern void fos_nim_request_fresh_pass_impl(void);
+extern void fos_nim_request_scene_pass_impl(void);
 extern void fos_nim_set_interactive_impl(int on);
 extern void fos_nim_canvas_forget_impl(void);
 extern int fos_nim_chrome_owed_impl(void);
@@ -1300,6 +1301,14 @@ void frameos_nim_request_fresh_pass(void)
     if (!s_nim_ready) return;
     if (!nim_lock_take()) return;
     fos_nim_request_fresh_pass_impl();
+    nim_lock_give();
+}
+
+void frameos_nim_request_scene_pass(void)
+{
+    if (!s_nim_ready) return;
+    if (!nim_lock_take()) return;
+    fos_nim_request_scene_pass_impl();
     nim_lock_give();
 }
 

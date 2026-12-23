@@ -1163,6 +1163,7 @@ function getInRoom(app, frame, context) {
         className={`flex-1 min-w-0 h-[${px(38)}] text-[${px(15)}] bg-transparent`}
         value={query == null ? spot.q || '' : query}
         placeholder="Search the store"
+        autoFocus={searchOpen}
         onChange={(e) => {
           query = e.target.value
         }}

@@ -528,7 +528,8 @@ export function boardLayouts(board: string, layouts: readonly FlasherLayout[]): 
   return layouts.filter((layout) => layout.devices.length === 0 || layout.devices.includes(board))
 }
 
-/** The layout a board starts with: the one made for it, else none (""). The
+/** The layout a board starts with: the first made for it
+ * (sampleCatalog.ts `STARTS_WITH`), else none (""). The
  * reTerminal Sticky and the E1001 to E1004 have theirs: the keys' help and
  * the bar around every scene (docs/scene-layouts.md "Made for a device"). */
 export function defaultBoardLayout(board: string, layouts: readonly FlasherLayout[]): string {

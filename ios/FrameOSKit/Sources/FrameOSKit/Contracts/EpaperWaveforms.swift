@@ -22,6 +22,8 @@ public struct EpaperWaveform: Decodable, Sendable, Equatable, Identifiable {
     public var title: String
     public var summary: String
     public var panels: [String]
+    /// The panels that run it where nobody chose a waveform.
+    public var defaultPanels: [String]
     public var stockEvery: Int
     /// The options this waveform has, each with its own value.
     public var options: [String: Int]
@@ -117,6 +119,12 @@ public enum EpaperWaveforms {
     public static func offered(by names: [String?]) -> [EpaperWaveform] {
         let panels = Set(names.map(panel(ofDevice:)).filter { !$0.isEmpty })
         return all.filter { $0.isStock || $0.panels.contains(where: panels.contains) }
+    }
+
+    /// The waveform a panel runs where nobody chose one, its own on most.
+    public static func defaultWaveform(for names: [String?]) -> EpaperWaveform {
+        let panels = Set(names.map(panel(ofDevice:)))
+        return all.first { $0.defaultPanels.contains(where: panels.contains) } ?? waveform(nil)
     }
 
     /// The waveform of an id, the panel's own for one the table does not know.

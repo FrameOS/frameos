@@ -183,8 +183,9 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   locked, every key, touch, swipe and motion at the frame (origin driver or
   system) goes nowhere unless the frame's map makes it `screenLock`; what is
   sent over the API acts as ever. On an ESP32 a press shows nothing either
-  (the press map is empty) and the voice key held is declined with the dull
-  pair (`fos_screen_locked`, `fos_buttons.c`).
+  (the press map is empty), a tap and a swipe make no sound, and the voice key
+  held is declined with the dull pair (`fos_screen_locked`, `fos_buttons.c`,
+  `fos_touch.c`). The keys click still: two of them unlock.
 - **A locked frame sleeps.** The scene under the lock asks for no picture:
   what its own code dispatches (origin `scene`: a `render`, a state it sets
   from a timer or an answer that came) draws nothing, whatever its interval,

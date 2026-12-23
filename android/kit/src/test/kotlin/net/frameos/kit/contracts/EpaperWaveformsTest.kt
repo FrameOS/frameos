@@ -59,6 +59,18 @@ class EpaperWaveformsTest {
     }
 
     @Test
+    fun `a panel with a default of its own runs it until somebody chooses`() {
+        assertEquals("grey-partial", EpaperWaveforms.defaultFor(listOf("waveshare.EPD_3in97_SSD2677", null)).id)
+        assertTrue(EpaperWaveforms.defaultFor(listOf("waveshare.EPD_3in97", null)).isStock)
+        val device = "waveshare.EPD_3in97_SSD2677"
+        val unset = frameOf("device" to device)
+        val stock = frameOf("device" to device, "device_config" to mapOf("epaperWaveform" to "stock"))
+        assertEquals("grey-partial", serviceOf(PlaneKind.BACKEND).epaperWaveform(unset))
+        assertEquals("stock", serviceOf(PlaneKind.BACKEND).epaperWaveform(stock))
+        assertEquals("stock", serviceOf(PlaneKind.CLOUD).epaperWaveform(unset))
+    }
+
+    @Test
     fun `the table has the risk and the options`() {
         val doc = RepoFixtures.json("docs/epaper-waveforms.json")
         assertEquals(doc["risk"].string, EpaperWaveforms.risk)

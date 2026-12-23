@@ -302,11 +302,7 @@ proc desktopShown(): bool {.nimcall, gcsafe.} =
   ## The frame's scene, during its layout's pass, wears a desktop: a layout
   ## with scenes open in windows (types.onDesktop).
   {.cast(gcsafe).}:
-    let shown = yieldScene
-    if shown.isNil or shown.wornLayout.isNil or shown.wornLayout.state.isNil:
-      return false
-    let open = shown.wornLayout.state{"openScenes"}
-    result = not open.isNil and open.kind == JArray and open.len > 0
+    result = not yieldScene.isNil and isDesktopOpen(yieldScene.wornLayout)
 onDesktop = desktopShown
 
 proc layoutShown(): FrameScene {.nimcall, gcsafe.} =
@@ -1554,8 +1550,10 @@ proc runEventApps(scene: InterpretedFrameScene, context: ExecutionContext) =
   try:
     inc eventListenersRun
     if onEventDynamicJsApp(scene.app, context):
-      if context.event in ["keyDown", "button"]:
-        keysClaimed = true # its own: no Tab, Enter or Escape of the UI's (keysPlanned)
+      if context.event in ["keyDown", "button", evBack, evForward]:
+        # Its own: no Tab, Enter or Escape of the UI's (keysPlanned), and no
+        # way back for a list a layout stands in for (runEvent).
+        keysClaimed = true
       rhythmMarkDue(scene)
       sendEvent("render", %*{}, eoScene)
   except Exception as e:
@@ -1761,7 +1759,7 @@ proc placeKeys(self, layout: FrameScene, canvas: Image): int =
     # Docked on glass with rounded corners: its last row clear of them.
     k.corners = if floating: 0'f32 else: glassCorners(self.frameConfig.device, canvas.width, canvas.height).float32
     if floating:
-      let rows = keyboardHeight(int(h / scale)).float32 * scale
+      let rows = keyboardHeight(int(w / scale), int(h / scale)).float32 * scale
       k.grip = round(clamp(rows / scale / 10, 12, 24)) * scale
       k.w = round(min(w - 16 * scale, rows * 5 / 2))
       k.h = rows + k.grip
@@ -1901,10 +1899,6 @@ proc keysPlanned(self, layout: FrameScene, context: ExecutionContext): bool =
 proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
   ## The keys' walk, applied: a new picture when it moved anything.
   if uiKeysFor(keyIds(self, layout), context.event, context.payload):
-    if self.systemApp:
-      # Somebody is there: a system app that goes back by itself reads this
-      # (its `touchedAt`, in milliseconds), as it stamps a tap itself.
-      self.state["touchedAt"] = newJFloat(epochTime() * 1000)
     rhythmMarkDue(self)
     if not layout.isNil:
       rhythmMarkDue(layout)
@@ -1925,6 +1919,8 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
   let passStarted = rendering and rhythmEnterRender(self, if context.hasImage: context.image else: nil)
   if passStarted:
     frameKeyboard.desktop = false # until a desktop's pass says so (placeKeys)
+    frameKeyboard.front = ""
+    frameKeyboard.around = ""
   let outerYield = yieldScene
   try:
     # The layout wraps the frame's own scene and nothing else, so it comes to
@@ -1961,6 +1957,30 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
     let paged = keys and self.systemApp and not pageWithheld(self) and
       not InterpretedFrameScene(self).appsHear(context.event)
     let ring = if self.systemApp: nil else: layout
+    if not layout.isNil and layout.standsIn and self.id.string == SceneSwitcherId and yieldScene.isNil and
+        (keys or context.event in [evBack, evForward]):
+      # A layout that drew a home of its own over the scene list: nobody sees
+      # the list, so its highlight is not walked. The layout hears the key,
+      # and the ring is its UI's alone; Action with nothing ringed presses the
+      # first element, as a form's Enter does its button. The way back is the
+      # list's when the layout did not take it (a page of its own to leave).
+      uiKeyTaken = keys and uiKeysFor([layout.id.string], context.event, context.payload, dry = true)
+      keysClaimed = false
+      yieldScene = self
+      runEvent(layout, context)
+      yieldScene = outerYield
+      if keysClaimed:
+        discard
+      elif keys:
+        let press = uiKeyOf(context.event, context.payload).key == "Enter"
+        if uiKeysFor([layout.id.string], context.event, context.payload) or
+            press and uiKeys([layout.id.string], "Tab") and uiKeys([layout.id.string], "Enter"):
+          rhythmMarkDue(layout)
+          sendEvent("render", %*{}, eoScene)
+      elif context.event == evBack and not context.payload{"stay"}.getBool():
+        # (`stay`, a Home key: with nothing to leave it does nothing.)
+        runEventInner(self, context)
+      return
     if keys:
       uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and (paged or not self.systemApp) and
         keysPlanned(self, ring, context)
@@ -1975,12 +1995,6 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
       if rendering:
         # A layout's nextSleep is the layout's: it never reaches the frame.
         let parentSleep = context.nextSleep
-        # The scene's keyboard on the screen came or went: the layout draws
-        # again, and may give the scene the whole panel to type on.
-        let typing = ui_events.keyboardShown(self.id.string)
-        if typing != layout.typing:
-          layout.typing = typing
-          rhythmMarkDue(layout)
         # The scene asks for the whole panel, or no longer does (its settings
         # on the frame changed it): the layout draws again, and may give it.
         let full = sceneWantsFullScreen(self)
@@ -1993,21 +2007,36 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         # made now and not in the layout's run: placed in nothing, a field
         # drew a keyboard of its own inside its window (2026-11-26).
         ensureCanvas(self, context)
-        let
-          canvas = context.image
-          top = placeKeys(self, layout, canvas)
-        if top > 0:
-          context.image = canvas.view(0, 0, canvas.width, top)
-        let view = context.image
-        let saved = rhythmEnterHole()
-        context.nextSleep = -1
-        runEvent(layout, context)
-        rhythmLeaveChild(saved)
-        context.nextSleep = parentSleep
-        if top > 0:
-          if context.image != view:
-            canvas.draw(context.image) # an image of its own, nothing written through
-          context.image = canvas
+        # Twice when a field came up with the keyboard in this pass
+        # (`autoFocus`): it is the frame's to place, before anything is shown.
+        for again in [false, true]:
+          # The scene's keyboard on the screen came or went: the layout draws
+          # again, and may give the scene the whole panel to type on.
+          let typing = ui_events.keyboardShown(self.id.string)
+          if typing != layout.typing:
+            layout.typing = typing
+            rhythmMarkDue(layout)
+          let
+            canvas = context.image
+            top = placeKeys(self, layout, canvas)
+            placed = frameKeyboard.sceneId.len > 0
+          if top > 0:
+            context.image = canvas.view(0, 0, canvas.width, top)
+          let view = context.image
+          let saved = rhythmEnterHole()
+          context.nextSleep = -1
+          runEvent(layout, context)
+          rhythmLeaveChild(saved)
+          layout.standsIn = not layout.slots.anyIt(it.child == self)
+          layout.standsInWait = if context.nextSleep >= 0: context.nextSleep else: layout.refreshInterval
+          context.nextSleep = parentSleep
+          if top > 0:
+            if context.image != view:
+              canvas.draw(context.image) # an image of its own, nothing written through
+            context.image = canvas
+          if placed or again or not (ui_events.keyboardShown(self.id.string) or
+              ui_events.keyboardShown(layout.id.string)):
+            break
         drawKeys(context.image)
       elif context.event in PointerEvents:
         # Over the chrome it is the layout's; over the content it comes

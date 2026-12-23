@@ -270,7 +270,8 @@ type
     motionDue: bool ## the render under way drew motion under way: it asks for the next frame
       ## Whether a field of the UI had the keyboard up at the render before: a
       ## system app lays its page out around the keys (a round panel's
-      ## settings), so their coming or going asks its get() again.
+      ## settings), and so does a layout around the frame's, so their coming
+      ## or going asks its get() again.
     ownSleep: float
       ## The `frameos.setNextSleep` the last whole get() asked for (-1: none),
       ## and when: a render that only runs the components a handler's signals
@@ -1037,11 +1038,23 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
   ## a system app: it alone reads the link code it draws, unlinks, and has the
   ## runtime's own side of the page (frame_page.nim), the frame's page being
   ## offered or not.
+  ##
+  ## `frameos.favourites(ids)` is an operation here too, a layout's without
+  ## any permission: which scenes are favourites, and nothing else of the page.
   let e = env(ctx)
   var answer = "!this app's permissions do not include frame"
-  if e != nil and e.runtime.frameGrant:
+  let what = toNimString(ctx, op)
+  if what == "favourites" and e != nil and not e.owner.scene.systemApp:
+    let scene = e.owner.scene
+    answer = ""
+    if scene of InterpretedFrameScene and not InterpretedFrameScene(scene).source.isNil and
+        InterpretedFrameScene(scene).source.isLayout:
+      try:
+        answer = favouriteScenes(toNimString(ctx, arg))
+      except CatchableError:
+        discard
+  elif e != nil and e.runtime.frameGrant:
     let
-      what = toNimString(ctx, op)
       text = toNimString(ctx, arg)
       page = e.owner.scene.systemApp
     answer = "true"
@@ -5270,6 +5283,7 @@ const appJsPrelude* = compactJs("""
       : notes + ":" + (ms ?? 200)),
     storeAction: (action, args) => jsStoreAction(String(action || ""), JSON.stringify(args || {}, __appReplacer)) === true,
     frame: (op, arg) => __frameosOp(jsFrame, "frame", op, arg, op === "apply"),
+    favourites: (ids) => __frameosOp(jsFrame, "favourites", "favourites", ids, !!ids),
     code: (op, arg, j = op === "ask" || op === "save") => __frameosOp(jsCode, "code", op, j ? { ...arg, action: op } : arg, j),
     transfer: (op, arg) => typeof jsTransfer == "function" ? __frameosOp(jsTransfer, "transfer", op, arg, true) : null,
     measureText: (texts, o = {}) => texts.length
@@ -6405,6 +6419,11 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
           regionScale, target.offsetX, target.offsetY, corners)
         layers = takeLayers()
         offerLayers(false)
+        if target.focusNew(regions) and frameKeyboard.front != sceneId and frameKeyboard.around != sceneId:
+          # A field that came up with the keyboard: laid out again with it. In a
+          # layout the keyboard is the frame's, and so is the pass that
+          # follows (interpreter.runEvent).
+          continue
         if not runtime.jsxMemo.refs:
           break
         # A tree with refs: its refs get the boxes just laid out, then its
@@ -7155,7 +7174,11 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
     # pointer's render after it may lay the old tree out again.
     let handled = not target.isNil and target.full
     let typing = not target.isNil and target.input.keyboard and target.input.focus > 0
-    let keysMoved = owner.scene.systemApp and typing != runtime.lastJsxTyping
+    # And a layout whose own field has the keyboard, which docked takes its
+    # rows off the layout's canvas (interpreter.placeKeys): laid out from the
+    # tree of the whole panel, its last lines ran into one another.
+    let keysMoved = typing != runtime.lastJsxTyping and (owner.scene.systemApp or
+      (not frameKeyboard.desktop and frameKeyboard.around == owner.scene.id.string))
     runtime.lastJsxTyping = typing
     if not target.isNil and (target.partial or target.full):
       # Handlers ran since the last render: when every one set signals and

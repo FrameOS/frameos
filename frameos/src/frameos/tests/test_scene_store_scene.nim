@@ -15,7 +15,7 @@ import ../layout_choice
 import ../types
 import ../js_runtime/app_runtime
 import ../js_runtime/js_io
-from ../ui/events import keyboardShown, forgetTypedKeys
+from ../ui/events import keyboardShown, forgetTypedKeys, uiBack
 import ../utils/http_client
 import ./repo_scenes
 
@@ -752,7 +752,7 @@ suite "the Scene store scene":
     check problems.len == 0
     if problems.len > 0: echo problems
 
-  test "a square screen's search: the button opens the field, a tap on the field the keyboard":
+  test "a square screen's search: the button opens the field with the keyboard, and so does a tap on the field":
     # The header of a narrow store has a search button and no field: the
     # field is a row of its own under it once the button is pressed (the
     # SenseCAP Indicator's 480x480, 2026-11-23).
@@ -775,6 +775,11 @@ suite "the Scene store scene":
     # must ask for the frame that shows the field.
     check settle() > 0
     discard draw(scene, config, "search-open")
+    # With the keyboard, nothing else to tap; put away, the field stays.
+    check keyboardShown("scene-store")
+    check uiBack(["scene-store"])
+    discard draw(scene, config, "search-back")
+    check not keyboardShown("scene-store")
     # On its magnifier, not on the text: what looks like the field is the
     # field (look="field", UiRegion.labelFor), as a finger found out.
     tapped(12 + 12 + 8, 8 + 38 + 8 + 19)
