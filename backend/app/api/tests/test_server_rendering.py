@@ -1165,6 +1165,23 @@ async def test_a_render_reports_the_photo_palette_to_the_packer(async_client, no
 
 
 @pytest.mark.asyncio
+async def test_a_picture_the_runtime_packed_goes_out_as_it_is(async_client, no_auth_client, db, redis, monkeypatch):
+    """FrameOS Warm is packed by the runtime (docs/server-rendering.md
+    "Packing"); bytes of another size are not the panel's, and the plane packs."""
+    from app.api.embedded_device import _fosb_off_the_loop, _thin_client_plan, embedded_buffer_size, fosb_payload
+
+    frame = await server_rendered_frame(async_client, db)
+    plan = await _thin_client_plan(db, redis, frame)
+    size = embedded_buffer_size(plan.width, plan.height, plan.pixel_format)
+    rgba = bytes((0, 0, 0, 255)) * (plan.scene_width * plan.scene_height)
+    packed = bytes([0x5A]) * size
+    assert await _fosb_off_the_loop(frame, plan, rgba, None, packed) == fosb_payload(
+        plan.width, plan.height, plan.pixel_format, packed
+    )
+    assert await _fosb_off_the_loop(frame, plan, rgba, None, packed[1:]) == await _fosb_off_the_loop(frame, plan, rgba)
+
+
+@pytest.mark.asyncio
 async def test_the_pull_packs_off_the_event_loop(async_client, no_auth_client, db, redis, monkeypatch):
     """Dithering a 13.3" panel is ~0.2 s of CPU: the pull packs on a worker
     thread, handed the frame's packing facts, never the ORM row."""

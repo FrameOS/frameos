@@ -222,18 +222,8 @@ export interface AutoEndPoints {
   blacks: number
 }
 
-/**
- * The Auto preset: the white and black points that map the photo's
- * luminance (percentiles 0.5 and 99.5 of the RGBA pixels as the panel will
- * show them) onto the darkest and brightest luminance of the palette it is
- * dithered to. Expressed as the Whites / Blacks sliders, so the saved
- * profile is plain sliders and the runtime has no histogram to run. Null
- * for a flat image, or one whose range already fits.
- */
-export function autoEndPoints(
-  pixels: Uint8ClampedArray | Uint8Array,
-  palette: RgbTriplet[] | null
-): AutoEndPoints | null {
+/** The luminance percentiles 0.5 and 99.5 of RGBA pixels; null for a flat picture. */
+export function levelsOf(pixels: Uint8ClampedArray | Uint8Array): { lo: number; hi: number } | null {
   const total = Math.floor(pixels.length / 4)
   if (total <= 0) {
     return null
@@ -264,7 +254,26 @@ export function autoEndPoints(
   if (hi - lo < 3) {
     return null
   }
-  const src = { lo: lo / 255, hi: hi / 255 }
+  return { lo, hi }
+}
+
+/**
+ * The Auto preset: the white and black points that map the photo's
+ * luminance (percentiles 0.5 and 99.5 of the RGBA pixels as the panel will
+ * show them) onto the darkest and brightest luminance of the palette it is
+ * dithered to. Expressed as the Whites / Blacks sliders, so the saved
+ * profile is plain sliders and the runtime has no histogram to run. Null
+ * for a flat image, or one whose range already fits.
+ */
+export function autoEndPoints(
+  pixels: Uint8ClampedArray | Uint8Array,
+  palette: RgbTriplet[] | null
+): AutoEndPoints | null {
+  const levels = levelsOf(pixels)
+  if (!levels) {
+    return null
+  }
+  const src = { lo: levels.lo / 255, hi: levels.hi / 255 }
   const dst = paletteRange(palette)
   // v' = dstLo + (v - srcLo) * scale, written as the sliders' (v - bp) / span.
   const scale = (dst.hi - dst.lo) / (src.hi - src.lo)

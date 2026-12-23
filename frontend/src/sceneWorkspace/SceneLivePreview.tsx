@@ -21,7 +21,8 @@ import {
   type StateField,
 } from "frameos-wasm";
 import { ColorAdjustmentControls } from "../scenes/frame/panels/Assets/ColorAdjustmentControls";
-import { applyAssetColors, autoEndPoints } from "../utils/assetColors/adjust";
+import { applyAssetColors } from "../utils/assetColors/adjust";
+import { ditherToPanel, fitToPanel } from "../utils/assetColors/panelLook";
 import {
   currentLocation,
   locatedValues,
@@ -143,6 +144,8 @@ type SceneLivePreviewPanelProps = {
    * preview starts dithered to it, whatever this browser last picked for
    * another scene, and a pick here is not remembered. Undefined: no frame. */
   framePanel?: PanelPaletteKey | null | undefined;
+  /** The frame's look is FrameOS Warm (`colors.dither`). */
+  warmDither?: boolean | undefined;
   /** The Memory limit's board to start on (`esp32`). */
   initialMemoryDevice?: string | undefined;
   /** The frame's panel diagonal in inches (renderScale.ts `panelInches` of its
@@ -188,25 +191,26 @@ const PANEL_STORAGE_KEY = "frameos.preview.panel";
 const FIT_STORAGE_KEY = "frameos.preview.fitPhotos";
 const CORRECTION_STORAGE_KEY = "frameos.preview.correction";
 
-function beforeDitherFor(fitPhotos: boolean, correction: AssetColorProfile): BeforeDitherHook | null {
+function beforeDitherFor(fitPhotos: boolean, correction: AssetColorProfile, warm: boolean): BeforeDitherHook | null {
   const corrects = profileHasAdjustments(correction);
-  if (!fitPhotos && !corrects) {
+  if (!fitPhotos && !corrects && !warm) {
     return null;
   }
-  return (pixels, width, height, palette) => {
+  return (pixels, width, height, colors) => {
+    const palette = colors as RgbTriplet[];
     if (fitPhotos) {
       // The frame fits each drawn image; the preview has only the finished
       // frame, so the whole picture stands in for the photo.
-      const endPoints = autoEndPoints(pixels, palette as RgbTriplet[]);
-      if (endPoints) {
-        applyAssetColors(pixels, { ...defaultAssetColorProfile(), ...endPoints });
-      }
+      fitToPanel(pixels, width, height, palette, warm);
     }
     if (corrects) {
       applyAssetColors(pixels, correction);
     }
-    void width;
-    void height;
+    // FrameOS Warm's dither is not in the frameos-wasm package.
+    if (warm) {
+      ditherToPanel(pixels, width, height, palette, true);
+    }
+    return warm;
   };
 }
 const DEVICE_STORAGE_KEY = "frameos.preview.device";
@@ -369,6 +373,7 @@ export function SceneLivePreviewPanel({
   onViewportChange,
   initialDevice,
   framePanel,
+  warmDither = false,
   initialMemoryDevice,
   panelInches: framePanelInches,
   rememberSettings = true,
@@ -744,9 +749,9 @@ export function SceneLivePreviewPanel({
       // Storage blocked or stale: the controls still work for this session.
     }
   }, []);
-  const beforeDitherRef = useRef<BeforeDitherHook | null>(beforeDitherFor(fitPhotos, correction));
+  const beforeDitherRef = useRef<BeforeDitherHook | null>(beforeDitherFor(fitPhotos, correction, warmDither));
   useEffect(() => {
-    const hook = beforeDitherFor(fitPhotos, correction);
+    const hook = beforeDitherFor(fitPhotos, correction, warmDither);
     beforeDitherRef.current = hook;
     previewRef.current?.setBeforeDither(hook);
     if (!rememberSettings) {
@@ -758,7 +763,7 @@ export function SceneLivePreviewPanel({
     } catch {
       // See above.
     }
-  }, [fitPhotos, correction]);
+  }, [fitPhotos, correction, warmDither]);
 
   // "Device": run the runtime under a real device's memory ceiling, so a
   // scene too heavy for that frame fails here instead of on hardware. The

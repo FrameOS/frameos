@@ -53,6 +53,8 @@ export interface ColorEditorValues {
   imageSize: { width: number; height: number }
   /** The frame's fine tuning, previewed after the photo's own adjustments. */
   globalProfile?: AssetColorProfile | null
+  /** The frame's look is FrameOS Warm (`colors.dither`). */
+  warmDither: boolean
 }
 
 export interface ColorEditorActions {
@@ -82,7 +84,8 @@ export function ColorEditorCanvas({
   className?: string
   style?: CSSProperties
 }): JSX.Element {
-  const { source, profile, panelPalette, imageSize, showDithered, showAdjusted, fit, globalProfile } = values
+  const { source, profile, panelPalette, imageSize, showDithered, showAdjusted, fit, globalProfile, warmDither } =
+    values
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const workRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -102,6 +105,7 @@ export function ColorEditorCanvas({
         profile,
         panelPalette,
         dithered: showDithered,
+        warm: warmDither,
         adjusted: showAdjusted,
         globalProfile: showAdjusted ? globalProfile : null,
       })
@@ -113,7 +117,18 @@ export function ColorEditorCanvas({
       canvas.getContext('2d')?.putImageData(imageData, 0, 0)
     })
     return () => window.cancelAnimationFrame(handle)
-  }, [source, profile, panelPalette, imageSize.width, imageSize.height, showDithered, showAdjusted, fit, globalProfile])
+  }, [
+    source,
+    profile,
+    panelPalette,
+    imageSize.width,
+    imageSize.height,
+    showDithered,
+    showAdjusted,
+    fit,
+    globalProfile,
+    warmDither,
+  ])
 
   const dithered = showDithered && visiblePalette(profile.palette ?? panelPalette).length > 0
   return (

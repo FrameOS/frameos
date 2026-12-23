@@ -468,6 +468,17 @@ self-contained function, which the main thread calls too); if it cannot,
 it hands the pixels over and the main thread packs them, logged once as
 `server_render.pack_on_main_thread`.
 
+**FrameOS Warm is packed by the runtime.** On a frame whose `colors.dither` is
+`warm` the renderer asks the wasm runtime for the panel's own bytes
+(`frameos_wasm_pack_panel(rotate)`, then `frameos_wasm_packed`: the packer a
+frame runs, over the palette `set_frame` gave it) and wraps them as they are:
+the cloud's worker in place of its packer, the backend's harness after the RGBA
+on stdout (`packPanel` in the request, `packedBytes` on the state line). It
+answers 0 for FrameOS Neutral, a panel without a palette and a runtime from
+before the export, and the plane packs as below. A display of inks that takes a
+PNG (the USB disk, the virtual frame on a display) gets its ink indices from
+the same bytes.
+
 The palette it dithers against is the one the device's own packer would
 use (`activePalette(framePalette(stock))` in `embedded_main.nim`):
 

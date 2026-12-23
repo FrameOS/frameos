@@ -1,4 +1,4 @@
-import std/unittest
+import std/[math, unittest]
 import pixie
 
 import ../dither
@@ -99,9 +99,47 @@ suite "dither helpers":
 # ---------------------------------------------------------------------------
 # The row-streamed dither must produce the bytes the in-place version did.
 # The reference below IS the old implementation, kept here so the equivalence
-# is checked rather than remembered.
+# is checked rather than remembered. FrameOS Warm (ink_light.nim) dithers color
+# inks in light, which `referenceLight` has written out plainly: whole-picture
+# arrays, `rowIntoLight` a pixel at a time.
+
+proc referenceLight(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
+  let
+    light = inkLightFor(palette)
+    numbers = light.numbersOf
+    (width, height) = (image.width, image.height)
+    rowWidth = if palette.len <= 4: (width + 3) div 4 else: (width + 1) div 2
+  result = newSeq[uint8](height * rowWidth)
+  var values = newSeq[int](width * height * 3)
+  for i in 0 ..< width * height:
+    let p = image.unsafe[i mod width, i div width]
+    var pixel = [p.r.int16, p.g.int16, p.b.int16]
+    light.rowIntoLight(cast[ptr UncheckedArray[int16]](pixel[0].addr), 1)
+    for c in 0 .. 2: values[i * 3 + c] = pixel[c].int
+  for y in 0 ..< height:
+    for x in 0 ..< width:
+      let
+        i = y * width + x
+        solid = values[i * 3] >= SolidInk
+        jitter = if ditherJitterAmp > 0: inkJitterFor(inkJitterRow(y), x, ditherJitterAmp * InkJitterTimes) else: 0
+      proc pick(c: int): int = max(0, min(255, numbers[max(0, min(LightTop, values[i * 3 + c]))].int + jitter))
+      let
+        index = if solid: values[i * 3] - SolidInk else: closestPalette(palette, pick(0), pick(1), pick(2))[0]
+        ink = [light.levelOf(palette[index][0]), light.levelOf(palette[index][1]), light.levelOf(palette[index][2])]
+      if palette.len <= 4:
+        result[y * rowWidth + x div 4] = result[y * rowWidth + x div 4] or uint8(index shl ((3 - x mod 4) * 2))
+      else:
+        result[y * rowWidth + x div 2] = result[y * rowWidth + x div 2] or uint8(index shl ((1 - x mod 2) * 4))
+      for (dx, dy, weight) in [(1, 0, 7), (-1, 1, 3), (0, 1, 5), (1, 1, 1)]:
+        if not solid and x + dx in 0 ..< width and y + dy < height and
+            values[(i + dy * width + dx) * 3] < SolidInk:
+          for c in 0 .. 2:
+            let at = (i + dy * width + dx) * 3 + c
+            values[at] = max(LightLow, min(LightHigh, values[at] + (values[i * 3 + c] - ink[c]) * weight div 16))
 
 proc referencePaletteIndexed(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
+  if not inkLightFor(palette).isNil:
+    return referenceLight(image, palette)
   let
     img = image.copy
     width = img.width
@@ -174,24 +212,27 @@ suite "row-streamed dither equals the in-place reference":
         for i in 0 .. 16: p.add((i * 15, i * 15, i * 15))
         p),
     ]
-    for (w, h) in [(37, 23), (64, 8), (1, 5), (9, 1)]:
-      let image = noisyImage(w, h, uint32(w * 31 + h))
-      for palette in palettes:
-        check ditherPaletteIndexed(image, palette) == referencePaletteIndexed(image, palette)
-        # A 565 canvas holding the quantised picture dithers like the RGBX
-        # image holding that same quantised picture.
-        let packed = image.toRgb565Image()
-        check ditherPaletteIndexed(packed, palette) ==
-          referencePaletteIndexed(packed.toRgbxImage(), palette)
-        # And a grey canvas like the RGBX image of its greys (the
-        # reTerminal E1003's: a grey panel past RGBX draws in luma).
-        let grey = image.toGray8Image()
-        check ditherPaletteIndexed(grey, palette) ==
-          referencePaletteIndexed(grey.toRgbxImage(), palette)
-        # And a view dithers as the sub-image it addresses.
-        if w >= 8 and h >= 4:
-          let v = image.view(2, 1, w - 4, h - 2)
-          check ditherPaletteIndexed(v, palette) == referencePaletteIndexed(v.copy(), palette)
+    for warm in [false, true]:
+     setDitherWarm(warm)
+     for (w, h) in [(37, 23), (64, 8), (1, 5), (9, 1)]:
+       let image = noisyImage(w, h, uint32(w * 31 + h))
+       for palette in palettes:
+         check ditherPaletteIndexed(image, palette) == referencePaletteIndexed(image, palette)
+         # A 565 canvas holding the quantised picture dithers like the RGBX
+         # image holding that same quantised picture.
+         let packed = image.toRgb565Image()
+         check ditherPaletteIndexed(packed, palette) ==
+           referencePaletteIndexed(packed.toRgbxImage(), palette)
+         # And a grey canvas like the RGBX image of its greys (the
+         # reTerminal E1003's: a grey panel past RGBX draws in luma).
+         let grey = image.toGray8Image()
+         check ditherPaletteIndexed(grey, palette) ==
+           referencePaletteIndexed(grey.toRgbxImage(), palette)
+         # And a view dithers as the sub-image it addresses.
+         if w >= 8 and h >= 4:
+           let v = image.view(2, 1, w - 4, h - 2)
+           check ditherPaletteIndexed(v, palette) == referencePaletteIndexed(v.copy(), palette)
+    setDitherWarm(false)
 
   test "grey dither equals toGrayscaleFloat + floydSteinberg":
     for maxLevel in [1, 3, 15]:
@@ -333,3 +374,150 @@ suite "render palette override":
     clearRenderPaletteOverride()
     check activePalette(spectra6ColorPalette) == spectra6ColorPalette
 
+
+suite "FrameOS Warm: a palette of color inks is dithered in light":
+  setup: setDitherWarm(true)
+  teardown: setDitherWarm(false)
+
+  proc flat(color: (int, int, int), size = 96): Image =
+    result = newImage(size, size)
+    result.fill(rgbx(color[0].uint8, color[1].uint8, color[2].uint8, 255))
+
+  proc shown(image: Image, palette: seq[(int, int, int)]): tuple[r, g, b: float] =
+    ## The light the dots average to, past the first rows.
+    var count = 0
+    image.forEachPaletteDithered(palette, x, y, index):
+      if y >= 16:
+        let ink = lightOf(palette[index])
+        result.r += ink.r
+        result.g += ink.g
+        result.b += ink.b
+        inc count
+    result.r /= count.float
+    result.g /= count.float
+    result.b /= count.float
+
+  proc picks(image: Image, palette: seq[(int, int, int)]): set[uint8] =
+    image.forEachPaletteDithered(palette, x, y, index): result.incl index.uint8
+
+  test "which palettes":
+    check not inkLightFor(spectra6ColorPalette).isNil
+    check not inkLightFor(saturated7ColorPalette).isNil
+    check not inkLightFor(saturated4ColorPalette).isNil
+    check inkLightFor(@[(0, 0, 0), (255, 255, 255)]).isNil
+    check inkLightFor(@[(0, 0, 0), (255, 0, 0), (255, 255, 255)]).isNil
+    check inkLightFor(@[(0, 0, 0), (80, 80, 80), (160, 160, 160), (255, 255, 255)]).isNil
+    setDitherWarm(false) # FrameOS Neutral has no tables
+    check inkLightFor(spectra6ColorPalette).isNil
+
+  test "a grey gives back its light, in the panel's own white":
+    for palette in [spectra6ColorPalette, saturated7ColorPalette]:
+      let white = lightOf(palette[1])
+      let bright = 0.2126 * white.r + 0.7152 * white.g + 0.0722 * white.b
+      for level in [80, 96, 128]:
+        let
+          want = lightOf((level, level, level)).r
+          got = shown(flat((level, level, level)), palette)
+        check abs(got.r - want * white.r / bright) < 0.015
+        check abs(got.g - want * white.g / bright) < 0.015
+        check abs(got.b - want * white.b / bright) < 0.02
+
+  test "every ink, white and black are solid, whatever is beside them":
+    for palette in [spectra6ColorPalette, saturated7ColorPalette, saturated4ColorPalette]:
+      var solids = @[((0, 0, 0), 0), ((255, 255, 255), 1)]
+      for index, color in palette:
+        if color[0] < 999: solids.add (color, index)
+      for (color, index) in solids:
+        check picks(flat(color), palette) == {index.uint8}
+        # A square of it in a picture: no error comes in, none goes out.
+        let around = newImage(48, 48)
+        for y in 0 ..< 48:
+          for x in 0 ..< 48:
+            around[x, y] = if x in 16 ..< 32 and y in 16 ..< 32: rgbx(color[0].uint8, color[1].uint8, color[2].uint8, 255)
+              else: rgbx(uint8(x * 5), uint8(y * 5), 120, 255)
+        var stray = 0
+        around.forEachPaletteDithered(palette, x, y, got):
+          if x in 16 ..< 32 and y in 16 ..< 32 and got != index: inc stray
+        check stray == 0
+
+  test "a color no ink is does not lie in a uniform patch":
+    # The hash alone left a cheek of one lattice of red and green dots: rows
+    # repeating every few pixels. No short step repeats the picks here.
+    let image = flat((150, 96, 78), 128)
+    var picked = newSeq[int](128 * 128)
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): picked[y * 128 + x] = index
+    for (dx, dy) in [(2, 0), (3, 0), (4, 0), (0, 2), (0, 3), (1, 1), (2, 2), (1, 2), (2, 1)]:
+      var (same, all) = (0, 0)
+      for y in 32 ..< 120:
+        for x in 8 ..< 120:
+          inc all
+          if picked[y * 128 + x] == picked[(y + dy) * 128 + x + dx]: inc same
+      check same.float / all.float < 0.75
+
+  test "a face does not turn yellow":
+    # CIELAB hue, 45 a red orange and 90 yellow, the shown one seen against
+    # the panel's own white. The nearest mix by distance, #1257's rule, made
+    # a dark cheek of 46 degrees one of 70.
+    proc hue(c, white: tuple[r, g, b: float]): float =
+      proc f(c: tuple[r, g, b: float]): array[3, float] =
+        [0.4125 * c.r + 0.3576 * c.g + 0.1804 * c.b, 0.2127 * c.r + 0.7152 * c.g + 0.0722 * c.b,
+          0.0193 * c.r + 0.1192 * c.g + 0.9503 * c.b]
+      var v = f(c)
+      let w = f(white)
+      for i in 0 .. 2: v[i] = cbrt(v[i] / w[i])
+      radToDeg(arctan2(200 * (v[1] - v[2]), 500 * (v[0] - v[1])))
+    proc wide(c: (int, int, int)): tuple[r, g, b: float] =
+      let light = lightOf(c)
+      (light.r.float, light.g.float, light.b.float)
+    for skin in [(224, 172, 140), (200, 130, 98), (176, 104, 76), (150, 90, 65), (110, 65, 45)]:
+      let
+        want = hue(wide(skin), (1.0, 1.0, 1.0))
+        got = hue(shown(flat(skin), spectra6ColorPalette), wide(spectra6ColorPalette[1]))
+      check got > 25
+      check got < want + 12
+
+  test "a pure color keeps its color rather than its brightness":
+    let red = shown(flat((255, 0, 0)), spectra6ColorPalette)
+    check red.r > 3 * red.g
+    let green = shown(flat((0, 255, 0)), spectra6ColorPalette)
+    check green.g > 1.3 * green.r and green.g > 1.3 * green.b
+    let yellow = shown(flat((255, 255, 0)), spectra6ColorPalette)
+    check yellow.r > 0.9 * lightOf(spectra6ColorPalette[2]).r # solid, not olive
+    check yellow.b < 0.03
+    let cyan = shown(flat((0, 255, 255)), spectra6ColorPalette)
+    check cyan.b > 1.5 * cyan.r # not nearly white
+    check cyan.g > cyan.r
+
+  test "a palette with no blue sends a blue to no other ink":
+    let blue = shown(flat((0, 0, 255)), saturated4ColorPalette)
+    check blue.b >= blue.r - 0.05
+
+  test "colors beside a pure one change smoothly":
+    # Along the hues at full saturation and from grey to a pure color, a step
+    # of a few levels never jumps from one mix to another.
+    let light = inkLightFor(spectra6ColorPalette)
+    proc becomes(r, g, b: int): array[3, int] =
+      var row = [r.int16, g.int16, b.int16]
+      light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+      if row[0].int >= SolidInk:
+        let ink = row[0].int - SolidInk
+        return [light.levelOf(spectra6ColorPalette[ink][0]), light.levelOf(spectra6ColorPalette[ink][1]),
+          light.levelOf(spectra6ColorPalette[ink][2])]
+      [row[0].int, row[1].int, row[2].int]
+    var worst = 0
+    template walk(steps: int, color: untyped) =
+      var last: array[3, int]
+      for i {.inject.} in 0 .. steps:
+        let c = color
+        let now = becomes(c[0], c[1], c[2])
+        if i > 0:
+          for k in 0 .. 2: worst = max(worst, abs(now[k] - last[k]))
+        last = now
+    walk(100, [220, 20 + i * 2, 20])
+    walk(100, [20 + i * 2, 220, 20])
+    walk(100, [20, 220, 20 + i * 2])
+    walk(100, [20, 20 + i * 2, 220])
+    walk(100, [200, 200, 200 - i * 2])
+    walk(100, [200 - i * 2, 200, 200])
+    checkpoint "the largest step: " & $worst
+    check worst < 320

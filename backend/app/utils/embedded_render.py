@@ -192,6 +192,9 @@ class SceneRender:
     # A photo's own dither palette in effect after the render (["#rrggbb",
     # …]); None from a bundle without frameos_wasm_render_palette.
     palette: list[str] | None = None
+    # The panel's own bytes, packed and turned by the runtime, when
+    # ``pack_panel`` asked and the frame's dither is FrameOS Warm.
+    packed: bytes | None = None
 
 
 def _parse_marker(stderr_text: str, marker: str) -> dict | None:
@@ -224,6 +227,7 @@ async def render_scene(
     now_ms: int | None = None,
     frame_json: dict | None = None,
     kept_state: str | None = None,
+    pack_panel: bool = False,
     timeout: float = RENDER_TIMEOUT_SECONDS,
 ) -> SceneRender:
     """One frame of the scene, with its post-render state and saved assets.
@@ -255,7 +259,10 @@ async def render_scene(
     (a JSON string the runtime wrote, handed back as it came: the UIs on the
     glass, the field with the keyboard, its text, how far a list scrolled, and
     what each app kept with ``frameos.remember``); the returned state's
-    ``keptState`` is what this one keeps.
+    ``keptState`` is what this one keeps. ``pack_panel`` asks the runtime to
+    pack the picture for the panel ``frame_json`` names where its look is
+    FrameOS Warm, which no packer here draws (docs/server-rendering.md
+    "Packing").
     """
     source = scenes_override if scenes_override is not None else frame.scenes
     scenes = with_setting_grants(frame, [scene for scene in (source or []) if isinstance(scene, dict)])
@@ -317,6 +324,8 @@ async def render_scene(
         request["frameJson"] = json.dumps(frame_json, separators=(",", ":"))
     if kept_state:
         request["keptStateJson"] = kept_state
+    if pack_panel:
+        request["packPanel"] = True
 
     expected = int(width) * int(height) * 4
     global _render_waiters
@@ -352,7 +361,9 @@ async def render_scene(
     scene_logs = [
         line[len(_SCENE_LOG_PREFIX):] for line in stderr_text.splitlines() if line.startswith(_SCENE_LOG_PREFIX)
     ][-MAX_SCENE_LOG_LINES:]
-    if process.returncode != 0 or len(stdout) != expected:
+    state = _parse_marker(stderr_text, _STATE_MARKER)
+    packed_bytes = state.pop("packedBytes", 0) if isinstance(state, dict) else 0
+    if process.returncode != 0 or len(stdout) != expected + packed_bytes:
         detail = stderr_text.strip().splitlines()
         tail = detail[-1] if detail else f"exit {process.returncode}"
         # Log through print (uvicorn stdout); the device-facing endpoint has
@@ -368,14 +379,14 @@ async def render_scene(
     # (`nextSleep`, -1 when the render set none; `refreshInterval`, 0 when
     # the scene has none): kept in it for the render pull
     # (embedded_device.next_render_seconds).
-    state = _parse_marker(stderr_text, _STATE_MARKER)
     palette = state.pop("palette", None) if isinstance(state, dict) else None
     return SceneRender(
-        stdout,
+        stdout[:expected],
         state=state,
         saved_assets=_parse_marker(stderr_text, _SAVED_ASSETS_MARKER),
         scene_logs=scene_logs,
         palette=[color for color in palette if isinstance(color, str)] if isinstance(palette, list) else None,
+        packed=stdout[expected:] or None,
     )
 
 
@@ -398,11 +409,13 @@ async def render_scene_rgba_and_state(
     frame_json: dict | None = None,
     render_palette: list[str] | None = None,
     kept_state: str | None = None,
+    panel_packed: list[bytes] | None = None,
     timeout: float = RENDER_TIMEOUT_SECONDS,
 ) -> tuple[bytes | None, dict | None, dict | None]:
     """render_scene as (RGBA bytes, post-render state, saved assets). The
     scene's own log lines are appended to ``scene_logs`` when one is given,
-    and a photo's own dither palette to ``render_palette``."""
+    a photo's own dither palette to ``render_palette``, and the picture the
+    runtime packed for the panel (FrameOS Warm) to ``panel_packed``."""
     result = await render_scene(
         frame,
         width,
@@ -419,12 +432,15 @@ async def render_scene_rgba_and_state(
         now_ms=now_ms,
         frame_json=frame_json,
         kept_state=kept_state,
+        pack_panel=panel_packed is not None,
         timeout=timeout,
     )
     if scene_logs is not None:
         scene_logs.extend(result.scene_logs)
     if render_palette is not None and result.palette:
         render_palette.extend(result.palette)
+    if panel_packed is not None and result.packed:
+        panel_packed.append(result.packed)
     return result.rgba, result.state, result.saved_assets
 
 

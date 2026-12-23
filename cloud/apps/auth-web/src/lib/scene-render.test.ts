@@ -1,9 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { inflateSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { esp32DeviceLimits } from "frameos-wasm";
+import { DITHER_JITTER_DEFAULT_AMP } from "../../../../../frontend/src/utils/assetColors/dither";
+import { SPECTRA6_PALETTE, visiblePalette } from "../../../../../frontend/src/utils/assetColors/devicePalette";
+import { inkLightFor } from "../../../../../frontend/src/utils/assetColors/inkLight";
 import { fosbHeaderBytes, panelFosb, panelPalette } from "./panel-pack";
 import {
   acquireRenderSlot,
@@ -338,6 +343,12 @@ describe("render queue", () => {
   });
 });
 
+/** The release's runtime may be from before the export (2026.12.8). */
+function runtimePacksPanels(): boolean {
+  const glue = path.join(process.env.FRAMEOS_WASM_DIR ?? "public/frameos-wasm", "frameos.js");
+  return existsSync(glue) && readFileSync(glue, "utf8").includes("frameos_wasm_pack_panel");
+}
+
 describe.skipIf(!rendererAvailable())("renderScenes", () => {
   it("renders a scene to a PNG with its logs and state", async () => {
     const result = await renderScenes({
@@ -422,6 +433,35 @@ describe.skipIf(!rendererAvailable())("renderScenes", () => {
     expect(packed.fosb?.length).toBe(fosbHeaderBytes + 60 * 160);
     const expected = panelFosb(pixels.rgba!, { height: 120, width: 160 }, panel, panelPalette(7, { frame: palette }));
     expect(packed.fosb?.equals(expected)).toBe(true);
+  }, 60_000);
+
+  // FrameOS Warm is the runtime's own (docs/server-rendering.md "Packing"),
+  // and what the previews' port draws of the same picture.
+  it.skipIf(!runtimePacksPanels())("sends FrameOS Warm as the runtime packed it", async () => {
+    const scenes = [
+      {
+        edges: [],
+        fields: [],
+        id: "s1",
+        name: "Skin",
+        nodes: [{ data: { keyword: "render" }, id: "e1", position: { x: 0, y: 0 }, type: "event" }],
+        settings: { backgroundColor: "#c08a68", execution: "interpreted" },
+      },
+    ];
+    const panel = { format: 7 as const, height: 160, rotate: 0, width: 120 };
+    const size = { height: 160, rawRgba: true, scenes, width: 120 };
+    const pixels = await renderScenes(size);
+    const render = (dither: string) =>
+      renderScenes({ ...size, frame: { colors: { dither }, pixelFormat: 7 }, pack: panel });
+    const neutral = await render("neutral");
+    expect(neutral.fosb?.equals(panelFosb(pixels.rgba!, { height: 160, width: 120 }, panel, panelPalette(7, {})))).toBe(true);
+    const warm = await render("warm");
+    expect(warm.packError).toBeUndefined();
+    expect(warm.fosb?.subarray(0, fosbHeaderBytes)).toEqual(neutral.fosb?.subarray(0, fosbHeaderBytes));
+    const shown = [...warm.fosb!.subarray(fosbHeaderBytes)].flatMap((byte) => [byte >> 4, byte & 15]);
+    const inks = visiblePalette(SPECTRA6_PALETTE);
+    const drawn = inkLightFor(inks)!.ditherIndices(pixels.rgba!, 120, 160, DITHER_JITTER_DEFAULT_AMP);
+    expect(shown).toEqual(Array.from(drawn, (index) => (index > 3 ? index + 1 : index)));
   }, 60_000);
 
   it("fails a render that does not fit the device's memory as render_out_of_memory", async () => {

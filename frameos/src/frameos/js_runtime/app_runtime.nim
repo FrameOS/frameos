@@ -1846,7 +1846,7 @@ proc boxView(e: JsAppEvalEnv, canvas: Image, box: PictureBox): Image {.noinline.
 
 type DrawnRect = tuple[x, y, width, height: int]
 
-proc fitPlaced(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect = (0, 0, 0, 0)) =
+proc fitPlaced(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect = (0, 0, 0, 0), source: Image = nil) =
   ## A picture is in `placed`, a rectangle of the canvas an app paints itself
   ## (`frameos.canvas()`, ExecutionContext.fitByApp): the frame's automatic
   ## fit into the panel's range, on that rectangle and now, as the image node
@@ -1855,9 +1855,9 @@ proc fitPlaced(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect = (0, 0, 0, 0)) 
   ## decoded apart was put (drawnImageRect: under contain, center, a host's
   ## every photo), which is the rectangle the image node fitted; without
   ## one, all of `placed` (a decode straight into it covers it).
-  if not e.context.isNil and e.context.fitByApp and not placed.isNil:
-    if drawn.width > 0: applyAutoFitToDrawn(placed, drawn.x, drawn.y, drawn.width, drawn.height)
-    else: applyAutoFitToDrawn(placed, 0, 0, placed.width, placed.height)
+  if not e.context.isNil and e.context.fitByApp and not placed.isNil and not isImageGraded(placed):
+    if drawn.width > 0: applyAutoFitToDrawn(placed, drawn.x, drawn.y, drawn.width, drawn.height, source)
+    else: applyAutoFitToDrawn(placed, 0, 0, placed.width, placed.height, source)
 
 proc fitInOffer(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect) {.noinline.} =
   ## A picture decoded apart was put in the canvas the consumer offered,
@@ -4750,7 +4750,7 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
       r[2] = source.width.float32
       r[3] = source.height.float32
     drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float, pixelated)
-    if not given and autoFit and not isImageGraded(source): e.fitPlaced(into)
+    if not given and autoFit and not isImageGraded(source): e.fitPlaced(into, source = source)
   if given:
     target.drewIn(0, 0, into.width, into.height)
     return JS_DupValue(ctx, a1)

@@ -20,6 +20,8 @@ import {
   esp32EventMapCloudFrameSettingKeys,
   colorsCloudFrameSettingKeys,
   colorsCloudFrameSettingsMinVersion,
+  cloudFrameSupportsDither,
+  ditherCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32Colors,
   esp32ColorsCloudFrameSettingKeys,
   esp32ColorsCloudFrameSettingsMinVersion,
@@ -164,6 +166,7 @@ import {
   inputFrameSettingsMinVersion,
   colorsFrameSettingKeys,
   colorsFrameSettingsMinVersion,
+  ditherMinVersion,
   frameSupportsColorsSettings,
   esp32ColorsFrameSettingKeys,
   esp32EventMapFrameSettingKeys,
@@ -996,6 +999,21 @@ describe("cloud settings push", () => {
     expect(payload.colors).toEqual({ autoFit: "off", global: { whites: -20 } });
     expect(allowedFrameSettings.get("colors")?.({ autoFit: "off", global: { whites: -20 } })).toBe(true);
     expect(allowedFrameSettings.get("colors")?.({ autoFit: "sometimes" })).toBe(false);
+    // `dither` is newer than its block: sent from 2026.12.8, left out before.
+    expect(ditherCloudFrameSettingsMinVersion).toBe(ditherMinVersion);
+    const warm = { colors: { autoFit: "on", dither: "warm" } };
+    const keys = cloudFrameSettingKeysForVersion("2026.12.7");
+    expect(cloudFrameSupportsDither("2026.12.7")).toBe(false);
+    expect(cloudFrameSupportsDither("2026.12.8")).toBe(true);
+    expect(cloudFrameSettingsPayload(warm, keys, { dither: false }).colors).toEqual({ autoFit: "on" });
+    expect(cloudFrameSettingsPayload(warm, keys, { dither: true }).colors).toEqual(warm.colors);
+    for (const platform of ["esp32-s3", "rpios"]) {
+      expect(frameSettingsRefusal({ frameosVersion: "2026.12.7", hardware: { platform } }, warm)).toEqual({
+        error: "settings_need_newer_firmware",
+        minFrameosVersion: ditherMinVersion,
+      });
+      expect(frameSettingsRefusal({ frameosVersion: "2026.12.8", hardware: { platform } }, warm)).toBeNull();
+    }
     expect(allowedFrameSettings.get("colors")?.({ global: { hues: { red: { hue: 400 } } } })).toBe(false);
   });
 

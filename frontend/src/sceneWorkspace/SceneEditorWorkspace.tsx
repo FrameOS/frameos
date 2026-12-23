@@ -467,6 +467,8 @@ export type SceneEditorPreviewOptions = {
   initialDevice?: string | undefined;
   /** The frame's panel, which the preview is dithered to (SceneLivePreviewPanel's prop). */
   framePanel?: PanelPaletteKey | null | undefined;
+  /** The frame's look is FrameOS Warm (`colors.dither`). */
+  warmDither?: boolean | undefined;
   /** The frame's panel diagonal (renderScale.ts `panelInches`): the preview's automatic scale is the frame's. */
   panelInches?: number | undefined;
   initialMemoryDevice?: string | undefined;
@@ -1213,6 +1215,7 @@ export function SceneEditorWorkspace({
                 width={width}
                 {...(preview.initialDevice !== undefined ? { initialDevice: preview.initialDevice } : {})}
                 {...(preview.framePanel !== undefined ? { framePanel: preview.framePanel } : {})}
+                {...(preview.warmDither ? { warmDither: true } : {})}
                 {...(preview.panelInches !== undefined ? { panelInches: preview.panelInches } : {})}
                 {...(preview.initialMemoryDevice !== undefined
                   ? { initialMemoryDevice: preview.initialMemoryDevice }

@@ -49,6 +49,7 @@ import {
   soundCloudFrameSettingsMinVersion,
   cloudFrameSupportsSound,
   epaperWaveformCloudFrameSettingsMinVersion,
+  cloudFrameSupportsDither,
   cloudFrameSupportsEpaperWaveform,
   esp32RenderModeCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32RenderMode,
@@ -185,7 +186,7 @@ export async function pushCloudFrameSettings(frameId: FrameId, frame: Partial<Fr
   const keys = isEsp32CloudFrame(frame)
     ? esp32CloudFrameSettingKeysForVersion(frame.frameos_version)
     : cloudFrameSettingKeysForVersion(frame.frameos_version)
-  const settings = cloudFrameSettingsPayload(frame, keys)
+  const settings = cloudFrameSettingsPayload(frame, keys, { dither: cloudFrameSupportsDither(frame.frameos_version) })
   if (Object.keys(settings).length === 0) {
     return false
   }

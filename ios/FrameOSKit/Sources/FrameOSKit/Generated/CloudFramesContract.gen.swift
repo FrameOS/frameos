@@ -405,6 +405,13 @@ enum CloudFramesContractSource {
           ],
           "type": "string"
         },
+        "dither": {
+          "enum": [
+            "neutral",
+            "warm"
+          ],
+          "type": "string"
+        },
         "global": {
           "keys": {
             "blacks": {

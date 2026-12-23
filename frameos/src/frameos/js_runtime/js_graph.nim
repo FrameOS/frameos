@@ -235,7 +235,7 @@ proc fitGraphUis*(app: AppRoot, context: ExecutionContext) =
   let graph = DynamicJsApp(app).runtime.graph
   if graph.isNil: return
   if context.fitByApp and context.hasImage and not context.image.isNil:
-    for r in graph.fits: applyAutoFitToDrawn(context.image, r[0], r[1], r[2], r[3])
+    for r in graph.fits: applyAutoFitToDrawn(context.image, r[0], r[1], r[2], r[3], over = true)
   graph.fits.setLen(0)
 
 proc jsRoom(ctx: ptr JSContext, room: JSValueConst): array[4, float32] =

@@ -257,6 +257,10 @@ export function frameSupportsInputSettings(
 export const colorsFrameSettingsMinVersion = "2026.10.2";
 export const colorsFrameSettingKeys = new Set(contractSettingKeysSince("linux", colorsFrameSettingsMinVersion));
 
+// FrameOS Neutral or FrameOS Warm (`colors.dither`): a key inside a block
+// older than it, gated by hand like a button's `role`.
+export const ditherMinVersion = "2026.12.8";
+
 // The 2026.10.20 event map: `event_map`, what the frame's buttons do whatever
 // scene shows (docs/events.md "Event map"; "Button actions" in Settings),
 // applied live. Both profiles learned it in the same release.
@@ -446,6 +450,13 @@ export function frameSettingsRefusal(
     !frameSupportsSettingsFrom(gpioButtonRolesMinVersion, frame.frameosVersion)
   ) {
     return { error: "settings_need_newer_firmware", minFrameosVersion: gpioButtonRolesMinVersion };
+  }
+  const colors = settings.colors;
+  if (
+    typeof colors === "object" && colors !== null && "dither" in colors &&
+    !frameSupportsSettingsFrom(ditherMinVersion, frame.frameosVersion)
+  ) {
+    return { error: "settings_need_newer_firmware", minFrameosVersion: ditherMinVersion };
   }
   // The triple press is a value inside a key older than it: a runtime before
   // it never makes a `triplePress`, and an ESP32 before it keeps eight rules

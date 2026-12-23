@@ -1204,13 +1204,22 @@ async function main() {
       // pixels go to the main thread.
       const packer = new Function("__name", "return (" + workerData.packerSource + ")")((fn) => fn)();
       const pack = workerData.pack;
+      // FrameOS Warm (the frame's colors.dither): the runtime dithers and packs
+      // it itself, with the packer a frame runs. 0 for FrameOS Neutral, and a
+      // runtime without the export knows no other look.
+      const own = typeof Module._frameos_wasm_pack_panel === "function"
+        ? call("frameos_wasm_pack_panel", "number", ["number"], [pack.rotate])
+        : 0;
+      const packedAt = own > 0 ? call("frameos_wasm_packed", "number", [], []) : 0;
       const pixels = new Uint8Array(Module.HEAPU8.buffer, ptr, len);
-      const fosb = packer.panelFosb(
-        pixels,
-        { width, height },
-        { format: pack.format, height: pack.height, rotate: pack.rotate, width: pack.width },
-        packer.panelPalette(pack.format, { frame: pack.palette, photo: palette }),
-      );
+      const fosb = own > 0 && own === packer.panelBufferBytes(pack.width, pack.height, pack.format)
+        ? packer.fosbPayload(pack.width, pack.height, pack.format, new Uint8Array(Module.HEAPU8.buffer, packedAt, own))
+        : packer.panelFosb(
+            pixels,
+            { width, height },
+            { format: pack.format, height: pack.height, rotate: pack.rotate, width: pack.width },
+            packer.panelPalette(pack.format, { frame: pack.palette, photo: palette }),
+          );
       const body = fosb.byteOffset === 0 && fosb.byteLength === fosb.buffer.byteLength ? fosb.buffer : fosb.slice().buffer;
       parentPort.postMessage(
         { ok: true, packed: true, buffer: body, width, height, logs, nextSleep, palette, refreshInterval, renderMs: Date.now() - started, sceneId, state, keptState, pressMap, tones },

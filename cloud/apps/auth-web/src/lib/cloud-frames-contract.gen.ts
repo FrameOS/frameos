@@ -372,6 +372,13 @@ export const cloudFramesContract = {
       "rule": {
         "type": "object",
         "keys": {
+          "dither": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "warm"
+            ]
+          },
           "autoFit": {
             "type": "string",
             "enum": [

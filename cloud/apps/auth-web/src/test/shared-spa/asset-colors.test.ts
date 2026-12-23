@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   applyAssetColors,
@@ -17,6 +18,8 @@ import {
   ditherPaletteIndices,
   ditherToPalette,
 } from "../../../../../../frontend/src/utils/assetColors/dither";
+import { inkLightFor } from "../../../../../../frontend/src/utils/assetColors/inkLight";
+import { ditherToPanel, fitToPanel } from "../../../../../../frontend/src/utils/assetColors/panelLook";
 import {
   defaultAssetColorProfile,
   parseAssetColorProfile,
@@ -183,6 +186,60 @@ describe("panel dither port", () => {
       expect(out[i]).toBeLessThan(999);
       expect(out[i + 3]).toBe(255);
     }
+  });
+});
+
+// docs/ink-light-fixtures.json, written by the runtime (test_asset_colors.nim,
+// "FrameOS Warm's corpus"). Its tables are floats and the port's are doubles.
+describe("FrameOS Warm port", () => {
+  type Panel = {
+    fit: { hi: number; lo: number; lut: number[] }[];
+    gradientDithered: number[];
+    gradientFitted: number[];
+    inLight: number[][];
+    palette: [number, number, number][];
+    photo: number[][];
+  };
+  const corpus = JSON.parse(
+    readFileSync(new URL("../../../../../../docs/ink-light-fixtures.json", import.meta.url), "utf8"),
+  ) as { colors: [number, number, number][]; panels: Panel[] };
+  const farthest = (a: readonly number[], b: readonly number[]) => {
+    expect(a.length).toBe(b.length);
+    return Math.max(...a.map((value, i) => Math.abs(value - b[i]!)));
+  };
+
+  it.each(corpus.panels.map((panel) => [`${panel.palette.length} inks`, panel] as const))(
+    "draws what the runtime draws: %s",
+    (_name, panel) => {
+      const light = inkLightFor(panel.palette)!;
+      corpus.colors.forEach(([r, g, b], i) => {
+        expect(farthest(light.colorIntoLight(r, g, b), panel.inLight[i]!)).toBeLessThanOrEqual(2);
+        expect(farthest(light.photoColor(r, g, b), panel.photo[i]!)).toBeLessThanOrEqual(1);
+      });
+      for (const { hi, lo, lut } of panel.fit) {
+        expect(farthest(Array.from(light.fitLut(lo, hi)), lut)).toBeLessThanOrEqual(1);
+      }
+      const fitted = gradient(24, 16);
+      fitToPanel(fitted, 24, 16, panel.palette, true);
+      expect(farthest(rgbOf(fitted), panel.gradientFitted)).toBeLessThanOrEqual(2);
+      const painted = gradient(24, 16);
+      ditherToPanel(painted, 24, 16, panel.palette, true);
+      expect(rgbOf(painted)).toEqual(panel.gradientDithered.flatMap((index) => panel.palette[index]!));
+    },
+  );
+
+  it("leaves greys and two colors to FrameOS Neutral, and skips the Spectra table's hole", () => {
+    expect(inkLightFor([[0, 0, 0], [85, 85, 85], [170, 170, 170], [255, 255, 255]])).toBeNull();
+    const neutral = gradient(8, 4);
+    ditherToPalette(neutral, 8, 4, [[0, 0, 0], [255, 255, 255]]);
+    const warm = gradient(8, 4);
+    ditherToPanel(warm, 8, 4, [[0, 0, 0], [255, 255, 255]], true);
+    expect(warm).toEqual(neutral);
+    const holed = gradient(24, 16);
+    ditherToPanel(holed, 24, 16, SPECTRA6_PALETTE, true);
+    const visible = gradient(24, 16);
+    ditherToPanel(visible, 24, 16, visiblePalette(SPECTRA6_PALETTE), true);
+    expect(holed).toEqual(visible);
   });
 });
 

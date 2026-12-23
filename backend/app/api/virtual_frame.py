@@ -343,6 +343,7 @@ async def _virtual_frame_render(
     width, height = virtual_frame_dimensions(frame)
     on_display = virtual_display(frame) is not None
     photo_palette: list[str] = []
+    packed: list[bytes] = []
     scene_states = await get_virtual_scene_states(redis, frame)
     assets_dir = virtual_assets.frame_assets_dir(frame)
     rgba, rendered_state, saved_assets = await render_scene_rgba_and_state(
@@ -360,6 +361,7 @@ async def _virtual_frame_render(
         ),
         frame_json=virtual_display_frame_json(frame) if on_display else None,
         render_palette=photo_palette if on_display else None,
+        panel_packed=packed if on_display else None,
     )
     if saved_assets is not None and saved_assets.get("files"):
         # Scene apps saved new assets (OpenAI images, downloaded photos):
@@ -386,7 +388,7 @@ async def _virtual_frame_render(
         image = embedded_diagnostic_image(frame, width, height)
     if on_display:
         display_png, workspace_png = await asyncio.to_thread(
-            virtual_display_pictures, frame, image, photo_palette if rgba is not None else None
+            virtual_display_pictures, frame, image, photo_palette if rgba is not None else None, *packed
         )
         return workspace_png, next_render_seconds(rendered_state), display_png
     image = _quantize(image, virtual_color_mode(frame))

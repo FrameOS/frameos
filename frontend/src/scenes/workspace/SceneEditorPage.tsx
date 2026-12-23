@@ -29,6 +29,7 @@ import { applyAiEventToFrame, sceneEditorPageLogic, scenesAsJson } from './scene
 import { workspaceLogic } from './workspaceLogic'
 import { workspaceMode } from './workspaceSurfaces'
 import { previewDeviceKeyForFrame } from '../../sceneWorkspace/lib/preview-devices'
+import { ditherIsWarm } from '../../utils/assetColors/panelLook'
 import { framePanelKey } from '../../utils/framePanelPreview'
 import { panelInches } from '../../utils/renderScale'
 
@@ -170,6 +171,7 @@ export function SceneEditorPage({ frameId }: { frameId: FrameId }): JSX.Element 
                   initialDevice: previewDeviceKeyForFrame(frame.device),
                   // In the colors its panel has.
                   framePanel: framePanelKey(frame),
+                  warmDither: ditherIsWarm(frame),
                   // At the frame's automatic scale, which goes by its panel's size.
                   panelInches: panelInches(frame.device || frame.hardware?.device),
                 }}

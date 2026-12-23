@@ -175,6 +175,92 @@ suite "asset colour profiles":
     check indices == @[0, 0, 0, 3, 3, 3, 3, 3, 5, 5, 5, 5, 1, 3, 1, 3,
       6, 6, 1, 2, 1, 1, 2, 1, 5, 6, 6, 1, 2, 1, 2, 1]
 
+  test "the dither of a small gradient, pinned: FrameOS Warm":
+    setDitherWarm(true)
+    defer: setDitherWarm(false)
+    let image = gradient(8, 4)
+    var indices: seq[int] = @[]
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index):
+      indices.add(index)
+    check indices == @[0, 0, 0, 3, 0, 3, 3, 3, 6, 5, 6, 1, 3, 0, 3, 3,
+      6, 6, 6, 0, 1, 2, 1, 3, 6, 6, 0, 6, 0, 0, 0, 2]
+
+  test "FrameOS Warm's corpus, which the previews' port replays":
+    # docs/ink-light-fixtures.json: frontend/src/utils/assetColors/inkLight.ts
+    # is held to it by asset-colors.test.ts. INK_LIGHT_FIXTURES=write writes it.
+    setDitherWarm(true)
+    defer:
+      setDitherWarm(false)
+      setFrameColorSettings(parseFrameColorSettings(nil))
+      setAssetColorsPanelPalette(@[])
+    const path = currentSourcePath().parentDir / "../../../../../docs/ink-light-fixtures.json"
+    var colors: seq[(int, int, int)]
+    for r in [0, 25, 90, 170, 255]:
+      for g in [0, 60, 130, 205, 255]:
+        for b in [0, 45, 120, 190, 255]: colors.add((r, g, b))
+    for color in [(205, 150, 120), (160, 110, 85), (190, 125, 85), (180, 100, 110), (110, 130, 70), (200, 212, 235)]:
+      colors.add(color) # skin, warm light indoors, lips, leaves, a flag's white
+    let panels = newJArray()
+    for palette in [panelPaletteForDevice("waveshare.EPD_13in3e"), saturated7ColorPalette, saturated4ColorPalette]:
+      let light = inkLightFor(palette)
+      let (inLight, photo, luts) = (newJArray(), newJArray(), newJArray())
+      for (r, g, b) in colors:
+        var
+          row = [r.int16, g.int16, b.int16]
+          color = r.uint32 or (g.uint32 shl 8) or (b.uint32 shl 16)
+          luma: uint8
+        light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+        light.photoRow(cast[ptr UncheckedArray[uint32]](color.addr), cast[ptr UncheckedArray[uint8]](luma.addr), 1)
+        inLight.add(%*[row[0].int, row[1].int, row[2].int])
+        photo.add(%*[int(color and 255), int((color shr 8) and 255), int((color shr 16) and 255),
+          int(color shr 24), luma.int])
+      for (lo, hi) in [(0, 255), (30, 157)]:
+        var
+          histogram: array[256, int]
+          lut: array[256, uint8]
+          levels: seq[int]
+        histogram[lo] = 500
+        histogram[hi] = 500
+        check light.lightFitLut(histogram, 1000, lut)
+        for level in lut: levels.add(level.int)
+        luts.add(%*{"lo": lo, "hi": hi, "lut": levels})
+      var image = gradient(24, 16)
+      setAssetColorsPanelPalette(palette)
+      setFrameColorSettings(FrameColorSettings(autoFit: "on", warm: true))
+      forgetFittedPhotos()
+      applyAutoFitToDrawn(image, 0, 0, 24, 16)
+      let fitted = pixelsOf(image)
+      image = gradient(24, 16)
+      var indices: seq[int]
+      image.forEachPaletteDithered(palette, x, y, index):
+        indices.add(index)
+      let inks = newJArray()
+      for (r, g, b) in palette: inks.add(%*[r, g, b])
+      panels.add(%*{"palette": inks, "inLight": inLight, "photo": photo, "fit": luts,
+        "gradientFitted": fitted, "gradientDithered": indices})
+    let tried = newJArray()
+    for (r, g, b) in colors: tried.add(%*[r, g, b])
+    if getEnv("INK_LIGHT_FIXTURES") == "write":
+      writeFile(path, $(%*{"colors": tried, "panels": panels}) & "\n")
+    # The tables are floats: a level more or less is another C library's.
+    proc near(a, b: JsonNode, slack: int): bool =
+      if a.kind == JInt: return abs(a.getInt() - b.getInt()) <= slack
+      if a.len != b.len: return false
+      for i in 0 ..< a.len:
+        if not near(a[i], b[i], slack): return false
+      true
+    let kept = parseFile(path)
+    check kept["colors"] == tried
+    check kept["panels"].len == panels.len
+    for i in 0 ..< panels.len:
+      let (now, was) = (panels[i], kept["panels"][i])
+      check now["palette"] == was["palette"]
+      check near(now["inLight"], was["inLight"], 2)
+      check near(now["photo"], was["photo"], 1)
+      check near(now["gradientFitted"], was["gradientFitted"], 2)
+      check now["gradientDithered"] == was["gradientDithered"]
+      for j in 0 .. 1: check near(now["fit"][j]["lut"], was["fit"][j]["lut"], 1)
+
 suite "the frame's automatic fit":
   setup:
     setAssetColorsPanelPalette(spectra6ColorPalette)
@@ -267,7 +353,9 @@ suite "the frame's automatic fit":
       var profile = AssetColorProfile()
       profile.whites = endPoints.get().whites
       profile.blacks = endPoints.get().blacks
-      let lut = linearLut(profile)
+      var lut = linearLut(profile)
+      if ditherIsWarm():
+        check inkLightFor(assetColorsPanelPalette).lightFitLut(histogram, total, lut)
       for y in y0 ..< y0 + height:
         for x in x0 ..< x0 + width:
           let p = image.unsafe[x, y]
@@ -296,6 +384,41 @@ suite "the frame's automatic fit":
       result.add(proc(): Image = newImageGray8(w, h))
       result.add(proc(): Image = newImageGray4(w, h))
 
+    # The fit of color inks sharpens too: written out, from a copy.
+    proc referencePhotoFit(image: Image, x0, y0, width, height: int) =
+      var histogram: array[256, int]
+      for y in y0 ..< y0 + height:
+        for x in x0 ..< x0 + width:
+          let p = image.unsafe[x, y]
+          inc histogram[luminanceBin(p.r, p.g, p.b)]
+      let light = inkLightFor(assetColorsPanelPalette)
+      var lut: array[256, uint8]
+      check light.lightFitLut(histogram, width * height, lut)
+      var colors = newSeq[uint32](width * height)
+      var lumas = newSeq[uint8](width * height)
+      for y in 0 ..< height:
+        for x in 0 ..< width:
+          let p = image.unsafe[x0 + x, y0 + y]
+          colors[y * width + x] = lut[p.r].uint32 or (lut[p.g].uint32 shl 8) or (lut[p.b].uint32 shl 16)
+        light.photoRow(cast[ptr UncheckedArray[uint32]](colors[y * width].addr),
+          cast[ptr UncheckedArray[uint8]](lumas[y * width].addr), width)
+      for y in 0 ..< height:
+        for x in 0 ..< width:
+          var sum = 0
+          for j in -4 .. 4:
+            var row = 0
+            for i in -4 .. 4:
+              row += lumas[clamp(y + j, 0, height - 1) * width + clamp(x + i, 0, width - 1)].int * (5 - abs(i))
+            sum += (row + 12) div 25 * (5 - abs(j))
+          let
+            color = colors[y * width + x]
+            skin = int(color shr 24)
+            shade = clamp((200 - lumas[y * width + x].int) / 64, 0.0, 1.0)
+            off = clamp(25 * lumas[y * width + x].int - sum, -1200, 1200) * (255 - skin + int(2 * skin.float * shade))
+            add = (off * 41 + (1 shl 18)) shr 19
+          template channel(shift: int): uint8 = clamp(int((color shr shift) and 255) + add, 0, 255).uint8
+          image.unsafe[x0 + x, y0 + y] = rgbx(channel(0), channel(8), channel(16), 255)
+
     # Rows split between two workers, as on an ESP32 (fos_rows.c): blocks
     # handed to worker 0 and 1 in turn, so both histograms fill and are added.
     proc alternate(fn: RowsProc, ctx: pointer, rows, blockRows: int32) {.cdecl, gcsafe, raises: [].} =
@@ -316,29 +439,198 @@ suite "the frame's automatic fit":
     # Big enough to be shared between the workers (64 K pixels).
     for make in makers(331, 211): cases.add make
 
-    for make in cases:
-      # The whole image, a rectangle of it, and a view of it.
-      let (fast, slow) = (make(), make())
-      photoInto(fast)
-      photoInto(slow)
-      applyAutoFitToDrawn(fast, 0, 0, fast.width, fast.height)
-      referenceFit(slow, 0, 0, slow.width, slow.height)
-      check samePixels(fast, slow)
+    for light in [false, true]:
+     setDitherWarm(light)
+     for make in cases:
+       proc reference(image: Image, x0, y0, width, height: int) =
+         if light and image.format in {pfRgb565, pfRgbx}: referencePhotoFit(image, x0, y0, width, height)
+         else: referenceFit(image, x0, y0, width, height)
+       # The whole image, a rectangle of it, and a view of it.
+       let (fast, slow) = (make(), make())
+       photoInto(fast)
+       photoInto(slow)
+       applyAutoFitToDrawn(fast, 0, 0, fast.width, fast.height)
+       reference(slow, 0, 0, slow.width, slow.height)
+       check samePixels(fast, slow)
 
-      let (fastRect, slowRect) = (make(), make())
-      photoInto(fastRect)
-      photoInto(slowRect)
-      applyAutoFitToDrawn(fastRect, 7, 5, 40, 23)
-      referenceFit(slowRect, 7, 5, 40, 23)
-      check samePixels(fastRect, slowRect)
+       let (fastRect, slowRect) = (make(), make())
+       photoInto(fastRect)
+       photoInto(slowRect)
+       applyAutoFitToDrawn(fastRect, 7, 5, 40, 23)
+       reference(slowRect, 7, 5, 40, 23)
+       check samePixels(fastRect, slowRect)
 
-      let (fastBase, slowBase) = (make(), make())
-      photoInto(fastBase)
-      photoInto(slowBase)
-      let (fastView, slowView) = (fastBase.view(9, 3, 30, 20), slowBase.view(9, 3, 30, 20))
-      applyAutoFitToDrawn(fastView, 0, 0, fastView.width, fastView.height)
-      referenceFit(slowView, 0, 0, slowView.width, slowView.height)
-      check samePixels(fastBase, slowBase)
+       let (fastBase, slowBase) = (make(), make())
+       photoInto(fastBase)
+       photoInto(slowBase)
+       let (fastView, slowView) = (fastBase.view(9, 3, 30, 20), slowBase.view(9, 3, 30, 20))
+       applyAutoFitToDrawn(fastView, 0, 0, fastView.width, fastView.height)
+       reference(slowView, 0, 0, slowView.width, slowView.height)
+       check samePixels(fastBase, slowBase)
+
+  test "a level more or less at a picture's darkest tone hardly moves the fit of color inks":
+    setDitherWarm(true)
+    proc curve(lo, hi: int): array[256, uint8] =
+      var histogram: array[256, int]
+      for level in lo .. hi: histogram[level] = 100
+      check inkLightFor(spectra6ColorPalette).lightFitLut(histogram, 100 * (hi - lo + 1), result)
+    for (lo, hi) in [(0, 255), (30, 157), (54, 182), (90, 140)]:
+      let (one, other) = (curve(lo, hi), curve(lo + 1, hi))
+      for level in 0 .. 255:
+        # 12 is a picture of 50 levels stretched to the panel's 170, by the
+        # black ink, where the lift is steepest. Below that ink it was 17.
+        check abs(one[level].int - other[level].int) <= (if hi - lo > 100: 8 else: 12)
+        if level > 0: check one[level] >= one[level - 1]
+
+  test "the fit of color inks: a midtone between its share of the light and of the numbers":
+    setDitherWarm(true)
+    var histogram: array[256, int]
+    histogram[0] = 500
+    histogram[255] = 500
+    let light = inkLightFor(spectra6ColorPalette)
+    var lut, dull: array[256, uint8]
+    check light.lightFitLut(histogram, 1000, lut)
+    let (dark, grey, white) = (lightOf((lut[0].int, 0, 0)).r, lightOf((lut[128].int, 0, 0)).r,
+      lightOf((lut[255].int, 0, 0)).r)
+    check (grey - dark) / (white - dark) > lightOf((128, 0, 0)).r + 0.05 # faces were too dark
+    check lut[128].int < (lut[0].int + lut[255].int) div 2 + 24           # and bleached
+    for level in 1 .. 255:
+      check lut[level] >= lut[level - 1]
+    # Nothing to fit in a flat picture, and a dull one is not torn apart.
+    var one: array[256, int]
+    one[90] = 1000
+    check not light.lightFitLut(one, 1000, dull)
+    one[110] = 1000
+    check light.lightFitLut(one, 2000, dull)
+    check dull[110].int - dull[90].int < 100
+
+  proc asPhoto(r, g, b: int): tuple[r, g, b, skin: int] =
+    ## One fitted color as `photoRow` makes it.
+    var
+      color = r.uint32 or (g.uint32 shl 8) or (b.uint32 shl 16)
+      luma: uint8
+    inkLightFor(spectra6ColorPalette).photoRow(cast[ptr UncheckedArray[uint32]](color.addr),
+      cast[ptr UncheckedArray[uint8]](luma.addr), 1)
+    (int(color and 255), int((color shr 8) and 255), int((color shr 16) and 255), int(color shr 24))
+
+  test "a pale yellow stays bright and yellow":
+    # The glow behind a parrot went grey: (157, 167, 139) and darker than its neighbors.
+    setDitherWarm(true)
+    let light = inkLightFor(spectra6ColorPalette)
+    for c in [[191, 190, 154], [191, 190, 142], [190, 187, 128], [189, 182, 108]]:
+      var row: array[3, int16]
+      for i in 0 .. 2: row[i] = c[i].int16
+      light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+      check row[0] > 1640 # sRGB 170, of 4095
+      check row[1] > 1640
+      check row[2] < row[1] * 3 div 4
+
+  test "what the fit makes of a photo's colors: greys, blues and pure colors stay":
+    setDitherWarm(true)
+    for level in 0 .. 255:
+      check asPhoto(level, level, level) == (level, level, level, 0)
+      check asPhoto(level div 2, level div 2, level) == (level div 2, level div 2, level, 0)
+    for (r, g, b) in [(0, 255, 0), (0, 0, 255), (0, 255, 255)]:
+      check asPhoto(r, g, b) == (r, g, b, 0)
+    for (r, g, b) in [(255, 0, 0), (200, 20, 25), (190, 30, 60)]: # a red jacket is no skin
+      let red = asPhoto(r, g, b)
+      check red.skin == 0
+      check red.r == r and red.g == g and red.b in b div 2 .. b
+
+  test "what the fit makes of a photo's colors: skin and lips lose color, lips more, and stay pink":
+    setDitherWarm(true)
+    proc strength(c: tuple[r, g, b, skin: int]): float = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(c.r, max(c.g, c.b))
+    proc before(r, g, b: int): float = strength((r, g, b, 0))
+    for (r, g, b) in [(205, 150, 120), (160, 110, 85), (230, 180, 150)]:
+      let skin = asPhoto(r, g, b)
+      check skin.skin > 200
+      check skin.r > skin.g and skin.g > skin.b
+      check strength(skin) < before(r, g, b)
+    let lips = asPhoto(180, 100, 110)
+    check lips.skin > 200
+    check lips.b > lips.g # pink: the warmth made them red
+    check strength(lips) / before(180, 100, 110) < strength(asPhoto(180, 120, 90)) / before(180, 120, 90)
+
+  test "what the fit makes of a photo's colors: leaves are calmer, yellower and no paler":
+    setDitherWarm(true)
+    for (r, g, b) in [(110, 130, 70), (90, 120, 60), (150, 160, 90)]:
+      let leaf = asPhoto(r, g, b)
+      check leaf.skin == 0
+      check leaf.g > leaf.r and leaf.g < g
+      check leaf.g - leaf.r < g - r
+      check leaf.r - leaf.b >= r - b # the yellow stays: a forest was cold without
+
+  test "what the fit makes of a photo's colors: a pale blue near white is whiter, a dim or a strong one stays":
+    setDitherWarm(true)
+    proc blueness(c: tuple[r, g, b, skin: int]): int = c.b - c.r
+    check blueness(asPhoto(200, 212, 235)) < 25
+    check asPhoto(100, 106, 118) == (100, 106, 118, 0)
+    check asPhoto(110, 130, 220) == (110, 130, 220, 0)
+
+  test "in light: a pale blue stays bright, a dark grey has less of the paper's tint than a light one":
+    setDitherWarm(true)
+    proc inLight(r, g, b: int): array[3, float] =
+      var row = [r.int16, g.int16, b.int16]
+      inkLightFor(spectra6ColorPalette).rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+      [row[0].float, row[1].float, row[2].float]
+    proc bright(c: array[3, float]): float = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    # The white of a flag and blue sand, fitted: they were half as bright as greys of their light.
+    for (r, g, b, grey) in [(153, 173, 216, 172), (168, 172, 255, 178)]:
+      check bright(inLight(r, g, b)) > 0.8 * bright(inLight(grey, grey, grey))
+    # Red beside green: brown hair and shadows were green with all of the tint.
+    let (dark, light) = (inLight(70, 70, 70), inLight(175, 175, 175))
+    check light[0] < light[1]
+    check dark[0] / dark[1] > light[0] / light[1] + 0.02
+
+  test "the fit of color inks sharpens leaves, and skin the more the darker it is":
+    setDitherWarm(true)
+    proc contrast(a, b: ColorRGBA): float =
+      ## Between stripes 6 pixels wide, of what the same colors have in blocks.
+      proc drawn(stripe: int): float =
+        let image = newImage(192, 96)
+        for y in 0 ..< 96:
+          for x in 0 ..< 192: # its ends of black and white fix the curve
+            image.unsafe[x, y] = (if y < 8: rgba(0, 0, 0, 255) elif y >= 88: rgba(255, 255, 255, 255)
+              elif (x div stripe) mod 2 == 0: a else: b).rgbx
+        applyAutoFitToDrawn(image, 0, 0, 192, 96)
+        abs(image[96 + stripe div 2, 48].g.float - image[96 - stripe div 2, 48].g.float)
+      drawn(6) / drawn(96)
+    setAssetColorsPanelPalette(spectra6ColorPalette)
+    check contrast(rgba(110, 130, 70, 255), rgba(70, 85, 45, 255)) > 1.1
+    let
+      bright = contrast(rgba(250, 205, 180, 255), rgba(235, 188, 162, 255))
+      shaded = contrast(rgba(120, 80, 62, 255), rgba(95, 62, 48, 255))
+    checkpoint("bright skin " & $bright & ", in the shade " & $shaded)
+    check bright in 1.0 .. 1.3
+    check shaded > bright + 0.1 # a small face in a dark room had no eyes
+
+  test "the fit of color inks leaves a pixel one sees through as drawn":
+    setDitherWarm(true)
+    let image = newImage(64, 64)
+    for y in 0 ..< 64:
+      for x in 0 ..< 64:
+        let v = uint8(x * 3 + 20)
+        image[x, y] = rgba(v, v div 2, v div 3, if y < 32: 128 else: 255).rgbx
+    let before = image.copy
+    applyAutoFitToDrawn(image, 0, 0, 64, 64)
+    for x in 0 ..< 64: check image[x, 10] == before[x, 10]
+    check image[60, 50] != before[60, 50]
+
+  test "the fit and the dither share one set of tables":
+    setDitherWarm(true)
+    var noHole: seq[(int, int, int)]
+    for color in spectra6ColorPalette:
+      if color[0] < 999: noHole.add color
+    # Made for the fit first: the dither's picture is what it is without.
+    let image = gradient(16, 8)
+    var alone, after: seq[int]
+    discard inkLightFor(saturated7ColorPalette)
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): alone.add index
+    discard inkLightFor(saturated7ColorPalette)
+    let fits = inkLightFor(noHole, grid = false)
+    check inkLightFor(spectra6ColorPalette) == fits
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): after.add index
+    check alone == after
 
   test "a drawn photo is fitted by default on a palette panel and left alone elsewhere":
     let canvas = gradient(16, 16)
@@ -369,6 +661,32 @@ suite "the frame's automatic fit":
     applyAutoFitToDrawn(canvas, 0, 0, 4, 4)
     check canvas.unsafe[6, 2] == rgbx(255, 255, 255, 255)
     check canvas.unsafe[3, 3] != rgbx(240, 240, 255, 255)
+
+  test "a caption over a fitted photo leaves the photo's look alone, a new photo gets its own":
+    setDitherWarm(true)
+    forgetFittedPhotos()
+    let leaf = rgba(100, 130, 60, 255)
+    proc drawn(): Image =
+      result = newImage565(64, 64)
+      for y in 0 ..< 64:
+        for x in 0 ..< 64: result[x, y] = if y < 8: rgba(0, 0, 0, 255) elif y >= 56: rgba(255, 255, 255, 255) else: leaf
+    proc green(image: Image): int = image[32, 32].rgba.g.int - image[32, 32].rgba.r.int
+    let photo = drawn()
+    photo.applyAutoFitToDrawn(0, 0, 64, 64)
+    let once = photo.green
+    let fitted = photo[32, 32]
+    check once < 30
+    # Over half of it, through a view of the canvas: a view's rectangle is the canvas's.
+    photo.view(0, 16, 64, 48).applyAutoFitToDrawn(0, 0, 64, 40, over = true)
+    check photo[32, 32] == fitted
+    photo.applyAutoFitToDrawn(0, 0, 64, 64) # a photo that covers it is one
+    check photo[32, 32] != fitted
+    # The next render's photo.
+    forgetFittedPhotos()
+    let again = drawn()
+    again.applyAutoFitToDrawn(0, 0, 64, 64)
+    check again.green == once
+    forgetFittedPhotos()
 
   test "the canvas around a layout's scenes is fitted once, the scenes not again":
     # The canvas but for two rectangles, as bands cut where they stand.
@@ -425,6 +743,11 @@ suite "the frame's automatic fit":
     # Neutral settings touch nothing.
     setFrameColorSettings(parseFrameColorSettings(parseJson("""{"autoFit": "nonsense", "global": {}}""")))
     check frameColorSettings.autoFit == "default"
+    check not ditherIsWarm() and not frameColorSettings.warm
+    for (word, warm) in [("warm", true), ("neutral", false), ("hot", false)]:
+      setFrameColorSettings(parseFrameColorSettings(%*{"dither": word}))
+      check ditherIsWarm() == warm
+    setFrameColorSettings(parseFrameColorSettings(nil))
     applyGlobalColorCorrection(canvas)
     check canvas.unsafe[1, 0].r == 120
 

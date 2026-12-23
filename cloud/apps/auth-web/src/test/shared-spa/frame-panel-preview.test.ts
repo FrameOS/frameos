@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SPECTRA6_PALETTE, visiblePalette } from "../../../../../../frontend/src/utils/assetColors/devicePalette";
 import {
   framePanelKey,
   framePanelSignature,
@@ -60,5 +61,24 @@ describe("a preview on the frame's panel", () => {
     const source = redToBlue();
     expect(colorsOf(pixelsOnFramePanel(source.buffer, 32, 32, custom))).toContain("255,0,0");
     expect(colorsOf(pixelsOnFramePanel(source.buffer, 32, 32, stock))).not.toContain("255,0,0");
+  });
+
+  it("draws a frame's FrameOS Warm, and tells its previews apart by it", () => {
+    const neutral = esp32("EPD_7in3e", 7);
+    const warm = { ...neutral, colors: { dither: "warm" as const } };
+    expect(framePanelSignature(warm)).toBe("spectra6:warm");
+    const source = redToBlue();
+    const before = source.slice();
+    const shown = pixelsOnFramePanel(source.buffer, 32, 32, warm);
+    const drawn = pixelsOnFramePanel(source.buffer, 32, 32, neutral);
+    expect(shown).not.toEqual(drawn);
+    const inks = new Set(visiblePalette(SPECTRA6_PALETTE).map((ink) => ink.join(",")));
+    expect([...colorsOf(shown), ...colorsOf(drawn)].every((color) => inks.has(color))).toBe(true);
+    expect(source).toEqual(before);
+    // Greys have one dither.
+    const sticky = esp32("EPD_3in97_SSD2677_4G", 4);
+    expect(pixelsOnFramePanel(source.buffer, 32, 32, { ...sticky, colors: { dither: "warm" } })).toEqual(
+      pixelsOnFramePanel(source.buffer, 32, 32, sticky),
+    );
   });
 });

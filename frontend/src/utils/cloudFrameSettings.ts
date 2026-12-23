@@ -116,13 +116,32 @@ export const colorsCloudFrameSettingsMinVersion = '2026.10.2'
 
 /**
  * `colors` (Pi/Linux: the ESP32 runs the automatic fit by default but has no
- * slot for the setting yet): `{autoFit, global}`, read on every render, so a
+ * slot for the setting yet): `{dither, autoFit, global}`, read on every render, so a
  * push needs no restart. Callers gate on cloudFrameSupportsColors.
  */
 export const colorsCloudFrameSettingKeys: readonly LinuxKey[] = linuxKeysSince(colorsCloudFrameSettingsMinVersion)
 
 export function cloudFrameSupportsColors(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(colorsCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+/**
+ * Firmware from here on takes `colors.dither` (FrameOS Neutral or FrameOS
+ * Warm), a key inside a block older than it: older firmware refuses the whole
+ * push on it, so cloudFrameSettingsPayload leaves it out below this.
+ */
+export const ditherCloudFrameSettingsMinVersion = '2026.12.8'
+
+export function cloudFrameSupportsDither(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(ditherCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+function cloudColorsPayload(value: unknown, dither: boolean): unknown {
+  if (dither || typeof value !== 'object' || value === null) {
+    return value
+  }
+  const { dither: _, ...rest } = value as Record<string, unknown>
+  return rest
 }
 
 /** Firmware from here on takes the frame's event map, on both profiles. */
@@ -984,7 +1003,8 @@ export function cloudInputSettingsPayload(value: unknown): Record<string, unknow
  */
 export function cloudFrameSettingsPayload(
   frame: Partial<Record<CloudFrameSettingKey, unknown>>,
-  keys: readonly CloudFrameSettingKey[] = cloudFrameSettingKeys
+  keys: readonly CloudFrameSettingKey[] = cloudFrameSettingKeys,
+  options: { dither?: boolean } = {}
 ): Record<string, unknown> {
   const settings: Record<string, unknown> = {}
   // Button roles arrived with the input batch (inputCloudFrameSettingsMinVersion):
@@ -1014,6 +1034,9 @@ export function cloudFrameSettingsPayload(
         break
       case 'save_assets':
         converted = cloudSaveAssetsPayload(value)
+        break
+      case 'colors':
+        converted = cloudColorsPayload(value, options.dither ?? true)
         break
       case 'palette':
         converted = cloudPalettePayload(value)

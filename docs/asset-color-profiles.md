@@ -93,9 +93,11 @@ A palette panel cannot show a photo's whites, so the frame fits every image
 it draws. `frame.json`'s `colors` block:
 
 ```json
-{ "autoFit": "default", "global": { "whites": -10, "hues": { "blue": { "saturation": 20 } } } }
+{ "dither": "neutral", "autoFit": "default", "global": { "whites": -10, "hues": { "blue": { "saturation": 20 } } } }
 ```
 
+* `dither`: `neutral` (FrameOS Neutral, the default) or `warm` (FrameOS Warm),
+  the look of a color e-paper: "The two dithers" below. From 2026.12.8.
 * `autoFit`: `default` (on when the panel dithers to color inks: Spectra 6,
   seven-color and four-color panels; off on full-color, grayscale and
   two-color displays), `on` or `off`. On a Pi the palette comes from the
@@ -163,6 +165,120 @@ frame while a panel is chosen: **Auto colors** (on by default) and a
 `frameos-wasm`'s `FrameOSPreview` before the browser-side dither. The
 preview has only the finished frame, so the whole picture stands in for the
 photo; both are display only and remembered per browser.
+
+## The two dithers
+
+"Dither" in a frame's Colors settings, on panels of color inks:
+
+* **FrameOS Neutral** (`neutral`, the default): the dither FrameOS always had,
+  over sRGB numbers, with the fit above. Nothing below is made or kept for it.
+* **FrameOS Warm** (`warm`): dithered in light, with a fit that looks after a
+  photo's colors. The rest of this section is about it.
+
+Both go through one row loop (`frameos/src/frameos/utils/dither_rows.nim`),
+`uint8` rows for Neutral and `int16` rows for Warm. The choice is one flag a
+thread (`setDitherWarm`, set by `setFrameColorSettings`), and a Pi's driver
+library, which has a copy of its own, is told before each render
+(`frameos_driver_set_dither_warm`, optional: an older library draws Neutral).
+
+Warm was judged picture by picture on a 13.3" Spectra 6 beside the old dither
+and OpenDisplay's (2026-12-23). **It is written twice: the runtime's, and one
+port for the previews.**
+
+* What a plane renders for a panel (a thin client, a board set to render on the
+  server, a USB disk, a virtual frame on a display) the wasm runtime dithers
+  and packs itself (`frameos_wasm_pack_panel`, docs/server-rendering.md
+  "Packing"), so neither plane's packer knows Warm. A runtime from before it
+  draws Neutral, fit and dither.
+* What a page draws for the eye (the settings' preview, the photo editors, a
+  frame's scene previews and tiles) goes through `fitToPanel` and
+  `ditherToPanel` (`frontend/src/utils/assetColors/panelLook.ts`), whose Warm
+  is `inkLight.ts`. `docs/ink-light-fixtures.json` pins it to the runtime:
+  `test_asset_colors.nim` writes it (`INK_LIGHT_FIXTURES=write`) and
+  `asset-colors.test.ts` replays it. A change to `ink_light.nim`, to Warm's fit
+  or to Warm's rows changes the port and the corpus with it.
+
+A scene previewed with no frame (the store) and a virtual frame without a
+display have no `colors`, so they are Neutral.
+
+A panel of color inks (Spectra 6, seven colors, black / white / yellow / red)
+is dithered in light (`frameos/src/frameos/utils/ink_light.nim`; every
+palette whose colors are a body in RGB; `inkLightFor` is nil for the others and for Neutral). The eye
+averages the light of the dots, and the average of two sRGB numbers is not the
+number of their average light: a flat grey of 96 came out like 120, and faces
+washed out. The error rows hold linear light, 12 bits a channel; the ink is
+picked by the distance between sRGB numbers, as before. Black and white, greys
+and black / white / one accent dither as they did.
+
+* **A color the inks cannot mix keeps its hue.** It moves towards the grey of
+  its own brightness until the inks reach it. The nearest mix by distance
+  turned the lit side of a face yellow. Where staying as bright would cost
+  most of the color it gets darker instead (`InkLightWeight`), so a pure red
+  is the red ink's red, not pink. A blue keeps more of its brightness
+  (`InkBlueLightWeight`): a flag's white in the shade, a little blue in the
+  photo, was grey, and a ray could not be told from the blue sand under it.
+* **A bright yellow is taken as it is**, without the panel's white in it: that
+  white leans green, which put a pale yellow past what the inks mix, and it
+  went grey with a hard edge. A yellow that leans green (leaves) is left out.
+* **A pure red, yellow, green, blue or cyan aims at its own ink**, cyan (which
+  has none) at 45 % blue, 35 % white and 20 % green. Hue and brightness alone
+  made yellow an olive and cyan nearly white. The bands are narrow (9 to 32
+  degrees of hue, from a saturation of 0.6 up): every saturated color sent to
+  an ink made an orange hat tan. A palette has the bands of the inks it has.
+* **White is the white ink and black the black ink, solid**, and so is every
+  ink's own color: such a pixel takes no error from its neighbours and passes
+  none on.
+* **Grey is the panel's own white, darkened.** Spectra 6's is a little cyan. A
+  true grey beside it needs red dots, and faces came out red. A dark grey has
+  six tenths of that tint (`InkDarkPaper`): with all of it brown hair and
+  shadows were green.
+* **The pick is jittered by up to 40 levels of interleaved gradient noise**,
+  not the 8 of the hash the other palettes have: a cheek lay in one uniform
+  patch of red and green dots with those.
+* **The automatic fit is in light too** (`lightFitLut`): the same percentiles
+  go to the panel's darkest and brightest inks, and a midtone keeps its share
+  of the light between them, then lifted by a power of 0.75 of the sRGB
+  numbers (without it faces were too dark, with the old fit bleached), and
+  near whites a little more, so they are white and not grey dots. The editor's
+  Auto preset is sliders and stays as it is.
+
+### What the fit does to a photo
+
+On color inks the fit also looks after a photo's colors (`photoRow` in
+`ink_light.nim`), each part judged on the panel beside the photo:
+
+* **Warmth**: an eighth of the light by which blue is less than red comes off
+  the blue, so skin and wood get warmer. Greys, blues and grass stay, and so
+  does pink: the warmth made lips red.
+* **Leaves and grass** go more than half of the way from green to yellow and
+  lose a fifth of their blue. As they were, they came out too green; with less
+  color altogether a forest was cold.
+* **Skin** loses a fifth of its color, gets a little lighter in the shade and
+  a tenth darker where it is bright. Lips lose more, or they stood out red. A
+  red jacket is too saturated to be skin and stays red.
+* **A pale blue nearly as bright as the white ink** is made whiter.
+* **Sharpening**: half of how much a pixel is brighter or darker than what is
+  around it (`sharpenRow`, a 9 x 9 blur, 24 levels at most) is added, so
+  leaves have detail. Skin in the shade gets twice as much, or a small face
+  there had no eyes; the brighter the skin the less, for it gets rough: the
+  brightest gets about what leaves do.
+
+It is done in place, a row at a time, with 36 bytes a pixel of the width kept
+(43 KB on a 1200-pixel canvas), never a second picture. A grey canvas gets the
+curve alone. What is drawn over a fitted photo in the same render and leaves
+some of it to see, a caption or a picture with holes, is not fitted at all
+(`fittedPhotos`): the photo got paler and lost color each time.
+
+Where a color goes is read from an 18³ grid of sRGB (17 KB, worked out once
+per palette and thread), between the four corners around it; whether the inks
+can mix it is integer arithmetic against the hull's faces. Counted in ESP-IDF's
+ESP32-S3 emulator, not timed on a board, in instructions a pixel: the pack 833
+(Neutral 419), a photo's fit 411 (Neutral 51), and beside that 2.5 M a photo
+for its curve (1.6 M) and 28 M for the tables, once per boot or wake. The
+working rows of a 1200-pixel pack on two cores are 28.8 KB (14.4), the tables
+27 KB of PSRAM. Both looks are 10.6 KB of flash more than the one was. The
+emulator's clock jumps by half a million ticks now and then: take the lowest of
+several runs.
 
 ## The dither palette override
 

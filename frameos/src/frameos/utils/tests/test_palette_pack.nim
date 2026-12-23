@@ -65,7 +65,11 @@ let palettes = @[
   ("black and white", @[(0, 0, 0), (255, 255, 255)]),
 ]
 
-suite "a colour picture packed into its own canvas":
+for warm in [false, true]:
+ suite "a colour picture packed into its own canvas, FrameOS " & (if warm: "Warm" else: "Neutral"):
+  setup: setDitherWarm(warm)
+  teardown: setDitherWarm(false)
+
   test "in place is the same bytes as into a buffer of its own":
     for (name, palette) in palettes:
       for format in [pfRgb565, pfRgbx, pfGray8]:
@@ -253,7 +257,11 @@ proc twoThreads(fn: RowsProc, ctx: pointer, rows, blockRows: int32) {.cdecl, gcs
     claimRows(0)
     joinThread(helper)
 
-suite "a colour picture packed on two cores":
+for warm in [false, true]:
+ suite "a colour picture packed on two cores, FrameOS " & (if warm: "Warm" else: "Neutral"):
+  setup: setDitherWarm(warm)
+  teardown: setDitherWarm(false)
+
   test "the bytes are the one-core loop's, whoever is slower":
     let savedRunner = rowsRunner
     let savedWorkers = rowsWorkers

@@ -1165,3 +1165,58 @@ async def test_a_scene_drawn_for_a_board_hears_what_its_panel_is():
     assert halves(lcd.rgba) == (black, black)
     unsaid = await render_scene(frame, width, height)
     assert halves(unsaid.rgba) == (black, black)
+
+
+def _renderer_packs_panels() -> bool:
+    from app.utils.embedded_render import wasm_assets_dir
+
+    assets = wasm_assets_dir()
+    return assets is not None and "frameos_wasm_pack_panel" in (assets / "frameos.js").read_text(errors="ignore")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not _renderer_packs_panels(), reason="needs a wasm runtime that packs panels")
+async def test_the_real_runtime_packs_frameos_warm_and_leaves_neutral_to_the_plane():
+    """`colors.dither` "warm" comes back as the panel's own bytes, turned by
+    the frame's rotation, beside the RGBA; Neutral, and a panel of no inks,
+    as the RGBA alone (docs/server-rendering.md "Packing")."""
+    from types import SimpleNamespace
+    from typing import Any
+
+    from app.utils.embedded_render import render_scene
+    from app.api.embedded_device import _unpacked_indices, pack_image_for_panel, rotate_for_panel
+    from PIL import Image
+
+    scene = {
+        "id": "skin",
+        "name": "Skin",
+        "default": True,
+        "settings": {"execution": "interpreted", "refreshInterval": 60},
+        "fields": [],
+        "nodes": [
+            {"id": "render", "type": "event", "position": {"x": 0, "y": 0}, "data": {"keyword": "render"}},
+            {"id": "color", "type": "app", "position": {"x": 0, "y": 0},
+             "data": {"keyword": "render/color", "config": {"color": "#c08a68"}}},
+        ],
+        "edges": [{"id": "e1", "source": "render", "sourceHandle": "next", "target": "color", "targetHandle": "prev"}],
+    }
+    frame: Any = SimpleNamespace(id=1, name="f", timezone="UTC", network={}, scenes=[scene])
+
+    async def render(dither: str, pixel_format: int = 7):
+        frame_json = {"palette": [], "colors": {"dither": dither}, "pixelFormat": pixel_format, "rotate": 90}
+        return await render_scene(frame, 48, 33, frame_json=frame_json, pack_panel=True)
+
+    warm = await render("warm")
+    assert warm.rgba is not None and len(warm.rgba) == 48 * 33 * 4, warm.error
+    assert warm.packed is not None and len(warm.packed) == 17 * 48
+    assert warm.state is not None and "packedBytes" not in warm.state
+    # The panel is 33 wide, its rows start on a byte; index 4 is the table's hole.
+    indices = _unpacked_indices(warm.packed, 33, 48)
+    assert len(indices) == 33 * 48
+    assert set(indices) <= {0, 1, 2, 3, 5, 6}
+    image = Image.frombytes("RGBA", (48, 33), warm.rgba).convert("RGB")
+    assert warm.packed != pack_image_for_panel(rotate_for_panel(image, 90), 7, None)
+
+    neutral = await render("neutral")
+    assert neutral.rgba == warm.rgba and neutral.packed is None
+    assert (await render("warm", 9)).packed is None

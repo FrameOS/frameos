@@ -32,7 +32,7 @@ export type BeforeDitherHook = (
   width: number,
   height: number,
   palette: readonly (readonly [number, number, number])[]
-) => void
+) => boolean | void
 
 /** A panel's palette as colours: grey panels spelled out as their levels. */
 function panelColors(panel: NonNullable<ReturnType<typeof panelPaletteFor>>): readonly (readonly [number, number, number])[] {
@@ -116,7 +116,9 @@ export interface FrameOSPreviewOptions {
   /** Runs on a copy of the frame's pixels right before the panel dither
    * (only when a panel palette is set): the place to do what the frame
    * itself does to a picture before dithering — fit it into the palette's
-   * range, apply a colour correction. Display only, like the dither. */
+   * range, apply a colour correction. One that returns true has dithered the
+   * pixels too, and the package's own dither is left out. Display only, like
+   * the dither. */
   beforeDither?: BeforeDitherHook | null
   /** Run the scenes side by side, as a Pi does (docs/scene-layouts.md
    * "Windows"): a desktop layout's `app.frame.scenes` lists them, its
@@ -552,10 +554,9 @@ export class FrameOSPreview {
     // (or repainting on attach) never dithers an already dithered picture.
     const pixels = panel ? new Uint8ClampedArray(frame.buffer).slice() : new Uint8ClampedArray(frame.buffer)
     if (panel) {
-      if (this.beforeDither) {
-        this.beforeDither(pixels, frame.width, frame.height, panelColors(panel))
+      if (this.beforeDither?.(pixels, frame.width, frame.height, panelColors(panel)) !== true) {
+        ditherFrame(pixels, frame.width, frame.height, panel)
       }
-      ditherFrame(pixels, frame.width, frame.height, panel)
     }
     context.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0)
     this.cursor?.back()

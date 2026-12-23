@@ -2184,6 +2184,26 @@
   finished canvas. A new control-plane key goes through the cloud contract
   (`docs/cloud-frames-contract.json` + generator), the backend column, the SPA
   key lists AND the settings nav list in `FrameWorkspace.tsx`.
+- **Two dithers for color inks** (`colors.dither`, the doc's "The two
+  dithers"). FrameOS Neutral, the default, works on sRGB numbers and stays byte
+  for byte what it was; nothing of the other is made or kept for it. FrameOS
+  Warm (`utils/ink_light.nim`) dithers in light: the error rows are linear light, a color the
+  inks cannot mix keeps its hue (never the nearest mix by distance: it turned
+  faces yellow), grey is the panel's own white darkened, pure colors aim at
+  their ink in narrow bands of hue (wider ones turned an orange hat tan), and
+  white, black and each ink are solid. The fit lifts midtones and looks after a
+  photo's colors (`photoRow`: warmth, calmer leaves, paler skin and lips,
+  whiter whites, sharper leaves and shaded faces), in place with a few rows kept, never a second
+  picture. Every number of it was judged by the owner on a 13.3" Spectra 6
+  (2026-12-23), so a change to one is judged on glass again. Both looks and
+  both walks (`forEachPaletteDithered`, `palette_pack.nim`) go through one row
+  loop (`utils/dither_rows.nim`). Warm is written twice, never in a
+  plane's packer: the runtime packs what a plane renders for a panel
+  (`frameos_wasm_pack_panel`, docs/server-rendering.md "Packing"), and a page
+  draws it with the port (`utils/assetColors/inkLight.ts`, asked for through
+  `panelLook.ts`'s `fitToPanel` and `ditherToPanel`), pinned by
+  `docs/ink-light-fixtures.json`: change the Nim, the port and the corpus
+  together.
 
 ## Photos: `docs/photos.md` is the contract
 
