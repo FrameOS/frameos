@@ -183,13 +183,13 @@ export const processors: Processor[] = [
     purpose: "Taking payments for paid plans, the invoices and receipts, and working out the VAT. Only if you buy a plan.",
   },
   {
-    data: "The text and images you submit for publication. In an AI chat: what you type, the scene you are working on, pictures of how it renders, and the name, panel and scene list of the frame it is for. In a voice chat: the recording of what you said.",
+    data: "The text and images you submit for publication. In an AI chat: what you type, the scene you are working on, pictures of how it renders, and the name, panel and scene list of the frame it is for. In a voice chat: the recording of what you said, and the words and buttons on the frame's screen as you said it.",
     location: "United States",
     name: "OpenAI",
     optional: true,
     privacyUrl: "https://openai.com/policies/privacy-policy",
     purpose:
-      "Moderating and categorising scenes published to the Scene Store, answering AI chat requests you start, and turning what you say to a frame's voice chat into text.",
+      "Moderating and categorising scenes published to the Scene Store, answering AI chat requests you start, turning what you say to a frame's voice chat into text, and working out what you meant by it.",
   },
   {
     data: "Your Google account identifier and email address.",

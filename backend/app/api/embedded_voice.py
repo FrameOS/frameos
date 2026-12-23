@@ -25,6 +25,13 @@ has the scene the previous turn built to refer to (voice_history_for_model).
 `create_scene` and `change_scene` run the scene AI as a sub-turn
 (app/utils/voice_scene_builder.py) and push what it built as a preview.
 
+Before its audio the frame sends what is on its screen (`?screen=1`, JSON:
+frameos/voice_screen.nim), and the turn first asks a small OpenAI model which of
+the things on that screen was meant (app/utils/voice_actions.py, docs/
+voice-chat.md "Voice actions"): a sure answer is done by the frame itself,
+the events in the reply's `events`, with no chat turn; the chat gets the
+same screen as its press / type_text / scene_action tools otherwise.
+
 The cloud's twin is cloud/apps/auth-web/app/api/frames/[frameId]/voice/[sessionId]/route.ts."""
 from __future__ import annotations
 
@@ -86,6 +93,16 @@ from app.utils.voice_chat import (
     wants_voice_progress,
 )
 from app.utils.voice_scene_builder import build_scene_by_voice
+from app.utils.voice_actions import (
+    MAX_SCREEN_BYTES,
+    VOICE_ACTION_TOOL,
+    VoiceScreenTools,
+    ask_decision,
+    decide_voice_action,
+    read_screen,
+    screen_context_block,
+)
+from app.utils.voice_chat import VoiceAction
 from . import api_public
 
 __all__ = ["api_embedded_device_voice"]
@@ -188,8 +205,9 @@ async def api_embedded_device_voice(
     id: int,
     request: Request,
     session_id: str = Path(pattern=SESSION_ID_PATTERN),
-    seq: int = Query(0, ge=0, le=10_000),
+    seq: int = Query(0, ge=0, le=99_999),
     done: int = Query(0, ge=0, le=1),
+    screen: int = Query(0, ge=0, le=1),
     db: Session = Depends(get_db),
     redis: Redis = Depends(get_redis),
     authorization: str = Header(None),
@@ -198,6 +216,17 @@ async def api_embedded_device_voice(
     refusal = voice_refusal(frame)
     if refusal:
         raise HTTPException(status_code=HTTPStatus.FORBIDDEN, detail=refusal)
+    if screen:
+        # The screen digest, before the audio (docs/voice-chat.md "Voice
+        # actions"). It comes with seq=99999 so that a plane that does not
+        # read it refuses it untouched; one that cannot be read is dropped
+        # and the turn goes on without it.
+        digest = read_screen(await read_body_limited(request, MAX_SCREEN_BYTES, "Screen digest too large"))
+        if digest is not None:
+            _sessions.set_screen(int(frame.id), session_id, digest)
+        return JSONResponse({"ok": True, "screen": digest is not None}, status_code=HTTPStatus.ACCEPTED)
+    if seq > 10_000:
+        raise HTTPException(status_code=HTTPStatus.UNPROCESSABLE_ENTITY, detail="seq out of range")
     if seq == 0 and await hit_rate_limit(
         redis, "embedded_voice", str(frame.id), limit=VOICE_SESSIONS_PER_FRAME_PER_15_MIN, window_seconds=900
     ):
@@ -394,6 +423,20 @@ async def api_embedded_device_voice(
         # The owner's switches (Settings -> Voice chat): a tool they turned off is
         # not offered to the model, and refused if named anyway.
         permissions = VoicePermissions.from_frame(frame)
+        # What was on the frame's screen as the key went down, and the scene it
+        # belongs to: the voice action's options and the chat's screen tools.
+        screen_digest = session.screen
+        screen_scene = None
+        if screen_digest is not None:
+            showing = screen_digest.get("scene") or active_scene_id
+            screen_scene = next(
+                (s for s in [*(frame.scenes or []), *([preview_scene] if preview_scene else [])]
+                 if isinstance(s, dict) and s.get("id") == showing),
+                None,
+            )
+        screen_tools = (
+            VoiceScreenTools(screen=screen_digest, scene=screen_scene, now=now) if screen_digest is not None else None
+        )
         tools = VoiceTools(
             frame=frame,
             active_scene_id=active_scene_id,
@@ -406,19 +449,57 @@ async def api_embedded_device_voice(
             install_album=install_album,
             build_scene=build_scene,
             preview_scene=preview_scene,
+            screen_tools=screen_tools,
         )
+
+        async def decide(transcript: str) -> VoiceTurnResult | None:
+            # The fast path: a small model picks from the screen, the frame acts.
+            # Only on the owner's "use installed scenes" (what it does is a use
+            # of the scene showing), only with a screen.
+            if screen_tools is not None:
+                screen_tools.transcript = transcript
+            if screen_digest is None or not permissions.use_scenes:
+                return None
+            decided = await decide_voice_action(
+                transcript=transcript,
+                screen=screen_digest,
+                scene=screen_scene,
+                scenes=voice_scenes(frame.scenes),
+                ask=lambda request: ask_decision(request, api_key=api_key.strip()),
+                now=now,
+            )
+            if decided.error:
+                await new_log(db, redis, int(frame.id), "stderr", f"Voice action: the decision failed: {decided.error}")
+            if decided.plan is None:
+                return None
+            plan = decided.plan
+            return VoiceTurnResult(
+                transcript=transcript,
+                reply=plan.reply,
+                tools=list(plan.tools),
+                # What it did goes in the args: the log line keeps them whole, and the
+                # next turn reads it ("undo that").
+                actions=[VoiceAction(name=VOICE_ACTION_TOOL, args={"did": plan.log, "ms": round(decided.seconds * 1000)},
+                                     result={"ok": True})],
+                events=plan.events,
+            )
+
+        context_block = voice_frame_context(
+            frame, active_scene_id, frame_context_block(frame), image_sources, permissions, preview=preview_info, now=now,
+            own_screen=own_screen,
+        )
+        if screen_digest is not None:
+            context_block += "\n" + screen_context_block(screen_digest, screen_scene)
         outcome = await transcribe_and_answer(
             pcm=pcm,
             api_key=api_key.strip(),
             model=model,
             reasoning_effort=reasoning_effort,
             scene_names=scene_names,
-            context_block=voice_frame_context(
-                frame, active_scene_id, frame_context_block(frame), image_sources, permissions, preview=preview_info, now=now,
-                own_screen=own_screen,
-            ),
+            context_block=context_block,
             history=history,
             tools=tools,
+            decide=decide,
             progress=progress,
         )
         if not isinstance(outcome, VoiceTurnResult):
@@ -454,7 +535,11 @@ async def api_embedded_device_voice(
             json.dumps({"event": "voice:turn", "transcript": outcome.transcript[:300], "reply": outcome.reply[:300],
                         "tools": outcome.tools, "seconds": round(time.monotonic() - started, 1)}),
         )
-        return {"ok": True, "transcript": outcome.transcript, "reply": outcome.reply, "tools": outcome.tools}
+        reply: dict[str, Any] = {"ok": True, "transcript": outcome.transcript, "reply": outcome.reply, "tools": outcome.tools}
+        if outcome.events:
+            # Done by the frame itself, in order, from the origin `voice`.
+            reply["events"] = outcome.events
+        return reply
 
     if not wants_voice_progress(request.headers.get("accept")):
         return JSONResponse(await answer(no_voice_progress))

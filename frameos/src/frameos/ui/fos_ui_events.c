@@ -82,7 +82,7 @@ static const char key_names[] =
 int fos_ui_event_of(const char *name)
 {
     return word_in("tap\0doubleTap\0longPress\0pointerDown\0pointerUp\0pointerMove\0swipe\0pinch\0"
-                   "pointerCancel\0wheel\0keyDown\0textInput\0uiTimer\0button\0",
+                   "pointerCancel\0wheel\0keyDown\0textInput\0uiTimer\0button\0uiAction\0",
                    name);
 }
 
@@ -269,6 +269,9 @@ bool fos_ui_listens(const T *t, int event)
     const I *in = &t->in;
     const bool follows = event == FOS_UI_POINTER_MOVE || event == FOS_UI_POINTER_UP || event == FOS_UI_POINTER_CANCEL;
     const bool keys = event == FOS_UI_KEY_DOWN;
+    /* What a person could do at the screen, by voice: a UI that drew anything. */
+    if (event == FOS_UI_ACTION)
+        return t->regions.len > 0;
     if (in->focus > 0 && (event == FOS_UI_TAP || keys || event == FOS_UI_TEXT_INPUT))
         return true;
     if ((in->accents > 0 || t->select_pointer >= 0) && follows)
@@ -1372,6 +1375,44 @@ static bool tab_step(T *const *list, fos_int n, bool back, bool typed, bool dry)
     return true;
 }
 
+/* Whether the element at `r` does something pressed: a field, a link, an
+ * onClick. */
+static bool pressable(const T *t, const R *r)
+{
+    const fos_int handler = r->handlers[CLICK] - 1;
+    return r->field > 0 || handler == LINK_OPEN || (handler >= 0 && handler < LINK_OPEN && t->call.run);
+}
+
+/* The element at region `i` pressed as a tap in its middle would (`pressable`
+ * first): a <select>'s list opens, a field takes the keys, a link's card
+ * comes, else its onClick runs, `key` in its event when a key pressed it (the
+ * ring's Enter), else a touch (`uiAction`). A field holding the keys lets go
+ * of them unless it is the one pressed. */
+static void press(T *t, fos_int i, const char *key)
+{
+    I *in = &t->in;
+    const R *r = &rs(t)[i];
+    const fos_int handler = r->handlers[CLICK] - 1;
+    if (types_in(r)) {
+        focus_end(t, r);
+        return;
+    }
+    if (in->focus > 0)
+        blur_field(t);
+    if (r->field == 4) {
+        in->open = r->key + 1;
+        in->fresh = true;
+        in->ring = 0;
+        t->input_only = true;
+    } else if (handler == LINK_OPEN) {
+        open_link(t, r->key);
+    } else {
+        fos_ui_host_tap(t, handler, i, (maxf(r->visible[0], r->x) + minf(r->visible[2], r->x + r->w)) / 2,
+                        (maxf(r->visible[1], r->y) + minf(r->visible[3], r->y + r->h)) / 2, key);
+        t->input_only = false; /* whatever the handler changed, get() shows it */
+    }
+}
+
 /* Enter: a link's card goes; with a list up, the option ringed is picked and
  * the ring goes back to its <select>; a field with the keys is done (one
  * typed on a keyboard is the field's own, `typed_key`); else the element
@@ -1414,28 +1455,10 @@ static bool press_ring(T *const *list, fos_int n, bool typed, bool dry)
         if (in->ring == 0)
             continue;
         const fos_int i = fos_ui_region_of(t, in->ring - 1);
-        if (i < 0)
+        if (i < 0 || !pressable(t, &rs(t)[i]))
             return false;
-        const R *r = &rs(t)[i];
-        const fos_int handler = r->handlers[CLICK] - 1;
-        if (r->field == 0 && (handler < 0 || handler > LINK_OPEN || (handler < LINK_OPEN && !t->call.run)))
-            return false;
-        if (dry)
-            return true;
-        if (r->field == 4) {
-            in->open = r->key + 1;
-            in->fresh = true;
-            in->ring = 0;
-            t->input_only = true;
-        } else if (types_in(r)) {
-            focus_end(t, r);
-        } else if (handler == LINK_OPEN) {
-            open_link(t, r->key);
-        } else {
-            fos_ui_host_tap(t, handler, i, (maxf(r->visible[0], r->x) + minf(r->visible[2], r->x + r->w)) / 2,
-                            (maxf(r->visible[1], r->y) + minf(r->visible[3], r->y + r->h)) / 2);
-            t->input_only = false; /* whatever the handler changed, get() shows it */
-        }
+        if (!dry)
+            press(t, i, fos_ui_key_name(FOS_UI_KEY_ENTER));
         return true;
     }
     return false;
@@ -1480,6 +1503,49 @@ bool fos_ui_keys(T *const *list, fos_int n, int key, bool back, bool typed, bool
     return key == FOS_UI_KEY_TAB ? tab_step(list, n, back, typed, dry)
            : key == FOS_UI_KEY_ENTER ? press_ring(list, n, typed, dry)
                                      : key == FOS_UI_KEY_ESCAPE && escape(list, n, typed, dry);
+}
+
+/* ------------------------------------------------------------ by voice */
+
+/* `uiAction` (docs/events.md, docs/voice-chat.md "Voice actions"): what a
+ * person would do at the screen, to the element at region `i`. */
+bool fos_ui_act(T *t, fos_int i, int what, bool text, bool submit, float by, const E *e)
+{
+    I *in = &t->in;
+    const R *r = &rs(t)[i];
+    if (what == FOS_UI_ACT_TYPE || what == FOS_UI_ACT_SET) {
+        if (!types_in(r))
+            return false;
+        press(t, i, "");
+        if (what == FOS_UI_ACT_SET) {
+            in->sel = 1; /* all of it, which the text replaces */
+            in->caret = in->text.len;
+        }
+        if (text || what == FOS_UI_ACT_SET)
+            fos_ui_host_do(t, FOS_UI_DO_TEXT_INPUT, 0, e); /* the event's `text` */
+        if (submit)
+            enter(t, false);
+        return true;
+    }
+    if (what == FOS_UI_ACT_SCROLL) {
+        if (r->scroll_y <= 0 && r->scroll_x <= 0)
+            return false;
+        float at[2];
+        scrolled(t, r->key, at);
+        if (r->scroll_y > 0)
+            at[1] = clampf(at[1] + by * r->h, 0, r->scroll_y);
+        else
+            at[0] = clampf(at[0] + by * r->w, 0, r->scroll_x);
+        t->coasting = 0;
+        fos_ui_host_scroll_to(in, r->key, at[0], at[1]);
+        t->input_only = true;
+        scrolled_by(t, i, false);
+        return true;
+    }
+    if (!pressable(t, r))
+        return false;
+    press(t, i, "");
+    return true;
 }
 
 /* A frame's button, by its role: next and down are Tab, prev and up

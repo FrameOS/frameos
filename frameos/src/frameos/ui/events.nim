@@ -32,6 +32,7 @@
 ## erases again and again until the finger lifts.
 
 import std/[json, macros, monotimes, strutils]
+from frameos/events_gen import evUiAction
 import frameos/ui/layout
 import frameos/ui/keyboard
 import frameos/ui/glide
@@ -251,6 +252,7 @@ proc fos_ui_back_closes(t: pointer): bool
 proc fos_ui_close_for_back(t: pointer): bool
 proc fos_ui_focus(t: pointer, key: int): bool
 proc fos_ui_keys(list: pointer, n: int, key: cint, back, typed, dry: bool): bool
+proc fos_ui_act(t: pointer, i: int, what: cint, text, submit: bool, by: float32, e: pointer): bool
 proc fos_ui_button_key(role, action: cstring, back: pointer, times: pointer): cint
 {.pop.}
 
@@ -821,9 +823,10 @@ proc fos_ui_host_call(t: Ui, e: ptr Heard, handler, region: int, hit: ptr UiHit)
     payload["points"] = local
   t.call(handler, cast[ptr string](e.name)[], payload, hit[])
 
-proc fos_ui_host_tap(t: Ui, handler, region: int, lx, ly: float32) {.exportc, cdecl.} =
-  ## Enter on the element the keys ring: its tap handler, as a tap at lx, ly
-  ## (the UI's pixels) would run it.
+proc fos_ui_host_tap(t: Ui, handler, region: int, lx, ly: float32, key: cstring) {.exportc, cdecl.} =
+  ## An element pressed: its tap handler, as a tap at lx, ly (the UI's
+  ## pixels) would run it, `key` in its event when a key pressed it (the
+  ## ring's Enter), else a touch (`uiAction`).
   template r: untyped = t.regions[region]
   let
     scale = if t.scale > 0: t.scale else: 1'f32
@@ -831,7 +834,10 @@ proc fos_ui_host_tap(t: Ui, handler, region: int, lx, ly: float32) {.exportc, cd
   event["x"] = newJFloat(t.offsetX + lx * scale)
   event["y"] = newJFloat(t.offsetY + ly * scale)
   event["pointerId"] = newJInt(0)
-  event["key"] = newJString("Enter")
+  if key.len > 0:
+    event["key"] = newJString($key)
+  else:
+    event["pointerType"] = newJString("touch")
   t.call(handler, "tap", event, [lx - r.x, ly - r.y, r.w, r.h])
 
 # ------------------------------------------------------------------ keys
@@ -1053,6 +1059,96 @@ when defined(frameosWasm):
           "scroller": t.scroller, "text": t.text,
         }
 
+# ------------------------------------------------------------------ by voice
+
+proc uiScreen*(sceneIds: openArray[string], into: var string, keyboard: var bool) =
+  ## What a person could do on the UIs of `sceneIds` (the scene showing, the
+  ## layout it wears) as the last renders drew them: the voice key's screen
+  ## digest (docs/voice-chat.md "Voice actions"), one JSON object per element
+  ## a tap, a field or a scroll can reach, added to `into` comma-separated.
+  ## An element scrolled out of sight is left out. Its `id` is what
+  ## `uiAction` takes: `<node>:<key>`, and `:<scene>` after it for a UI of
+  ## any scene but the first.
+  for target in targets:
+    var at = -1
+    for i, id in sceneIds:
+      if id == target.sceneId:
+        at = i
+        break
+    if at < 0 or target.regions.len == 0:
+      continue
+    if target.input.keyboard and target.input.focus > 0:
+      keyboard = true
+    for spot in target.memo.uiSpots():
+      let r = fos_ui_region_of(target.c, spot.key)
+      if r < 0:
+        continue
+      let v = target.regions[r].visible
+      if v[2] <= v[0] or v[3] <= v[1]:
+        continue
+      if into.len > 0 and into[^1] != '[':
+        into.add ','
+      into.add "{\"id\":\""
+      into.addInt target.nodeId
+      into.add ':'
+      into.addInt spot.key
+      if at > 0:
+        into.add ':'
+        into.add target.sceneId
+      into.add "\",\"do\":\""
+      into.add(if spot.field == 4: "pick" elif spot.field > 0: "type" elif spot.tap: "tap" else: "scroll")
+      into.add '"'
+      if spot.field == 2: into.add ",\"lines\":true"
+      if spot.field == 3: into.add ",\"number\":true"
+      if spot.scroll and (spot.tap or spot.field > 0): into.add ",\"scroll\":true"
+      if spot.key == target.input.focus - 1: into.add ",\"focus\":true"
+      for (name, text) in [("text", spot.text), ("label", spot.label), ("near", spot.near)]:
+        if text.len > 0:
+          into.add ",\""
+          into.add name
+          into.add "\":"
+          into.add escapeJson(text)
+      into.add '}'
+
+proc uiAction(sceneId: string, payload: JsonNode): bool =
+  ## `uiAction` (docs/events.md): an element of a UI pressed, typed into or
+  ## scrolled by its key, as a person would at the screen. The target is
+  ## `<node>:<key>[:<scene>]` as uiScreen listed it; one that is gone does
+  ## nothing. True when the UI changed. What the action does is
+  ## fos_ui_events.c's (`fos_ui_act`).
+  if payload.isNil or payload.kind != JObject:
+    return
+  let
+    id = payload{"target"}.getStr()
+    first = id.find(':')
+  if first <= 0:
+    return
+  var second = id.find(':', first + 1)
+  if second < 0: second = id.len
+  var node, key: int
+  try:
+    node = parseInt(id[0 ..< first])
+    key = parseInt(id[first + 1 ..< second])
+  except ValueError:
+    return
+  let target = uiTarget(if second < id.len: id[second + 1 .. ^1] else: sceneId, node, create = false)
+  if target.isNil:
+    return
+  let at = fos_ui_region_of(target.c, key)
+  if at < 0:
+    return
+  let what =
+    case payload{"do"}.getStr("tap")
+    of "type": 1
+    of "set": 2
+    of "scroll": 3
+    else: 0
+  var
+    name = evUiAction
+    e = Heard(now: clock(), key: "", code: "", name: addr name, payload: cast[pointer](payload))
+  fos_ui_act(target.c, at, what.cint, payload{"text"}.getStr().len > 0, payload{"submit"}.getBool(),
+    payload{"by"}.getFloat(0.8).float32, addr e)
+
 proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = false): bool =
   ## Hands a pointer event, or a key for a field, to the scene's UIs. True
   ## when the frame should render again: a handler ran (whatever it changed,
@@ -1061,6 +1157,8 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
   ## the frame's keyboard, for the UI whose field has it and no other.
   ## What the event does is fos_ui_events.c's (`fos_ui_event`); here its JSON
   ## is read once, as numbers.
+  if event == evUiAction:
+    return uiAction(sceneId, payload)
   var e = Heard(keysOnly: keysOnly, now: clock(), key: "", code: "", name: addr event,
     payload: cast[pointer](payload))
   let kind = fos_ui_event_of(event).int

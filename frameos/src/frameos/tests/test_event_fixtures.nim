@@ -52,7 +52,9 @@ block refused_lists_are_derived:
   # `uiTimer` is the runtime's own (a JSX UI's timer, made by the tick): the
   # system's alone. `toggleLight` is a key's at the frame (docs/buttons.md
   # "The light") or the console's.
-  doAssert refusedEvents(eoSchedule) == @["init", "open", "close", "uiTimer", "uploadScenes", "voiceChat", "toggleLight"]
+  # `uiAction` names an element of the UI that shows now: a schedule cannot
+  # know which, so it is the voice key's, the preview's and the API's.
+  doAssert refusedEvents(eoSchedule) == @["init", "open", "close", "uiTimer", "uploadScenes", "uiAction", "voiceChat", "toggleLight"]
   doAssert refusedEvents(eoHttpAdmin) == @["uiTimer", "voiceChat", "toggleLight"]
   doAssert refusedEvents(eoSystem) == @["voiceChat"]
   # A scene is refused the device commands, and the lifecycle events — those

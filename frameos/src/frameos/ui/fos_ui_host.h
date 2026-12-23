@@ -10,9 +10,10 @@
  * (`hit`: localX, localY, width, height). */
 void fos_ui_host_call(fos_ui_target_t *t, const fos_ui_event_t *e, fos_int handler, fos_int region,
                       const float hit[4]);
-/* Enter on the element the keys ring: its tap handler, as a tap at lx, ly
- * (the UI's pixels) would run it. */
-void fos_ui_host_tap(fos_ui_target_t *t, fos_int handler, fos_int region, float lx, float ly);
+/* An element pressed as a tap at lx, ly (the UI's pixels) would run its tap
+ * handler: `key` in its event when a key pressed it (the ring's Enter), ""
+ * for a touch (`uiAction`). */
+void fos_ui_host_tap(fos_ui_target_t *t, fos_int handler, fos_int region, float lx, float ly, const char *key);
 /* The box at `region` scrolled: its onScroll hears where to. `unheard`: only
  * when it is not where it last heard. */
 void fos_ui_host_scrolled(fos_ui_target_t *t, fos_int region, bool unheard);

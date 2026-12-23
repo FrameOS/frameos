@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "21 December 2026";
+const lastUpdated = "23 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -148,7 +148,8 @@ export default function PrivacyPage() {
         the frame it is for. When you hold the voice key of a frame that has a
         microphone, the frame sends us the recording, we pass it to OpenAI to
         be turned into text, and we keep the text: the recording is held in
-        memory for that one request and stored nowhere. Chats stay with your
+        memory for that one request and stored nowhere. The words and buttons
+        on the frame's screen go with it, to work out what you meant. Chats stay with your
         account, so that you can read them again and a follow-up has what came
         before. When you report a reply of the AI, we get a copy of that reply
         with the reason you typed, to look into it, and nothing else of the

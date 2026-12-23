@@ -3,7 +3,10 @@
 // @refresh 3600
 // A to-do list for a touch screen. Tap a circle to tick a to-do off, its text
 // to edit it (the keyboard comes up), the bin to delete it (it asks first),
-// and add your own at the bottom. The list scrolls, and it is kept.
+// and add your own at the bottom. The list scrolls, and it is kept. The
+// circle and the bin have a `title`: what the voice key's screen digest says
+// they do (docs/voice-chat.md "Voice actions"), so "tick off the milk" finds
+// the circle on the milk's row.
 //
 // Reminders: a time typed with a to-do ("milk at 5", "call mum tomorrow at
 // 9:30", "pills in 20 minutes") is its due time, and the bell beside a row

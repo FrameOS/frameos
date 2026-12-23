@@ -52,6 +52,7 @@ enum {
     FOS_UI_TEXT_INPUT,
     FOS_UI_TIMER,
     FOS_UI_BUTTON,
+    FOS_UI_ACTION,
     FOS_UI_OTHER
 };
 
@@ -255,6 +256,13 @@ bool fos_ui_focus(fos_ui_target_t *t, fos_int key);
  * `list` as one. `typed`: on a keyboard. `dry`: whether it would, nothing
  * done. */
 bool fos_ui_keys(fos_ui_target_t *const *list, fos_int n, int key, bool back, bool typed, bool dry);
+/* `uiAction` (docs/events.md, by voice): the element at region `i` pressed as
+ * a tap in its middle would (FOS_UI_ACT_TAP), a field given `e`'s `text` at
+ * its end (FOS_UI_ACT_TYPE, `text`: there is some) or in place of what it
+ * says (FOS_UI_ACT_SET), with Enter after it with `submit`, or a box scrolled
+ * by `by` of its size (FOS_UI_ACT_SCROLL). True when the UI changed. */
+enum { FOS_UI_ACT_TAP, FOS_UI_ACT_TYPE, FOS_UI_ACT_SET, FOS_UI_ACT_SCROLL };
+bool fos_ui_act(fos_ui_target_t *t, fos_int i, int what, bool text, bool submit, float by, const fos_ui_event_t *e);
 /* A frame's button as the keys: its key for fos_ui_keys (FOS_UI_KEY_NONE for a
  * role that is none), `back` and how many times; 0 times for one that is none. */
 int fos_ui_button_key(const char *role, const char *action, bool *back, int *times);

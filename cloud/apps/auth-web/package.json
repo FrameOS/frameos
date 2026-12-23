@@ -33,6 +33,7 @@
     "typecheck": "tsc --noEmit",
     "ai:eval": "tsx evals/run.ts",
     "ai:eval:models": "tsx evals/compare-models.ts",
+    "ai:eval:voice": "tsx evals/voice-actions.ts",
     "ai:eval:convert": "tsx evals/convert-models.ts",
     "ai:eval:classify": "tsx evals/classify-models.ts",
     "ai:eval:pairwise": "tsx evals/pairwise.ts",

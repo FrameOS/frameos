@@ -14,6 +14,7 @@ import {
   aiChatMessages,
   aiChats,
   createDb,
+  aiUsageRecords,
   frameCommands,
   frames,
   photoShares,
@@ -100,6 +101,8 @@ import { POST as assignFrameScenes } from "../../../app/api/frames/[frameId]/sce
 import { POST as voiceRoute } from "../../../app/api/frames/[frameId]/voice/[sessionId]/route";
 import { POST as saveAccountSettings } from "../../../app/api/settings/route";
 import { TRANSCRIPTION_URL, voiceChatId } from "../../lib/ai/voice";
+import { OPENAI_RESPONSES_URL } from "../../lib/ai/openai";
+import { DECISION_MODEL } from "../../lib/ai/voice-actions";
 import { buildSystemPrompt } from "../../lib/ai/prompts";
 import { GET as getScenePreview } from "../../../app/api/frames/[frameId]/scene-preview/route";
 import { waitForPendingAiMetering } from "../../lib/billing";
@@ -113,6 +116,8 @@ let userCounter = 0;
 const realFetch = globalThis.fetch;
 // What the stubbed transcription "hears", and the audio it was handed.
 const heard = { calls: [] as { prompt: string | null; wavBytes: number }[], text: "switch to the calendar please" };
+// What the stubbed OpenAI model that decides a voice action writes, and what it was asked.
+const decider = { asked: [] as Record<string, unknown>[], output: "" };
 
 afterAll(async () => {
   await waitForPendingAiMetering();
@@ -127,9 +132,17 @@ beforeEach(async () => {
   script.rounds.length = 0;
   heard.calls.length = 0;
   heard.text = "switch to the calendar please";
+  decider.asked.length = 0;
   await waitForPendingAiMetering();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url === OPENAI_RESPONSES_URL) {
+      decider.asked.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Response.json({
+        output: [{ content: [{ text: decider.output, type: "output_text" }], type: "message" }],
+        usage: { input_tokens: 900, output_tokens: 60 },
+      });
+    }
     if (url !== TRANSCRIPTION_URL) {
       return realFetch(input, init);
     }
@@ -186,7 +199,7 @@ function devicePublicKey() {
 }
 
 // A store scene whose scenes.json carries one runtime scene, `runtimeId`.
-async function createStoreScene(accountId: string, name: string, runtimeId: string) {
+async function createStoreScene(accountId: string, name: string, runtimeId: string, extra: Record<string, unknown> = {}) {
   const [scene] = await db
     .insert(storeScenes)
     .values({
@@ -202,7 +215,7 @@ async function createStoreScene(accountId: string, name: string, runtimeId: stri
   if (!scene) {
     throw new Error("scene insert failed");
   }
-  const scenes = [{ edges: [], id: runtimeId, name, nodes: [] }];
+  const scenes = [{ edges: [], id: runtimeId, name, nodes: [], ...extra }];
   await db.insert(storeSceneVersions).values({
     content: Buffer.from(zipSync({ "scene/scenes.json": new TextEncoder().encode(JSON.stringify(scenes)) })),
     contentType: "application/zip",
@@ -292,6 +305,30 @@ function chunk(
 }
 
 const SECOND = 32_000;
+
+// The screen digest a frame sends before its audio (frameos/voice_screen.nim).
+function screenDigest(frameId: string, token: string, session: string, digest: Record<string, unknown>) {
+  const body = new TextEncoder().encode(JSON.stringify(digest));
+  return voiceRoute(
+    new NextRequest(new URL(`/api/frames/${frameId}/voice/${session}?screen=1&seq=99999`, baseUrl), {
+      body,
+      headers: { authorization: `Bearer ${token}`, "content-length": String(body.length), "content-type": "application/json" },
+      method: "POST",
+    }),
+    { params: Promise.resolve({ frameId, sessionId: session }) },
+  );
+}
+
+const TODO_SCREEN = {
+  scene: "todo-rt",
+  t: [
+    { do: "tap", id: "2:10", label: "Mark done", near: "Buy milk" },
+    { do: "type", id: "2:11", text: "Buy milk" },
+    { do: "type", id: "2:20", label: "Add a to-do" },
+    { do: "tap", id: "2:21", text: "Add" },
+  ],
+  v: 1,
+};
 
 describe("POST /api/frames/{id}/voice/{session}", () => {
   it("streams chunks, transcribes the sentence and queues the spoken scene switch", async () => {
@@ -825,6 +862,83 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     expect((await chunk(frame.frame_id, frame.access_token, "sess-0004", 0, false, 64 * 1024 + 1)).status).toBe(413);
     expect((await chunk(frame.frame_id, frame.access_token, "bad id!", 0, false, SECOND)).status).toBe(400);
     expect(heard.calls).toEqual([]);
+  });
+
+  it("does a voice action on the frame's screen with no chat turn: a small model picks, the reply carries the events", async () => {
+    const frame = await activeFrame();
+    await saveOpenAiKey();
+    const todo = await createStoreScene(frame.accountId, "To-do", "todo-rt", {
+      customEvents: [{ aliases: ["clean up"], description: "Remove the to-dos that are done", name: "clearDone" }],
+    });
+    const calendar = await createStoreScene(frame.accountId, "Calendar", "calendar-rt");
+    await assignScenes(frame.frame_id, [todo.id, calendar.id]);
+    await db.delete(frameCommands).where(eq(frameCommands.frameId, frame.frame_id));
+    heard.text = "Add oat milk.";
+    decider.output = JSON.stringify({ field: "f1", kind: "fill", replace: false, submit: true, words: "w1" });
+
+    const screen = await screenDigest(frame.frame_id, frame.access_token, "sess-va01", TODO_SCREEN);
+    expect(screen.status).toBe(202);
+    expect(await screen.json()).toEqual({ ok: true, screen: true });
+    const response = await chunk(frame.frame_id, frame.access_token, "sess-va01", 0, true, SECOND);
+    expect(await response.json()).toEqual({
+      events: [{ name: "uiAction", payload: { do: "type", submit: true, target: "2:20", text: "Oat milk" } }],
+      ok: true,
+      reply: "Added \u201cOat milk\u201d.",
+      tools: ["voice_action"],
+      transcript: "Add oat milk.",
+    });
+    expect(script.requests).toEqual([]);
+    expect(decider.asked).toHaveLength(1);
+    expect(decider.asked[0]!.model).toBe(DECISION_MODEL);
+    const asked = JSON.stringify(decider.asked[0]!.input);
+    expect(asked).toContain("The person said: “Add oat milk.”");
+    expect(asked).toContain("Scene showing: To-do");
+    expect(asked).toContain("Remove the to-dos that are done");
+    expect(asked).toContain("- s0: Calendar");
+    // Both model calls are the account's: a turn id is a uuid, or nothing is written.
+    await waitForPendingAiMetering();
+    const metered = await db.select().from(aiUsageRecords);
+    expect(metered.map((row) => row.model).sort()).toEqual([DECISION_MODEL, "gpt-transcribe"].sort());
+    // Nothing queued: the frame does it itself.
+    expect(await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.frame_id))).toEqual([]);
+    const rows = await db.select().from(aiChatMessages).orderBy(aiChatMessages.createdAt);
+    expect(rows.map((row) => [row.role, row.tool])).toEqual([
+      ["user", "voice"],
+      ["assistant", "log"],
+      ["assistant", "voice"],
+    ]);
+    expect(rows[1]!.content).toContain('"target":"2:20"');
+  });
+
+  it("hands several things to the chat, which steers with the screen tools", async () => {
+    const frame = await activeFrame();
+    await saveOpenAiKey();
+    const todo = await createStoreScene(frame.accountId, "To-do", "todo-rt");
+    await assignScenes(frame.frame_id, [todo.id]);
+    heard.text = "Add eggs and bread.";
+    decider.output = JSON.stringify({ kind: "several", several: true });
+    script.rounds.push(
+      {
+        calls: [
+          { arguments: { submit: true, target: "2:20", text: "Eggs" }, call_id: "c1", name: "type_text" },
+          { arguments: { submit: true, target: "2:20", text: "Bread" }, call_id: "c2", name: "type_text" },
+        ],
+        text: "",
+      },
+      { calls: [], text: "Added eggs and bread." },
+    );
+    await screenDigest(frame.frame_id, frame.access_token, "sess-va02", TODO_SCREEN);
+    const response = await chunk(frame.frame_id, frame.access_token, "sess-va02", 0, true, SECOND);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.reply).toBe("Added eggs and bread.");
+    expect(body.events).toEqual([
+      { name: "uiAction", payload: { do: "type", submit: true, target: "2:20", text: "Eggs" } },
+      { name: "uiAction", payload: { do: "type", submit: true, target: "2:20", text: "Bread" } },
+    ]);
+    const first = script.requests[0]!;
+    expect(first.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["press", "type_text", "scene_action"]));
+    const context = JSON.stringify(first.input);
+    expect(context).toContain("On the screen (press and type_text take these ids):");
   });
 
   it("tells the frame when the account has no AI, or nothing was heard", async () => {
