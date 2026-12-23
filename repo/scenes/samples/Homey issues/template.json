@@ -1,0 +1,10 @@
+{
+  "name": "Homey issues",
+  "description": "What is wrong in a Homey Pro on your network, in one list: devices that are unavailable or have not reported in a long time, empty batteries, smoke, water and tamper alarms, warnings and crashed apps. Sort it by severity or by room. Hold a problem for a menu that ignores it until it is fixed, for a week or always, or ignores the device or the whole room.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 480,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}
