@@ -254,13 +254,14 @@ some of it to see, a caption or a picture with holes, is not fitted at all
 
 Where a color goes is read from an 18³ grid of sRGB (17 KB, worked out once
 per palette and thread), between the four corners around it; whether the inks
-can mix it is integer arithmetic against the hull's faces. The rows are
-`int16`, so the dither's working rows take twice the bytes they did (28.8 KB
-for the four of a 1200-pixel pack on two cores). Counted in ESP-IDF's ESP32-S3
-emulator (not yet timed on a board): the pack is 820 instructions a pixel
-where it was 415, a photo's fit 370 where it was 85, and the tables 24 M once
-per boot or wake. The emulator's clock jumps by half a million ticks now and
-then: take the lowest of several runs.
+can mix it is integer arithmetic against the hull's faces. Counted in ESP-IDF's
+ESP32-S3 emulator, not timed on a board, in instructions a pixel: the pack 833
+(Neutral 419), a photo's fit 411 (Neutral 51), and beside that 2.5 M a photo
+for its curve (1.6 M) and 28 M for the tables, once per boot or wake. The
+working rows of a 1200-pixel pack on two cores are 28.8 KB (14.4), the tables
+27 KB of PSRAM. Both looks are 10.6 KB of flash more than the one was. The
+emulator's clock jumps by half a million ticks now and then: take the lowest of
+several runs.
 
 ## The dither palette override
 

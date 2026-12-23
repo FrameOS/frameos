@@ -2173,15 +2173,10 @@
   finished canvas. A new control-plane key goes through the cloud contract
   (`docs/cloud-frames-contract.json` + generator), the backend column, the SPA
   key lists AND the settings nav list in `FrameWorkspace.tsx`.
-- **Two dithers** (`colors.dither`, the doc's "The two dithers"): FrameOS
-  Neutral, the default, is the dither over sRGB numbers and stays byte for byte
-  what it was; FrameOS Warm (`utils/ink_light.nim`) dithers color inks in light.
-  One row loop for both (`utils/dither_rows.nim`, `uint8` or `int16` rows), and
-  nothing of Warm is made or kept for Neutral. The runtime alone has Warm: the
-  previews and the planes' packers draw Neutral until they are ported.
-
-- **A palette of color inks is dithered in light** (`utils/ink_light.nim`, the
-  doc's "Dithering in light"): the error rows are linear light, a color the
+- **Two dithers for color inks** (`colors.dither`, the doc's "The two
+  dithers"). FrameOS Neutral, the default, works on sRGB numbers and stays byte
+  for byte what it was; nothing of the other is made or kept for it. FrameOS
+  Warm (`utils/ink_light.nim`) dithers in light: the error rows are linear light, a color the
   inks cannot mix keeps its hue (never the nearest mix by distance: it turned
   faces yellow), grey is the panel's own white darkened, pure colors aim at
   their ink in narrow bands of hue (wider ones turned an orange hat tan), and
@@ -2189,10 +2184,11 @@
   photo's colors (`photoRow`: warmth, calmer leaves, paler skin and lips,
   whiter whites, sharper leaves and shaded faces), in place with a few rows kept, never a second
   picture. Every number of it was judged by the owner on a 13.3" Spectra 6
-  (2026-12-23), so a change to one is judged on glass again. Both walks
-  (`forEachPaletteDithered`, `palette_pack.nim`) read the same tables. The
-  runtime alone has it for now; the SPA's, the preview package's, the cloud's
-  and the backend's dithers are the old ones until they are ported.
+  (2026-12-23), so a change to one is judged on glass again. Both looks and
+  both walks (`forEachPaletteDithered`, `palette_pack.nim`) go through one row
+  loop (`utils/dither_rows.nim`). The runtime alone has Warm for now; the
+  SPA's, the preview package's, the cloud's and the backend's dithers draw
+  Neutral until it is ported.
 
 ## Photos: `docs/photos.md` is the contract
 
