@@ -94,6 +94,8 @@ var
   # catalog), for `setCurrentScene {direction}`.
   loadedSceneOrder: seq[SceneId]
   layoutCatalog: seq[LayoutEntry]
+  layoutSlots: Table[string, int]
+    ## The file each layout of the catalog is in: a changed one is in another.
   # Every new catalog off flash is a new set: a scene's definition cached
   # under an earlier one may have changed (loadScene).
   catalogGeneration = 0
@@ -894,6 +896,7 @@ proc loadSceneInputs(inputs: seq[FrameSceneInput]): int =
   sceneCatalog.setLen(0)
   catalogRefresh.setLen(0)
   layoutCatalog.setLen(0)
+  layoutSlots.clear()
   for input in inputs:
     if newScenes.hasKey(input.id):
       if newScenes[input.id].isLayout:
@@ -946,6 +949,7 @@ proc setSceneCatalog*(indexJson: string): int =
   var entries: seq[SwitcherEntry]
   var intervals: seq[float]
   var layouts: seq[LayoutEntry] = @[]
+  var slots: Table[string, int]
   let scenesNode = parsed{"scenes"}
   if not scenesNode.isNil and scenesNode.kind == JArray:
     for item in scenesNode.items:
@@ -957,6 +961,7 @@ proc setSceneCatalog*(indexJson: string): int =
         # frame page's.
         layouts.add LayoutEntry(id: id, name: item.textAt("name"), desktop: item{"desktop"}.getBool(false),
           category: item.textAt("category"))
+        slots[id] = item{"slot"}.getInt(-1)
         continue
       if id.len == 0:
         continue
@@ -968,6 +973,10 @@ proc setSceneCatalog*(indexJson: string): int =
   sceneCatalog = move(entries)
   catalogRefresh = move(intervals)
   layoutCatalog = layouts
+  for id, slot in layoutSlots.pairs:
+    if slots.getOrDefault(id, -1) != slot:
+      host.layoutChanged(id)
+  layoutSlots = move(slots)
   forgetMissingLayouts() # a layout missing before may be on flash now
   if sceneCatalog.len == 0:
     log("setSceneCatalog: no scenes in index")

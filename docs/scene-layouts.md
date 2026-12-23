@@ -917,6 +917,13 @@ where a render is free, a worn layout renders when its chrome or its scene is
 due; on e-paper or a deep-sleeping frame the scene's own interval stays the
 fastest it renders, whatever the chrome's clock says.
 
+### A layout changed while it is worn
+
+A new version of the layout a frame wears is worn from the next pass. A Pi reads
+every scene again; an ESP32, given one scene, keeps the scene that shows and lets
+go of the layout alone when its file in the index is another one
+(`single_scene_host.layoutChanged`, from `setSceneCatalog`).
+
 ## The Table of Contents layout
 
 `Table of Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the

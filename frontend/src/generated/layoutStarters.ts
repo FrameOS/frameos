@@ -1952,7 +1952,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
         {
           "name": "foot",
           "type": "boolean",
-          "label": "A line on every scene: page, title, Wi-Fi, battery, time",
+          "label": "Status line on every scene",
           "value": "true",
           "access": "public",
           "persist": "disk"
