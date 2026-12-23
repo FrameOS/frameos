@@ -49,7 +49,7 @@ proc plain(id, name, category: string): JsonNode =
 
 var all = newJArray()
 for (id, name, category) in Scenes: all.add plain(id, name, category)
-for scene in repoScenes(Samples / "Contents layout" / "scenes.json"): all.add scene
+for scene in repoScenes(Samples / "Table of Contents layout" / "scenes.json"): all.add scene
 setUploadedInterpretedScenes(parseInterpretedScenes($all))
 resetInterpretedScenes()
 
@@ -119,7 +119,7 @@ proc tapCorner() =
 
 proc favourites(): JsonNode = parseJson(favouriteScenes())
 
-suite "the Contents layout":
+suite "the Table of Contents layout":
   teardown:
     chooseLayout("")
 

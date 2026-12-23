@@ -917,9 +917,9 @@ where a render is free, a worn layout renders when its chrome or its scene is
 due; on e-paper or a deep-sleeping frame the scene's own interval stays the
 fastest it renders, whatever the chrome's clock says.
 
-## The Contents layout
+## The Table of Contents layout
 
-`Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
+`Table of Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
 frame as a book. Its home is a contents page, the categories its chapters and
 the scenes its pages, any number of them. The time stands in grey across from
 its title (24-hour unless `twentyFourHour` is off), drawn again as the minute

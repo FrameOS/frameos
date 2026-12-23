@@ -1649,7 +1649,7 @@ suite "the starter layouts":
   # The Contents draws nothing around a scene where the frame lists none, as
   # here: it has the whole glass. Its home and its foot are
   # test_contents_layout.nim's.
-  const Bare = ["Contents layout"]
+  const Bare = ["Table of Contents layout"]
   var found = 0
   for kind, path in walkDir(samples):
     if kind != pcDir or not fileExists(path / "scenes.json"):

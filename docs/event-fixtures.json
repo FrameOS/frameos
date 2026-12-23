@@ -6074,7 +6074,7 @@
    },
    {
     "name": "the layout's settings open straight over the scene list",
-    "why": "`sceneSettings {page: \"layout\"}` is the frame page (`{page: \"frame\"}`) opened on its Layout page: the Contents layout's title sends it. The settings are told so (`state.opened`), and going back from them is going back to the list, as from the frame page.",
+    "why": "`sceneSettings {page: \"layout\"}` is the frame page (`{page: \"frame\"}`) opened on its Layout page: the Table of Contents layout's title sends it. The settings are told so (`state.opened`), and going back from them is going back to the list, as from the frame page.",
     "scenes": [
      {
       "id": "fixtures/dispatcher/weather",
