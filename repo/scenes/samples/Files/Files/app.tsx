@@ -255,7 +255,9 @@ function uiOf(app, context) {
   // large here, so its whole panel is used, not its corner. A round panel is
   // sized by its circle, not the square inside it.
   const shortSide = room ? Math.min(room.width, room.height) : Math.min(width, height)
-  zoom = shortSide >= 900 ? 2 : Math.max(0.75, Math.min(1, Math.round((shortSide / 480) * 4) / 4))
+  // Smaller by the panel's own size, not by the size told, which the frame's
+  // scale has divided: shrunk by that, it took back part of that scale.
+  zoom = shortSide >= 900 ? 2 : Math.max(0.75 / (app.frame.scale || 1), Math.min(1, Math.round(((shortSide * (app.frame.scale || 1)) / 480) * 4) / 4, shortSide / 240))
   images = app.frame.embedded === true ? IMAGES.filter((ext) => ext !== 'qoi' && ext !== 'ppm') : IMAGES
   videos = app.frame.embedded === true || typeof frameos.video !== 'function' ? [] : VIDEOS
   const page = bgOf(theme && theme.page)
@@ -872,6 +874,11 @@ function getInRoom(app, context) {
     ...(several ? [{ label: storageName, to: { dir: '' } }] : []),
     ...parts.map((part, i) => ({ label: part, to: { dir: parts.slice(0, i + 1).join('/') } })),
   ]
+  // Where they do not all fit beside the buttons, the last ones: the arrow
+  // goes up a folder either way.
+  const crumbRoom = ui.width / zoom - 32 - 5 * 50
+  const crumbsWidth = () => crumbs.reduce((sum, crumb) => sum + crumb.label.length * 10 + 18, 0)
+  while (!wide && !round && crumbs.length > 1 && crumbsWidth() > crumbRoom) crumbs.shift()
   const body = []
   if (list) {
     for (const path of shown) body.push(<Row ui={ui} path={path} height={rowHeight} onOpen={() => open(path)} />)

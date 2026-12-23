@@ -973,9 +973,10 @@ function paint(app: any, context: any) {
   const height = (context && context.imageHeight) || (turned ? app.frame.width : app.frame.height)
   // The browser's own parts by the frame's size: smaller under 480, and larger by the frame's render scale,
   // or here where a big panel is drawn at render scale 1 (a 13.3" e-paper's 1200 px): its whole panel is
-  // used, not its corner, and a screenful of the page is no more letters than a smaller frame's.
+  // used, not its corner, and a screenful of the page is no more letters than a smaller frame's. Smaller by the
+  // panel's own pixels, not by the size told, which the render scale has divided.
   const shortSide = Math.min(app.frame.width, app.frame.height)
-  const z = shortSide >= 960 ? Math.min(2, shortSide / 600) : shortSide >= 480 ? 1 : Math.max(0.75, shortSide / 480)
+  const z = shortSide >= 960 ? Math.min(2, shortSide / 600) : Math.max(0.75 / (app.frame.scale || 1), Math.min(1, (shortSide * (app.frame.scale || 1)) / 480, shortSide / 240))
   const zoomAt = Math.max(0, Math.min(ZOOMS.length - 1, Number(kept('zoom', 3))))
   const px = Math.max(9, Math.round(17 * z * ZOOMS[zoomAt]))
   const pics = kept('pics', fast ? 1 : 0) === 1

@@ -467,11 +467,13 @@ function lookOf(frame, context) {
   // (app.frame's size is already over it), not here; one twice that size or
   // more at render scale 1 (a 13.3" e-paper) twice as large here, so its
   // whole panel is used, not its corner.
+  // Smaller by the panel's own pixels, not by the size told, which the scale
+  // has divided: shrunk by that, it took back part of that scale.
   // (Its short and long sides: what app.frame says of a turned frame
   // differs between runtimes, the sides do not.)
   const panelShort = Math.min(panelWidth || width, panelHeight || height)
   const panelLong = Math.max(panelWidth || width, panelHeight || height)
-  zoom = panelShort >= 900 ? 2 : Math.max(0.75, Math.min(1, Math.round(Math.sqrt(panelShort / 480) * 4) / 4))
+  zoom = panelShort >= 900 ? 2 : Math.max(0.75 / (frame.scale || 1), Math.min(1, Math.round(Math.sqrt((panelShort * (frame.scale || 1)) / 480) * 4) / 4, panelShort / 280))
   if (!room && (Math.min(width, height) < panelShort - 2 || Math.max(width, height) < panelLong - 2)) zoom = Math.min(zoom, 1)
   return {
     ink,

@@ -223,7 +223,7 @@ export function get(app, context) {
   const t = themeOf(app)
   const s = settingsOf(app)
   const scale = Number(app.frame.scale) || 1
-  const z = sizesOf(W, H)
+  const z = sizesOf(W, H, scale)
   const asked = String(frameos.recall('ask') || '')
   if (asked) frameos.remember('ask', null)
   const base = { t, z, W, H, round, scale, show: s.amounts, corners: context.cornerRadius || 0 }
@@ -500,8 +500,10 @@ export function get(app, context) {
   const shown: Shown = { v: view, g: group?.id || '', c: view === 'category' ? spot.c : '', m: m === here ? '' : m, plan: plan.id, here, first, last }
   frameos.remember('shown', shown)
   const months = { m, here, prev: !first || monthShift(m, -1) >= first, next: !last || monthShift(m, 1) <= last }
+  // The month is the fullest page; the others have room to grow more.
+  const sized = view === 'overview' || H <= W * 1.2 ? z : sizesOf(W, H, scale, view === 'accounts' || view === 'plans' ? [300, 480] : [360, 480])
   const v: Look = {
-    ...base, cf, h12, plan, plans: plans.list.length, months, problems: shownProblems, notes, footer,
+    ...base, z: sized, cf, h12, plan, plans: plans.list.length, months, problems: shownProblems, notes, footer,
     ready: monthReady,
   }
 
