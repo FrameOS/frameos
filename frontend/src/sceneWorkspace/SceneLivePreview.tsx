@@ -139,6 +139,10 @@ type SceneLivePreviewPanelProps = {
   /** The Device menu's panel to start on (`sensecap-indicator`), with its
    * inks; `width` and `height` should be its size. */
   initialDevice?: string | undefined;
+  /** The panel of the frame whose scene this is, null for a full-color one: the
+   * preview starts dithered to it, whatever this browser last picked for
+   * another scene, and a pick here is not remembered. Undefined: no frame. */
+  framePanel?: PanelPaletteKey | null | undefined;
   /** The Memory limit's board to start on (`esp32`). */
   initialMemoryDevice?: string | undefined;
   /** The frame's panel diagonal in inches (renderScale.ts `panelInches` of its
@@ -364,6 +368,7 @@ export function SceneLivePreviewPanel({
   settingsUrl,
   onViewportChange,
   initialDevice,
+  framePanel,
   initialMemoryDevice,
   panelInches: framePanelInches,
   rememberSettings = true,
@@ -681,9 +686,12 @@ export function SceneLivePreviewPanel({
   // device's own Floyd-Steinberg, to that panel's measured inks or greys.
   // A full-colour preview flatters a scene; six inks is what the frame has.
   // Null is off. Remembered per browser, like Auto apply.
-  const [panel, setPanel] = useState<PanelPaletteKey | null>(() => previewDeviceFor(initialDevice)?.panel ?? null);
+  const [panel, setPanel] = useState<PanelPaletteKey | null>(
+    () => framePanel ?? previewDeviceFor(initialDevice)?.panel ?? null,
+  );
+  const rememberPanel = rememberSettings && framePanel === undefined;
   useEffect(() => {
-    if (!rememberSettings) {
+    if (!rememberPanel) {
       return;
     }
     try {
@@ -704,7 +712,7 @@ export function SceneLivePreviewPanel({
     // The frame on screen is repainted through the new palette; no re-render
     // is needed, it is the same picture.
     previewRef.current?.setPanelPalette(next);
-    if (!rememberSettings) {
+    if (!rememberPanel) {
       return;
     }
     try {

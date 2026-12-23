@@ -29,6 +29,7 @@ import { applyAiEventToFrame, sceneEditorPageLogic, scenesAsJson } from './scene
 import { workspaceLogic } from './workspaceLogic'
 import { workspaceMode } from './workspaceSurfaces'
 import { previewDeviceKeyForFrame } from '../../sceneWorkspace/lib/preview-devices'
+import { framePanelKey } from '../../utils/framePanelPreview'
 import { panelInches } from '../../utils/renderScale'
 
 /** An embedded frame short of memory (utils/frameMemory.ts): what the next
@@ -167,6 +168,8 @@ export function SceneEditorPage({ frameId }: { frameId: FrameId }): JSX.Element 
                   scenes: previewScenes,
                   // A round frame's scenes previewed in its circle.
                   initialDevice: previewDeviceKeyForFrame(frame.device),
+                  // In the colors its panel has.
+                  framePanel: framePanelKey(frame),
                   // At the frame's automatic scale, which goes by its panel's size.
                   panelInches: panelInches(frame.device || frame.hardware?.device),
                 }}

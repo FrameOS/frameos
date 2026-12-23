@@ -22,6 +22,7 @@ import { apiFetch } from '../../../../utils/apiFetch'
 import { assetUrl } from '../../../../utils/assetUrl'
 import { isCloudMode } from '../../../../utils/cloudMode'
 import { isFrameControlMode } from '../../../../utils/frameControlMode'
+import { pixelsOnFramePanel } from '../../../../utils/framePanelPreview'
 import { getBasePath } from '../../../../utils/getBasePath'
 import { projectApiPath } from '../../../../utils/projectApi'
 import { frameLogic } from '../../frameLogic'
@@ -904,7 +905,7 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
           case 'frame': {
             // Paint at once; report to the store in batches (see UI_FLUSH_INTERVAL_MS).
             cache.pendingFrame = msg
-            drawFrame(cache)
+            drawFrame(cache, values.frame)
             const stats = cache.frameStats ?? { width: 0, height: 0, renderMs: 0, count: 0 }
             cache.frameStats = { width: msg.width, height: msg.height, renderMs: msg.renderMs, count: stats.count + 1 }
             const arrivals: number[] = (cache.frameArrivals ??= [])
@@ -1090,7 +1091,7 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
     },
     registerCanvas: ({ canvas }) => {
       cache.canvas = canvas
-      drawFrame(cache)
+      drawFrame(cache, values.frame)
       // The pointer over the canvas and the keyboard while it has the focus
       // are the scene's, shaped the way a frame's evdev driver sends them.
       cache.detachPointer?.()
@@ -1243,8 +1244,8 @@ function queuePreviewLog(
   })
 }
 
-/** Paint the latest worker frame onto the registered canvas. */
-function drawFrame(cache: Record<string, any>): void {
+/** Paint the latest worker frame onto the registered canvas, as the frame's panel shows it. */
+function drawFrame(cache: Record<string, any>, panelFrame: FrameType | null | undefined): void {
   const canvas: HTMLCanvasElement | null = cache.canvas
   const frame = cache.pendingFrame
   if (!canvas || !frame || !frame.buffer) {
@@ -1261,6 +1262,6 @@ function drawFrame(cache: Record<string, any>): void {
   if (!context) {
     return
   }
-  const imageData = new ImageData(new Uint8ClampedArray(buffer), width, height)
+  const imageData = new ImageData(pixelsOnFramePanel(buffer, width, height, panelFrame), width, height)
   context.putImageData(imageData, 0, 0)
 }

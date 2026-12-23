@@ -32,6 +32,7 @@ describe("wasmPreviewCacheKey", () => {
 
   it("uses the rotated (render) dimensions, like the live preview canvas", () => {
     expect(wasmPreviewDimensions({ height: 480, rotate: 90, width: 800 })).toEqual({ height: 800, width: 480 });
+    expect(wasmPreviewCacheKey(frame, "runtime-1", "fourGray")).toBe("7:runtime-1:4:800x480:fourGray");
     expect(wasmPreviewCacheKey({ ...frame, rotate: 270 }, "runtime-1")).toBe("7:runtime-1:4:480x800");
   });
 });
