@@ -278,8 +278,8 @@ export function get(app, context) {
   const round = context.round === true
   const now = Date.now()
   const look = lookOf(app)
-  const m = measures(W, H)
   const scale = Number(app.frame.scale) || 1
+  const m = measures(W, H, scale)
   const fast = app.frame.fast !== false
   const s = settingsOf(app)
   let asked = String(frameos.recall('ask') || '')
@@ -797,7 +797,9 @@ export function get(app, context) {
     }
     return hit ? hit.value : null
   }
-  const g = gridOf(W, H, m)
+  // A page of posters keeps room for one row that can be read.
+  const ofGrid = H > W * 1.2 ? m : measures(W, H, scale, [400, 340])
+  const g = gridOf(W, H, ofGrid)
   const pageSize = round ? 12 : g.size
   let listTitle = ''
   // A list screen's page: continue watching, recently added, or a library.
@@ -921,6 +923,9 @@ export function get(app, context) {
   const top = topOf(nav)
   model.server = place
   model.screen = top
+  // The fullest pages: a title with its buttons, what plays now.
+  if (!round && (top.v === 'item' || top.v === 'playing')) model.m = measures(W, H, scale, H > W * 1.2 ? [320, 520] : W < H * 1.2 ? [380, 400] : [533, 320])
+  else if (!round && top.v === 'list') model.m = ofGrid
   model.depth = nav.stack.length
   model.focus = top.focus
   const serverName = place.name || 'Plex'

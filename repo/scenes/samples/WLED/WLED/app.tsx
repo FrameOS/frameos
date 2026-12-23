@@ -625,13 +625,13 @@ export function get(app, context) {
   const round = context.round === true
   const fast = app.frame.fast !== false
   const t = themeOf(app)
-  const z = sizer(W, H)
   const scale = Number(app.frame.scale) || 1
+  const z = sizer(W, H, scale)
   const s = settingsOf(app)
 
   if (!s.addresses.length) {
     remember('view', { kind: 'setup' })
-    return <Setup t={t} z={z} W={W} H={H} round={round} scale={scale} />
+    return <Setup t={t} z={round ? z : sizer(W, H, scale, H >= W * 1.2 ? [330, 560] : Math.min(W, H) < 360 ? [600, 360] : [600, 400])} W={W} H={H} round={round} scale={scale} />
   }
 
   let nav = navOf(app, s, now)
@@ -754,7 +754,7 @@ export function get(app, context) {
         light, level, strand, uses, stops, problem, message, bad: messageBad, toList,
         effect: effectName(catalog, light.fx), palette: paletteName(catalog, light, light.pal), preset,
       }
-      out = round ? <RoundMain t={t} z={z} D={Math.min(W, H)} nav={nav} c={card} /> : <Main t={t} z={z} W={W} H={H} nav={nav} c={card} />
+      out = round ? <RoundMain t={t} z={z} D={Math.min(W, H)} nav={nav} c={card} /> : <Main t={t} z={sizer(W, H, scale, H >= W * 1.25 ? [320, 520] : [360, Math.min(W, H) < 360 ? 370 : 440])} W={W} H={H} nav={nav} c={card} />
     } else {
       // ------------------------------------------------ a list to pick from
       const catalog = nav.view === 'presets' ? null : catalogOf(app, address, light, now)
@@ -1152,7 +1152,7 @@ function Pager({ t, z, page, pages, kind }: { t: Theme; z: Sizes; page: number; 
   return (
     <div className={`flex items-center justify-between h-[${z.s(52)}px]`}>
       {arrow('back', -1, page > 0)}
-      <span className={`text-[${z.f(15)}px] ${t.muted}`}>{pages > 1 ? `Page ${page + 1} of ${pages}` : kind}</span>
+      <span className={`text-[${z.f(15)}px] ${t.muted}`}>{pages > 1 ? (z.W / z.k < 280 ? `${page + 1} / ${pages}` : `Page ${page + 1} of ${pages}`) : kind}</span>
       {arrow('next', 1, page < pages - 1)}
     </div>
   )

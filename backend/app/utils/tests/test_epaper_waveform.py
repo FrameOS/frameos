@@ -12,6 +12,7 @@ from app.utils.epaper_waveform import (
     EPAPER_WAVEFORM_IDS,
     device_config_epaper_waveform,
     device_config_epaper_waveform_options,
+    epaper_waveform_default_for_device,
     epaper_waveform_options_text,
     epaper_waveforms_for_device,
 )
@@ -134,3 +135,9 @@ def test_the_options_are_text_and_nothing_more():
     assert device_config_epaper_waveform_options(
         {"epaperWaveformOptions": "stock_every=5", "epaper_waveform_options": "stock_every=9"}
     ) == "stock_every=5"
+
+
+def test_the_stickys_new_glass_runs_the_grey_partial_until_somebody_chooses():
+    assert epaper_waveform_default_for_device("waveshare.EPD_3in97_SSD2677") == "grey-partial"
+    for device in ("waveshare.EPD_3in97", "waveshare.EPD_4in26", "", None):
+        assert epaper_waveform_default_for_device(device) == "stock"

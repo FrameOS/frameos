@@ -169,7 +169,7 @@ describe("the flasher's index", () => {
   it("offers the repo's layouts beside the samples, those made for a board first", () => {
     const index = flasherSampleIndex(repoSamples());
     const titles = index.layouts.map((layout) => layout.title);
-    expect(titles.slice(0, 2)).toEqual(["Pocket reader", "reTerminal"]);
+    expect(titles.slice(0, 2)).toEqual(["reTerminal", "Table of Contents"]);
     const pocket = index.layouts.find((layout) => layout.id === "layout-reterminal-sticky");
     expect(pocket?.devices).toEqual(["seeed_reterminal_sticky", "xteink_x4_pro"]);
     expect(index.layouts.find((layout) => layout.id === "layout-reterminal")?.devices).toEqual([
@@ -200,7 +200,11 @@ describe("the flasher's index", () => {
       id: "chrome",
       desktop: true,
       devices: ["a"],
+      since: null,
     });
+    // What its template says it needs, for the release the flasher writes.
+    const newer = { ...source("Chrome layout", [layout]), frameosVersion: "2026.12.8" };
+    expect(flasherLayoutOf(newer)?.since).toBe("2026.12.8");
     expect(flasherLayoutOf(source("Not one", [{ id: "a" }]))).toBeNull();
     expect(flasherLayoutOf(source("Two", [layout, { ...layout, id: "other" }]))).toBeNull();
     // One a frame without a plane could not run (a key) is not offered.

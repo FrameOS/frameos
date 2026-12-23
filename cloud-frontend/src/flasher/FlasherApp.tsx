@@ -13,13 +13,7 @@ import { esp32Panels } from '../lib/generated-devices'
 import { FLASHER_FRAME_ID, flasherLogic } from './flasherLogic'
 import type { FlasherLayout } from './sampleCatalog'
 import { FLASHER_SAMPLES_URL } from './sampleList'
-import {
-  CUSTOM_BOARD,
-  sceneBytesLabel,
-  standaloneBoard,
-  standaloneBoards,
-  standaloneHostname,
-} from './standalone'
+import { CUSTOM_BOARD, sceneBytesLabel, standaloneBoard, standaloneBoards, standaloneHostname } from './standalone'
 
 // flash.frameos.net's page (cloud/docs/flasher.md). Words and layout only:
 // what it does is flasherLogic's.
@@ -274,72 +268,101 @@ function uploadTimeLabel(seconds: number): string {
   return seconds < 90 ? `about ${Math.max(seconds, 1)} s` : `about ${Math.round(seconds / 60)} min`
 }
 
-function LayoutThumb({ layout }: { layout: FlasherLayout | null }): JSX.Element {
+function LayoutThumb({ layout }: { layout: FlasherLayout }): JSX.Element {
   return (
     <span className="block h-9 w-12 shrink-0 overflow-hidden rounded border border-[color:var(--tool-border)]">
-      {layout?.thumb ? (
-        <img src={`${FLASHER_SAMPLES_URL}${layout.thumb}`} alt="" loading="lazy" className="h-full w-full object-cover" />
+      {layout.thumb ? (
+        <img
+          src={`${FLASHER_SAMPLES_URL}${layout.thumb}`}
+          alt=""
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
       ) : null}
     </span>
   )
 }
 
-/** The layout every scene wears (docs/scene-layouts.md): one line closed, the
- * layouts with their pictures open. A reTerminal starts on its own. */
+/** The layouts the frame starts with (docs/scene-layouts.md): a list to tick
+ * them in, then which of the ticked is the default, worn by every scene. */
 function LayoutPicker(): JSX.Element | null {
-  const { layouts, layoutGroups, chosenLayout } = useValues(flasherLogic)
-  const { setLayout } = useActions(flasherLogic)
+  const { layouts, layoutGroups, chosenLayouts, defaultLayout } = useValues(flasherLogic)
+  const { pickLayouts, setDefaultLayout } = useActions(flasherLogic)
   if (layouts.length === 0) {
     return null
   }
+  const summary = chosenLayouts.map((layout) => layout.title).join(', ') || 'No layouts'
   const optionClass = ({ active }: { active: boolean }): string =>
     clsx('flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5', active && 'bg-blue-500/10')
-  const row = (layout: FlasherLayout | null, selected: boolean): JSX.Element => (
-    <>
-      <LayoutThumb layout={layout} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-[color:var(--tool-strong)]">
-          {layout ? layout.title : 'No layout'}
-        </span>
-        <span className="frame-tool-muted block truncate text-xs">
-          {layout ? layout.description : 'Every scene on the whole screen.'}
-        </span>
-      </span>
-      {selected ? <CheckIcon className="h-4 w-4 shrink-0 text-blue-500" aria-hidden /> : null}
-    </>
+  const words = (title: string, description: string): JSX.Element => (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-sm font-semibold text-[color:var(--tool-strong)]">{title}</span>
+      <span className="frame-tool-muted block truncate text-xs">{description}</span>
+    </span>
+  )
+  const defaultRow = (layout: FlasherLayout | null): JSX.Element => (
+    <label key={layout?.name ?? ''} className="flex cursor-pointer items-center gap-3 rounded-lg px-1 py-1">
+      <input
+        type="radio"
+        name="flasher-default-layout"
+        className="shrink-0"
+        checked={(defaultLayout?.name ?? '') === (layout?.name ?? '')}
+        onChange={() => setDefaultLayout(layout?.name ?? '')}
+      />
+      {layout ? <LayoutThumb layout={layout} /> : <span className="h-9 w-12 shrink-0" aria-hidden />}
+      {layout ? words(layout.title, layout.description) : words('No layout', 'Every scene on the whole screen.')}
+    </label>
   )
   return (
-    <Listbox value={chosenLayout?.name ?? ''} onChange={(name: string) => setLayout(name, true)}>
-      <div className="relative">
-        <Listbox.Label className="text-sm font-semibold text-[color:var(--tool-strong)]">Layout</Listbox.Label>
-        <Listbox.Button
-          className={clsx(inputClass, 'mt-1.5 flex items-center gap-3 py-1.5 text-left')}
-          aria-label={`Layout: ${chosenLayout ? chosenLayout.title : 'No layout'}`}
-        >
-          {row(chosenLayout, false)}
-          <ChevronUpDownIcon className="frame-tool-muted h-4 w-4 shrink-0" aria-hidden />
-        </Listbox.Button>
-        <Listbox.Options className="absolute z-20 mt-1 max-h-80 w-full overflow-y-auto rounded-xl border border-[color:var(--tool-border)] bg-white p-1 shadow-lg focus:outline-none dark:bg-slate-900">
-          <Listbox.Option value="" className={optionClass}>
-            {({ selected }) => row(null, selected)}
-          </Listbox.Option>
-          {layoutGroups.map((group) => (
-            <li key={group.title} role="presentation">
-              <div className="frame-tool-muted px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide">
-                {group.title}
-              </div>
-              <ul role="presentation">
-                {group.layouts.map((layout) => (
-                  <Listbox.Option key={layout.name} value={layout.name} className={optionClass}>
-                    {({ selected }) => row(layout, selected)}
-                  </Listbox.Option>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </Listbox.Options>
-      </div>
-    </Listbox>
+    <div className="space-y-2">
+      <Listbox multiple value={chosenLayouts.map((layout) => layout.name)} onChange={pickLayouts}>
+        <div className="relative">
+          <Listbox.Label className="text-sm font-semibold text-[color:var(--tool-strong)]">Layouts</Listbox.Label>
+          <Listbox.Button
+            className={clsx(inputClass, 'mt-1.5 flex items-center gap-3 text-left')}
+            aria-label={`Layouts: ${summary}`}
+          >
+            <span className="min-w-0 flex-1 truncate">{summary}</span>
+            <ChevronUpDownIcon className="frame-tool-muted h-4 w-4 shrink-0" aria-hidden />
+          </Listbox.Button>
+          <Listbox.Options className="absolute z-20 mt-1 max-h-80 w-full overflow-y-auto rounded-xl border border-[color:var(--tool-border)] bg-white p-1 shadow-lg focus:outline-none dark:bg-slate-900">
+            {layoutGroups.map((group) => (
+              <li key={group.title} role="presentation">
+                <div className="frame-tool-muted px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide">
+                  {group.title}
+                </div>
+                <ul role="presentation">
+                  {group.layouts.map((layout) => (
+                    <Listbox.Option key={layout.name} value={layout.name} className={optionClass}>
+                      {({ selected }) => (
+                        <>
+                          <LayoutThumb layout={layout} />
+                          {words(layout.title, layout.description)}
+                          {selected ? <CheckIcon className="h-4 w-4 shrink-0 text-blue-500" aria-hidden /> : null}
+                        </>
+                      )}
+                    </Listbox.Option>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </Listbox.Options>
+        </div>
+      </Listbox>
+      {chosenLayouts.length > 0 ? (
+        <fieldset className="frameos-inset min-w-0 rounded-xl border p-3">
+          <legend className="sr-only">Default layout</legend>
+          <div className="text-xs font-semibold text-[color:var(--tool-strong)]" aria-hidden>
+            Default layout
+          </div>
+          <div className="frame-tool-muted mb-1 text-xs leading-5">
+            Drawn around every scene. You can change it on the frame later.
+          </div>
+          {chosenLayouts.map((layout) => defaultRow(layout))}
+          {defaultRow(null)}
+        </fieldset>
+      ) : null}
+    </div>
   )
 }
 
@@ -394,7 +417,9 @@ function ScenePicker(): JSX.Element {
           >
             {scenesIssue ??
               `${chosenScenes.scenes} scene${chosenScenes.scenes === 1 ? '' : 's'}${
-                chosenScenes.layout ? ` and the ${chosenScenes.layout.title} layout` : ''
+                chosenScenes.layouts.length > 0
+                  ? ` and ${chosenScenes.layouts.length} layout${chosenScenes.layouts.length === 1 ? '' : 's'}`
+                  : ''
               }, ${sceneBytesLabel(chosenScenes.bytes)}. The board has room for about ${sceneBytesLabel(
                 sceneRoom.bytes
               )}${sceneRoom.assumed ? ' (if it has 8 MB of flash)' : ''}. Sending them takes ${uploadTimeLabel(
@@ -454,42 +479,33 @@ function StandaloneCard(): JSX.Element {
     scenesIssue,
     choices,
   } = useValues(flasherLogic)
-  const {
-    setBoard,
-    setPanel,
-    setPins,
-    setName,
-    setSsid,
-    setPassword,
-    togglePasswordShown,
-    setTimeZone,
-    runSetup,
-  } = useActions(flasherLogic)
+  const { setBoard, setPanel, setPins, setName, setSsid, setPassword, togglePasswordShown, setTimeZone, runSetup } =
+    useActions(flasherLogic)
   const chosen = standaloneBoard(board)
   const custom = board === CUSTOM_BOARD
   return (
     <Card title="Set up a standalone frame">
       <div className={mutedClass}>
-        For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick below and
-        works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug it in and
-        come back to this page.
+        For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick
+        below and works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug
+        it in and come back to this page.
       </div>
       <Field
         label="Board"
         hint={
-          chosen?.touch
-            ? 'This board has a touch screen, so you can also set up Wi-Fi on the frame later: swipe down from the top, then tap the gear.'
-            : (
-              <>
-                ESP32-C3 boards and Inky Frames are not listed: something else has to draw their scenes. With a FrameOS
-                backend, add the frame there and use the Flash button on its USB card: it opens this page for that
-                frame, also when the backend is on http. An ESP32-C3 can also join{' '}
-                <a className="underline" href="https://cloud.frameos.net" target="_blank" rel="noreferrer">
-                  FrameOS Cloud
-                </a>{' '}
-                on a paid plan.
-              </>
-            )
+          chosen?.touch ? (
+            'This board has a touch screen, so you can also set up Wi-Fi on the frame later: swipe down from the top, then tap the gear.'
+          ) : (
+            <>
+              ESP32-C3 boards and Inky Frames are not listed: something else has to draw their scenes. With a FrameOS
+              backend, add the frame there and use the Flash button on its USB card: it opens this page for that frame,
+              also when the backend is on http. An ESP32-C3 can also join{' '}
+              <a className="underline" href="https://cloud.frameos.net" target="_blank" rel="noreferrer">
+                FrameOS Cloud
+              </a>{' '}
+              on a paid plan.
+            </>
+          )
         }
       >
         <select className={inputClass} value={board} onChange={(event) => setBoard(event.target.value)}>

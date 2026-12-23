@@ -88,6 +88,7 @@ export function CloudBaseSettingsSection(): JSX.Element {
         <Field name="name" label="Name">
           <TextInput name="name" placeholder="Hallway frame" required />
         </Field>
+        <RenderScaleField />
         {virtual ? null : (
           <>
             <Field
@@ -132,7 +133,6 @@ export function CloudBaseSettingsSection(): JSX.Element {
             </Field>
           </>
         )}
-        <RenderScaleField />
         <FrameSettingsOnScreenField />
         <LinuxCpuModeField />
         {esp32 ? (

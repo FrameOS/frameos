@@ -3,7 +3,7 @@
 // flash.frameos.net's form (cloud/docs/flasher.md): what is typed into it. The
 // page lives in cloud-frontend/, which has no test runner, so it is tested from
 // auth-web's vitest across the package boundary.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlasherApp } from "../../../../../../cloud-frontend/src/flasher/FlasherApp";
 import { flasherLogic } from "../../../../../../cloud-frontend/src/flasher/flasherLogic";
@@ -27,12 +27,13 @@ function renderFlasher(zone: string | undefined) {
 
 beforeEach(() => {
   usbProvisionWifi.mockReset().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { serial: {} }));
+  Object.defineProperty(navigator, "serial", { value: {}, configurable: true });
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
 });
 
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(navigator, "serial");
   vi.unstubAllGlobals();
 });
 
@@ -135,6 +136,70 @@ describe("the flasher's scenes on a board with no microphone", () => {
     expect(flasherLogic.values.boardKind.microphone).toBe(true);
     expect(listed()).toContain("Voice memos");
     expect(flasherLogic.values.chosenScenes.samples.map((entry) => entry.name)).toContain("Voice memos");
+  });
+});
+
+describe("the flasher's layouts", () => {
+  const layout = (name: string, devices: string[] = [], since: string | null = null) => ({
+    name: `${name} layout`,
+    title: name,
+    description: "",
+    id: name,
+    desktop: false,
+    devices,
+    bytes: 1024,
+    file: `${name}.json`,
+    thumb: null,
+    since,
+  });
+  const readers = ["seeed_reterminal_sticky", "xteink_x4_pro"];
+  const all = [layout("Contents", readers, "2026.12.8"), layout("Pocket apps", readers), layout("Top bar")];
+  const chosen = () => flasherLogic.values.chosenLayouts.map((entry) => entry.title);
+  const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
+
+  it("are the board's own to start with, any number of them, one the default", async () => {
+    renderFlasher("Europe/Brussels");
+    await waitFor(() => expect(flasherLogic.values.samples).not.toBeNull());
+    const { actions } = flasherLogic;
+    act(() => {
+      actions.setBoard("xteink_x4_pro");
+      actions.setLayouts(all);
+      actions.setSamples([], null);
+    });
+    expect(chosen()).toEqual(["Contents", "Pocket apps"]);
+    expect(radio(/^Contents/).checked).toBe(true);
+
+    fireEvent.click(radio(/^Pocket apps/));
+    expect(flasherLogic.values.defaultLayout?.title).toBe("Pocket apps");
+    fireEvent.click(screen.getByRole("button", { name: /^Layouts/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Top bar/ }));
+    expect(chosen()).toEqual(["Contents", "Pocket apps", "Top bar"]);
+    // The list stays open for the next; the default goes to another with its tick.
+    fireEvent.click(screen.getByRole("option", { name: /Pocket apps/ }));
+    expect(chosen()).toEqual(["Contents", "Top bar"]);
+    expect(flasherLogic.values.defaultLayout?.title).toBe("Contents");
+    fireEvent.click(radio(/^No layout/));
+    expect(flasherLogic.values.defaultLayout).toBeNull();
+    expect(chosen()).toEqual(["Contents", "Top bar"]);
+
+    // Ticked by hand: kept, as far as another board can wear them.
+    act(() => actions.setBoard("seeed_reterminal_e1002"));
+    expect(chosen()).toEqual(["Top bar"]);
+  });
+
+  it("wait for a release that runs them", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    act(() => {
+      actions.setBoard("seeed_reterminal_sticky");
+      actions.setLayouts(all);
+      actions.setRelease("v2026.12.7");
+    });
+    expect(chosen()).toEqual(["Pocket apps"]);
+    expect(flasherLogic.values.defaultLayout?.title).toBe("Pocket apps");
+    act(() => actions.setRelease("v2026.12.8"));
+    expect(chosen()).toEqual(["Contents", "Pocket apps"]);
+    expect(flasherLogic.values.defaultLayout?.title).toBe("Contents");
   });
 });
 

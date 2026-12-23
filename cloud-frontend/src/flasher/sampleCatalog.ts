@@ -23,6 +23,8 @@ export interface FlasherSampleSource {
   description: string
   /** Whether its template.json names a picture of it that is there. */
   hasImage: boolean
+  /** Its template.json `frameosVersion`: the first FrameOS that runs it as it is meant. */
+  frameosVersion?: string | null
   scenes: Record<string, unknown>[]
 }
 
@@ -52,7 +54,8 @@ export interface FlasherSample {
 export type FlasherSampleLeftOut = 'layout' | 'pi' | 'video' | 'key' | 'empty'
 
 /** One layout the flasher offers (docs/scene-layouts.md): a sample whose one
- * scene is a layout. Every scene the frame starts with wears it. */
+ * scene is a layout. A frame starts with any number of them, and every scene
+ * wears the one picked as the default. */
 export interface FlasherLayout {
   /** Its folder name: what a pick names, and the build's file for it. */
   name: string
@@ -65,6 +68,8 @@ export interface FlasherLayout {
   desktop: boolean
   /** The boards it is made for (`settings.devices`, hardware ids); none for any. */
   devices: string[]
+  /** The first FrameOS that runs it ("2026.12.8"), when it says. */
+  since: string | null
   /** Its scene as the board is sent it: compact JSON, in bytes. */
   bytes: number
   file: string
@@ -154,11 +159,17 @@ export function flasherLayoutOf(source: FlasherSampleSource): Omit<FlasherLayout
     devices: Array.isArray(settings.devices)
       ? settings.devices.filter((device): device is string => typeof device === 'string' && device.length > 0)
       : [],
+    since: source.frameosVersion || null,
   }
 }
 
+/** What a board wears to start with where several layouts are made for it: the
+ * one listed first (`boardLayoutPicks`). The others are installed beside it. */
+const STARTS_WITH = ['layout-contents', 'layout-reterminal']
+
 function compareFlasherLayouts(a: FlasherLayout, b: FlasherLayout): number {
-  const rank = (layout: FlasherLayout): number => (layout.devices.length > 0 ? 0 : layout.desktop ? 1 : 2)
+  const rank = (layout: FlasherLayout): number =>
+    STARTS_WITH.includes(layout.id) ? 0 : layout.devices.length > 0 ? 1 : layout.desktop ? 2 : 3
   return rank(a) - rank(b) || a.title.localeCompare(b.title)
 }
 

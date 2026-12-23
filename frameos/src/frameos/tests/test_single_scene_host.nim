@@ -621,6 +621,41 @@ block:
   doAssert show("tests/wearsB") != first, "after the scenes were replaced, a new instance"
   echo "kept layout ok"
 
+  # The layout changed on flash and the scene wearing it did not (one scene
+  # put on the frame): the scene stays, and its next pass wears the new one.
+  # It wore the old one, and handed it on at every switch, until the frame
+  # restarted (the reTerminal Sticky, 2026-12-23).
+  let old = show("tests/wearsA")
+  let stays = keepHost.scene
+  let held = getInterpretedScenes()["tests/keptLayout".SceneId]
+  discard keepHost.takeRenderRequested()
+  keepHost.layoutChanged("tests/other")
+  doAssert keepHost.scene.wornLayout == old and not keepHost.takeRenderRequested(), "another layout's change"
+  keepHost.layoutChanged("tests/keptLayout")
+  doAssert keepHost.takeRenderRequested(), "the new one is to be shown"
+  doAssert not getInterpretedScenes().hasKey("tests/keptLayout".SceneId), "read off flash again"
+  sceneLoader = proc (sceneId: SceneId): bool {.nimcall.} =
+    var changed = parseInterpretedSceneInputs("""[{"id": "tests/keptLayout", "name": "New", "nodes": [], "edges": [],
+      "settings": {"execution": "interpreted", "isLayout": true}, "fields": [{"name": "lineAt", "type": "string",
+      "label": "Where", "value": "bottom", "access": "public"}]}]""")
+    addInterpretedSceneToCache(changed[0])
+    true
+  discard keepHost.renderScene(ExecutionContext(scene: keepHost.scene, event: "render",
+    payload: %*{}, image: newImage(40, 40), hasImage: true, loopIndex: 0, loopKey: "."))
+  let updated = keepHost.scene.wornLayout
+  doAssert keepHost.scene == stays and not updated.isNil and updated != old
+  doAssert updated.state{"lineAt"}.getStr() == "bottom", "the new one's fields"
+  doAssert show("tests/wearsB") == updated, "and the next scene wears it too"
+  # Parked between two scenes, it goes as well.
+  keepHost.dropScene()
+  keepHost.layoutChanged("tests/keptLayout")
+  doAssert show("tests/wearsA") != updated
+  sceneLoader = nil
+  var restored = getInterpretedScenes()
+  restored["tests/keptLayout".SceneId] = held
+  replaceInterpretedScenesCache(restored)
+  echo "a layout changed under its scene ok"
+
   # The switcher opened over a scene wears that scene's layout: the same
   # instance, lent and given back, never a second one started beside it
   # (1.6-2.5 s of each switcher open on a reTerminal Sticky, read off flash

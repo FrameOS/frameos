@@ -61,9 +61,9 @@ import {
 import {
   CUSTOM_BOARD,
   boardFromQuery,
+  boardLayoutPicks,
   boardLayouts,
   boardScenePresets,
-  defaultBoardLayout,
   defaultScenePreset,
   flasherLayoutGroups,
   pickedSceneCount,
@@ -80,7 +80,9 @@ import {
   standaloneProvisioning,
   standaloneSceneRoom,
   starterSceneSet,
+  withLayoutsPicked,
   type FlasherLayoutGroup,
+  type LayoutPicks,
   type PickedScenes,
   type ScenePreset,
   type ScenePresetKey,
@@ -122,7 +124,7 @@ function errorDetail(error: unknown): string {
 interface FlasherCache {
   stopListening?: () => void
   connection?: BridgeConnection | null
-  /** Each picked sample's scenes (and the layout's), fetched once. */
+  /** Each picked sample's scenes (and each layout's), fetched once. */
   sampleScenes?: Map<string, Promise<Record<string, unknown>[]>>
   /** Ends the run being counted (flasherEvents.ts countFlashRun). */
   finishRun?: FinishFlashRun
@@ -154,8 +156,8 @@ export interface flasherLogicValues {
   /** What a set holds on that release (standaloneMaxScenes). */
   maxScenes: number
   layouts: FlasherLayout[]
-  /** The layout picked (its sample's name), "" for none. */
-  layout: string
+  /** The layouts ticked and the default among them, by their samples' names. */
+  layoutPicks: LayoutPicks
   /** Picked in the list: a board picked after it keeps it, if it can wear it. */
   layoutByHand: boolean
   storeCovers: Record<string, StoreCover>
@@ -185,7 +187,8 @@ export interface flasherLogicValues {
   standaloneIssue: string | null
   boardKind: StandaloneBoardKind
   sceneRoom: StandaloneSceneRoom
-  chosenLayout: FlasherLayout | null
+  chosenLayouts: FlasherLayout[]
+  defaultLayout: FlasherLayout | null
   layoutGroups: FlasherLayoutGroup[]
   /** The samples this board is offered (`samplesForBoard`). */
   boardSamples: FlasherSample[] | null
@@ -225,7 +228,9 @@ export interface flasherLogicActions {
     error: string | null
   }
   setLayouts: (layouts: FlasherLayout[]) => { layouts: FlasherLayout[] }
-  setLayout: (layout: string, byHand: boolean) => { layout: string; byHand: boolean }
+  setLayoutPicks: (picks: LayoutPicks, byHand: boolean) => { picks: LayoutPicks; byHand: boolean }
+  pickLayouts: (names: string[]) => { names: string[] }
+  setDefaultLayout: (name: string) => { name: string }
   togglePicked: (name: string) => { name: string }
   setGroupPicked: (names: string[], picked: boolean) => { names: string[]; picked: boolean }
   applyPreset: (preset: ScenePresetKey, byHand: boolean) => { preset: ScenePresetKey; byHand: boolean }
@@ -282,7 +287,9 @@ export const flasherLogic = kea<flasherLogicType>([
     setStoreCovers: (covers: Record<string, StoreCover>) => ({ covers }),
     setSamples: (samples: FlasherSample[] | null, error: string | null) => ({ samples, error }),
     setLayouts: (layouts: FlasherLayout[]) => ({ layouts }),
-    setLayout: (layout: string, byHand: boolean) => ({ layout, byHand }),
+    setLayoutPicks: (picks: LayoutPicks, byHand: boolean) => ({ picks, byHand }),
+    pickLayouts: (names: string[]) => ({ names }),
+    setDefaultLayout: (name: string) => ({ name }),
     togglePicked: (name: string) => ({ name }),
     setGroupPicked: (names: string[], picked: boolean) => ({ names, picked }),
     applyPreset: (preset: ScenePresetKey, byHand: boolean) => ({ preset, byHand }),
@@ -323,8 +330,8 @@ export const flasherLogic = kea<flasherLogicType>([
     samplesError: [null as string | null, { setSamples: (_, { error }) => error }],
     release: [null as string | null, { setRelease: (_, { release }) => release }],
     layouts: [[] as FlasherLayout[], { setLayouts: (_, { layouts }) => layouts }],
-    layout: ['', { setLayout: (_, { layout }) => layout }],
-    layoutByHand: [false, { setLayout: (_, { byHand }) => byHand }],
+    layoutPicks: [{ picked: [], worn: '' } as LayoutPicks, { setLayoutPicks: (_, { picks }) => picks }],
+    layoutByHand: [false, { setLayoutPicks: (_, { byHand }) => byHand }],
     storeCovers: [{} as Record<string, StoreCover>, { setStoreCovers: (_, { covers }) => covers }],
     picked: [
       [] as string[],
@@ -341,10 +348,7 @@ export const flasherLogic = kea<flasherLogicType>([
       { setPicks: (_, { preset }) => preset, togglePicked: () => null, setGroupPicked: () => null },
     ],
     presetByHand: [false, { applyPreset: (_, { byHand }) => byHand }],
-    noRoom: [
-      [] as string[],
-      { setPicks: (_, { noRoom }) => noRoom, togglePicked: () => [], setGroupPicked: () => [] },
-    ],
+    noRoom: [[] as string[], { setPicks: (_, { noRoom }) => noRoom, togglePicked: () => [], setGroupPicked: () => [] }],
     query: ['', { setQuery: (_, { query }) => query }],
     phase: ['idle' as FlashPhase, { setPhase: (_, { phase }) => phase, setJob: () => 'idle' }],
     message: [null as string | null, { setMessage: (_, { message }) => message, setJob: () => null }],
@@ -391,15 +395,22 @@ export const flasherLogic = kea<flasherLogicType>([
     // firmware holds (256 from 2026.11.17), the fewer until the listing is in.
     maxScenes: [(s) => [s.release], (release: string | null): number => standaloneMaxScenes(release)],
     presets: [(s) => [s.board], (board: string): ScenePreset[] => boardScenePresets(board)],
-    // The layout picked, while the board can wear it.
-    chosenLayout: [
-      (s) => [s.layouts, s.layout, s.board],
-      (layouts: FlasherLayout[], layout: string, board: string): FlasherLayout | null =>
-        boardLayouts(board, layouts).find((entry) => entry.name === layout) ?? null,
+    // The layouts ticked, those the board can wear.
+    chosenLayouts: [
+      (s) => [s.layouts, s.layoutPicks, s.board, s.release],
+      (layouts: FlasherLayout[], picks: LayoutPicks, board: string, release: string | null): FlasherLayout[] =>
+        boardLayouts(board, layouts, release).filter((entry) => picks.picked.includes(entry.name)),
+    ],
+    // The one every scene wears; null for none.
+    defaultLayout: [
+      (s) => [s.chosenLayouts, s.layoutPicks],
+      (chosen: FlasherLayout[], { worn }: LayoutPicks): FlasherLayout | null =>
+        worn ? (chosen.find((entry) => entry.name === worn) ?? chosen[0] ?? null) : null,
     ],
     layoutGroups: [
-      (s) => [s.layouts, s.board],
-      (layouts: FlasherLayout[], board: string): FlasherLayoutGroup[] => flasherLayoutGroups(board, layouts),
+      (s) => [s.layouts, s.board, s.release],
+      (layouts: FlasherLayout[], board: string, release: string | null): FlasherLayoutGroup[] =>
+        flasherLayoutGroups(board, layouts, release),
     ],
     // The samples this board is offered: a scene that records goes only on a
     // board with a microphone. The list, the presets and what is sent all read
@@ -410,9 +421,9 @@ export const flasherLogic = kea<flasherLogicType>([
         samples ? samplesForBoard(samples, kind) : null,
     ],
     chosenScenes: [
-      (s) => [s.boardSamples, s.picked, s.chosenLayout],
-      (samples: FlasherSample[] | null, picked: string[], layout: FlasherLayout | null): PickedScenes =>
-        pickedScenes(samples ?? [], picked, layout),
+      (s) => [s.boardSamples, s.picked, s.chosenLayouts],
+      (samples: FlasherSample[] | null, picked: string[], layouts: FlasherLayout[]): PickedScenes =>
+        pickedScenes(samples ?? [], picked, layouts),
     ],
     scenesIssue: [
       (s) => [s.chosenScenes, s.boardKind, s.boardSamples, s.maxScenes],
@@ -597,6 +608,10 @@ export const flasherLogic = kea<flasherLogicType>([
         if (values.preset !== null && values.samples) {
           actions.applyPreset(values.preset, values.presetByHand)
         }
+        // And the board's own layouts, those this release runs.
+        if (!values.layoutByHand) {
+          actions.setLayoutPicks(boardLayoutPicks(values.board, values.layouts, values.release), false)
+        }
       },
       loadStoreCovers: async () => {
         // Thumbnails only: without the listing the list is as it was.
@@ -622,16 +637,26 @@ export const flasherLogic = kea<flasherLogicType>([
           const keep = values.presetByHand && values.presets.some((option) => option.key === values.preset)
           actions.applyPreset(keep ? values.preset : defaultScenePreset(board), keep)
         }
-        // So does the layout: the board's own (the reTerminals'), else none,
-        // unless one was picked that this board can wear too.
-        if (!values.layoutByHand || !values.chosenLayout) {
-          actions.setLayout(defaultBoardLayout(board, values.layouts), false)
+        // So do the layouts: the board's own (the reTerminals'), else none,
+        // unless some were ticked that this board can wear too.
+        if (!values.layoutByHand || values.chosenLayouts.length === 0) {
+          actions.setLayoutPicks(boardLayoutPicks(board, values.layouts, values.release), false)
         }
       },
       setLayouts: ({ layouts }) => {
         if (!values.layoutByHand) {
-          actions.setLayout(defaultBoardLayout(values.board, layouts), false)
+          actions.setLayoutPicks(boardLayoutPicks(values.board, layouts, values.release), false)
         }
+      },
+      pickLayouts: ({ names }) => {
+        const shown = {
+          picked: values.chosenLayouts.map((layout) => layout.name),
+          worn: values.defaultLayout?.name ?? '',
+        }
+        actions.setLayoutPicks(withLayoutsPicked(shown, names), true)
+      },
+      setDefaultLayout: ({ name }) => {
+        actions.setLayoutPicks({ picked: values.chosenLayouts.map((layout) => layout.name), worn: name }, true)
       },
       applyPreset: ({ preset }) => {
         const { picked, noRoom } = presetPicks(
@@ -668,8 +693,9 @@ export const flasherLogic = kea<flasherLogicType>([
             actions.setPhase('error')
             return
           }
-          const layout = values.chosenLayout
-          plan = standaloneProvisioning(values.choices, layout)
+          const layouts = values.chosenLayouts
+          const worn = values.defaultLayout
+          plan = standaloneProvisioning(values.choices, worn)
           // The board's chip picks the image: the S3's, or an ESP32-S31's own.
           chipPlatform = genericReleasePlatform(standaloneBoard(values.choices.board)?.platform ?? 'esp32-s3')
           configuredPlatform = chipPlatform
@@ -678,13 +704,13 @@ export const flasherLogic = kea<flasherLogicType>([
           // click's first await. The engine asks for them after the flash.
           const fetched = Promise.all(values.chosenScenes.samples.map((sample) => sampleScenes(sample)))
           fetched.catch(() => undefined)
-          const layoutFetched = layout ? sampleScenes(layout) : Promise.resolve([])
-          layoutFetched.catch(() => undefined)
+          const layoutsFetched = Promise.all(layouts.map((layout) => sampleScenes(layout)))
+          layoutsFetched.catch(() => undefined)
           // As the release being written reads them (a scene that is one app
           // is its graph to a firmware from before `app`).
           const release = values.release
           scenes = async () =>
-            scenesForRelease(starterSceneSet(await fetched, kind, (await layoutFetched)[0] ?? null), release)
+            scenesForRelease(starterSceneSet(await fetched, kind, (await layoutsFetched).flat(), worn?.id), release)
         }
         started('setup')
         const connection = state.connection
@@ -724,9 +750,7 @@ export const flasherLogic = kea<flasherLogicType>([
         started('update')
         const outcome = await updateBoardKeepingSettings(reporter(), {
           firmware: firmware(),
-          knownChip: job?.setup.provisioning.platform.startsWith('esp32')
-            ? job.setup.provisioning.platform
-            : undefined,
+          knownChip: job?.setup.provisioning.platform.startsWith('esp32') ? job.setup.provisioning.platform : undefined,
           fallbackPlatform: async () =>
             job?.setup.provisioning.releasePlatform ||
             genericReleasePlatform(job?.setup.provisioning.platform ?? 'esp32-s3'),

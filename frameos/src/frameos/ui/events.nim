@@ -138,6 +138,7 @@ type
                                 ## for one (another handler, a state change): its scroll layers go first
     motion*: bool               ## the last render drew motion under way (docs/jsx-ui.md "Motion"): the
                                 ## next one is its next frame, the last tree laid out again (app_runtime.get)
+    autoFocused: int            ## the field that said `autoFocus` in the last layout, its key + 1 (0: none)
     heard: seq[(int, float32, float32)] ## where each box with an onScroll was when it last heard
 
   UiTarget* = ref UiTargetObj
@@ -248,6 +249,7 @@ proc fos_ui_scene_at(t: pointer, x, y: float64, hit: pointer): int
 proc fos_ui_cursor_at(t: pointer, x, y: float32, finger: int, local: pointer, held: pointer): int
 proc fos_ui_back_closes(t: pointer): bool
 proc fos_ui_close_for_back(t: pointer): bool
+proc fos_ui_focus(t: pointer, key: int): bool
 proc fos_ui_keys(list: pointer, n: int, key: cint, back, typed, dry: bool): bool
 proc fos_ui_button_key(role, action: cstring, back: pointer, times: pointer): cint
 {.pop.}
@@ -545,6 +547,20 @@ proc keyboardAt*(sceneId: string, x, y: float32): bool =
   eachUi(sceneId, t):
     if fos_ui_keyboard_at(t, x, y):
       return true
+
+proc focusNew*(t: UiTarget, regions: var seq[UiRegion]): bool =
+  ## After a layout that left `regions`: a field that says `autoFocus` and did
+  ## not in the layout before takes the keyboard, once. True when it did: the
+  ## UI is to be laid out again, with it.
+  if autoFocused == t.autoFocused:
+    return false
+  t.autoFocused = autoFocused
+  if autoFocused > 0 and t.input.focus != autoFocused:
+    let asked = t.inputOnly
+    swap(t.regions, regions)
+    result = fos_ui_focus(t.c, autoFocused - 1)
+    swap(t.regions, regions)
+    t.inputOnly = asked # no pointer asked: the next render is what it was
 
 proc dismissKeyboard*(sceneId: string, nodeId: int): bool =
   ## The frame's `back` for one UI (a built-in scene's form): what `uiBack`

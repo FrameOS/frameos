@@ -348,7 +348,7 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   (the flasher's starters of a touch board, `cloud-frontend`
   `starterScenes.ts`). Left out: what needs `linux` or `video`, shell scenes,
   and scenes that wait for a service key.
-- **A layout comes with them** (one tile, ticked): `Pocket reader`
+- **A layout comes with them** (one tile, ticked): `Pocket apps`
   (`SceneStore.DEFAULT_LAYOUT`), a thin bar with the time over every scene; a
   tap on it is the list of them, as a home screen. Without one a scene has the
   whole glass and nothing on it leads to the next. Only on a frame with no
@@ -371,12 +371,13 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   scenes come from. A frame whose settings on the screen are off
   (`frameSettingsOnScreen`) offers none of it.
 - **Layout** (on the sheet from the first scene on) says what the scenes are
-  shown in, and Choose a layout is the same page with the store's layouts, to
-  pick one, or none. It is the frame's own choice (docs/scene-layouts.md "On
-  the frame"), the one its settings page and the Scene store's Use make, saved
+  shown in, and Choose layouts is the same page with the store's layouts, to
+  tick any number of. One is the default, around every scene (the first ticked
+  on a frame that wears none; Make default on another), or none is. It is the
+  frame's own choice (docs/scene-layouts.md "On the frame"), the one its settings page and the Scene store's Use make, saved
   as `layout_choice` in `POST /api/frames/<id>`, beside the scenes when the
   layout is new. Not offered where a plane keeps the scenes, which keeps their
-  layout too. Of the store's "Device layouts" only Pocket reader is there: the
+  layout too. Of the store's "Device layouts" only Pocket apps is there: the
   rest are about keys a tablet has not.
 - **Link to cloud** (`CloudLink.java`) is the runtime's own device flow
   (`cloud/device_flow.nim`) through the routes its admin page uses: `POST

@@ -134,10 +134,13 @@ final class FrameDetailModel {
         await saveLayouts(app, changes)
     }
 
-    func addLayout(_ app: AppModel, _ starter: LayoutStarter) async {
+    /// Starters as new layouts; `defaultLayout`, one of them or nil, goes on every scene.
+    func addLayouts(_ app: AppModel, _ starters: [LayoutStarter], defaultLayout: LayoutStarter?) async {
         guard let service = app.service, let frame = app.frame(frameId) else { return }
         let installed = scenes
-        await app.perform("Add layout") { try await service.addLayout(frame, starter: starter, installed: installed) }
+        await app.perform(starters.count == 1 ? "Add layout" : "Add layouts") {
+            try await service.addLayouts(frame, starters: starters, installed: installed, defaultLayout: defaultLayout)
+        }
         await load(app)
     }
 

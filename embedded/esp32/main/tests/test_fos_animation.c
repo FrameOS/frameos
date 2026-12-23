@@ -207,7 +207,7 @@ static void test_a_scene_start_is_not_a_frame(void)
 
 static void test_a_frame_is_due_when_its_render_said(void)
 {
-    /* A watch face in the Pocket reader layout, 2026-12-21: the face asks for
+    /* A watch face in the Pocket apps layout, 2026-12-21: the face asks for
      * its next picture at the next second (frameos.setNextSleep), which a
      * scene in a layout says through the interval (the layout's wait is until
      * its scene is due), so each render leaves a different one. The next
@@ -427,6 +427,37 @@ static void test_quick_pictures_go_up_fast(void)
     CHECK(!fos_pictures_fast(60.0, 0, 1 * s), "no picture yet");
 }
 
+static void test_greys_of_a_picture_that_stays(void)
+{
+    const int64_t ms = 1000, t = 100000 * ms;
+    fos_grey_pace_t p = {0};
+    /* A tap that opens a still scene: the press under the finger is black and
+     * white, the button let go and the scene it opens come with their greys. */
+    CHECK(fos_grey_moving(&p, true, false, 60, t, t + 30 * ms), "under the finger");
+    CHECK(!fos_grey_moving(&p, false, false, 60, t + 100 * ms, t + 150 * ms), "let go");
+    CHECK(!fos_grey_moving(&p, false, false, 3600, t + 100 * ms, t + 500 * ms), "the scene it opened");
+    /* The next tap half a second on is somebody tapping along, one after a pause is not. */
+    CHECK(fos_grey_moving(&p, false, false, 60, t + 900 * ms, t + 1000 * ms), "a letter after a letter");
+    CHECK(fos_grey_moving(&p, false, false, 60, t + 1300 * ms, t + 1400 * ms), "and the next");
+    CHECK(!fos_grey_moving(&p, false, false, 60, t + 4000 * ms, t + 4100 * ms), "after a pause");
+    /* What draws again within a second moves, whoever asked. */
+    CHECK(fos_grey_moving(&p, false, false, 0.05, 0, t + 60000 * ms), "an animation or a glide");
+    CHECK(fos_grey_moving(&p, false, false, 1.0, 0, t + 70000 * ms), "a clock's seconds");
+    CHECK(!fos_grey_moving(&p, false, false, 1.5, 0, t + 80000 * ms), "more than a second");
+    CHECK(!fos_grey_moving(&p, false, false, 0, 0, t + 90000 * ms), "no opinion");
+    CHECK(fos_grey_moving(&p, false, true, 60, 0, t + 99000 * ms), "more input waits");
+
+    /* Greys owed: never under a finger, however long it rests. */
+    int64_t later = t + 3600000 * ms;
+    CHECK(!fos_grey_settles(true, false, t, later, t + 2000 * ms), "a drag that pauses");
+    CHECK(!fos_grey_settles(true, false, t, later, t + 60000 * ms), "for a minute");
+    CHECK(!fos_grey_settles(false, true, t, later, t + 2000 * ms), "a press waits");
+    CHECK(!fos_grey_settles(false, false, t, later, t + 599 * ms), "just let go");
+    CHECK(fos_grey_settles(false, false, t, later, t + 600 * ms), "let go");
+    CHECK(!fos_grey_settles(false, false, t, t + 2900 * ms, t + 2000 * ms), "a picture comes within the second");
+    CHECK(fos_grey_settles(false, false, 0, later, t), "nobody ever touched it");
+}
+
 static void test_the_picture_push_gives_way(void)
 {
     /* On the render task: each thing that wants it back stops the push. */
@@ -620,6 +651,7 @@ int main(void)
     test_loading_taps();
     test_who_the_input_hold_is_for();
     test_quick_pictures_go_up_fast();
+    test_greys_of_a_picture_that_stays();
     test_the_picture_push_gives_way();
     test_the_backend_link();
     test_a_deploy_downloads_off_the_render_task();

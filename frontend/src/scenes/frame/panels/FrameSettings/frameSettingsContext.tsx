@@ -90,6 +90,7 @@ import {
 } from '../../../../utils/frameSound'
 import { frameHasAccelerometer } from '../../../../utils/accelerometer'
 import {
+  defaultEpaperWaveformId,
   epaperWaveform,
   epaperWaveformOptionsOf,
   epaperWaveformsFor,
@@ -1088,7 +1089,9 @@ export function FrameSettingsProvider({
   const pickedWaveform = epaperWaveform(
     cloudProfile
       ? (frameForm.epaper_waveform ?? frame.hardware?.epaperWaveform)
-      : (powerDeviceConfig.epaperWaveform ?? powerDeviceConfig.epaper_waveform)
+      : (powerDeviceConfig.epaperWaveform ??
+          powerDeviceConfig.epaper_waveform ??
+          defaultEpaperWaveformId(frameForm.device ?? frame.device, frame.hardware?.panel))
   )
   // The waveform's options: text, shown as held (the camelCase key first on a
   // backend, as for the waveform).

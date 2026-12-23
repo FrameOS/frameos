@@ -246,7 +246,7 @@ export function get(app, context) {
   const fast = app.frame.fast !== false
   const now = Date.now()
   const t = themeOf(app)
-  const u = unitsOf(W, H)
+  const u = unitsOf(W, H, Number(app.frame.scale) || 1)
   const s = settingsOf(app)
   const asked = String(frameos.recall('ask') || '')
   if (asked) frameos.remember('ask', null)
@@ -1006,12 +1006,14 @@ function GridView(v: GridProps) {
   )
   const topH = v.small ? bodyH - titleH - u(8) : tall ? ringD + u(12) + legendH : ringD
   const chartsH = bodyH - titleH - topH - u(8) * 2 - (tall ? u(6) : 0)
+  // One over the other, the second only where both can be read.
+  const both = hasAhead && chartsH >= u(140)
   const charts = chartsH >= u(70) ? (
     tall ? (
       <div className={`flex flex-col gap-[${u(6)}px]`}>
-        <ChartBox t={t} u={u} label="The last 24 hours, GW" W={innerW} H={Math.round((chartsH - u(6)) * 0.55)}
+        <ChartBox t={t} u={u} label="The last 24 hours, GW" W={innerW} H={both ? Math.round((chartsH - u(6)) * 0.55) : chartsH}
           draw={(w, h) => <MixArea t={t} W={w} H={h} u={u} mix={mix} cursor={v.picked ? v.slot : -1} />} />
-        {hasAhead ? (
+        {both ? (
           <ChartBox t={t} u={u} label={t.look === 'high' ? 'Renewable share ahead (filled: high)' : 'Renewable share ahead'} W={innerW} H={chartsH - u(6) - Math.round((chartsH - u(6)) * 0.55)}
             draw={(w, h) => <ShareAhead t={t} W={w} H={h} u={u} signal={signal as Signal} now={now} cursor={-1} />} />
         ) : null}

@@ -61,7 +61,7 @@ struct CatalogView: View {
     var onInstalled: (() -> Void)?
     /// From a frame with no layout yet: "Add layout" (the SPA's drawer has it
     /// while the frame has none).
-    var addLayout: ((LayoutStarter) async -> Void)?
+    var addLayouts: (([LayoutStarter], LayoutStarter?) async -> Void)?
     @State private var model = CatalogModel()
     @State private var chosen: CatalogItem?
     /// An iPad (or its larger sheet) shows the store as a grid of covers:
@@ -112,7 +112,7 @@ struct CatalogView: View {
                     NavigationLink {
                         generateScene(target)
                     } label: { GenerateSceneLabel() }
-                    if addLayout != nil {
+                    if addLayouts != nil {
                         NavigationLink {
                             layoutStarters
                         } label: { AddLayoutLabel() }
@@ -153,7 +153,7 @@ struct CatalogView: View {
                         NavigationLink {
                             generateScene(target)
                         } label: { ActionCard { GenerateSceneLabel() } }
-                        if addLayout != nil {
+                        if addLayouts != nil {
                             NavigationLink {
                                 layoutStarters
                             } label: { ActionCard { AddLayoutLabel() } }
@@ -218,8 +218,8 @@ struct CatalogView: View {
     }
 
     var layoutStarters: some View {
-        LayoutStartersView { starter in
-            await addLayout?(starter)
+        LayoutStartersView(wearsNone: true) { starters, defaultLayout in
+            await addLayouts?(starters, defaultLayout)
             dismiss()
         }
     }

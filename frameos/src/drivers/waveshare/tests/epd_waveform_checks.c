@@ -159,6 +159,11 @@ static void test_generated_table(void)
     CHECK(strcmp(EPD_WaveformId(EPD_WAVEFORM_FASTWAVE), "fastwave") == 0);
     CHECK(EPD_WaveformsForPanel(NULL) == 1u);
     CHECK(EPD_WaveformsForPanel("EPD_7in5_V2") == 1u);
+    CHECK(EPD_WaveformDefaultForPanel(NULL) == EPD_WAVEFORM_STOCK);
+    CHECK(EPD_WaveformDefaultForPanel("EPD_3in97") == EPD_WAVEFORM_STOCK);
+    CHECK(EPD_WaveformDefaultForPanel("EPD_4in26") == EPD_WAVEFORM_STOCK);
+    CHECK(EPD_WaveformDefaultForPanel("EPD_3in97_SSD2677") == EPD_WAVEFORM_GREY_PARTIAL);
+    CHECK(EPD_WaveformDefaultForPanel("EPD_3in97_SSD2677_4G") == EPD_WAVEFORM_GREY_PARTIAL);
     CHECK(EPD_WaveformsForPanel("EPD_7in3e") == (1u | (1u << EPD_WAVEFORM_SPECTRA6_FAST)));
     CHECK(EPD_WaveformsForPanel("EPD_5in79_BW") == (1u | (1u << EPD_WAVEFORM_FASTWAVE)));
     EPD_SetWaveform(EPD_WAVEFORM_STOCK);

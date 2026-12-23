@@ -6,6 +6,7 @@
 #include <strings.h>
 
 #include "fos_defaults.h"
+#include "fos_epaper_waveforms_gen.h"
 #include "usb_disk_panel.h"
 
 #include "fos_settings_store_gen.h"
@@ -255,7 +256,8 @@ static const char *row_text(const fos_setting_t *row, const fos_config_t *config
     switch (row->type) {
     case FOS_ST_STR: return fos_setting_str(row, (fos_config_t *)config);
     case FOS_ST_BOOL: return value ? "true" : "false";
-    case FOS_ST_ENUM: return value >= 0 && value <= row->max ? row->enum_names[value] : "?";
+    /* Outside the enum is a value nobody chose (EPD_WAVEFORM_UNSET): its first. */
+    case FOS_ST_ENUM: return row->enum_names[value >= 0 && value <= row->max ? value : 0];
     case FOS_ST_MILLI: snprintf(buf, len, "%.2f", (double)*(const float *)field(row, config)); return buf;
     case FOS_ST_I8: snprintf(buf, len, "%ld", (long)value); return buf;
     default: snprintf(buf, len, "%lu", (unsigned long)(uint32_t)value); return buf;

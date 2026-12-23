@@ -378,7 +378,7 @@ block a_tap_shows_the_scene_under_the_finger:
   sent.setLen(0)
   let scene = newSwitcher(config(800, 480, "framebuffer"), opener = "scene-1")
   let image = scene.draw(newImage(800, 480))
-  doAssert lastSleep > 1 and lastSleep <= 60, $lastSleep
+  doAssert lastSleep > 300, $lastSleep # it stays: nothing to wake for
   preview("switcher-800x480-lcd", image)
   let grid = switcherGrid(800, 480)
   let x = grid.x0 + (grid.tileW + grid.gap) * 2 + grid.tileW div 2
@@ -695,28 +695,26 @@ block categories_head_their_scenes_and_other_comes_last:
   doAssert shownWhole(paper.highlighted(), grid)
 
 lcdBoard = false
-block nobody_there_goes_back:
+block nobody_there_it_stays:
   listed = entries(3)
   sent.setLen(0)
   let scene = newSwitcher(config(800, 480, "framebuffer"), opener = "scene-2")
-  scene.state["touchedAt"] = %(epochTime() * 1000 - 61_000)
+  scene.state["touchedAt"] = %(epochTime() * 1000 - 7_200_000)
   discard scene.draw(newImage(800, 480))
-  doAssert sent.len == 1 and sent[0][0] == evSceneSwitcher, $sent
+  doAssert sent.len == 0, "the list does not go back by itself: " & $sent
+  doAssert lastSleep > 300, $lastSleep
 
 lcdBoard = false
-block a_press_keeps_it_open_and_its_state_as_it_was:
-  # A press anywhere is somebody there, kept out of the state: a state that
-  # changed made the press's render a whole get() (50 to 80 ms on an
-  # ESP32-S3 at the start of every drag of the list).
+block a_press_leaves_its_state_as_it_was:
+  # A press anywhere is kept out of the state: a state that changed made the
+  # press's render a whole get() (50 to 80 ms on an ESP32-S3 at the start of
+  # every drag of the list).
   listed = entries(3)
   sent.setLen(0)
   let scene = newSwitcher(config(800, 480, "framebuffer"), opener = "scene-2")
-  scene.state["touchedAt"] = %(epochTime() * 1000 - 61_000)
   let before = $scene.state
   scene.send("pointerDown", touchAt(400, 300))
   doAssert $scene.state == before, $scene.state
-  discard scene.draw(newImage(800, 480))
-  doAssert sent.len == 0, $sent
 
 lcdBoard = false
 block no_scenes_says_so:
@@ -1230,12 +1228,11 @@ block hundreds_of_scenes_walked_by_the_keys:
 
 lcdBoard = false
 block the_frames_home_stays:
-  # Nothing to go back to: no Close, no timeout, and back stays. A pick ends it.
+  # Nothing to go back to: no Close, and back stays. A pick ends it.
   listed = entries(5)
   sent.setLen(0)
   let scene = newSwitcher(config(800, 480, "framebuffer"), home = true)
   doAssert scene.state{"home"}.getBool() and scene.state{"from"}.getStr() == ""
-  scene.state["touchedAt"] = %(epochTime() * 1000 - 301_000)
   discard scene.draw(newImage(800, 480))
   doAssert sent.len == 0, "home does not go back by itself: " & $sent
   doAssert lastSleep > 300, $lastSleep

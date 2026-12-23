@@ -329,6 +329,10 @@ final class TourUITests: XCTestCase {
         while !onScreen(app, topBar) && swipes < 12 { app.swipeUp(); swipes += 1 }
         sleep(1)
         topBar.tap()
+        let add = button(app, containing: "Add 1 layout")
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "ticking a layout offers no Add")
+        snapshot(app, "\(prefix)27a new layout ticked")
+        add.tap()
         // "On the scene" on a frame with one, "On every scene" on one with more.
         let layoutRow = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "On the scene", "On every scene")).firstMatch

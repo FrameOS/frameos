@@ -463,11 +463,15 @@ fun FrameOsService.epaperWaveformChoice(frame: Frame): EpaperWaveformChoice? {
     )
 }
 
-/** The waveform the frame is set to (cloud: else what it reports), `stock` by default. */
+/**
+ * The waveform the frame is set to: on the cloud else what it reports, on a
+ * backend (told of a choice alone) else its panel's default.
+ */
 fun FrameOsService.epaperWaveform(frame: Frame): String {
     val value = when (kind) {
         PlaneKind.CLOUD -> frame["epaper_waveform"].nonNull ?: frame.hardware["epaperWaveform"]
-        PlaneKind.BACKEND -> frame.deviceConfig["epaperWaveform"].nonNull ?: frame.deviceConfig["epaper_waveform"]
+        PlaneKind.BACKEND -> frame.deviceConfig["epaperWaveform"].nonNull ?: frame.deviceConfig["epaper_waveform"].nonNull
+            ?: return EpaperWaveforms.defaultFor(listOf(frame.device, frame.hardware["panel"].strictString)).id
     }
     return EpaperWaveforms.waveform(value.strictString).id
 }

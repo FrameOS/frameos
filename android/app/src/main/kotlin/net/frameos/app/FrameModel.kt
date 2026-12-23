@@ -28,7 +28,7 @@ import net.frameos.kit.services.DeviceScenes
 import net.frameos.kit.services.FrameOsService
 import net.frameos.kit.services.activate
 import net.frameos.kit.services.activeSceneId
-import net.frameos.kit.services.addLayout
+import net.frameos.kit.services.addLayouts
 import net.frameos.kit.services.cancelCommand
 import net.frameos.kit.services.commands
 import net.frameos.kit.services.confirmFrame
@@ -187,9 +187,12 @@ class FrameModel(val frameId: String, private val app: AppModel) : ViewModel() {
     fun saveLayoutSettings(layout: InstalledScene, scenes: List<InstalledScene>, state: Map<String, JsonValue>): Job? =
         saveLayouts(scenes.associate { it.id to SceneLayouts.ref(layout.id, state) })
 
-    fun addLayout(starter: LayoutStarter): Job? {
+    /** Starters as new layouts; [default], one of them or null, goes on every scene. */
+    fun addLayouts(starters: List<LayoutStarter>, default: LayoutStarter?): Job? {
         val installed = scenes
-        return runThenLoad("Add layout") { service, frame -> service.addLayout(frame, starter, installed) }
+        return runThenLoad(if (starters.size == 1) "Add layout" else "Add layouts") { service, frame ->
+            service.addLayouts(frame, starters, installed, default)
+        }
     }
 
     private fun saveLayouts(changes: Map<String, JsonValue>): Job? {

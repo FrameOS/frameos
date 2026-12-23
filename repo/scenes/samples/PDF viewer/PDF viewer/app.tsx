@@ -161,7 +161,9 @@ function uiOf(app, context) {
   // twice that size or more at render scale 1 (a 13.3" e-paper) twice as
   // large here, so its whole panel is used, not its corner.
   const shortSide = Math.min(width, height)
-  zoom = shortSide >= 900 ? 2 : Math.max(0.75, Math.min(1, Math.round((shortSide / 480) * 4) / 4))
+  // Smaller by the panel's own size, not by the size told, which the frame's
+  // scale has divided: shrunk by that, it took back part of that scale.
+  zoom = shortSide >= 900 ? 2 : Math.max(0.75 / (app.frame.scale || 1), Math.min(1, Math.round(((shortSide * (app.frame.scale || 1)) / 480) * 4) / 4, shortSide / 240))
   // A round panel: the library and the pages in the square inside the
   // circle, the type as big as the whole panel would have it.
   const side = context && context.round === true ? Math.floor((Math.min(width, height) / 2 - 12) * Math.SQRT2) : 0
@@ -586,6 +588,9 @@ function Listing({ ui, title, pages: pageRows, page, sel, keys, onPage, onOpen, 
 
 // Go to a page by its number: a keypad.
 function GoTo({ ui, spot, save, pages, current, onGo }) {
+  // All five rows of it, however low the panel.
+  const fits = Math.min(zoom, ui.height / 340)
+  const px = (n) => `${Math.round(n * fits)}px`
   const typed = typeof spot.typed === 'string' ? spot.typed : ''
   const number = parseInt(typed, 10)
   const valid = number >= 1 && number <= pages

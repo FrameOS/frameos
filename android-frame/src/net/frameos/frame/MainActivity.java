@@ -1503,7 +1503,7 @@ public class MainActivity extends Activity {
     /**
      * Installs the scenes off the UI thread and then shows them: one by
      * itself, several as the runtime's own list of every scene. `wear`, one
-     * of them or null, is the layout they are shown in. `progress` and `failed`
+     * of them, one the frame has or null, is the layout they are shown in. `progress` and `failed`
      * are called on the UI thread.
      */
     void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, SceneStore.Scene wear,

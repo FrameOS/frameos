@@ -65,7 +65,7 @@ python3 tools/ux-bench/report.py ~/.frameos-bench/ux/run --baseline ~/.frameos-b
 # (compare runs made under the same load: run_all.sh beside run_extra.sh on 12 cores made the
 #  E1003's games read 2.5x slower; alone, main and branch timed the same)
 
-node tools/ux-bench/ux.mjs --wasm <dir> --panel sticky-landscape --out <dir> --layout "Pocket reader layout" --builtins 1
+node tools/ux-bench/ux.mjs --wasm <dir> --panel sticky-landscape --out <dir> --layout "Pocket apps layout" --builtins 1
 UX_REPO=<other checkout> node tools/ux-bench/ux.mjs ...   # that checkout's samples
 python3 tools/ux-bench/sheet.py out.png 300 4 a.png b.png ...                     # screenshots side by side
 ```

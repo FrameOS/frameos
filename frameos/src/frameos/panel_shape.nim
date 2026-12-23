@@ -76,7 +76,7 @@ proc roomCorners*(device: string, panelWidth, panelHeight, x, y, width, height: 
   ## (x, y) of the panel's canvas hears them (`context.cornerRadius`,
   ## docs/scene-guide.md "Rounded corners"): the whole canvas, or a window, a
   ## split's cell or a layout's hole with a corner on one of the glass's, which
-  ## the glass cuts as it cuts the panel's (a scene under the Pocket reader
+  ## the glass cuts as it cuts the panel's (a scene under the Pocket apps
   ## layout's bar reaches the lower two). A scene cannot tell which of its
   ## corners that is, so it keeps clear of all four. 0 in a room that reaches
   ## none, on square glass and on a round panel; at most half the room's

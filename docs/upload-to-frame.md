@@ -87,6 +87,12 @@ private disk fields are the session and the inbox (the file coming in, the
 last ones in, and the files settled lately, so a lost answer is settled again
 rather than a file taken twice).
 
+Before it asks for a code the scene writes and deletes a file of two bytes in
+the assets folder. Where that fails (a board with a card slot and no card in,
+a full disk) it shows why and **Check again** in place of the codes, and a code
+it still had stops working: nobody sends a file the frame would lose. It tries
+again every minute, and after any file that failed.
+
 Each render asks the relay what came in (at once while there is something,
 every 2 s while a phone has the page open, every 5 s otherwise, every 10 s at
 least on e-paper, where a changed picture is a refresh), then takes each file

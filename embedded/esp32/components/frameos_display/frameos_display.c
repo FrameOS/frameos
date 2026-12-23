@@ -64,6 +64,7 @@ static bool s_grey = false;
  * (fos_display_settle_due), or by any update that is not quick. */
 static bool s_grey4 = false;
 static bool s_greys_owed = false;
+static bool s_moving = false; /* fos_display_set_moving */
 /* The waveforms the panel offers, a bit per code (fos_display_waveforms). */
 static unsigned s_waveforms = 1u << EPD_WAVEFORM_STOCK;
 static void partial_shutdown(void);
@@ -106,8 +107,9 @@ static int64_t s_last_drawn_us = 0;
  * taps of somebody reading (2026-11-24). */
 #define FOS_PANEL_SETTLE_US (4500 * 1000LL)
 /* The grey partial's settle is a pass of a tenth to a quarter of a second
- * that flashes nothing: sooner (the reTerminal Sticky, 2026-12-21). */
-#define FOS_PANEL_GREY_SETTLE_US (1500 * 1000LL)
+ * that flashes nothing: as soon as the pictures stand still
+ * (fos_grey_settles; the reTerminal Sticky, 2026-12-22). */
+#define FOS_PANEL_GREY_SETTLE_US (600 * 1000LL)
 /* ... and its register mode is left with the voltages off a second after the
  * last update, the settle it owes first: with them up 10 s (its VCOM on the
  * glass) darker stains crept into the white after grey updates, and none
@@ -269,7 +271,8 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
      * that offers it; any other runs its own. */
     s_waveforms = EPD_WaveformsForPanel(entry->name);
     int waveform = config->epaper_waveform;
-    if (waveform != EPD_WAVEFORM_STOCK && !(s_waveforms & (1u << waveform))) {
+    if (waveform == EPD_WAVEFORM_UNSET) waveform = EPD_WaveformDefaultForPanel(entry->name);
+    if (waveform != EPD_WAVEFORM_STOCK && (waveform >= EPD_WAVEFORM_COUNT || !(s_waveforms & (1u << waveform)))) {
         ESP_LOGW(TAG, "waveform %s is not one panel %s offers; stock",
                  EPD_WaveformId(waveform) ? EPD_WaveformId(waveform) : "?", entry->name);
         waveform = EPD_WAVEFORM_STOCK;
@@ -1433,8 +1436,9 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     }
     long controller_changed = controller_keeps ? s_partial->changed(buf) : -1;
     /* The grey partial on four greys while pictures come quickly: a change to
-     * a grey goes up black or white, one pass (the option `grey_quick`). */
-    bool halftone = s_grey4 && input_recent && EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_QUICK) &&
+     * a grey goes up black or white, one pass (the option `grey_quick`). A
+     * picture that stays gets its greys at once (fos_display_set_moving). */
+    bool halftone = s_grey4 && input_recent && s_moving && EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_QUICK) &&
                     fos_ssd2677_grey_quick();
     if (s_grey4) fos_ssd2677_grey_set_halftone(halftone);
     bool known = controller_keeps ? controller_changed >= 0 : s_glass_known;
@@ -1570,10 +1574,15 @@ int64_t fos_display_glass_free_at(void)
     return fos_it8951_10in3_free_at();
 }
 
-bool fos_display_settle_due(int64_t now_us)
+void fos_display_set_moving(bool moving)
+{
+    s_moving = moving;
+}
+
+bool fos_display_settle_due(int64_t now_us, bool still)
 {
     bool owed = (s_greys_owed && s_glass_known) || (s_partial && s_partial->owed && s_partial->owed());
-    if (!owed) return false;
+    if (!owed || (s_grey4 && !still)) return false;
     if (now_us - s_last_partial_us < (s_grey4 ? FOS_PANEL_GREY_SETTLE_US : FOS_PANEL_SETTLE_US)) return false;
     /* Whether or not it works out, not again for a while. */
     s_last_partial_us = now_us;

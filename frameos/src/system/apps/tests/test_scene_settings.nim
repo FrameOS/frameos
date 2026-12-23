@@ -974,7 +974,7 @@ check "a_field_may_be_called_anything":
 check "the_page_follows_the_frames_scale":
   # The frame's render scale, as its scenes have it: at 1.5 the page is laid
   # out on 320 px and drawn half as large again; the pointer is divided back.
-  # It stops at 3/4 and at a layout of 320 px, so it can always be set back.
+  # It stops at 3/4 and at a layout of 160 px: every step offered draws larger.
   proc atScale(scale: float): FrameScene =
     let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch",
       scalingMode: "cover", settings: %*{}, saveAssets: %*false, renderScale: scale)
@@ -1004,11 +1004,30 @@ check "the_page_follows_the_frames_scale":
   let lit = regionWith(1)
   doAssert image[int(lit.x + 4), int(lit.y + lit.h / 2)] == sky
   scene.send("close", %*{})
-  for (asked, drawn) in [(0.25, 0.75), (4.0, 1.5)]:
+  for (asked, drawn) in [(0.25, 0.75), (2.0, 2.0), (3.0, 3.0), (4.0, 3.0)]:
     scene = atScale(asked)
     discard scene.draw()
     doAssert abs(target().scale - drawn) < 0.01, $asked & " drew at " & $target().scale
     scene.send("close", %*{})
+  # A 800x480 panel both ways up: Back, Save and the Scale field are on it at
+  # every step, so the page can always set the scale back.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: %*{"rotate": 0, "renderScale": 0, "version": "2026.12.8"}
+  for (w, h) in [(800, 480), (480, 800)]:
+    for asked in [1.5, 2.0, 2.5, 3.0]:
+      let at = $asked & " on " & $w & "x" & $h
+      let config = FrameConfig(width: w, height: h, device: "waveshare.EPD_3in97", scalingMode: "cover",
+        settings: %*{}, saveAssets: %*false, renderScale: asked)
+      scene = opened(config, %*{"from": "scenes/weather", "opened": "frame"})
+      scene.state["section"] = %SDisplay
+      discard scene.drawSized(w, h)
+      doAssert abs(target().scale - asked) < 0.02, at & " drew at " & $target().scale
+      for r in [regionWith(0), regionWith(1), target().regions.filterIt(it.field == 4)[0]]:
+        doAssert r.x >= 0 and (r.x + r.w) * target().scale <= w.float + 1 and r.y * target().scale < h.float,
+          at & ": " & $r.x & " + " & $r.w
+      scene.send("close", %*{})
+      letGo() # one page at a time, as on a frame
+  frameSettingsRead = nil
 
 var appSettingsAsked = 0
 proc countAppSettings() {.nimcall, gcsafe, raises: [].} =
@@ -1516,30 +1535,30 @@ check "the_frame_page":
   scene.tap(regionWith(0))
   doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
   doAssert actions == @["open", "scan"], $actions
-  # Display: 90° and 1.5×, its two select boxes.
+  # Display: Scale first, then Rotation, its two select boxes: 90° and 1.5×.
   scene.openSection(SDisplay)
   image = scene.draw()
   image.preview("settings-frame-display")
-  scene.tap(target().regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[1])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()
-  scene.scrollToEnd()
-  scene.tap(target().regions.filterIt(it.field == 4)[^1])
+  scene.scrollTo(0)
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   image = scene.draw()
   image.preview("settings-frame-scale")
   # Every scale the control plane offers, on 480 px too: Automatic, 0.25,
-  # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, in a list that scrolls to the last.
+  # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, in a list that scrolls to the last.
   doAssert target().regions.anyIt(it.scrollY > 0), "the list scrolls"
   scene.scrollToEnd()
   let scales = target().regions
-  for option in 7 .. 9:
+  for option in 7 .. 9: # 2, 2.5, 3
     doAssert scales.anyIt(it.handlers[ueClick] == OptionBase + option + 1), "no option " & $option
   proc labels(node: SvgNode): seq[string] =
     if node.isNil: return
     result.add node.text
     for child in node.children: result.add labels(child)
-  doAssert "4\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "3\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   scene.tap(regionWith(OptionBase + 6))
   image = scene.draw()
   image.preview("settings-frame-changed")
@@ -1554,9 +1573,9 @@ check "the_frame_page":
   discard scene.draw()
   # Save hands over what was picked, as it is too: the host applies what
   # differs from what it has (fos_frame_settings.c, frame_settings_linux.nim).
-  scene.scrollToEnd()
+  scene.scrollTo(0)
   let boxes = target().regions.filterIt(it.field == 4)
-  scene.tap(boxes[^1]) # the scale, the last select box
+  scene.tap(boxes[0]) # the scale, the first select box
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 0)) # Automatic, as it is
   discard scene.draw()
@@ -1565,7 +1584,7 @@ check "the_frame_page":
   discard scene.draw()
   # An edit Back leaves is let go: nothing saved, nothing kept for later.
   scene.scrollTo(0)
-  scene.tap(target().regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[1])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 2)) # 180°
   doAssert scene.state["frameValues"]{"rotate"}.getStr() == "180", $scene.state["frameValues"]
@@ -1781,6 +1800,15 @@ check "the_frame_page_links_a_control_plane":
   facts["link"]["qr"] = %"https://cloud.example.com/device?user_code=ABCD-1234"
   words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Change address" in words and "Cloud address" notin words, words
+  # Its buttons and the code are on the panel whole, whatever the size: held
+  # upright the words go under the QR code, not beside it.
+  for (w, h) in [(480, 800), (384, 640), (320, 533), (800, 480), (533, 320),
+                 (480, 480), (1200, 1600)]:
+    let picture = page.drawSized(w, h)
+    picture.preview("settings-frame-cloud-code-" & $w & "x" & $h)
+    for label in ["Cancel", "Change address"]:
+      let box = withText(label)
+      doAssert box.x >= 0 and box.x + box.w <= w.float32, label & " at " & $w & "x" & $h & ": " & $box.x & "+" & $box.w
   discard scene.draw()
   scene.tap(regionWith(20000 + 11))
   words = texts(page.tree(480, 480, false, "", info = facts))
@@ -1974,8 +2002,18 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   scene.tap(regionWith(1))
   doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, $scene.wornLayout.settings
   doAssert savedLayoutState("layouts/bar") == %*{"seconds": true}, $savedLayoutState("layouts/bar")
-  doAssert chosenLayout() == "" and applied.len == 0 and edits().len == 0
-  doAssert scene.state["section"].getInt() == SLayout, "the section stays up after its Save"
+  doAssert chosenLayout() == "" and applied.len == 0 and edits().isNil
+  doAssert scene.state["section"].getInt() == -1, "a layout saved is done with: the list"
+  # And back to what the install says: saved as well, on the layout at once.
+  for on in [false, true]:
+    scene.openSection(SLayout)
+    discard scene.draw()
+    scene.tap(regionWith(2002))
+    discard scene.draw()
+    scene.tap(regionWith(1))
+    doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": on}, $scene.wornLayout.settings
+    doAssert savedLayoutState("layouts/bar") == %*{"seconds": on}, $savedLayoutState("layouts/bar")
+  scene.openSection(SLayout)
   # Another layout picked: its settings in their place before anything is
   # saved, what was changed of the last one's let go. A field may be called as
   # the select is, and one the panel cannot edit is left out.
@@ -2001,7 +2039,13 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   doAssert chosenLayout() == "layouts/desk"
   doAssert savedLayoutState("layouts/desk") == %*{"clock": false}, $savedLayoutState("layouts/desk")
   doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, "not the one it wore"
-  doAssert applied.len == 0 and scene.state["section"].getInt() == SLayout
+  doAssert applied.len == 0 and scene.state["section"].getInt() == -1
+  # With nothing to save, Save leaves the page the same.
+  scene.openSection(SLayout)
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert scene.state["section"].getInt() == -1 and chosenLayout() == "layouts/desk"
+  scene.openSection(SLayout)
   # One that cannot be read, no layout and each scene's own have none.
   # (Chosen on the frame now, "As each scene says" is the list's first.)
   for row in [4, 1, 0]:
@@ -2060,6 +2104,18 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   safe.tap(regionWith(0))
   doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, "back to the scene: " & $sent
   safe.send("close", %*{})
+  # Opened straight on Layout (`{page: "layout"}`, the Contents' title): Back
+  # and Save there leave for where it was opened from, not the page's list.
+  for button in [0, 1]:
+    let straight = newSettings(frameConfig)
+    straight.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+      "opened": "layout"}})
+    doAssert straight.state["page"].getStr() == "frame" and straight.state["section"].getInt() == SLayout, $straight.state
+    discard straight.draw()
+    sent.setLen(0)
+    straight.tap(regionWith(button))
+    doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, $button & " leaves: " & $sent
+    straight.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsAction = nil
   frameSettingsApply = nil
@@ -2603,8 +2659,11 @@ check "the_frame_page_offers_an_experimental_waveform":
   discard scene.draw()
   doAssert "Waveform\nStock\n" in words(), words()
   doAssert "The panel's own waveforms" in words() and "Bootdsc" notin words(), words()
-  # Rotation, Waveform, Scale: the second; Fastwave its second choice.
-  scene.tap(boxes()[1])
+  # Scale first, then Rotation, then Waveform: the third; Fastwave its second choice.
+  block:
+    let said = words()
+    doAssert said.find("Scale\n") < said.find("Rotation\n") and said.find("Rotation\n") < said.find("Waveform\n"), said
+  scene.tap(boxes()[2])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()

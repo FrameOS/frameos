@@ -194,6 +194,10 @@ void frameos_nim_drop_scene(void);
  * those whose own interval has not come round (frameos/scene_rhythm.nim).
  * Call on the render task, right before the render. */
 void frameos_nim_request_fresh_pass(void);
+/* The next render is the firmware's own ask (a link's code came, a network
+ * joined, a store's answer): the scene showing runs, also inside a layout,
+ * and no other before its time. Call as the one above. */
+void frameos_nim_request_scene_pass(void);
 /* Someone is tapping (the input hold): a UI's chrome due only because its
  * time came waits (scene_rhythm.nim rhythmInteractive). Told before a render. */
 void frameos_nim_set_interactive(bool on);

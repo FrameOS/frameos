@@ -456,6 +456,13 @@ type
     ownRun*: proc (self: FrameScene, context: ExecutionContext) {.nimcall.}
     wornLayout*: FrameScene
     wornLayoutFailedFor*: string
+    standsIn*: bool
+      ## On a layout: its last render around the scene list drew no `<yield />`,
+      ## a home of its own in the list's place (docs/scene-layouts.md "A home
+      ## of its own"). The keys are the layout's then.
+    standsInWait*: float
+      ## How long that home asked to wait: the scene list nobody sees has no say
+      ## in the frame's next pass.
     systemScene*: bool
     systemApp*: bool
       ## A system app's scene (system/apps.nim, docs/system-apps.md): its
@@ -940,6 +947,12 @@ type
     server*: Server
     runner*: RunnerControl
     network*: Network
+
+proc isDesktopOpen*(layout: FrameScene): bool =
+  ## A layout with scenes open in windows, read off its state.
+  if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
+    let open = layout.state{"openScenes"}
+    result = not open.isNil and open.kind == JArray and open.len > 0
 
 var onDesktop*: proc(): bool {.nimcall, gcsafe.}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of

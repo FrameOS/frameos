@@ -25,7 +25,7 @@ import { DIR, byDay, clockText, cleanName, dateText, lengthOf, lengthText, listF
 import type { Info, Infos, Memo } from './memos'
 import { memoPlaying, micOf, playMemo, recordMemo, seekMemo, speakerOf, stopMemo, stopMemoRecording } from './sound'
 import type { Mic, Playing, Speaker, Take } from './sound'
-import { Bars, Icon, RecordDisc, RimMeter, RimTrack, Skip, Track, insideCircle, sizesOf, themeOf } from './ui'
+import { Bars, Icon, RecordDisc, RimMeter, RimTrack, Skip, Track, fitted, insideCircle, sizesOf, themeOf } from './ui'
 import type { Sizes, Theme } from './ui'
 
 // A press on the record button held this long is "hold to talk": letting
@@ -559,7 +559,7 @@ export function get(app: any, context: any) {
   frameos.remember('view', { mode, count: shown.length, play: spk.ok && !!openNow } as View)
 
   const v: V = {
-    t, z: sizesOf(W, H), W, H, round, fast, s, mic, spk, nowMs,
+    t, z: sizesOf(W, H, app.frame.scale || 1), W, H, round, fast, s, mic, spk, nowMs,
     memos: favs ? memos.filter((memo) => memo.fav) : memos, total: memos.length, favs, sel, keyed: !!recalled('keyed', false),
     open: openNow, confirm, draft: draft ? draft.text : null,
     taking, take, levels, elapsed,
@@ -634,7 +634,7 @@ function Screen(v: V) {
       </div>
     )
   }
-  if (tall && (v.taking || v.open)) {
+  if (tall && W / z.k >= 300 && (v.taking || v.open)) {
     // The list above, the memo or the recording under it.
     const stageH = Math.round(H * (v.taking ? 0.5 : 0.56))
     return (
@@ -648,7 +648,8 @@ function Screen(v: V) {
       </div>
     )
   }
-  // A square or small panel: one thing at a time.
+  // A square or small panel, or one with little room at its scale: one thing
+  // at a time.
   if (v.taking || v.open) {
     return (
       <div className={`flex flex-col w-[${W}px] h-[${H}px] ${t.page}`}>
@@ -662,8 +663,8 @@ function Screen(v: V) {
 // The recording, the memo open, or the record button. `back`: it shows
 // alone or under the list, and goes back to the list.
 function Stage(v: V & { w: number; h: number; back: boolean; alone?: boolean }) {
-  if (v.taking) return <Recorder {...v} />
-  if (v.open) return <Player {...v} />
+  if (v.taking) return <Recorder {...v} z={fitted(v.z, v.w, 240, v.h, 350)} />
+  if (v.open) return <Player {...v} z={fitted(v.z, v.w, 296, v.h, 300)} />
   return <RecordPad {...v} />
 }
 
@@ -870,7 +871,7 @@ function RecordBar(v: V & { w: number; h: number }) {
   return (
     <div className={`flex items-center justify-center gap-[${z.s(14)}px] w-[${w}px] h-[${h}px] px-[${z.s(16)}px] shrink-0`}>
       <RecordButton v={v} D={D} />
-      {v.mic.ok ? (
+      {v.mic.ok && w / z.k >= 220 ? (
         <div className="flex flex-col min-w-0">
           <span className={`text-[${z.s(16)}px] font-semibold`}>{recordHint(v)}</span>
           <span className={`text-[${z.s(13)}px] ${t.muted}`}>{`Up to ${limitText(v.s.limit)}`}</span>

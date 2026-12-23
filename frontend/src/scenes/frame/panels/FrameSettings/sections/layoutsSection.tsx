@@ -73,11 +73,11 @@ function EditLayoutLinks({ frameId, layouts }: { frameId: FrameId; layouts: Fram
   )
 }
 
-/** One select for the whole frame. Advanced has each scene's own select and the starters. */
+/** The frame's layouts: which one is the default, more to add, and under Advanced each scene's own select. */
 export function FrameLayoutsFields({ frameId }: { frameId: FrameId }): JSX.Element {
   const logic = frameLayoutsLogic({ frameId })
-  const { layouts, layoutGroups, contentScenes, commonLayoutId, advancedOpen } = useValues(logic)
-  const { chooseLayoutForEveryScene, addStarterLayout, setAdvancedOpen } = useActions(logic)
+  const { layouts, layoutGroups, contentScenes, commonLayoutId, advancedOpen, startersOpen } = useValues(logic)
+  const { chooseLayoutForEveryScene, addStarterLayout, setAdvancedOpen, setStartersOpen } = useActions(logic)
   const starters = (
     <div className="space-y-2" data-layout-starters>
       {LAYOUT_STARTER_GROUPS.map((group) => (
@@ -117,7 +117,7 @@ export function FrameLayoutsFields({ frameId }: { frameId: FrameId }): JSX.Eleme
         ) : (
           <>
             <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold">Layout</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">Default layout</span>
               <select
                 aria-label="Layout for all scenes"
                 value={commonLayoutId ?? DIFFERENT}
@@ -143,8 +143,18 @@ export function FrameLayoutsFields({ frameId }: { frameId: FrameId }): JSX.Eleme
                 <span className="h-8 w-8 shrink-0" />
               )}
             </div>
-            <div className="frameos-muted text-xs">Drawn around every scene. Save the frame to push the change.</div>
+            <div className="frameos-muted text-xs">
+              Drawn around every scene. A frame can have several layouts. Save the frame to push the change.
+            </div>
             <EditLayoutLinks frameId={frameId} layouts={layouts as FrameScene[]} />
+            <details
+              data-layouts-add
+              open={startersOpen}
+              onToggle={(event) => setStartersOpen(event.currentTarget.open)}
+            >
+              <summary className="frameos-muted cursor-pointer text-xs font-semibold">Add more layouts</summary>
+              {startersOpen ? <div className="mt-2">{starters}</div> : null}
+            </details>
             <details
               data-layouts-advanced
               open={advancedOpen}
@@ -170,7 +180,6 @@ export function FrameLayoutsFields({ frameId }: { frameId: FrameId }): JSX.Eleme
                       />
                     </div>
                   ))}
-                  {starters}
                 </div>
               ) : null}
             </details>

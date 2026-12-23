@@ -849,15 +849,18 @@ static bool should_keep_packed_snapshot(size_t len)
     return largest_psram >= len && free_psram >= len + FOS_SNAPSHOT_MIN_PSRAM_AFTER_COPY;
 }
 
+/* Set by any task, taken by the render task right before it renders: what a
+ * render was asked for beyond its time (frameos_nim_request_*_pass). */
+static bool s_render_fresh = false;
+static bool s_render_scene = false;
+
 void fos_client_render_now(void)
 {
+    __atomic_store_n(&s_render_scene, true, __ATOMIC_SEQ_CST);
     if (s_events) {
         xEventGroupSetBits(s_events, RENDER_NOW_BIT);
     }
 }
-
-/* Set by any task, taken by the render task right before it renders. */
-static bool s_render_fresh = false;
 
 void fos_client_render_fresh(void)
 {
@@ -945,6 +948,8 @@ static int64_t s_asked_us = 0;
 static int64_t s_render_began_us = 0;
 /* When the last rendered picture went to the panel (fos_pictures_fast). */
 static int64_t s_last_picture_us = 0;
+/* Whether pictures move, for a waveform that draws greys late (fos_grey_moving). */
+static fos_grey_pace_t s_grey_pace;
 /* How long a render a finger asked for takes from its pass's start to the
  * panel's update call, smoothed (fos_glass_lead_note): glass_slot_wait
  * starts one that far ahead of the glass. */
@@ -3551,6 +3556,7 @@ static bool repaint_snapshot(bool with_notice)
         /* Only the notice's rows differ from the glass: a panel with a
          * partial waveform updates those, as after a tap. */
         mark = record_mark_into(copy, width, height, format);
+        fos_display_set_moving(false);
         esp_err_t err = fos_display_update(copy, len, true, fos_input_hold_engaged(&s_input_hold), NULL);
         s_last_refresh_skipped = false;
         if (err == ESP_OK) {
@@ -4101,8 +4107,14 @@ static esp_err_t render_once(bool quiet)
         s_charging_told = FOS_CHARGING_NOT_ASKED;
         /* Somebody asked for this render: every scene inside the current
          * one runs, also those not yet due (frameos/scene_rhythm.nim). */
+        const bool scene_asked = __atomic_exchange_n(&s_render_scene, false, __ATOMIC_SEQ_CST);
         if (__atomic_exchange_n(&s_render_fresh, false, __ATOMIC_SEQ_CST)) {
             frameos_nim_request_fresh_pass();
+        } else if (scene_asked) {
+            /* The firmware's own ask: the scene showing alone. In a layout it
+             * waited out its interval, and a link's code came up five minutes
+             * after it was asked for (a Sticky, 2026-12-23). */
+            frameos_nim_request_scene_pass();
         }
         /* Someone tapping: a UI's chrome due only by its clock waits (below). */
         frameos_nim_set_interactive(fos_display_supports_partial() && fos_input_hold_engaged(&s_input_hold));
@@ -4301,6 +4313,9 @@ static esp_err_t render_once(bool quiet)
             bool fast = fos_input_hold_engaged(&s_input_hold) ||
                         fos_pictures_fast(local_render ? fos_scene_interval_snap(frameos_nim_scene_interval()) : 0.0,
                                           s_last_picture_us, picture_us);
+            fos_display_set_moving(fos_grey_moving(
+                &s_grey_pace, fos_touch_finger_down(), input_queued(),
+                local_render ? fos_scene_interval_snap(frameos_nim_scene_interval()) : 0.0, s_asked_us, picture_us));
             tl_update_us = esp_timer_get_time();
             wake_mark_stop();
             err = fos_display_update(buf, buf_len, strcmp(showing_id, s_refresh_scene_id) == 0, fast,
@@ -6187,7 +6202,9 @@ static void client_task(void *arg)
              * 580 ms a tap landing meanwhile would wait out, and the press's
              * own picture is on its way. Neither is the clean and the park. */
             bool touching = fos_touch_finger_down() || input_queued();
-            if (frameos_nim_available() && !touching && fos_display_settle_due(esp_timer_get_time())) {
+            int64_t now_us = esp_timer_get_time();
+            bool still = fos_grey_settles(fos_touch_finger_down(), input_queued(), s_last_input_us, wait_until_us, now_us);
+            if (frameos_nim_available() && !touching && fos_display_settle_due(now_us, still)) {
                 settle_panel(false);
             }
             /* What the check after a tap's waveform found outside its render's

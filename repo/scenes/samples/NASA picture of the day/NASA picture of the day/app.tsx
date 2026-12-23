@@ -159,13 +159,21 @@ function looks(app: FrameOSApp) {
   }
 }
 
+// The smallest text is so many of the panel's own pixels.
+let panelScale = 1
+const leastText = (px: number) => Math.ceil(px / panelScale)
+
 // The size of everything, from the panel's: 1 on an 800x480 panel, less on a
 // small one, by halves more where a big panel is drawn at its own pixels
 // (render scale 1 on a 13.3" e-paper).
-function unitOf(W: number, H: number) {
+// The frame's scale has divided W and H: shrunk by those, it took back the scale
+// its owner set. So it shrinks by the panel's own size, and grows with the
+// scale for as long as there is room.
+function unitOf(W: number, H: number, scale: number) {
   const short = Math.min(W, H)
   if (short >= 900) return Math.min(3, Math.floor((short / 480) * 2) / 2)
-  return Math.max(0.6, Math.min(1, short / 480))
+  const need = H > W ? [240, 400] : [480, 310]
+  return Math.max(0.6 / scale, Math.min(1, short / 480), Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
 }
 
 // A ringed planet, the scene's icon.
@@ -195,7 +203,7 @@ const linesOf = (text: string, className: string, lead: number, width: number, m
 
 // The note over the picture when the last look failed.
 function Note({ text, u, c, top, left, width }: any) {
-  const size = Math.max(11, Math.round(13 * u))
+  const size = Math.max(leastText(11), Math.round(13 * u))
   return (
     <div className={`absolute top-[${top}px] left-[${left}px] max-w-[${width}px] rounded-[${Math.round(8 * u)}px] px-[${Math.round(10 * u)}px] py-[${Math.round(6 * u)}px] ${c.note}`}>
       <div className={`text-[${size}px] leading-[${Math.round(size * 1.3)}px] line-clamp-2`}>{text}</div>
@@ -207,11 +215,11 @@ function Note({ text, u, c, top, left, width }: any) {
 export function captionPlan(p: Apod, W: number, H: number, u: number, round: boolean, line: boolean, corner = 0) {
   const short = Math.min(W, H)
   const small = short < 360
-  const title = Math.max(15, Math.round(26 * u))
+  const title = Math.max(leastText(15), Math.round(26 * u))
   const titleLead = Math.round(title * 1.2)
-  const meta = Math.max(11, Math.round(15 * u))
+  const meta = Math.max(leastText(11), Math.round(15 * u))
   const metaLead = Math.round(meta * 1.35)
-  const body = Math.max(12, Math.round(16 * u))
+  const body = Math.max(leastText(12), Math.round(16 * u))
   const bodyLead = Math.round(body * 1.35)
   const pad = Math.max(8, Math.round(14 * u))
   // On a round panel the words stay in the square inside the circle.
@@ -254,13 +262,13 @@ function Caption({ p, W, k, c }: any) {
 function Page({ p, w, h, u, c, problem, corner = 0 }: any) {
   // In from the glass's rounded corners (`corner`, docs/scene-guide.md
   // "Rounded corners") where it has some of them.
-  const pad = Math.max(12, Math.round(22 * u), Math.ceil(corner * 0.35))
+  const pad = Math.max(leastText(12), Math.round(22 * u), Math.ceil(corner * 0.35))
   const inner = w - pad * 2
-  const label = Math.max(11, Math.round(13 * u))
+  const label = Math.max(leastText(11), Math.round(13 * u))
   const labelLead = Math.round(label * 1.4)
-  const titleSize = Math.max(18, Math.round(30 * u))
+  const titleSize = Math.max(leastText(18), Math.round(30 * u))
   const titleLead = Math.round(titleSize * 1.15)
-  const meta = Math.max(12, Math.round(15 * u))
+  const meta = Math.max(leastText(12), Math.round(15 * u))
   const metaLead = Math.round(meta * 1.35)
   const gap = Math.round(12 * u)
   const half = Math.round(gap / 2)
@@ -272,7 +280,7 @@ function Page({ p, w, h, u, c, problem, corner = 0 }: any) {
   const room =
     h - pad * 2 - (problemLines ? problemLines * metaLead + gap : 0) - labelLead - half - titleLines * titleLead -
     metaLead - (half + ruleH + gap - half) - (creditLines ? gap + creditLines * metaLead : 0)
-  const sizes = [22, 21, 20, 19, 18, 17, 16, 15, 14].map((s) => Math.max(13, Math.round(s * u)))
+  const sizes = [22, 21, 20, 19, 18, 17, 16, 15, 14].map((s) => Math.max(leastText(13), Math.round(s * u)))
   const body = fitting(p.explanation || '', inner, Math.max(0, room), sizes)
   const bodyLines = Math.min(body.lines, Math.floor(Math.max(0, room) / body.lead))
   return (
@@ -295,8 +303,8 @@ function Page({ p, w, h, u, c, problem, corner = 0 }: any) {
 // Before there is any picture: what the scene is, and what happened.
 function Empty({ W, H, u, c, round, error }: any) {
   const icon = Math.round(Math.max(40, Math.min(120, Math.min(W, H) * 0.2)))
-  const title = Math.max(18, Math.round(30 * u))
-  const line = Math.max(12, Math.round(16 * u))
+  const title = Math.max(leastText(18), Math.round(30 * u))
+  const line = Math.max(leastText(12), Math.round(16 * u))
   // The words' width: the circle's middle on a round panel.
   const room = Math.round(round ? Math.min(W, H) * 0.72 : Math.min(W - 48 * u, 560 * u))
   return (
@@ -319,7 +327,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const scale = app.frame.scale || 1
   const now = Date.now()
   const round = context?.round === true
-  const u = unitOf(W, H)
+  panelScale = app.frame.scale || 1
+  const u = unitOf(W, H, panelScale)
   const c = looks(app)
 
   let kept = readKept(app.state.apod)

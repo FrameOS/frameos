@@ -23,10 +23,6 @@ from ./event_loop import settingsOf
 when not defined(frameosEmbedded):
   import ./app_settings
 
-const FavouritesStateId = "frame-favourites"
-  ## Where the scene list's favourites are kept: the frame's own state of that
-  ## id, beside its layout choice's (layout_choice.nim).
-
 proc put(node: JsonNode, key: string, value: JsonNode) =
   node.fields[key] = value
 
@@ -200,21 +196,7 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
       when not defined(frameosEmbedded):
         discard openAppSettings()
     of "favourites":
-      # The scene list's favourites (docs/scene-switcher.md "Favourites"): the
-      # frame's own, kept where its layout choice is and told to no plane.
-      # A list given is kept (ids, each once); the list kept is the answer.
-      if text.len > 0:
-        let ids = newJArray()
-        let asked = parseJson(text)
-        if asked.kind == JArray:
-          for id in asked.elems:
-            if id.kind == JString and id.getStr().len in 1 .. 256 and ids.len < 256 and id notin ids.elems:
-              ids.elems.add id
-        let state = newJObject()
-        state.put("ids", ids)
-        saveLayoutState(FavouritesStateId, state)
-      let ids = savedLayoutState(FavouritesStateId){"ids"}
-      answer = if ids.isNil or ids.kind != JArray: "[]" else: $ids
+      answer = favouriteScenes(text)
     else:
       result = false
   except CatchableError:

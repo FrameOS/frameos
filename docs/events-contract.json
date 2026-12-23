@@ -764,8 +764,8 @@
     {
       "name": "sceneSwitcher",
       "class": "scene-command",
-      "$comment": "swap: over the scene settings, go straight to the list instead of back to the scene (a taskbar's Start; the scene behind stays behind). stay: the list from anywhere, and once it shows nothing more: a Home key that is easily pressed twice (the XTEINK X4 Pro's touch pad).",
-      "description": "Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it or the scene settings show, go back to the scene they were opened from instead; over a scene's settings with `swap` or `stay`, and always on a desktop, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen.",
+      "$comment": "swap: what the list over the scene settings always is since 2026.12.8 (the list, not back to the scene), for a runtime from before (a taskbar's Start). stay: the list from anywhere, and once it shows nothing more: a Home key that is easily pressed twice (the XTEINK X4 Pro's touch pad).",
+      "description": "Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it shows, go back to the scene it was opened from instead; over the scene settings, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen.",
       "listen": false,
       "dispatch": true,
       "payload": [
@@ -782,7 +782,7 @@
     {
       "name": "sceneSettings",
       "class": "scene-command",
-      "$comment": "page: \"frame\" opens on the frame's own page (its first row the scene's settings), \"safe\" there with no layout around it, \"scene\" over the frame page on a desktop the scene's settings window. Over the scene switcher, \"frame\" goes there instead of back to the scene (the switcher's gear; the scene behind stays behind).",
+      "$comment": "page: \"frame\" opens on the frame's own page (its first row the scene's settings), \"safe\" there with no layout around it, \"scene\" over the frame page on a desktop the scene's settings window. Over the scene switcher, \"frame\" goes there instead of back to the scene (the switcher's gear; the scene behind stays behind). \"layout\" is \"frame\" opened on its Layout page, which Back and Save leave for where it was opened from.",
       "description": "Show the scene's settings (`scenes.settings`, docs/scene-settings.md): the public fields of the scene showing, as a form to change and save. While it or the scene switcher shows, go back to the scene they were opened from (without saving) instead; on a desktop, over the switcher, open the settings of the scene it was opened from. The frame's event map binds it to a Home key held, and `{page: \"frame\"}` to a swipe in from the top edge on a touch screen.",
       "listen": false,
       "dispatch": true,

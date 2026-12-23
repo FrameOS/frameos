@@ -2,13 +2,21 @@
 // line icons, the record button, the level meter and the progress bar.
 
 // Sizes are written for a panel about 480 px on its shorter side, smaller
-// below it, never larger (the frame's render scale makes a big panel's UI
-// big).
-export function sizesOf(W: number, H: number) {
-  const k = Math.max(0.6, Math.min(1, Math.min(W, H) / 480))
-  return { W, H, k, s: (px: number) => Math.max(1, Math.round(px * k)) }
+// below it, never larger. Below it is the panel's own size, not W and H,
+// which the frame's scale has divided: shrunk by those, the scene took back
+// whatever scale its owner set. Only where there is no room left for the list
+// (under 200 by 225 px) do they stop growing.
+export function sizesOf(W: number, H: number, scale = 1) {
+  const short = Math.min(W, H)
+  const room = Math.min(W / 200, H / 225)
+  const k = Math.min(room, Math.max(0.6, Math.min(1, (short * scale) / 480)))
+  return sized(W, H, k)
 }
+const sized = (W: number, H: number, k: number) => ({ W, H, k, s: (px: number) => Math.max(1, Math.round(px * k)) })
 export type Sizes = ReturnType<typeof sizesOf>
+
+// Smaller where what needs `w` by `h` px at full size has less room.
+export const fitted = (z: Sizes, room: number, w: number, tall: number, h: number): Sizes => sized(z.W, z.H, Math.min(z.k, room / w, tall / h))
 
 // The square inside a round panel's circle, 12 px in from the rim.
 export const insideCircle = (W: number, H: number) => Math.floor((Math.min(W, H) / 2 - 12) * Math.SQRT2)

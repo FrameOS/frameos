@@ -912,7 +912,8 @@ export function get(app, context) {
   and `<textarea>`, controlled as in React (`placeholder`, `type="password"`
   or `"number"`, `onKeyDown` with `e.key`; `focus:` and `placeholder:`
   classes). A tap gives a field the keyboard: on a touch screen with none
-  of its own, a US keyboard on the screen under the UI. Always pass `value`.
+  of its own, a US keyboard on the screen under the UI. `autoFocus={open}`
+  gives it without one, as a search a button opened shows. Always pass `value`.
 - Select boxes: `<select value={v} placeholder="…" onChange={(e) => { v =
   e.target.value }}><option value="a">A</option></select>`. The list opens
   above or below it, stays on the screen and scrolls; style the chosen one
@@ -1757,6 +1758,8 @@ interface FrameOSElementProps {
   /** <input> and <textarea>: the text shown (keep it in a variable, set it in onChange), a hint while empty, and the kind of field. */
   value?: string | number;
   placeholder?: string;
+  /** <input> and <textarea>: the field takes the keyboard when it first shows with this true (a search opened by a button). FrameOS 2026.12.8+; ignored before. */
+  autoFocus?: boolean;
   type?: "text" | "password" | "number";
   /** Every edit of a field, with its text now: e.value, or e.target.value. onInput is the same. Absent before 2026.10.22. */
   onChange?: (event: FrameOSUiEvent) => void;
@@ -2051,7 +2054,7 @@ interface FrameOSEventPayloads {
   setSceneState: { state?: any; render?: boolean };
   /** Switch the frame to another scene: the one `sceneId` names, or with `direction` the `next` / `prev` one in the frame's scene list (the control plane's order, wrapping around; one of the two is required). An optional `state` object is applied to that scene's public state. */
   setCurrentScene: { sceneId?: string; direction?: string; state?: any };
-  /** Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it or the scene settings show, go back to the scene they were opened from instead; over a scene's settings with `swap` or `stay`, and always on a desktop, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen. */
+  /** Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it shows, go back to the scene it was opened from instead; over the scene settings, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen. */
   sceneSwitcher: { swap?: boolean; stay?: boolean };
   /** Show the scene's settings (`scenes.settings`, docs/scene-settings.md): the public fields of the scene showing, as a form to change and save. While it or the scene switcher shows, go back to the scene they were opened from (without saving) instead; on a desktop, over the switcher, open the settings of the scene it was opened from. The frame's event map binds it to a Home key held, and `{page: "frame"}` to a swipe in from the top edge on a touch screen. */
   sceneSettings: { page?: string };

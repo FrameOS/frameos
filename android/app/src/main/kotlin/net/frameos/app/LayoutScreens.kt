@@ -3,19 +3,21 @@ package net.frameos.app
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,7 +67,7 @@ fun LazyListScope.layoutsSection(model: FrameModel, open: (Screen) -> Unit) {
             add(Choice("", "No layout"))
             addAll(layoutChoices(model))
         }
-        ChoiceRow("Layout", choices, common ?: DIFFERENT_LAYOUTS) { id ->
+        ChoiceRow("Default layout", choices, common ?: DIFFERENT_LAYOUTS) { id ->
             if (id != DIFFERENT_LAYOUTS) model.setLayoutForEveryScene(id)
         }
         for (layout in model.layouts) {
@@ -175,30 +178,35 @@ fun LayoutSettingsScreen(model: FrameModel, plane: PlaneKind, page: Screen.Layou
     }
 }
 
-/** The starters (docs/scene-layouts.md "Starters"): the repo's layout samples. */
+/**
+ * The starters (docs/scene-layouts.md "Starters"): the repo's layout samples.
+ * Any number are ticked and added together, one of them the default if wanted.
+ */
 @Composable
 fun LayoutStartersScreen(model: FrameModel, back: () -> Unit, done: () -> Unit) {
-    var adding by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    // By name, in the order ticked.
+    var ticked by remember { mutableStateOf(emptyList<String>()) }
+    var chosen by remember { mutableStateOf<String?>(null) }
     val groups = LayoutStarters.groups
-    Page("New layout", back) {
+    // A frame whose scenes wear none gets the first one ticked on every scene.
+    val default = chosen?.takeIf { it in ticked } ?: ticked.firstOrNull().takeIf { model.commonLayoutId == "" }
+    Page(
+        "New layout", back,
+        bottomBar = {
+            if (ticked.isNotEmpty()) {
+                AddLayoutsBar(ticked, default, canKeep = model.commonLayoutId != "", choose = { chosen = it }) {
+                    val starters = ticked.mapNotNull { name -> LayoutStarters.all.firstOrNull { it.name == name } }
+                    model.addLayouts(starters, starters.firstOrNull { it.name == default })?.join()
+                    done()
+                }
+            }
+        },
+    ) {
         for (group in groups) {
-            section(
-                "group:${group.kind}",
-                if (group.kind == "desktops") "Multi app layouts" else "Single app layouts",
-                if (group == groups.last()) "Added to this frame. You can change its settings, or which scenes wear it, afterwards." else null,
-            ) {
+            section("group:${group.kind}", if (group.kind == "desktops") "Multi app layouts" else "Single app layouts") {
                 for (starter in group.items) {
-                    StarterRow(starter, adding == starter.name, enabled = adding == null) {
-                        adding = starter.name
-                        scope.launch {
-                            try {
-                                model.addLayout(starter)?.join()
-                                done()
-                            } finally {
-                                adding = null
-                            }
-                        }
+                    StarterRow(starter, starter.name in ticked) {
+                        ticked = if (starter.name in ticked) ticked - starter.name else ticked + starter.name
                     }
                 }
             }
@@ -206,14 +214,30 @@ fun LayoutStartersScreen(model: FrameModel, back: () -> Unit, done: () -> Unit) 
     }
 }
 
+/** The default among the ticked and the button that adds them, always in reach of a long list. */
 @Composable
-private fun StarterRow(starter: LayoutStarter, busy: Boolean, enabled: Boolean, add: () -> Unit) {
+private fun AddLayoutsBar(ticked: List<String>, default: String?, canKeep: Boolean, choose: (String) -> Unit, add: suspend () -> Unit) {
+    Surface(tonalElevation = 3.dp) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val keep = if (canKeep) listOf(Choice("", "Leave as it is")) else emptyList()
+            ChoiceRow("Default layout", keep + ticked.map { Choice(it, it) }, default.orEmpty(), onSelect = choose)
+            Text(
+                "Drawn around every scene. You can change it, or any one scene's, afterwards.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BusyButton(if (ticked.size == 1) "Add 1 layout" else "Add ${ticked.size} layouts", Modifier.fillMaxWidth(), action = add)
+        }
+    }
+}
+
+@Composable
+private fun StarterRow(starter: LayoutStarter, ticked: Boolean, toggle: () -> Unit) {
     val picture = remember(starter.name) {
         starter.image?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
     }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = "Add ${starter.name}", onClick = add).padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().toggleable(ticked, role = Role.Checkbox) { toggle() }.padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         val shape = RoundedCornerShape(8.dp)
         Box(Modifier.size(96.dp, 72.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
@@ -222,7 +246,6 @@ private fun StarterRow(starter: LayoutStarter, busy: Boolean, enabled: Boolean, 
             } else {
                 Icon(painterResource(R.drawable.ic_layout), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (busy) CircularProgressIndicator(Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(starter.name, fontWeight = FontWeight.Medium)
@@ -231,5 +254,6 @@ private fun StarterRow(starter: LayoutStarter, busy: Boolean, enabled: Boolean, 
                 maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
         }
+        Checkbox(ticked, onCheckedChange = null)
     }
 }

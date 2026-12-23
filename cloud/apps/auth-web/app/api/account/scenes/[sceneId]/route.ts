@@ -328,7 +328,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   const [updated] = await db
     .update(storeScenes)
-    .set({ updatedAt: new Date(), visibility })
+    .set({
+      updatedAt: new Date(),
+      visibility,
+      ...(visibility === "public" ? { publishedAt: scene.publishedAt ?? new Date() } : {}),
+    })
     .where(eq(storeScenes.id, scene.id))
     .returning();
   if (!updated) {
