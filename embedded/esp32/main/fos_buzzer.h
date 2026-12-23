@@ -51,6 +51,16 @@ void fos_buzzer_init(void);
  * speaker, or a status LED or a vibration motor that follows the notes. The frame page offers its
  * Tap and click sounds only then (fos_frame_settings.c). */
 bool fos_buzzer_sounds(void);
+/* The buzzer plays sounds too (docs/audio.md "Playing on a buzzer"): it has
+ * its pin, on a board whose buzzer is good enough, and there is no codec's
+ * speaker to play them better. */
+bool fos_buzzer_plays(void);
+/* Its PWM lent to such a sound (fos_buzzer_pcm.c): the timer at a carrier of
+ * 1 << `bits` ticks a period, `*channel` the caller's to drive. `tone` hears
+ * every note while it is lent (its pitch, 0 for a rest), for the sound's mix.
+ * False without a buzzer to drive. */
+bool fos_buzzer_lend(unsigned bits, void (*tone)(uint32_t freq_hz), int *channel);
+void fos_buzzer_take_back(void);
 /* A button press registered: a 14 ms click at the press pitch. Returns at
  * once. No-op without a buzzer. */
 void fos_buzzer_click_down(void);

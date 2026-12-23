@@ -22,8 +22,9 @@
  *   (Files lists no videos on an ESP32).
  * - `sound`: it plays sound (`frameos.audio`: docs/audio.md), which takes a
  *   frame with a speaker: a Raspberry Pi with an output, or an ESP32 with a
- *   codec's speaker (MP3 and WAV, docs/audio.md "ESP32"). An ESP32 with a
- *   buzzer alone plays no media: its store leaves such a scene out
+ *   codec's speaker or a buzzer that plays sounds, the reTerminal Sticky's
+ *   (MP3 and WAV, docs/audio.md "ESP32"). An ESP32 with any other buzzer
+ *   alone plays no media: its store leaves such a scene out
  *   (`without=sound`). A tone (`frameos.tone`) plays everywhere and a
  *   video's soundtrack is part of the video: neither is this need.
  * - `microphone`: it records what the frame hears (`frameos.record`:
@@ -109,7 +110,7 @@ const needDescriptions: Record<SceneNeed, string> = {
   linux:
     'Runs a program on the frame (Chromium, FFmpeg or a shell command): a Raspberry Pi only, not an ESP32 or a cloud-managed frame.',
   video: 'Plays video: a Raspberry Pi frame with FFmpeg (every FrameOS image has it), not an ESP32.',
-  sound: 'Plays sound: a frame with a speaker (a Raspberry Pi, or an ESP32 with a codec).',
+  sound: 'Plays sound: a frame with a speaker (a Raspberry Pi, or an ESP32 with a codec) or the reTerminal Sticky, on its buzzer.',
   microphone: 'Records sound: a frame with a microphone.',
   round: 'Made for round screens too: it keeps inside the circle. It looks the same on any other screen.',
 }
@@ -367,7 +368,7 @@ export interface FrameFit {
   linux?: boolean
   /** Plays video: a Pi frame (docs/video.md), cloud-managed or not. */
   video?: boolean
-  /** Plays sound: a Pi frame (docs/audio.md), cloud-managed or not, or an ESP32 with a codec's speaker. */
+  /** Plays sound: a Pi frame (docs/audio.md), cloud-managed or not, or an ESP32 with a codec's speaker or a buzzer that plays sounds. */
   sound?: boolean
   /** Records sound: a frame with a microphone (docs/audio.md "Inputs"), a Pi's or an ESP32's. */
   microphone?: boolean

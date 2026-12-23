@@ -1,6 +1,6 @@
 /*
  * The ESP32's sound player (docs/audio.md "ESP32"): frameos.audio on a board
- * with a codec's speaker. A sound is a source of the frame's mixer
+ * with a codec's speaker, or a buzzer that plays sounds (fos_buzzer_plays). A sound is a source of the frame's mixer
  * (frameos/src/frameos/audio/fos_mix.c, the core every host compiles), kept
  * under `<scene id>/<key>` and playing in the background by default, read
  * from the assets (the SD card, the flash) or an http(s) URL (a radio's ICY
@@ -17,6 +17,8 @@
  *    codec's DMA buffers from the mix as they are played (the codec's
  *    interrupt wakes it every 11.6 ms at 44.1 kHz) and decodes ahead into
  *    each source's PCM ring (16384 frames, 0.37 s at 44.1 kHz).
+ * On a buzzer the mix goes through fos_piezo.c into fos_buzzer_pcm.c's
+ * buffers instead, looked at every 20 ms.
  * What a scene asks of what is heard (bars, wave) is worked out on the
  * scene's own task, the render task, when it asks.
  *
@@ -114,7 +116,8 @@ typedef struct {
 #define FOS_PLAY_SOURCE_BYTES 912
 _Static_assert(sizeof(fos_play_source_t) == FOS_PLAY_SOURCE_BYTES, "sound_embedded.nim reads this layout");
 
-/* A speaker to play on: the codec's (fos_codec_has_speaker). */
+/* Something to play on: the codec's speaker, or a buzzer that plays sounds
+ * (fos_buzzer_plays). */
 bool fos_player_available(void);
 
 /* frameos.audio(key, options): the sound playing under `<scene>/<key>`,

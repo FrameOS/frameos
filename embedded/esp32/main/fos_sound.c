@@ -97,13 +97,13 @@ int fos_sound_outputs_json(char *buf, size_t len)
     buf[used++] = '[';
     for (int i = 0; i < 2; i++) {
         if (!has[i]) continue;
-        /* The speaker plays media too (fos_audio_player.c); a buzzer only
-         * its notes. */
+        /* The speaker plays media too (fos_audio_player.c), and a buzzer
+         * that is good enough; any other only its notes. */
         int n = snprintf(buf + used, len - used,
                          "%s{\"id\":\"%s\",\"kind\":\"%s\",\"name\":\"%c%s\",\"present\":true,\"media\":%s,"
                          "\"feedback\":true}",
                          used > 1 ? "," : "", kinds[i], kinds[i], kinds[i][0] - 'a' + 'A', kinds[i] + 1,
-                         i == 1 ? "true" : "false");
+                         i == 1 || fos_buzzer_plays() ? "true" : "false");
         if (n < 0 || (size_t)n >= len - used) return -1;
         used += (size_t)n;
     }
@@ -138,7 +138,7 @@ void fos_sound_facts(fos_sound_facts_t *out)
     /* Both sound a note where a board has both; the speaker is named. */
     const char *feedback = fos_codec_has_speaker() ? "speaker" : config->buzzer_pin >= 0 ? "buzzer" : "";
     snprintf(out->feedback, sizeof(out->feedback), "%s", feedback);
-    snprintf(out->media, sizeof(out->media), "%s", fos_codec_has_speaker() ? "speaker" : "");
+    snprintf(out->media, sizeof(out->media), "%s", fos_codec_has_speaker() ? "speaker" : fos_buzzer_plays() ? "buzzer" : "");
     snprintf(out->record, sizeof(out->record), "%s", fos_sound_record_input());
 }
 

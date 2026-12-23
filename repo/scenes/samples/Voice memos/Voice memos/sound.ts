@@ -7,7 +7,7 @@ import { where } from './memos'
 
 // Why the frame cannot do it, when it cannot: no such thing on the frame,
 // the microphone switched off in the frame's settings, a FrameOS too old for
-// it, a buzzer in place of a speaker, or the browser's preview of the scene.
+// it, a buzzer that only beeps in place of a speaker, or the browser's preview of the scene.
 export type Mic = { ok: boolean; why: '' | 'none' | 'off' | 'update' | 'preview' }
 export type Speaker = {
   ok: boolean
@@ -44,15 +44,16 @@ export function micOf(app: any): Mic {
   return { ok: true, why: '' }
 }
 
-// app.frame.sound.media is the kind of output a memo plays on ("" none); a
-// buzzer plays tones, not memos.
+// app.frame.sound.media is the kind of output a memo plays on ("" none). Some
+// boards' buzzer is one (docs/audio.md "Playing on a buzzer"); any other
+// plays tones, not memos.
 export function speakerOf(app: any): Speaker {
   const sound = soundOf(app)
   const muted = !!sound && sound.muted === true
   if (previewed(app)) return { ok: false, why: 'preview', muted }
   if (!sound || !has('audio')) return { ok: false, why: 'update', muted }
   const media = String(sound.media || '')
-  if (!media || media === 'buzzer') return { ok: false, why: sound.feedback === 'buzzer' || media === 'buzzer' ? 'buzzer' : 'none', muted }
+  if (!media) return { ok: false, why: sound.feedback === 'buzzer' ? 'buzzer' : 'none', muted }
   return { ok: true, why: '', muted }
 }
 

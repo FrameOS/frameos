@@ -237,6 +237,8 @@ describe('what the frame has', () => {
     player()
     expect(speakerOf(makeApp({ frame: PI }))).toEqual({ ok: true, why: '', muted: false })
     expect(speakerOf(makeApp({ frame: { ...PI, sound: { ...SOUND, media: '', feedback: 'buzzer' } } })).why).toBe('buzzer')
+    // The reTerminal Sticky's buzzer plays memos.
+    expect(speakerOf(makeApp({ frame: { ...PI, sound: { ...SOUND, media: 'buzzer', feedback: 'buzzer' } } })).ok).toBe(true)
     expect(speakerOf(makeApp({ frame: { ...PI, sound: { ...SOUND, media: '', feedback: '' } } })).why).toBe('none')
     expect(speakerOf(makeApp({ frame: { ...PI, sound: { ...SOUND, muted: true } } }))).toEqual({ ok: true, why: '', muted: true })
   })
@@ -613,8 +615,8 @@ describe('what is missing', () => {
     folder()
     const r = recorder()
     const p = player()
-    const sticky = { ...PI, width: 296, height: 152, fast: false, paper: true, color: false, embedded: true, sound: { ...SOUND, media: '', feedback: 'buzzer', record: 'pdm' } }
-    const app = makeApp({ frame: sticky, state: { memoInfo: known() } })
+    const beeper = { ...PI, width: 296, height: 152, fast: false, paper: true, color: false, embedded: true, sound: { ...SOUND, media: '', feedback: 'buzzer', record: 'pdm' } }
+    const app = makeApp({ frame: beeper, state: { memoInfo: known() } })
     expect(textOf(render(app))).toMatch('buzzer, not a speaker')
     press(app, 'next')
     press(app, 'primary')

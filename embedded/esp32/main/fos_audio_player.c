@@ -25,15 +25,20 @@
 #include "fos_audio_pcm.h"
 #include "fos_audio_ring.h"
 #include "fos_audio_stream.h"
+#include "fos_buzzer.h"
+#include "fos_buzzer_pcm.h"
 #include "fos_codec.h"
 #include "fos_config.h"
 #include "fos_id3.h"
+#include "fos_mic.h"
 #include "fos_netguard.h"
+#include "fos_piezo.h"
 #include "fos_scenes.h"
+#include "fos_volume.h"
 #include "fos_wav_read.h"
 #include "fos_mp3.h"
 
-#define OUTPUT 0                 /* the speaker: the one output an ESP32 has */
+#define OUTPUT 0                 /* the speaker or the buzzer: the one output an ESP32 has */
 #define COMPRESSED_BYTES 65536   /* a sound's bytes read ahead: 4 s of a 128 kbps radio */
 #define PCM_FRAMES 16384         /* a source's PCM in the mixer: 0.37 s at 44.1 kHz */
 #define HISTORY_FRAMES 4608      /* what was heard: the peak's 1024 frames behind the codec's 3584 */
@@ -124,7 +129,10 @@ static fos_mix_t *s_mix = NULL;
  * in internal RAM until then, and only the codec's DMA buffers after. */
 static source_t *s_sounds = NULL;
 static int32_t s_next_id = 1;
-static uint32_t s_rate = 0;           /* the codec's stream now, 0 off */
+static uint32_t s_rate = 0;           /* the output's stream now, 0 off */
+static uint32_t s_behind = 0;         /* mix frames the output holds, not heard yet */
+/* The buzzer's shaping while it is the output, NULL for the codec's speaker. */
+static fos_piezo_t *s_piezo = NULL;
 static uint32_t s_filled = 0;
 static uint32_t s_late = 0;           /* buffers the speaker played before the player filled them */
 static int64_t s_heard_at = 0;        /* the last time anything sounded */
@@ -136,6 +144,7 @@ static int16_t *s_feedback_ring = NULL;
 static uint8_t s_feedback_level = 100;
 static bool s_feedback_muted = false;
 static volatile uint32_t s_tone_hz = 0;
+static volatile uint32_t s_tone_missed = 0; /* a note no buffer has had yet: a click may end between two */
 static uint32_t s_tone_phase = 0;
 static int64_t s_decode_us = 0, s_decode_frames = 0;
 #define PCMBUF_SAMPLES (MINIMP3_MAX_SAMPLES_PER_FRAME * 2) /* stereo samples: 2304 frames */
@@ -688,10 +697,10 @@ static source_t *by_id(int32_t id)
 static double heard_seconds(const source_t *s)
 {
     if (s->slot < 0 || s->rate == 0) return s->start_s;
-    /* What the speaker plays now: the codec's ring still holds a few
-     * buffers of it. */
+    /* What the speaker plays now: the output still holds a few buffers of
+     * it. */
     uint64_t taken = fos_mix_taken(s_mix, s->slot);
-    uint64_t held = (uint64_t)(FOS_CODEC_STREAM_BUFS - 1) * FOS_CODEC_STREAM_SAMPLES * s->rate / (s_rate ? s_rate : s->rate);
+    uint64_t held = (uint64_t)s_behind * s->rate / (s_rate ? s_rate : s->rate);
     return s->start_s + (double)(taken > held ? taken - held : 0) / s->rate;
 }
 
@@ -927,12 +936,14 @@ static void settle(source_t *s)
 static void tone_hook(uint32_t freq_hz)
 {
     s_tone_hz = freq_hz;
+    if (freq_hz) s_tone_missed = freq_hz;
 }
 
 /* The buzzer's note now, `frames` of it into the feedback source. */
 static void feed_tone(uint32_t frames)
 {
-    uint32_t hz = s_tone_hz;
+    uint32_t hz = s_tone_hz ? s_tone_hz : s_tone_missed;
+    s_tone_missed = 0;
     if (s_feedback < 0 || hz == 0 || s_rate == 0) return;
     if (fos_mix_room(s_mix, s_feedback) < frames) return;
     uint32_t half = s_rate / (2 * hz);
@@ -964,7 +975,21 @@ static void stream_start(void)
             break;
         }
     }
-    if (fos_codec_stream_begin(rate, s_task, tone_hook) != ESP_OK) return;
+    if (fos_codec_has_speaker()) {
+        if (fos_codec_stream_begin(rate, s_task, tone_hook) != ESP_OK) return;
+        s_behind = (FOS_CODEC_STREAM_BUFS - 1) * FOS_CODEC_STREAM_SAMPLES;
+    } else {
+        uint32_t out;
+        fos_piezo_rates(rate, &rate, &out);
+        s_piezo = heap_caps_malloc(sizeof(*s_piezo), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!s_piezo || !fos_buzzer_pcm_begin(out, tone_hook)) {
+            heap_caps_free(s_piezo);
+            s_piezo = NULL;
+            return;
+        }
+        fos_piezo_init(s_piezo, rate, out);
+        s_behind = (FOS_BUZZER_PCM_BUFS - 1) * FOS_BUZZER_PCM_SAMPLES * s_piezo->step;
+    }
     s_rate = rate;
     s_mix->rate = rate;
     s_filled = 0;
@@ -981,15 +1006,59 @@ static void stream_stop(void)
 {
     if (s_feedback >= 0) fos_mix_close(s_mix, s_feedback);
     s_feedback = -1;
-    s_tone_hz = 0;
-    if (s_rate) fos_codec_stream_end();
+    if (s_piezo) {
+        s_late += fos_buzzer_pcm_late();
+        fos_buzzer_pcm_end();
+        heap_caps_free(s_piezo);
+        s_piezo = NULL;
+    } else {
+        fos_codec_stream_end();
+    }
+    s_tone_hz = s_tone_missed = 0;
     s_rate = 0;
     printf("sound: speaker off (%lu buffers late)\n", (unsigned long)s_late);
+}
+
+/* The output was taken from the sound: the codec's clock by the microphone,
+ * the buzzer (it would be recorded) by an open one or by a pin moved. */
+static bool output_lost(void)
+{
+    return s_piezo ? fos_mic_active() || !fos_buzzer_plays() : !fos_codec_streaming();
+}
+
+/* The buzzer's empty buffers filled from the mix. The shaping holds the
+ * level up, so what would lower it (the frame's volume, the loudest source's
+ * own gain) is left out of the mix or taken out of it, and applied last. */
+static void feed_buzzer(void)
+{
+    const fos_config_t *config = fos_config();
+    fos_mix_frame(s_mix, config->volume ? 100 : 0, config->muted);
+    const uint32_t frames = FOS_BUZZER_PCM_SAMPLES * s_piezo->step;
+    uint16_t *duty;
+    while ((duty = fos_buzzer_pcm_next()) != NULL) {
+        feed_tone(frames);
+        uint32_t level = 0;
+        for (int i = 0; i < FOS_MIX_SOURCES; i++) {
+            const fos_mix_source_t *m = &s_mix->source[i];
+            if (!m->used || m->paused || m->kind == FOS_SOURCE_RECORD || fos_mix_buffered(s_mix, i) == 0) continue;
+            const uint32_t gain = fos_mix_gain(s_mix, i);
+            if (gain > level) level = gain;
+        }
+        if (fos_mix_take(s_mix, OUTPUT, s_mixbuf, frames) > 0) s_heard_at = esp_timer_get_time();
+        const float gain = (float)level / 65536.0f;
+        fos_piezo_shape(s_piezo, s_mixbuf, frames, gain,
+                        gain * (float)fos_volume_gain_q16(config->volume) / 65536.0f, duty);
+        fos_buzzer_pcm_filled();
+    }
 }
 
 /* The codec's played buffers filled again from the mix. */
 static void feed_speaker(void)
 {
+    if (s_piezo) {
+        feed_buzzer();
+        return;
+    }
     const fos_config_t *config = fos_config();
     fos_mix_frame(s_mix, config->volume, config->muted);
     uint32_t owed = fos_audio_slots_owed(fos_codec_stream_played(), &s_filled, FOS_CODEC_STREAM_BUFS, &s_late);
@@ -1011,15 +1080,10 @@ static void player_task(void *arg)
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_rate ? 20 : 100));
         lock();
         bool want = wants_speaker();
-        if (s_rate && !fos_codec_streaming()) {
-            /* The microphone took the clock: the sound waits for it, and
-             * the stream's buffers go back until it can play again. */
-            fos_codec_stream_end();
-            s_rate = 0;
-            if (s_feedback >= 0) fos_mix_close(s_mix, s_feedback);
-            s_feedback = -1;
-        }
-        if (want && !s_rate && !fos_codec_rx_on()) stream_start();
+        /* The sound waits, and the stream's buffers go back until it can
+         * play again. */
+        if (s_rate && output_lost()) stream_stop();
+        if (want && !s_rate && !fos_codec_rx_on() && !(fos_buzzer_plays() && fos_mic_active())) stream_start();
         if (s_rate) feed_speaker();
         /* Decode ahead, each sound in turn, until all are full or the pass's
          * budget is spent (the speaker's buffers come first). */
@@ -1068,7 +1132,7 @@ static bool ensure_mix(void)
 static bool ensure_started(void)
 {
     if (s_task) return true;
-    if (!fos_codec_has_speaker() || !ensure_mix()) return false;
+    if (!fos_player_available() || !ensure_mix()) return false;
     if (!s_feedback_ring) s_feedback_ring = psram(FEEDBACK_FRAMES * 4);
     if (!s_mixbuf) s_mixbuf = psram(FOS_CODEC_STREAM_SAMPLES * 4);
     if (!s_pcmbuf) s_pcmbuf = psram(PCMBUF_SAMPLES * 2);
@@ -1093,7 +1157,7 @@ static bool ensure_started(void)
 
 bool fos_player_available(void)
 {
-    return fos_codec_has_speaker();
+    return fos_codec_has_speaker() || fos_buzzer_plays();
 }
 
 int32_t fos_player_play(const fos_play_args_t *a, fos_play_view_t *out)
@@ -1206,8 +1270,7 @@ bool fos_player_analyse(int32_t id, float *bars, int nbars, float *wave, int nwa
     lock();
     source_t *s = by_id(id);
     bool ok = s && s->slot >= 0;
-    uint32_t delay = (FOS_CODEC_STREAM_BUFS - 1) * FOS_CODEC_STREAM_SAMPLES;
-    if (ok) fos_mix_analyse(s_mix, s->slot, delay, bars, nbars, wave, nwave, peak);
+    if (ok) fos_mix_analyse(s_mix, s->slot, s_behind, bars, nbars, wave, nwave, peak);
     unlock();
     if (!ok) {
         if (bars) memset(bars, 0, sizeof(float) * (size_t)(nbars > 0 ? nbars : 0));
@@ -1336,7 +1399,8 @@ void fos_player_print_stats(void)
     }
     lock();
     printf("sound: speaker %s%lu Hz, %lu buffers late, decode %lld us a frame over %lld frames\n",
-           s_rate ? "on at " : "off, last ", (unsigned long)(s_rate ? s_rate : s_mix->rate), (unsigned long)s_late,
+           s_rate ? "on at " : "off, last ", (unsigned long)(s_rate ? s_rate : s_mix->rate),
+           (unsigned long)(s_late + (s_piezo ? fos_buzzer_pcm_late() : 0)),
            s_decode_frames ? s_decode_us / s_decode_frames : 0, s_decode_frames);
     for (int i = 0; i < FOS_PLAYER_SOUNDS; i++) {
         const source_t *s = &s_sounds[i];
