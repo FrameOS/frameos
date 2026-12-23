@@ -120,6 +120,8 @@ const WORDS = {
   invalid_scene: 'The store no longer offers this scene.',
   scene_not_assigned: 'This scene is not on the frame any more.',
   already_assigned: 'This scene is on the frame already.',
+  frame_has_own_scenes:
+    'This frame has scenes its control plane does not hold, and this would remove them. Import them there first.',
   last_scene: 'A frame keeps at least one scene.',
   no_room: 'Not enough memory on the frame for that.',
   scenes_payload_too_large: 'This scene is too large for the frame.',

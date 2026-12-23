@@ -1,7 +1,15 @@
 import type { EventMapRule, FrameScene, FrameSchedule, FrameType, SceneLayoutRef } from '../types'
 import { apiFetch } from './apiFetch'
-import type { CloudDeviceScenes, CloudDeviceScenesImportResult } from './cloudDeviceScenes'
+import {
+  CLOUD_FRAME_MAX_SCENES,
+  ownScenesKept,
+  ownScenesQuestion,
+  type CloudDeviceScenes,
+  type CloudDeviceScenesImportResult,
+  type OwnScenesRefusal,
+} from './cloudDeviceScenes'
 import type { CloudFrameSceneRow } from './cloudFrameScenes'
+import { confirmDialog } from './confirmDialogLogic'
 import { storeSceneErrorMessage, type StoreErrorDetail } from './storeSceneErrors'
 import type { VoicePermissions } from './voiceChat'
 import {
@@ -339,6 +347,10 @@ export function cloudSceneDeployErrorMessage(code: string | null | undefined, st
       return 'The store has no published version of this scene to update to'
     case 'frame_update_required':
       return 'This scene needs a newer FrameOS than the frame runs. Update FrameOS on the frame first'
+    case 'too_many_scenes':
+      return `A frame can have up to ${CLOUD_FRAME_MAX_SCENES} scenes. Remove one first`
+    case 'frame_has_own_scenes':
+      return "This frame has scenes of its own that FrameOS Cloud does not hold, and this would remove them. Import them on the frame's page first"
     default:
       return code ? `Failed to push the scenes (${code})` : `Failed to push the scenes (HTTP ${status})`
   }
@@ -360,26 +372,63 @@ export async function listCloudFrameScenes(frameId: FrameId): Promise<CloudFrame
  */
 export async function getCloudFrameSceneListing(
   frameId: FrameId
-): Promise<{ scenes: CloudFrameSceneRow[]; deviceScenes: CloudDeviceScenes | null }> {
+): Promise<{ scenes: CloudFrameSceneRow[]; deviceScenes: CloudDeviceScenes | null; ownSceneCount: number }> {
   const response = await apiFetch(`/api/frames/${frameId}/scenes`)
   await assertOk(response, 'Failed to load the frame scene list')
-  const data = (await response.json()) as { scenes?: CloudFrameSceneRow[]; device_scenes?: CloudDeviceScenes | null }
-  return { scenes: data.scenes ?? [], deviceScenes: data.device_scenes ?? null }
+  const data = (await response.json()) as {
+    scenes?: CloudFrameSceneRow[]
+    device_scenes?: CloudDeviceScenes | null
+    own_scene_count?: number
+  }
+  return {
+    scenes: data.scenes ?? [],
+    deviceScenes: data.device_scenes ?? null,
+    ownSceneCount: data.own_scene_count ?? 0,
+  }
+}
+
+/** The owner was asked and kept the frame's own scenes: nothing was pushed. */
+export class OwnScenesKeptError extends Error {}
+
+/**
+ * Every POST that sends a frame its scene list. One that would remove scenes
+ * the frame holds and the cloud does not comes back refused
+ * (`frame_has_own_scenes`): the owner is asked, and only their yes sends it
+ * again with `replace_own_scenes`.
+ */
+async function postFrameScenes(frameId: FrameId, path: string, body: Record<string, unknown>): Promise<Response> {
+  const post = (payload: Record<string, unknown>): Promise<Response> =>
+    apiFetch(`/api/frames/${frameId}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  const response = await post(body)
+  if (response.status !== 409) {
+    return response
+  }
+  const refusal = (await response
+    .clone()
+    .json()
+    .catch(() => ({}))) as OwnScenesRefusal & { error?: string }
+  if (refusal.error !== 'frame_has_own_scenes') {
+    return response
+  }
+  if (!(await confirmDialog({ ...ownScenesQuestion(refusal), danger: true }))) {
+    throw new OwnScenesKeptError(ownScenesKept(refusal))
+  }
+  return post({ ...body, replace_own_scenes: true })
 }
 
 /**
  * Import the frame's own scenes into the account, or drop the frame's report
  * (POST /api/frames/{id}/device-scenes). Importing mints private drafts —
  * reusing the ones the account already has — adds them to the frame and
- * pushes the set with the scene on screen kept. Neither touches the scenes
- * on the device.
+ * pushes the set with the scene on screen kept. When not all of them fit, the
+ * owner is asked before any leave the frame.
  */
 export async function importCloudFrameDeviceScenes(frameId: FrameId): Promise<CloudDeviceScenesImportResult> {
-  const response = await apiFetch(`/api/frames/${frameId}/device-scenes`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'import' }),
-  })
+  const response = await postFrameScenes(frameId, 'device-scenes', { action: 'import' })
   await assertOk(response, 'Failed to import the scenes from this frame')
   return (await response.json()) as CloudDeviceScenesImportResult
 }
@@ -406,14 +455,10 @@ export async function setCloudFrameScenes(
   activeSceneId?: string,
   state?: Record<string, any>
 ): Promise<void> {
-  const response = await apiFetch(`/api/frames/${frameId}/scenes`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      scenes: scenes.map(cloudSceneAssignmentEntry),
-      ...(activeSceneId ? { scene_id: activeSceneId } : {}),
-      ...(activeSceneId && state && Object.keys(state).length ? { state } : {}),
-    }),
+  const response = await postFrameScenes(frameId, 'scenes', {
+    scenes: scenes.map(cloudSceneAssignmentEntry),
+    ...(activeSceneId ? { scene_id: activeSceneId } : {}),
+    ...(activeSceneId && state && Object.keys(state).length ? { state } : {}),
   })
   await assertOk(response, 'Failed to update the frame scene list')
 }
@@ -480,16 +525,12 @@ export async function addCloudFrameStoreScene(
     activate?: boolean
   } = {}
 ): Promise<{ alreadyAssigned: boolean }> {
-  const response = await apiFetch(`/api/frames/${frameId}/scenes/add`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      scene_id: sceneId,
-      ...(options.sceneVersion ? { scene_version: options.sceneVersion } : {}),
-      ...(options.settingsGroups ? { settings_groups: [...options.settingsGroups] } : {}),
-      ...(options.layouts && Object.keys(options.layouts).length > 0 ? { layouts: options.layouts } : {}),
-      ...(options.activate ? { activate: true } : {}),
-    }),
+  const response = await postFrameScenes(frameId, 'scenes/add', {
+    scene_id: sceneId,
+    ...(options.sceneVersion ? { scene_version: options.sceneVersion } : {}),
+    ...(options.settingsGroups ? { settings_groups: [...options.settingsGroups] } : {}),
+    ...(options.layouts && Object.keys(options.layouts).length > 0 ? { layouts: options.layouts } : {}),
+    ...(options.activate ? { activate: true } : {}),
   })
   if (!response.ok) {
     const detail = (await response.json().catch(() => ({}))) as { error?: string; detail?: string }

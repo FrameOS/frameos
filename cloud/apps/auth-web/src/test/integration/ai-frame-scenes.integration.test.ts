@@ -339,7 +339,7 @@ describe("add_scene_to_frame", () => {
   it("refuses when the frame is full", async () => {
     const accountId = await account();
     const frame = await activeFrame(accountId);
-    for (let index = 0; index < 20; index += 1) {
+    for (let index = 0; index < 40; index += 1) {
       const filler = await storeScene(accountId, { name: `Filler ${index}` });
       await db.insert(frameSceneAssignments).values({
         frameId: frame.id,
@@ -355,7 +355,7 @@ describe("add_scene_to_frame", () => {
       scene_id: scene.id,
     });
 
-    expect(result.error).toMatch(/at most 20 scenes/);
+    expect(result.error).toMatch(/at most 40 scenes/);
     expect(proposals).toHaveLength(0);
   });
 });

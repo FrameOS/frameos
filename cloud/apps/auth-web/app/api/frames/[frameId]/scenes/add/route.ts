@@ -104,6 +104,12 @@ export async function POST(
     return jsonError("invalid_scene", 400);
   }
 
+  // The owner was asked, after a 409 frame_has_own_scenes (own-scenes.ts).
+  const replaceOwnScenes = body.replace_own_scenes;
+  if (replaceOwnScenes !== undefined && typeof replaceOwnScenes !== "boolean") {
+    return jsonError("invalid_scene", 400);
+  }
+
   const existing = await currentSceneAssignments(db, frame.id);
   const alreadyAssigned = existing.some((entry) => entry.sceneId === sceneId);
   const added = {
@@ -132,6 +138,7 @@ export async function POST(
       providerSubject: session.providerSubject,
     },
     frame,
+    replaceOwnScenes,
     requested,
     via: "store_install",
     ...(activate ? { activateStoreSceneId: sceneId } : {}),

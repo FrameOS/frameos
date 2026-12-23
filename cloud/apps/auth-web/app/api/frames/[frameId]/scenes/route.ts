@@ -25,6 +25,7 @@ import {
   grantedSettingsGroupsForAssignment,
   readServiceSettingGroups,
 } from "../../../../../src/lib/frames";
+import { ownScenesRemovedBy } from "../../../../../src/lib/own-scenes";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readEventMapsField, sceneEventMapsOf } from "../../../../../src/lib/scene-event-map";
 import { readLayoutsField, sceneLayoutsOf } from "../../../../../src/lib/scene-layouts";
@@ -101,6 +102,9 @@ export async function GET(
   return NextResponse.json({
     assigned_checksum: frame.assignedChecksum,
     device_scenes: deviceScenesSummary(deviceScenes),
+    // How many scenes the frame holds that the cloud never sent it: what the
+    // workspace says in place of "no scenes yet" (own-scenes.ts).
+    own_scene_count: await ownScenesRemovedBy(db, frame, []),
     scenes: rows.map((row, index) => {
       // The version the frame was last SENT (the pin, or what "latest"
       // resolved to at that push) next to the store's newest one: the frame's
@@ -169,6 +173,9 @@ export async function GET(
 // frame runs (the workspace passes it for the scene it just edited, with the
 // version it saved as `saved_version`: that one goes out or the push is
 // refused); a scene new to the frame starts at the newest version either way.
+// A push that would remove scenes the frame holds and the cloud does not is
+// refused with 409 frame_has_own_scenes (`count`) unless `replace_own_scenes`
+// is true: the owner was asked.
 // `settings_groups` is the owner's grant of the account's service keys to
 // that scene on this frame (docs/cloud-frames.md, "Service settings"):
 // stored ∩ what the version declares; omitted keeps an assigned scene's
@@ -299,6 +306,9 @@ export async function POST(
   // Everything past validation of the wire shape — the accessibility and
   // shell-risk gates, the assignment transaction, the set_scenes push, the
   // audit event — is shared with the chat agent's add_scene_to_frame tool.
+  if (body.replace_own_scenes !== undefined && typeof body.replace_own_scenes !== "boolean") {
+    return jsonError("invalid_scenes", 400);
+  }
   const outcome = await assignScenesToFrame(db, {
     accountId: session.accountId,
     actor: {
@@ -306,6 +316,7 @@ export async function POST(
       providerSubject: session.providerSubject,
     },
     frame,
+    replaceOwnScenes: body.replace_own_scenes === true,
     requested,
     ...(activeSceneId ? { activeSceneId } : {}),
     ...(activeState ? { activeState } : {}),

@@ -2338,7 +2338,7 @@ export async function buildScenesPayloadForFrame(
       });
       return { error: "scene_requires_compilation" };
     }
-    // Running bound on the raw scenes.json bytes, so 20 scenes at the store's
+    // Running bound on the raw scenes.json bytes, so 40 scenes at the store's
     // 32 MiB per-zip ceiling can never all be held at once. The exact check on
     // the serialized payload follows.
     rawBytes += extracted.bytes;

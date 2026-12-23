@@ -249,7 +249,7 @@ POST {provider}/api/frames/claim-tokens
 Add frame's ESP32 flasher sends the ones picked under "Scenes to start with"
 (`StarterScenePicker.tsx`, `starterScenes.ts` in `cloud-frontend`): a few by
 default, another few for a board that takes taps, any of the store's that run
-on an ESP32, or none. At most 20 (`maxScenesPerFrame`), each the account's own
+on an ESP32, or none. At most 40 (`maxScenesPerFrame`), each the account's own
 or public (`400 invalid_scenes` otherwise), installed in that order after a
 source frame's, at the same moment and through the same gates
 (`starter_scene_ids` on the token and the frame, migration 0090). One
@@ -644,6 +644,35 @@ socket was down).
 
 A provider must tolerate unknown frame→provider types (forward compatibility).
 
+### Scenes a push would remove
+
+An ESP32 holds one set of scenes, and a `set_scenes` replaces it. A frame that
+came from a backend, or installed from its own store, holds scenes no push of
+the provider carried, so the provider's first one would take them all.
+cloud.frameos.net never sends that push by itself (`lib/own-scenes.ts`):
+
+- **What counts as the frame's own.** The frame is an ESP32, its
+  `hardware.storage` reports scenes, and the checksum it reports is not one of
+  a set the provider sent. A push added beside the frame's set (`keep`) leaves
+  that set the frame's. The scenes counted are the ones in
+  `hardware.storage.sceneBytes` that the push does not carry and that no push
+  the frame acked did. A frame that reports an empty checksum has an empty
+  store and loses nothing. A Linux frame keeps its own scenes beside the
+  provider's.
+- **The refusal.** Every route that sends the scene list answers
+  `409 {"error": "frame_has_own_scenes", "count": 133, "detail"}` before
+  anything is assigned. The owner is asked, and `replace_own_scenes: true` in
+  the same request is their yes (`POST …/scenes`, `…/scenes/add`,
+  `…/device-scenes`; the MCP tools' argument of that name). It holds until a
+  push lands.
+- **The hub asks again as it sends**, for the pushes nobody is there to answer
+  for (a resync, a replay, a starter set): the command fails with
+  `frame_has_own_scenes` and the frame keeps what it has.
+- **A preview is added beside them** (`add`, docs/scene-previews.md), the
+  store's on the frame included.
+- `GET …/scenes` says `own_scene_count`, which the workspace shows in place of
+  "no scenes yet".
+
 ### Scenes the frame already had
 
 A frame that ran on its own — scenes built on its admin page, or left by a
@@ -685,7 +714,7 @@ while the provider, which has assigned it nothing, would list an empty frame.
   `settings:services` renders such a scene without its key — the local copy
   of a cloud-owned group is removed by the first service-settings pull.
 - **Everything in the report is untrusted.** It is parsed defensively and
-  bounded (8 MiB, 200 scenes, 64 levels of nesting — checked iteratively,
+  bounded (8 MiB, 256 scenes, 64 levels of nesting — checked iteratively,
   since the digest recurses), names reach the UI and the audit log as text,
   and the scene bodies are code: imported drafts are private, pass the store's
   moderation and risk classification, never go onto a frame when shell-risk,
@@ -693,6 +722,13 @@ while the provider, which has assigned it nothing, would list an empty frame.
   through the preview key-consent gate in the browser. Drafts are only minted
   within the account's remaining scene budget, settled BEFORE any moderation
   or classifier call, so a long report cannot be used to spend model calls.
+- **A device never answers "none" for a set it could not send.** An empty
+  `scenes` is an empty store. What does not fit in memory or cannot be read is
+  an error chunk (`no_memory`, `read_failed`), and the device offers the set
+  again on its next connect. An ESP32 reads and sends one scene at a time
+  (`fos_scenes_json_stream`), and remembers a set as offered only once it
+  went out whole. Before 2026.12.8 it built the set in one block, and a board
+  with 133 scenes (6 MB beside 3 MB free) reported none, once and for good.
 - **Dedupe: re-enrolment must not fork a library.** A frame that is deleted
   and enrolled again, or a second frame flashed from the same card, reports
   the same scenes. In order: a scene whose `origin.storeSceneId` names a store
@@ -1810,12 +1846,16 @@ name, reason}` with the store's own refusal code — `scene_requires_compilation
 `status`: `imported`, or `partial` when something was refused for a reason a
 later attempt can get past (the daily new-scene budget, a full account, a
 moderation outage) — the report then stays `ready`, the same call finishes the
-job, and the ledger makes it skip what already landed. One import per frame
+job, and the ledger makes it skip what already landed. More scenes than a frame
+may have here are all saved, and then nothing is pushed: the call answers
+`409 frame_has_own_scenes` with `count` (would leave the frame), `fits`,
+`saved` and `unsaved`, and the same call with `replace_own_scenes: true` puts
+the ones that fit on the frame, the scene on screen and the layout it wears
+first. Each keeps the button map and layout the frame's copy had. One import per frame
 at a time (`409 import_in_progress`; a claim older than ten minutes is a
 crashed import and is taken over); `404 nothing_to_import` without a waiting
 report; `409 frame_not_active` before the owner confirmed the frame. Dismiss
-drops the report and ends the asking. Neither touches the scenes on the
-device. Audit events: `frame.device_scenes_imported` /
+drops the report and ends the asking, and touches nothing on the device. Audit events: `frame.device_scenes_imported` /
 `frame.device_scenes_dismissed`, plus the ordinary `store.scene_published`
 and `frame.scenes_assigned`.
 

@@ -1339,6 +1339,41 @@ char *fos_scene_store_read_scene(const char *scene_id, size_t *out_len)
     return fos_scene_store_read_file(path, out_len);
 }
 
+static size_t entry_bytes(const cJSON *entry)
+{
+    const cJSON *bytes = cJSON_GetObjectItem(entry, "bytes");
+    return cJSON_IsNumber(bytes) && bytes->valueint > 0 ? (size_t)bytes->valueint : 0;
+}
+
+fos_scene_store_err_t fos_scene_store_stream(const cJSON *index, const fos_scenes_out_t *sink, void *ctx,
+                                             void (*lock)(bool take))
+{
+    const cJSON *scenes = cJSON_GetObjectItem(index, "scenes");
+    const cJSON *entry = NULL;
+    size_t total = 2; /* the brackets */
+    cJSON_ArrayForEach(entry, scenes) total += entry_bytes(entry) + (entry != scenes->child ? 1 : 0);
+    sink->begin(ctx, total);
+    if (!sink->write(ctx, "[", 1)) return FOS_SCENE_STORE_ERR_INVALID;
+    cJSON_ArrayForEach(entry, scenes) {
+        char path[PATH_LEN];
+        fos_scene_store_slot_path(fos_scene_store_entry_slot(entry), path, sizeof(path));
+        size_t len = 0;
+        if (lock != NULL) lock(true);
+        char *scene = fos_scene_store_read_file(path, &len);
+        long size = scene == NULL ? file_size(path) : (long)len;
+        if (lock != NULL) lock(false);
+        if (size != (long)entry_bytes(entry) || size <= 0) {
+            free(scene);
+            return FOS_SCENE_STORE_ERR_IO;
+        }
+        if (scene == NULL) return FOS_SCENE_STORE_ERR_NO_MEMORY;
+        bool sent = (entry == scenes->child || sink->write(ctx, ",", 1)) && sink->write(ctx, scene, len);
+        free(scene);
+        if (!sent) return FOS_SCENE_STORE_ERR_INVALID;
+    }
+    return sink->write(ctx, "]", 1) ? FOS_SCENE_STORE_OK : FOS_SCENE_STORE_ERR_INVALID;
+}
+
 fos_scene_store_err_t fos_scene_store_repoint(const char *scene_id, int slot)
 {
     cJSON *index = fos_scene_store_read_index();

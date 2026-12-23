@@ -895,6 +895,49 @@ describe("scenes_patch", () => {
     device.ws.close();
   });
 
+  it("never sends a push that would take the frame's own scenes away", async () => {
+    // A Sticky with 133 scenes of its own joined the cloud: the first push
+    // from there would have left it with the one scene it carried.
+    const { frame, privateKey, token } = await createFrameFixture();
+    const storage = { sceneBytes: { mine: 512, other: 512 }, sceneCount: 2 };
+    const device = await openDevice(token);
+    await handshake(device, privateKey, {
+      ...esp32,
+      frameos_version: "2026.11.17",
+      hardware: { ...esp32.hardware, storage },
+      scenes_checksum: "local",
+    });
+    const quiz = { id: "quiz", name: "Quiz", nodes: [] };
+    const outcomeOf = (id: string | undefined) =>
+      waitFor(async () => {
+        const [row] = await db.select().from(frameCommands).where(eq(frameCommands.id, String(id)));
+        return row?.status === "failed" ? row.error : undefined;
+      }, "the push refused");
+    const push = (payload: Record<string, unknown>) =>
+      enqueueFrameCommand(db, { frameId: frame.id, payload, type: "set_scenes" });
+
+    const first = await push({ checksum: "set-1", scenes: [quiz] });
+    expect(await outcomeOf(first?.id)).toBe("frame_has_own_scenes");
+
+    // A preview goes beside them, and they are still the frame's own after it.
+    const preview = await push({ add: ["quiz"], checksum: "preview-1", scenes: [quiz] });
+    const kept = await device.next((msg) => msg.id === preview?.id, "the preview");
+    expect(kept.keep).toBe(true);
+    await settle(device, frame.id, preview?.id, "preview-1");
+    const second = await push({ checksum: "set-2", scenes: [quiz] });
+    expect(await outcomeOf(second?.id)).toBe("frame_has_own_scenes");
+
+    // The owner said to replace them; from there the set is the cloud's.
+    const third = await push({ checksum: "set-3", replace_own: true, scenes: [quiz] });
+    const whole = await device.next((msg) => msg.id === third?.id, "the replacement");
+    expect(whole.type).toBe("set_scenes");
+    expect(whole.replace_own).toBeUndefined();
+    await settle(device, frame.id, third?.id, "set-3");
+    const fourth = await push({ checksum: "set-4", scenes: [{ ...quiz, name: "Quiz again" }] });
+    await device.next((msg) => msg.id === fourth?.id, "an ordinary push");
+    device.ws.close();
+  });
+
   it("refuses an AI preview to firmware that cannot keep the set it does not know", async () => {
     const { frame, privateKey, token } = await createFrameFixture();
     const device = await openDevice(token);

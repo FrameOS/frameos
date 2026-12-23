@@ -46,6 +46,7 @@ import { sceneCarriesNim } from '../../utils/sceneApps'
 import { AiPromptBox } from './AiPromptBox'
 import { sceneUpdatesLogic } from '../frame/panels/Scenes/sceneUpdatesLogic'
 import { SceneUpdateBanner } from './SceneUpdateBanner'
+import { ownScenesHint } from '../../utils/cloudDeviceScenes'
 import { CloudDeviceScenesBanner } from './CloudDeviceScenesBanner'
 import { CloudBackendOwnerBanner } from './CloudBackendOwnerBanner'
 import { templatesLogic } from '../frame/panels/Templates/templatesLogic'
@@ -779,9 +780,16 @@ function LoadingFrameScenesHint(): JSX.Element {
   )
 }
 
-function BlankFrameSceneHint(): JSX.Element {
+function BlankFrameSceneHint({ frame }: { frame: FrameType }): JSX.Element {
+  const { cloudDeviceScenes, cloudOwnSceneCounts } = useValues(framesModel)
+  const ownScenes = cloudOwnSceneCounts[frame.id] ?? 0
+  const className =
+    'frameos-blank-frame-scene-hint mb-4 rounded-lg border border-amber-200 bg-amber-100 px-4 py-3 text-sm font-medium leading-5 text-amber-950 shadow-sm'
+  if (ownScenes > 0) {
+    return <div className={className}>{ownScenesHint(ownScenes, cloudDeviceScenes[frame.id])}</div>
+  }
   return (
-    <div className="frameos-blank-frame-scene-hint mb-4 rounded-lg border border-amber-200 bg-amber-100 px-4 py-3 text-sm font-medium leading-5 text-amber-950 shadow-sm">
+    <div className={className}>
       This frame has no scenes yet. Click <span className="font-bold">Add scene</span> to choose a template or create a
       scene, then save it. After adding scenes, deploy the changes to the frame so they appear on the display.
     </div>
@@ -1032,7 +1040,7 @@ function FrameScenesBlock({
         <LoadingFrameScenesHint />
       ) : (
         <div>
-          <BlankFrameSceneHint />
+          <BlankFrameSceneHint frame={frame} />
           <div className="flex flex-wrap gap-4">
             <FrameAddSceneTile frame={frame} compact />
           </div>

@@ -304,14 +304,16 @@ static esp_err_t nvs_store_str(const char *key, const char *value)
  * provider pushed, and once per set: a provider asks again on every connect
  * while its owner has not imported them, and reading every scene file is
  * about half a second each on a 32 MB board's /state, on every wake of a
- * sleeping one. The etag of the set last sent is kept (`cloud_sg_etag`);
+ * sleeping one. The key of the set last sent WHOLE is kept (`cloud_sg_etag`);
  * the provider keeps the snapshot of it, and a changed set is offered again. */
 static bool scenes_worth_offering(void)
 {
     if (fos_scenes_from_cloud()) return false;
-    char sent[FOS_SCENES_ETAG_LEN] = "";
+    char sent[FOS_SCENES_SET_KEY_LEN] = "";
+    char held[FOS_SCENES_SET_KEY_LEN];
     nvs_load_str("cloud_sg_etag", sent, sizeof(sent));
-    return strcmp(sent, fos_scenes_etag()) != 0;
+    fos_scenes_set_key(held, sizeof(held));
+    return strcmp(sent, held) != 0;
 }
 
 /* Drop a key; a missing key is success. */
@@ -2356,16 +2358,33 @@ static bool asset_job_run_image(const asset_job_t *job)
 /* scenes_get: the scenes this frame holds, for a provider that has assigned
  * it none (docs/cloud-frames.md "Scenes the frame already had"), as the Linux
  * runtime sends them: {"scenes":[...],"active_scene":"<id>"} in asset_chunk
- * frames. The set is read once (fos_scenes_json_copy, in PSRAM while it
- * goes) and sent through the image path's chunk writer, so no second copy of
- * it is made; the provider bounds and parses it. */
+ * frames, a scene read at a time (fos_scenes_json_stream): the set in one
+ * block was more than a board with 133 scenes had free. What cannot be sent
+ * whole is an error the provider asks again after, never an empty list: that
+ * said the frame held nothing, and the set was marked as sent. */
+#define SCENES_REPLY_HEAD "{\"scenes\":"
+
+typedef struct {
+    image_stream_t st;
+    size_t tail_len;
+} scenes_reply_t;
+
+static void scenes_reply_begin(void *ctx, size_t total)
+{
+    scenes_reply_t *reply = (scenes_reply_t *)ctx;
+    reply->st.total = strlen(SCENES_REPLY_HEAD) + total + reply->tail_len;
+    image_stream_write(&reply->st, (const uint8_t *)SCENES_REPLY_HEAD, strlen(SCENES_REPLY_HEAD));
+}
+
+static bool scenes_reply_write(void *ctx, const char *data, size_t len)
+{
+    return image_stream_write(&((scenes_reply_t *)ctx)->st, (const uint8_t *)data, len);
+}
+
 static void asset_job_run_scenes(const asset_job_t *job)
 {
-    char etag[FOS_SCENES_ETAG_LEN];
-    strlcpy(etag, fos_scenes_etag(), sizeof(etag)); /* the set about to be read */
-    size_t len = 0;
-    char *scenes = fos_scenes_json_copy(&len);
-    char head[] = "{\"scenes\":";
+    char key[FOS_SCENES_SET_KEY_LEN];
+    fos_scenes_set_key(key, sizeof(key)); /* the set about to be read */
     char tail[sizeof(((nim_snapshot_t *)0)->scene_id) * 2 + 40];
     nim_snapshot_t snap;
     nim_snapshot_take(&snap);
@@ -2379,25 +2398,25 @@ static void asset_job_run_scenes(const asset_job_t *job)
     }
     nim_snapshot_release(&snap);
     strlcat(tail, "}", sizeof(tail));
-    const char *body = scenes != NULL && len > 0 ? scenes : "[]";
-    size_t body_len = scenes != NULL && len > 0 ? len : 2;
-    image_stream_t st = {.id = job->id, .raw = NULL, .raw_len = 0, .b64 = NULL,
-                         .b64_cap = ((FOS_CLOUD_ASSET_CHUNK_BYTES + 2) / 3) * 4 + 8,
-                         .total = strlen(head) + body_len + strlen(tail), .sent = 0, .seq = 0,
-                         .failed = false, .content_type = "application/json"};
-    st.raw = fos_big_malloc(FOS_CLOUD_ASSET_CHUNK_BYTES);
-    st.b64 = fos_big_malloc(st.b64_cap);
-    if (!st.raw || !st.b64) {
-        asset_chunk_send_error(job->id, "no_memory");
-    } else if (image_stream_write(&st, (const uint8_t *)head, strlen(head)) &&
-               image_stream_write(&st, (const uint8_t *)body, body_len) &&
-               image_stream_write(&st, (const uint8_t *)tail, strlen(tail)) &&
-               (st.sent >= st.total || image_stream_flush(&st, true))) {
-        nvs_store_str("cloud_sg_etag", etag);
+    scenes_reply_t reply = {
+        .st = {.id = job->id, .b64_cap = ((FOS_CLOUD_ASSET_CHUNK_BYTES + 2) / 3) * 4 + 8,
+               .content_type = "application/json"},
+        .tail_len = strlen(tail),
+    };
+    image_stream_t *st = &reply.st;
+    st->raw = fos_big_malloc(FOS_CLOUD_ASSET_CHUNK_BYTES);
+    st->b64 = fos_big_malloc(st->b64_cap);
+    static const fos_scenes_out_t sink = {.begin = scenes_reply_begin, .write = scenes_reply_write};
+    esp_err_t err = st->raw && st->b64 ? fos_scenes_json_stream(&sink, &reply) : ESP_ERR_NO_MEM;
+    if (err == ESP_OK && image_stream_write(st, (const uint8_t *)tail, strlen(tail)) &&
+        (st->sent >= st->total || image_stream_flush(st, true))) {
+        nvs_store_str("cloud_sg_etag", key);
+    } else {
+        ESP_LOGW(TAG, "scenes_get: not sent whole (%s)", esp_err_to_name(err));
+        asset_chunk_send_error(job->id, err == ESP_ERR_NO_MEM ? "no_memory" : "read_failed");
     }
-    free(st.raw);
-    free(st.b64);
-    free(scenes);
+    free(st->raw);
+    free(st->b64);
 }
 
 /* Write verbs ack from the job (the ack carries the result), so the SPI

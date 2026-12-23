@@ -1572,6 +1572,43 @@ char *fos_scenes_json_copy(size_t *out_len)
     return buf;
 }
 
+static void stream_file_lock(bool take)
+{
+    if (take) store_lock();
+    else store_unlock();
+}
+
+esp_err_t fos_scenes_json_stream(const fos_scenes_out_t *sink, void *ctx)
+{
+    esp_err_t err = mount_state();
+    if (err != ESP_OK) return err;
+    store_lock();
+    size_t combined_len = 0;
+    bool combined = combined_stored();
+    /* The one file a payload waits in to be split: held in memory whole
+     * before (SCENES_HELD_MAX_BYTES), so it is read whole. */
+    char *whole = combined ? read_file(SCENES_PATH, &combined_len) : NULL;
+    cJSON *index = combined ? NULL : fos_scene_store_read_index();
+    bool stored = fos_scenes_stored();
+    store_unlock();
+    if (combined) {
+        if (whole == NULL) return ESP_ERR_NO_MEM;
+        sink->begin(ctx, combined_len);
+        err = sink->write(ctx, whole, combined_len) ? ESP_OK : ESP_FAIL;
+        free(whole);
+        return err;
+    }
+    if (index == NULL && stored) return ESP_ERR_INVALID_STATE;
+    switch (fos_scene_store_stream(index, sink, ctx, stream_file_lock)) {
+    case FOS_SCENE_STORE_OK: err = ESP_OK; break;
+    case FOS_SCENE_STORE_ERR_NO_MEMORY: err = ESP_ERR_NO_MEM; break;
+    case FOS_SCENE_STORE_ERR_INVALID: err = ESP_FAIL; break;
+    default: err = ESP_ERR_INVALID_STATE; break;
+    }
+    cJSON_Delete(index);
+    return err;
+}
+
 esp_err_t fos_scenes_select(const char *scene_id)
 {
     if (scene_id == NULL || scene_id[0] == '\0') return ESP_ERR_INVALID_ARG;
@@ -2363,6 +2400,15 @@ int fos_scenes_held_count(void)
     int count = s_scene_sizes_count > 0 ? s_scene_sizes_count : s_loaded;
     store_unlock();
     return count;
+}
+
+void fos_scenes_set_key(char *out, size_t out_len)
+{
+    int count = fos_scenes_held_count();
+    store_lock();
+    unsigned bytes = (unsigned)s_scenes_footprint;
+    store_unlock();
+    snprintf(out, out_len, "%s:%d:%u", fos_scenes_etag(), count, bytes);
 }
 
 cJSON *fos_scenes_read_index(void)

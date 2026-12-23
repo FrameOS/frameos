@@ -19,7 +19,7 @@
 //      store_scene_imports ledger) and still has the draft → reuse it;
 //   3. otherwise mint a draft and record it in the ledger.
 // "Exactly this content" is deviceSceneContentSha256: canonical JSON without
-// the `origin` stamp. A scene the owner edited on the frame since is different
+// the `origin` stamp and the install's own button map and layout. A scene the owner edited on the frame since is different
 // content and becomes a new draft — silently overwriting either copy would
 // lose work.
 
@@ -39,7 +39,7 @@ import {
   deviceSceneContentSha256,
   deviceSceneName,
   parseDeviceScenesDocument,
-  withoutDeviceSceneOrigin,
+  deviceSceneContent,
   type DeviceScene,
 } from "./device-scenes";
 import {
@@ -50,7 +50,10 @@ import {
 } from "./frame-scenes";
 import { declaredServiceSettingGroups, pinnedSceneVersion } from "./frames";
 import { reportError } from "./log";
+import { frameHasOwnScenes } from "./own-scenes";
 import { restoreAppsInScenes, retireAppsInScenes } from "./retired-apps";
+import { readEventMapRules } from "./scene-event-map";
+import { readSceneLayout } from "./scene-layouts";
 import { extractScenesFromZip } from "./scene-title";
 import { newSceneDailyLimit, sceneCountLimit } from "./store-publish-limit";
 import type { PublishActor } from "./store-publish";
@@ -252,7 +255,7 @@ async function mintDraft(
     name: deviceSceneName(input.scene),
     // The stamp names where a scene CAME from; this draft is a new scene of
     // the owner's, and the cloud stamps its own origin on whatever it serves.
-    scenes: [withoutDeviceSceneOrigin(input.scene)],
+    scenes: [deviceSceneContent(input.scene)],
   });
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
@@ -336,7 +339,7 @@ async function releaseSnapshot(
  */
 export async function importDeviceScenes(
   db: Database,
-  input: { accountId: string; actor: PublishActor; frame: FrameRow },
+  input: { accountId: string; actor: PublishActor; frame: FrameRow; replaceOwnScenes?: boolean },
 ): Promise<DeviceSceneImportOutcome> {
   const { accountId, actor, frame } = input;
   if (frame.status !== "active") {
@@ -472,7 +475,14 @@ export async function importDeviceScenes(
     // imported scene is assigned like any NEW assignment: granted nothing,
     // until the owner grants it in the frame's settings, where the groups
     // are named. The answer says which scenes are waiting for that.
-    for (const entry of entries) {
+    // More than the frame may have here: the scene on screen goes first, then
+    // the layout it wears, then the rest in the frame's own order.
+    const activeEntry = entries.find((entry) => entry.scene.id === claimed.activeScene);
+    const wornLayout = readSceneLayout(activeEntry?.scene.layout);
+    const place = (entry: Entry) =>
+      entry === activeEntry ? 0 : wornLayout && entry.scene.id === wornLayout.sceneId ? 1 : 2;
+    const byPlace = [...entries].sort((a, b) => place(a) - place(b));
+    for (const entry of requested.length + entries.length > maxScenesPerFrame ? byPlace : entries) {
       const resolved = entry.resolved;
       if (!resolved || assignedIds.has(resolved.sceneId)) {
         continue;
@@ -487,10 +497,16 @@ export async function importDeviceScenes(
         continue;
       }
       assignedIds.add(resolved.sceneId);
+      const layout = readSceneLayout(entry.scene.layout);
+      const eventMap = readEventMapRules(entry.scene.eventMap);
       requested.push({
         sceneId: resolved.sceneId,
         sceneVersion: resolved.pin ? resolved.version : null,
         settingsGroups: [],
+        // The button map and the layout the frame's copy has are the
+        // install's: a push writes them from the assignment, or not at all.
+        ...(layout ? { layouts: { [entry.scene.id]: layout } } : {}),
+        ...(eventMap && eventMap.length > 0 ? { eventMaps: { [entry.scene.id]: eventMap } } : {}),
       });
     }
 
@@ -504,13 +520,31 @@ export async function importDeviceScenes(
         ...(claimed.activeScene ? { activeSceneId: claimed.activeScene } : {}),
         actor,
         frame,
+        replaceOwnScenes: input.replaceOwnScenes,
         requested,
         via: "device_import",
       });
       if (!outcome.ok) {
         // The drafts exist and are in the ledger; a retry reuses them.
         await releaseSnapshot(db, frame.id, "ready", null);
-        return { failure: outcome.failure, ok: false };
+        return {
+          failure: {
+            ...outcome.failure,
+            // What the owner decides on: how many go onto the frame, and how
+            // many are in their account (or not) whatever they answer.
+            ...(outcome.failure.code === frameHasOwnScenes
+              ? {
+                  detail: {
+                    ...outcome.failure.detail,
+                    fits: requested.length,
+                    saved: entries.filter((entry) => entry.resolved).length,
+                    unsaved: entries.filter((entry) => !entry.resolved && entry.skipped !== "duplicate").length,
+                  },
+                }
+              : {}),
+          },
+          ok: false,
+        };
       }
       commandId = outcome.result.commandId ?? null;
     }

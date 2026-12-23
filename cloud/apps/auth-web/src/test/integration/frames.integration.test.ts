@@ -2610,7 +2610,7 @@ describe("frame management API", () => {
       [mine.id, mine.id],
       ["not-a-uuid"],
       "Clock",
-      Array.from({ length: 21 }, () => crypto.randomUUID()),
+      Array.from({ length: 41 }, () => crypto.randomUUID()),
     ]) {
       const refused = await mintClaimToken(
         postJson("/api/frames/claim-tokens", { scene_ids }, { origin: baseUrl }),

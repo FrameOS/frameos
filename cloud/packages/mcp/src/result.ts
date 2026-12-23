@@ -110,6 +110,8 @@ const hints: Record<string, Hint> = {
     "This action needs a fresh browser sign-in (sudo mode) and is never available to API tokens: do it at the cloud UI.",
   renderer_unavailable:
     "This server has no wasm runtime installed, so it cannot render previews.",
+  frame_has_own_scenes:
+    "The frame holds scenes of its own that the cloud has no copy of, and this push would remove `count` of them. Nothing was changed. Import them first (frame_device_scenes_import), or tell the user the number and pass replace_own_scenes: true only if they say to remove them.",
   scene_pulled:
     "The store pulled this scene, so it can no longer be rendered, installed or forked. Pick another with store_browse; for the account's own scene, scene_get shows its status.",
   scene_name_taken:

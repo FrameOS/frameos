@@ -183,6 +183,8 @@ export function buildScenesPatchMessage(
     no_patch: _noPatch,
     part: _part,
     add: _add,
+    replace_own: _replaceOwn,
+    kept_beside: _keptBeside,
     ...rest
   } = payload as Record<string, unknown>;
   if (!Array.isArray(scenes) || scenes.length === 0 || typeof rest.checksum !== "string" || !rest.checksum) {
@@ -255,6 +257,8 @@ export function buildScenesKeepMessage(command: { id: string; payload: unknown }
     no_patch: _noPatch,
     part: _part,
     add: _add,
+    replace_own: _replaceOwn,
+    kept_beside: _keptBeside,
     preview: _preview,
     ...rest
   } = payload as Record<string, unknown>;
@@ -407,6 +411,8 @@ export function nextScenesPart(
     no_patch: _noPatch,
     part: _part,
     add: _add,
+    replace_own: _replaceOwn,
+    kept_beside: _keptBeside,
     ...rest
   } = payload as Record<string, unknown>;
   const target = rest.checksum;

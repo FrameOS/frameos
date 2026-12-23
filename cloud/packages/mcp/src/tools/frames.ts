@@ -125,16 +125,24 @@ function formBody(fields: Record<string, string | Blob>, filename?: string) {
  * scene JSON, saved first as a private scene), add it to the frame, and
  * switch to it when asked. photo_album_install installs its scene this way.
  */
+const replaceOwnScenes = z
+  .boolean()
+  .optional()
+  .describe(
+    "Only after this call answered frame_has_own_scenes AND the user, told how many scenes (`count`) would leave the frame, said to remove them. The cloud holds no copy of scenes it has not imported.",
+  );
+
 export async function installSceneOnFrame(
   ctx: ToolContext,
   input: SceneSourceInput & {
     activate?: boolean | undefined;
     frame_id: string;
+    replace_own_scenes?: boolean | undefined;
     scene_version?: number | null | undefined;
     settings_groups?: string[] | undefined;
   },
 ) {
-  const { activate, frame_id, scene_version, settings_groups, ...source } = input;
+  const { activate, frame_id, replace_own_scenes, scene_version, settings_groups, ...source } = input;
   const resolved = await resolveSceneSource(ctx, source);
   if ("error" in resolved) {
     return failure(resolved.error);
@@ -151,6 +159,7 @@ export async function installSceneOnFrame(
         ...(scene_version !== undefined ? { scene_version } : {}),
         ...(settings_groups !== undefined ? { settings_groups } : {}),
         ...(activate ? { activate: true } : {}),
+        ...(replace_own_scenes ? { replace_own_scenes: true } : {}),
       },
     },
   );
@@ -270,7 +279,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           .describe("Copy this frame's scenes onto the new one at enrollment."),
         scene_ids: z
           .array(z.string().uuid())
-          .max(20)
+          .max(40)
           .optional()
           .describe("Store scenes the new frame starts with, by id, in the order it lists them."),
         timezone: z.string().max(64).optional().describe("IANA zone for the new frame."),
@@ -336,7 +345,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { idempotentHint: true },
       description:
-        "Replace a frame's whole scene list (order = display order, max 20). Requires confirm=true (it deploys to the device). Omitting a scene removes it; scene_version pins a version. An unpinned scene the frame already has is pushed again at the version the frame holds — replacing the list never updates a scene as a side effect; latest=true moves that one scene to the newest published version the frame's FrameOS runs (what frame_scene_update does for a single scene), and a scene new to the frame starts at the newest version. active_scene_id (a store scene id or runtime scene id) chooses which scene shows after the deploy. Per scene, settings_groups GRANTS it the account's service API keys it declares (unsplash, openAI, homeAssistant, immich, github, frameOS): a scene's own declaration is only a request, and a store scene is only delivered the groups the owner granted. Omitted: an already-assigned scene keeps its grant, a newly added one gets none. Deploys to the device as one set_scenes command.",
+        "Replace a frame's whole scene list (order = display order, max 40). Requires confirm=true (it deploys to the device). Omitting a scene removes it; scene_version pins a version. An unpinned scene the frame already has is pushed again at the version the frame holds — replacing the list never updates a scene as a side effect; latest=true moves that one scene to the newest published version the frame's FrameOS runs (what frame_scene_update does for a single scene), and a scene new to the frame starts at the newest version. active_scene_id (a store scene id or runtime scene id) chooses which scene shows after the deploy. Per scene, settings_groups GRANTS it the account's service API keys it declares (unsplash, openAI, homeAssistant, immich, github, frameOS): a scene's own declaration is only a request, and a store scene is only delivered the groups the owner granted. Omitted: an already-assigned scene keeps its grant, a newly added one gets none. Deploys to the device as one set_scenes command.",
       inputSchema: {
         active_scene_id: z.string().max(256).optional(),
         confirm: z
@@ -361,14 +370,19 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
               layouts: sceneLayouts,
             }),
           )
-          .max(20),
+          .max(40),
+        replace_own_scenes: replaceOwnScenes,
       },
     },
-    async ({ active_scene_id, frame_id, scenes }) =>
+    async ({ active_scene_id, frame_id, replace_own_scenes, scenes }) =>
       run(async () =>
         text(
           await api.json("POST", `/api/frames/${frame_id}/scenes`, {
-            body: { scenes, ...(active_scene_id ? { scene_id: active_scene_id } : {}) },
+            body: {
+              scenes,
+              ...(active_scene_id ? { scene_id: active_scene_id } : {}),
+              ...(replace_own_scenes ? { replace_own_scenes: true } : {}),
+            },
           }),
         ),
       ),
@@ -388,6 +402,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           ),
         frame_id: frameId,
         name: z.string().max(128).optional().describe("Name for a scene created from `scenes`."),
+        replace_own_scenes: replaceOwnScenes,
         scene_version: z.number().int().min(1).nullable().optional(),
         settings_groups: settingsGroups,
         ...sceneSourceSchema,
@@ -410,7 +425,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
         scene_ids: z
           .array(uuid())
           .min(1)
-          .max(20)
+          .max(40)
           .optional()
           .describe(
             "Several STORE scene ids to update in one push, instead of scene_id. Only the scenes named move.",
@@ -434,7 +449,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     "frame_device_scenes_import",
     {
       description:
-        "Import the scenes a frame was ALREADY running when it joined the cloud. A frame that ran standalone first reports its own scenes (frame_scenes_list: device_scenes, status \"ready\", with their names); until they are imported the cloud lists the frame as empty while it keeps rendering them. Requires confirm=true (it deploys to the device). Each reported scene becomes a private draft in the account's library — one the account already has with exactly the same content is reused, never copied again — the drafts are added after the scenes the frame already has (max 20 on a frame) and the set is pushed with the scene on screen kept. An import grants NO service API keys: what an imported scene declares is the device's claim, so needs_settings_groups only reports what each scene asks for, and the user grants it with frame_scenes_set settings_groups if they want to. Answers per scene: imported, reused, or skipped with the reason; status \"partial\" means a quota or an outage refused some and the call can be repeated later. dismiss=true instead drops the report without importing anything. Scenes on the device are never deleted either way.",
+        "Import the scenes a frame was ALREADY running when it joined the cloud. A frame that ran standalone first reports its own scenes (frame_scenes_list: device_scenes, status \"ready\", with their names); until they are imported the cloud lists the frame as empty while it keeps rendering them. Requires confirm=true (it deploys to the device). Each reported scene becomes a private draft in the account's library — one the account already has with exactly the same content is reused, never copied again — the drafts are added after the scenes the frame already has (max 40 on a frame) and the set is pushed with the scene on screen kept. An import grants NO service API keys: what an imported scene declares is the device's claim, so needs_settings_groups only reports what each scene asks for, and the user grants it with frame_scenes_set settings_groups if they want to. Answers per scene: imported, reused, or skipped with the reason; status \"partial\" means a quota or an outage refused some and the call can be repeated later. dismiss=true instead drops the report without importing anything. When not all of them fit on the frame the call answers frame_has_own_scenes and pushes nothing (the drafts are saved): see replace_own_scenes.",
       inputSchema: {
         confirm: confirmed("imports the frame's own scenes into the account and deploys them to the frame"),
         dismiss: z
@@ -442,13 +457,17 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           .optional()
           .describe("Drop the frame's report instead of importing it; nothing is created or deployed."),
         frame_id: frameId,
+        replace_own_scenes: replaceOwnScenes,
       },
     },
-    async ({ dismiss, frame_id }) =>
+    async ({ dismiss, frame_id, replace_own_scenes }) =>
       run(async () =>
         text(
           await api.json("POST", `/api/frames/${frame_id}/device-scenes`, {
-            body: { action: dismiss ? "dismiss" : "import" },
+            body: {
+              action: dismiss ? "dismiss" : "import",
+              ...(replace_own_scenes ? { replace_own_scenes: true } : {}),
+            },
           }),
         ),
       ),

@@ -163,6 +163,69 @@ static void test_add_list_read(void)
     cJSON_Delete(tree);
 }
 
+typedef struct {
+    size_t total, len, stop_after;
+    char text[512];
+} streamed_t;
+static int s_stream_locked;
+
+static void stream_lock(bool take)
+{
+    s_stream_locked += take ? 1 : -1;
+}
+
+static void stream_begin(void *ctx, size_t total)
+{
+    ((streamed_t *)ctx)->total = total;
+}
+
+static bool stream_write(void *ctx, const char *data, size_t len)
+{
+    streamed_t *out = ctx;
+    CHECK(s_stream_locked == 0); /* a send may wait on the network */
+    if (out->stop_after > 0 && out->len + len > out->stop_after) return false;
+    memcpy(out->text + out->len, data, len);
+    out->len += len;
+    return true;
+}
+
+/* A set sent on a scene at a time: the array the scenes were put as, its
+ * length said first, and never an end to one that is not whole. */
+static void test_stream(void)
+{
+    static const fos_scenes_out_t sink = {stream_begin, stream_write};
+    fresh_dir();
+    streamed_t none = {0};
+    CHECK(fos_scene_store_stream(NULL, &sink, &none, stream_lock) == FOS_SCENE_STORE_OK);
+    CHECK(none.total == 2 && strcmp(none.text, "[]") == 0);
+
+    fos_scene_store_result_t result;
+    CHECK(put_one("{\"id\":\"a\",\"name\":\"one\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(put_one("{\"id\":\"b\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(put_one("{\"id\":\"c\"}", &result) == FOS_SCENE_STORE_OK);
+    cJSON *index = fos_scene_store_read_index();
+    streamed_t all = {0};
+    CHECK(fos_scene_store_stream(index, &sink, &all, stream_lock) == FOS_SCENE_STORE_OK);
+    CHECK(strcmp(all.text, "[{\"id\":\"a\",\"name\":\"one\"},{\"id\":\"b\"},{\"id\":\"c\"}]") == 0);
+    CHECK(all.total == all.len);
+
+    streamed_t cut = {.stop_after = 26};
+    CHECK(fos_scene_store_stream(index, &sink, &cut, NULL) == FOS_SCENE_STORE_ERR_INVALID);
+
+    char path[160];
+    fos_scene_store_slot_path(slot_of("b"), path, sizeof(path));
+    FILE *f = fopen(path, "wb");
+    fputs("{}", f);
+    fclose(f);
+    streamed_t changed = {0};
+    CHECK(fos_scene_store_stream(index, &sink, &changed, stream_lock) == FOS_SCENE_STORE_ERR_IO);
+    CHECK(changed.len < changed.total && s_stream_locked == 0);
+    unlink(path);
+    streamed_t gone = {0};
+    CHECK(fos_scene_store_stream(index, &sink, &gone, stream_lock) == FOS_SCENE_STORE_ERR_IO);
+    cJSON_Delete(index);
+}
+
 static void test_replace_writes_new_slot_keeps_old_until_sweep(void)
 {
     fresh_dir();
@@ -1877,6 +1940,7 @@ int main(void)
     fos_scene_store_set_dir(s_dir);
 
     test_add_list_read();
+    test_stream();
     test_replace_writes_new_slot_keeps_old_until_sweep();
     test_delete();
     test_patch_order_membership_source();

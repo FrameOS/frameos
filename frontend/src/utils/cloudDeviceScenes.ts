@@ -64,6 +64,89 @@ export function deviceScenesOffer(deviceScenes: CloudDeviceScenes): string {
   return `This frame is running ${count === 1 ? 'a scene' : `${count} scenes`} of its own${listed}.`
 }
 
+/** Mirrors maxScenesPerFrame (cloud/apps/auth-web/src/lib/frame-scenes.ts). */
+export const CLOUD_FRAME_MAX_SCENES = 40
+
+/** What the offer says happens to the scenes. */
+export function deviceScenesOfferDetail(deviceScenes: CloudDeviceScenes): string {
+  const sentBack =
+    deviceScenes.scene_count > CLOUD_FRAME_MAX_SCENES
+      ? `A frame can have ${CLOUD_FRAME_MAX_SCENES} scenes here, so you are asked before any leave the frame.`
+      : 'They are sent back to the frame, and the scene on its screen stays on.'
+  return `Import them to see, edit and schedule them here. They become private scenes in your account. ${sentBack} None of your service keys are shared with it.`
+}
+
+/** The refusal of a push that would remove scenes the cloud does not hold (409 frame_has_own_scenes). */
+export interface OwnScenesRefusal {
+  /** How many would leave the frame. */
+  count: number
+  /** An import's: how many go onto the frame, are in the account now, and could not be saved. */
+  fits?: number
+  saved?: number
+  unsaved?: number
+}
+
+function sceneCount(count: number): string {
+  return count === 1 ? '1 scene' : `${count} scenes`
+}
+
+/** What the owner is asked before such a push goes. */
+export function ownScenesQuestion(refusal: OwnScenesRefusal): {
+  title: string
+  message: string
+  confirmLabel: string
+  cancelLabel: string
+} {
+  const { count, fits, saved, unsaved } = refusal
+  const labels = { cancelLabel: 'Keep them', confirmLabel: `Remove ${sceneCount(count)}` }
+  if (fits === undefined) {
+    return {
+      ...labels,
+      title: "Remove the frame's own scenes?",
+      message:
+        `This frame has ${sceneCount(count)} of its own that FrameOS Cloud does not hold. Going on removes ${
+          count === 1 ? 'it' : 'them'
+        } from the frame, and there is no copy here to bring back.\n\n` +
+        `To keep ${count === 1 ? 'it' : 'them'}, import the frame's scenes on its page first.`,
+    }
+  }
+  return {
+    ...labels,
+    title: 'Not all of them fit on the frame',
+    message:
+      `${sceneCount(saved ?? 0)} ${saved === 1 ? 'is' : 'are'} saved in your account now. ` +
+      `A frame can have ${CLOUD_FRAME_MAX_SCENES} scenes here: ${fits} would stay on it, the one on its screen among them, and ${count} would be removed from it.` +
+      (unsaved
+        ? `\n\n${sceneCount(unsaved)} could not be saved. ${
+            unsaved === 1 ? 'It has' : 'They have'
+          } no copy in your account and would be lost.`
+        : ''),
+  }
+}
+
+/** Said when the owner kept them. */
+export function ownScenesKept(refusal: OwnScenesRefusal): string {
+  return refusal.saved === undefined
+    ? 'Nothing was changed: the frame keeps its own scenes.'
+    : `${sceneCount(refusal.saved)} ${
+        refusal.saved === 1 ? 'is' : 'are'
+      } saved in your account. The frame keeps all of its own.`
+}
+
+/** In place of "no scenes yet", for a frame whose own scenes are not in the cloud. */
+export function ownScenesHint(count: number, deviceScenes: CloudDeviceScenes | null | undefined): string {
+  const has = `This frame has ${sceneCount(count)} of its own. FrameOS Cloud does not hold ${
+    count === 1 ? 'it' : 'them'
+  }, so ${count === 1 ? 'it is' : 'they are'} not listed here. Nothing is removed from the frame without asking you.`
+  // Reported already (the banner above has the offer), or turned down.
+  if (deviceScenes) {
+    return has
+  }
+  return `${has} You can import ${
+    count === 1 ? 'it' : 'them'
+  } here once the frame has sent a copy, which can need the newest FrameOS on the frame.`
+}
+
 /** Why a scene was left out, in the owner's words. Unknown codes are shown as they are. */
 export function deviceSceneSkipReason(reason: string): string {
   switch (reason) {
@@ -84,10 +167,18 @@ export function deviceSceneSkipReason(reason: string): string {
     case 'scene_not_allowed':
       return 'it runs shell commands, which a cloud frame never receives — it is saved as a draft only'
     case 'frame_full':
-      return 'the frame already holds 20 scenes — it is saved as a draft only'
+      return 'the frame already holds 40 scenes, so it is saved as a draft only'
     default:
       return reason.replace(/_/g, ' ')
   }
+}
+
+function byReason(scenes: readonly { name: string; reason: string }[]): Map<string, string[]> {
+  const names = new Map<string, string[]>()
+  for (const { name, reason } of scenes) {
+    names.set(reason, [...(names.get(reason) ?? []), name])
+  }
+  return names
 }
 
 /**
@@ -115,9 +206,18 @@ export function deviceScenesImportSummary(result: CloudDeviceScenesImportResult)
           : ' The frame is taking them over now.'
     lines.push(`${parts.join(', ')}.${where}`)
   }
-  for (const scene of [...result.imported, ...result.reused]) {
-    if (!scene.assigned && scene.not_assigned_reason) {
-      lines.push(`“${scene.name}” is not on the frame: ${deviceSceneSkipReason(scene.not_assigned_reason)}.`)
+  const notOnFrame = [...result.imported, ...result.reused].flatMap((scene) =>
+    !scene.assigned && scene.not_assigned_reason ? [{ name: scene.name, reason: scene.not_assigned_reason }] : []
+  )
+  for (const [reason, names] of byReason(notOnFrame)) {
+    if (reason === 'frame_full' && names.length > 3) {
+      lines.push(
+        `${names.length} scenes are not on the frame, which has the ${CLOUD_FRAME_MAX_SCENES} it can have. They are saved in your account.`
+      )
+      continue
+    }
+    for (const name of names) {
+      lines.push(`“${name}” is not on the frame: ${deviceSceneSkipReason(reason)}.`)
     }
   }
   const needsKeys = [...result.imported, ...result.reused].filter(
@@ -133,8 +233,14 @@ export function deviceScenesImportSummary(result: CloudDeviceScenesImportResult)
       }. Importing shares no keys with a frame: allow them per scene in the frame's settings, under Service settings.`
     )
   }
-  for (const scene of result.skipped) {
-    lines.push(`“${scene.name}” was left out: ${deviceSceneSkipReason(scene.reason)}.`)
+  for (const [reason, names] of byReason(result.skipped)) {
+    if (names.length > 3) {
+      lines.push(`${quoted(names)} were left out: ${deviceSceneSkipReason(reason).replace(/^it is /, 'they are ')}.`)
+      continue
+    }
+    for (const name of names) {
+      lines.push(`“${name}” was left out: ${deviceSceneSkipReason(reason)}.`)
+    }
   }
   if (result.skipped_compiled > 0) {
     lines.push(
