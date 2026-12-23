@@ -21,7 +21,7 @@ import {
   sceneAccess,
 } from "../../../../../../frontend/src/utils/sceneAccess";
 import { isBrokenLayout, sceneLayoutProblemText } from "../../../../../../frontend/src/utils/sceneLayoutRule";
-import { customKeyName } from "../../../../../../frontend/src/utils/settingsKey";
+import { ownKeyName } from "../../../../../../frontend/src/utils/services";
 import { previewSettingsGroups } from "../../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { sceneIconProblem } from "../../../../../../frontend/src/utils/sceneIcon";
 import { typedFieldValue } from "../../../../../../frontend/src/utils/sceneValues";
@@ -863,7 +863,7 @@ export function lintScene(
       }
       const known = Object.values(previewSettingsGroups).flatMap((group) => group.fields.map((field) => field.path.join(".")));
       const field = `${where} field "${str(obj(raw)?.name) ?? ""}"`;
-      if (typeof key !== "string" || (!known.includes(key) && !customKeyName(key))) {
+      if (typeof key !== "string" || (!known.includes(key) && !ownKeyName(key))) {
         push("error", `${field}: settingsKey ${JSON.stringify(key)} is no service key. Use one of ${known.map((name) => `"${name}"`).join(", ")}, or a name like "todoist.token" for a service that is none of these.`);
         continue;
       }

@@ -17,7 +17,7 @@ from app.models.settings import get_settings_dict, Settings
 from app.redis import get_redis
 from app.schemas.settings import SettingsResponse, SettingsUpdateRequest
 from app.tenancy import current_project_id
-from app.utils.custom_keys import CUSTOM_KEYS_GROUP, clean_custom_keys
+from app.utils.services import check_own_keys_fit, clean_own_service, is_own_service, own_services
 from app.utils.build_environment import selected_build_environment_provider
 from app.utils.build_executor import create_build_executor
 from app.utils.build_host import BuildHostConfig
@@ -29,11 +29,14 @@ from . import api_project
 from .auth import request_api_token
 
 def _form_settings(settings: dict) -> dict:
-    """Only the groups POST accepts. The settings table also holds internal
+    """Only the groups POST accepts, the owner's own services among them. The settings table also holds internal
     rows (`@system/...` markers from repositories.py, legacy keys), and the
     form posts back everything it was given — so one of those in the GET made
     every later save a 422."""
-    return {key: value for key, value in settings.items() if key in SettingsUpdateRequest.model_fields}
+    own = own_services(settings)
+    return {
+        key: value for key, value in settings.items() if key in SettingsUpdateRequest.model_fields or key in own
+    }
 
 
 @api_project.get("/settings", response_model=SettingsResponse)
@@ -59,12 +62,15 @@ async def set_settings(data: SettingsUpdateRequest, db: Session = Depends(get_db
         current_settings = get_settings_dict(db, project_id=project_id)
         # A secret posted as its own mask keeps the stored value.
         payload = resolve_masked_settings(payload, current_settings)
-        if CUSTOM_KEYS_GROUP in payload:
-            try:  # again, now that the kept ones count
-                payload[CUSTOM_KEYS_GROUP] = clean_custom_keys(payload[CUSTOM_KEYS_GROUP])
+        payload = {
+            key: clean_own_service(key, value) if is_own_service(key) else value for key, value in payload.items()
+        }
+        merged_settings = {**current_settings, **payload}
+        if any(is_own_service(key) for key in payload):
+            try:
+                check_own_keys_fit(merged_settings)
             except ValueError as exc:
                 raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc))
-        merged_settings = {**current_settings, **payload}
         provider = selected_build_environment_provider(merged_settings)
         if isinstance(payload.get("buildHost"), dict):
             payload["buildHost"] = {**payload["buildHost"], "enabled": provider == "buildHost"}
@@ -74,7 +80,10 @@ async def set_settings(data: SettingsUpdateRequest, db: Session = Depends(get_db
         for key, value in payload.items():
             if value != current_settings.get(key):
                 setting = db.query(Settings).filter_by(project_id=project_id, key=key).first()
-                if setting:
+                if is_own_service(key) and not value:
+                    if setting:  # its last key went
+                        db.delete(setting)
+                elif setting:
                     setting.value = value
                 else:
                     new_setting = Settings(project_id=project_id, key=key, value=value)

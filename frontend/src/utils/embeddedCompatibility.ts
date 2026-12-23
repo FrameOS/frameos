@@ -4,6 +4,7 @@ import { isCloudMode } from './cloudMode'
 import { isEsp32Frame } from '../scenes/workspace/workspaceSurfaces'
 import { sceneNeeds } from './sceneNeeds'
 import { sceneNodes } from './sceneApp'
+import { isService } from './services'
 
 export interface CompatibilityResult {
   supported: boolean
@@ -17,7 +18,6 @@ const embeddedUnavailableApps: Record<string, string> = {
   'data/rstpSnapshot': 'Requires FFmpeg and child processes.',
 }
 
-const embeddedIgnoredSettings = new Set(['frameOS', 'homeAssistant', 'immich', 'openAI', 'unsplash'])
 
 function unsupported(reason: string): CompatibilityResult {
   return { supported: false, reason }
@@ -113,7 +113,7 @@ export function appCompatibilityForFrame(
     return unsupported('Requires Linux packages, which are not available in ESP32 firmware.')
   }
 
-  const unsupportedSettings = app?.settings?.filter((setting) => !embeddedIgnoredSettings.has(setting)) ?? []
+  const unsupportedSettings = app?.settings?.filter((setting) => !isService(setting)) ?? []
   if (unsupportedSettings.length > 0) {
     return unsupported('Requires global service settings that are not available in ESP32 firmware.')
   }

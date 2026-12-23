@@ -77,7 +77,7 @@ describe("scene editor hashes", () => {
 
   it("is null for hashes that are not the workspace's", () => {
     expect(sceneEditorPanelsForHash("")).toBeNull();
-    expect(sceneEditorPanelsForHash("#settings-openai")).toBeNull();
+    expect(sceneEditorPanelsForHash("#settings-ai-chat")).toBeNull();
     expect(sceneEditorPanelsForHash("#scenes")).toBeNull();
   });
 });

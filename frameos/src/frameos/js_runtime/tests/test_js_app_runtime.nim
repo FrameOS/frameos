@@ -2378,9 +2378,9 @@ suite "js app runtime":
     serviceKeysLoad = nil
     forgetServiceKeys()
 
-  test "getSetting reads one service of the owner's own keys, never all of them":
+  test "getSetting reads any service the scene was granted":
     let config = testConfig()
-    config.settings = %*{"custom": {"todoist": {"token": "td-1"}, "plex": {"token": "px-1"}}}
+    config.settings = %*{"todoist": {"token": "td-1"}, "plex": {"token": "px-1"}}
     let logger = testLogger(config)
     proc read(grants: JsonNode): JsonNode =
       let scene = FrameScene(id: "tests/js-app-own-keys".SceneId, frameConfig: config, state: %*{}, logger: logger,
@@ -2389,12 +2389,11 @@ suite "js app runtime":
       let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
         loopKey: ".", nextSleep: -1)
       newJsAppRuntime(category = "data", outputType = "json", source = """export function get() {
-          return [frameos.getSetting("todoist", "token") ?? null, frameos.getSetting("plex", "token") ?? null,
-            frameos.getSetting("custom") ?? null, frameos.getSetting("custom", "plex", "token") ?? null]
-        }""", settingsKeys = @["todoist", "custom"]).get(owner, %*{}, context).asJson()
-    check read(nil) == %*["td-1", nil, nil, nil]
-    check read(%*["todoist", "custom"]) == %*["td-1", nil, nil, nil]
-    check read(%*["plex"]) == %*[nil, nil, nil, nil]
+          return [frameos.getSetting("todoist", "token") ?? null, frameos.getSetting("plex", "token") ?? null]
+        }""", settingsKeys = @["todoist"]).get(owner, %*{}, context).asJson()
+    check read(nil) == %*["td-1", nil]
+    check read(%*["todoist"]) == %*["td-1", nil]
+    check read(%*["plex"]) == %*[nil, nil]
 
   test "getSetting honors declared settings namespaces":
     let config = testConfig()

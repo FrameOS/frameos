@@ -9,34 +9,27 @@
 // carries a zero-payload `refresh_service_settings` nudge.
 
 import { createHash } from "node:crypto";
-import { CUSTOM_KEYS_GROUP, isCustomKeyService } from "../../../../../frontend/src/utils/settingsKey";
+import { KNOWN_SERVICES } from "../../../../../frontend/src/generated/services.gen";
+import { isOwnService } from "../../../../../frontend/src/utils/services";
 
-// group -> the fields a DEVICE may receive. Deliberately its own list rather
-// than a reuse of storableAccountSettingsFields: the account may one day
-// store more of a group than a frame should ever see (the backend already
-// strips Home Assistant's MQTT credentials and sync flags before writing
-// frame.json — backend/app/models/frame.py). A test pins this as a subset.
+// group -> the fields a DEVICE may receive: docs/services.json's `fields`, and
+// never its `planeFields` (the AI chat's key, which an account stores beside
+// them).
 export const deviceDeliverableFields: ReadonlyMap<
   string,
   ReadonlySet<string>
-> = new Map([
-  ["frameOS", new Set(["apiKey"])],
-  ["github", new Set(["api_key"])],
-  ["homeAssistant", new Set(["url", "accessToken"])],
-  ["immich", new Set(["url", "apiKey"])],
-  ["openAI", new Set(["apiKey"])],
-  ["unsplash", new Set(["accessKey"])],
-]);
+> = new Map(
+  KNOWN_SERVICES.map(({ id, fields }) => [id, new Set(fields.map(({ name }) => name))]),
+);
 
-// Whether a group may reach a device at all: one of those six, or a service of
-// the owner's own (docs/service-keys.md), whose every key is a device's.
+// Whether a group may reach a device at all: one of those, or a service of the
+// owner's own (docs/service-keys.md), whose every key is a device's.
 export function isDeliverableGroup(group: string): boolean {
-  return deviceDeliverableFields.has(group) || isCustomKeyService(group);
+  return deviceDeliverableFields.has(group) || isOwnService(group);
 }
 
 export type ServiceSettingsPayload = {
-  // The six by group; the owner's own keys by service, together in `custom`.
-  settings: Record<string, Record<string, string | Record<string, string>>>;
+  settings: Record<string, Record<string, string>>;
   groups: string[];
 };
 
@@ -81,18 +74,18 @@ export function serviceSettingsEtag(body: string): string {
  * what tells the device which groups are cloud-owned. `settings` carries
  * only the groups that have a usable value.
  *
- * The six groups are cloud-owned on a managed frame: a group that is granted
+ * Every service is cloud-owned on a managed frame: a group that is granted
  * but the account has not filled in is absent from `settings`, and the
  * device deletes its local copy rather than keeping a stale key.
  *
- * `custom: false` leaves the owner's own keys out: a firmware from before them
+ * `own: false` leaves the owner's own services out: a firmware from before them
  * drops them but keeps the answer's ETag, so after its update it would be told
  * that nothing changed.
  */
 export function buildServiceSettingsPayload(
   grantedGroups: readonly string[],
   storedSettings: Record<string, Record<string, string>>,
-  { custom = true }: { custom?: boolean } = {},
+  { own = true }: { own?: boolean } = {},
 ): ServiceSettingsPayload {
   const groups = [...new Set(grantedGroups)]
     .filter(isDeliverableGroup)
@@ -102,7 +95,7 @@ export function buildServiceSettingsPayload(
   for (const group of groups) {
     const allowedFields = deviceDeliverableFields.get(group);
     const stored = storedSettings[group];
-    if (!stored || (!allowedFields && !custom)) {
+    if (!stored || (!allowedFields && !own)) {
       continue;
     }
     const fields: Record<string, string> = {};
@@ -112,10 +105,8 @@ export function buildServiceSettingsPayload(
         fields[field] = value;
       }
     }
-    if (Object.keys(fields).length > 0 && allowedFields) {
+    if (Object.keys(fields).length > 0) {
       settings[group] = fields;
-    } else if (Object.keys(fields).length > 0) {
-      settings[CUSTOM_KEYS_GROUP] = { ...settings[CUSTOM_KEYS_GROUP], [group]: fields };
     }
   }
 

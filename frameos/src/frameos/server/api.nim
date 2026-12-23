@@ -15,6 +15,7 @@ import frameos/channels
 import frameos/layout_choice
 import frameos/local_access
 import frameos/frame_service_keys
+import frameos/server/service_groups_gen
 import frameos/types
 import frameos/utils/image
 import frameos/utils/font
@@ -197,17 +198,6 @@ proc writeTextFileAtomically(path: string, body: string) =
 var frameConfigWriteLock*: Lock
 initLock(frameConfigWriteLock)
 
-const frameAdminEditableSettingsFields = [
-  ("frameOS", "apiKey"),
-  ("openAI", "apiKey"),
-  ("homeAssistant", "url"),
-  ("homeAssistant", "accessToken"),
-  ("github", "api_key"),
-  ("immich", "url"),
-  ("immich", "apiKey"),
-  ("unsplash", "accessKey"),
-]
-
 proc frameAdminSettingsSource(configJson: JsonNode): JsonNode =
   ## frame.json's `settings`, and only frame.json's: this runs on the HTTP
   ## workers and the hub client's thread, and the live config's `settings`
@@ -233,15 +223,15 @@ proc frameAdminEditableSettingsPayload*(settings: JsonNode = nil): JsonNode =
       settings
     else:
       frameAdminSettingsSource(loadConfigJson())
-  result = %*{}
-  for (section, field) in frameAdminEditableSettingsFields:
-    let sectionNode = source{section}
-    if sectionNode != nil and sectionNode.kind == JObject and sectionNode.hasKey(field):
-      if result{section} == nil or result{section}.kind != JObject:
-        result[section] = %*{}
-      result[section][field] = copy(sectionNode[field])
+  result = serviceSettings(source)
+  for group in OtherSettingsGroups:
+    if result.hasKey(group):
+      result.delete(group)
 
 proc persistFrameAdminSettingsUpdate*(payload: JsonNode): JsonNode =
+  ## Each service in `payload` replaces the frame's group of it whole, one
+  ## with no keys left takes it away, and one not named stays. The frame's own
+  ## page posts its whole settings form: what is no service is left out.
   if payload == nil or payload.kind != JObject:
     raise newException(ValueError, "Settings payload must be an object")
 
@@ -256,16 +246,12 @@ proc persistFrameAdminSettingsUpdate*(payload: JsonNode): JsonNode =
       configJson = %*{}
 
     settings = frameAdminSettingsSource(configJson)
-    for (section, field) in frameAdminEditableSettingsFields:
-      let sectionPayload = payload{section}
-      if sectionPayload != nil and sectionPayload.kind == JObject and sectionPayload.hasKey(field):
-        if settings{section} == nil or settings{section}.kind != JObject:
-          settings[section] = %*{}
-        settings[section][field] = copy(sectionPayload[field])
-    # The owner's own keys, from the plane that holds them: replaced whole.
-    if payload.hasKey(CustomKeysGroup):
-      let own = customKeys(payload[CustomKeysGroup])
-      if own.isNil: settings.delete(CustomKeysGroup) else: settings[CustomKeysGroup] = own
+    let services = serviceSettings(payload)
+    for group, fields in payload.fields:
+      if group in OtherSettingsGroups or fields.kind != JObject:
+        continue
+      if services.hasKey(group): settings[group] = services[group]
+      elif settings.hasKey(group): settings.delete(group)
 
     configJson["settings"] = settings
     writeTextFileAtomically(configPath, pretty(configJson, indent = 4) & "\n")
@@ -525,46 +511,13 @@ proc persistScenesPayload*(scenes: JsonNode) =
   let body = if target.compressed: compress(prettyScenes, dataFormat = dfGzip) else: prettyScenes
   writeTextFileAtomically(target.path, body)
 
-# The settings groups a cloud provider owns on a cloud-managed frame
-# (docs/cloud-frames.md, "Service settings"): the sections of
-# frameAdminEditableSettingsFields and the owner's own keys, which the static block below pins. Every
-# other settings key stays under local control and is never touched by a cloud
-# service-settings pull.
-const frameCloudServiceSettingsGroups* = [
-  "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash", CustomKeysGroup,
-]
-
-static:
-  for (section, _) in frameAdminEditableSettingsFields:
-    doAssert section in frameCloudServiceSettingsGroups,
-      "frameCloudServiceSettingsGroups is out of sync with " &
-      "frameAdminEditableSettingsFields: " & section
-
-proc cloudServiceSettingsGroup(group: string, payload: JsonNode): JsonNode =
-  ## One group as the device will store it: only the fields this frame knows
-  ## for that group, only non-empty strings. nil when nothing usable is left —
-  ## the caller then deletes the group, exactly as it treats an absent one
-  ## (the provider omits empty values for the same reason).
-  if group == CustomKeysGroup:
-    return customKeys(payload)
-  if payload == nil or payload.kind != JObject:
-    return nil
-  var fields = newJObject()
-  for (section, field) in frameAdminEditableSettingsFields:
-    if section != group:
-      continue
-    let value = payload{field}
-    if value != nil and value.kind == JString and value.getStr("").len > 0:
-      fields[field] = %value.getStr("")
-  if fields.len == 0: nil else: fields
-
 proc persistCloudServiceSettingsUpdate*(settings: JsonNode): bool {.discardable.} =
   ## Applies one cloud service-settings pull (docs/cloud-frames.md) to
   ## frame.json and to the live config, and reports whether anything changed.
   ##
-  ## `settings` is the pull's `settings` object (group → field → value). The
-  ## groups above are cloud-owned: each one present is REPLACED wholesale and
-  ## each one absent is DELETED — revoking a key in the provider account, or
+  ## `settings` is the pull's `settings` object (group → field → value). Every
+  ## service is cloud-owned: each one present is REPLACED wholesale and each
+  ## one absent is DELETED — revoking a key in the provider account, or
   ## dropping the last scene that used it, has to take the key off the device.
   ## `nil` (or a non-object) clears them all, which is what the provider's
   ## `403 insufficient_scope` means. Nothing else in `settings`, and nothing
@@ -578,22 +531,13 @@ proc persistCloudServiceSettingsUpdate*(settings: JsonNode): bool {.discardable.
     if current == nil or current.kind != JObject:
       current = %*{}
 
-    let incoming = if settings != nil and settings.kind == JObject: settings else: nil
-    var changed = false
-    for group in frameCloudServiceSettingsGroups:
-      let desired =
-        if incoming == nil: nil
-        else: cloudServiceSettingsGroup(group, incoming{group})
-      let existing = current{group}
-      if desired == nil:
-        if existing != nil:
-          current.delete(group)
-          changed = true
-      elif existing == nil or existing.kind != JObject or existing != desired:
-        current[group] = desired
-        changed = true
-    if not changed:
+    let desired = serviceSettings(settings)
+    for group in OtherSettingsGroups:
+      if desired.hasKey(group): desired.delete(group)
+      if current.hasKey(group): desired[group] = current[group]
+    if desired == current:
       return false
+    current = desired
 
     configJson["settings"] = current
     writeTextFileAtomically(configPath, pretty(configJson, indent = 4) & "\n")

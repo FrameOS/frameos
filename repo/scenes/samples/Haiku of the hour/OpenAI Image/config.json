@@ -116,7 +116,8 @@
       "options": ["auto", "always", "never"],
       "label": "Save asset",
       "hint": "Keep each image in the frame's assets folder. auto follows the frame's save assets setting."
-    }
+    },
+    { "name": "apiKey", "type": "string", "secret": true, "value": "", "label": "API key", "settingsKey": "openAI.apiKey" }
   ],
   "output": [{ "name": "image", "type": "image" }],
   "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "3600" }

@@ -179,13 +179,8 @@ describe("cloud mode hides everything the protocol cannot do", () => {
     // deploy defaults, build environment, font store, backend PostHog or
     // backend system info.
     expect(allowedGlobalSettingsSections.cloud).toEqual([
-      "settings-gallery",
-      "settings-openai",
-      "settings-home-assistant",
-      "settings-github",
-      "settings-immich",
-      "settings-unsplash",
-      "settings-custom-keys",
+      "settings-services",
+      "settings-ai-chat",
       "settings-ssh",
     ]);
     for (const section of [
@@ -199,9 +194,7 @@ describe("cloud mode hides everything the protocol cannot do", () => {
     ]) {
       expect(globalSettingsSectionIsAllowed("cloud", section)).toBe(false);
     }
-    // The storable groups (account-settings.ts) and the visible sections
-    // must describe the same six services.
-    expect(globalSettingsSectionIsAllowed("cloud", "settings-unsplash")).toBe(
+    expect(globalSettingsSectionIsAllowed("cloud", "settings-services")).toBe(
       true,
     );
     // The backend keeps everything (null = all); the on-device admin never

@@ -35,6 +35,7 @@
  * under its stricter tsconfig.
  */
 
+import { KNOWN_SERVICES } from '../generated/services.gen'
 import { sceneNodes } from './sceneApp'
 
 /**
@@ -89,18 +90,9 @@ const permissionDescriptions: Record<ScenePermission, string> = {
     "This scene can record what the frame's microphone hears into a file on the frame, which shows its recording mark while it does.",
 }
 
-/** The services behind the settings namespaces apps declare (secretSettings.ts takes its titles from here). */
-export const SETTINGS_KEY_TITLES: Readonly<Record<string, string>> = {
-  openAI: 'OpenAI',
-  unsplash: 'Unsplash',
-  homeAssistant: 'Home Assistant',
-  immich: 'Immich',
-  github: 'GitHub',
-  frameOS: 'FrameOS Gallery',
-}
-
+/** The service behind a settings namespace an app declares. */
 export function settingsKeyTitle(namespace: string): string {
-  return SETTINGS_KEY_TITLES[namespace] ?? namespace
+  return KNOWN_SERVICES.find(({ id }) => id === namespace)?.title ?? namespace
 }
 
 const keyNamespacePattern = /^[A-Za-z][A-Za-z0-9_]{0,40}$/

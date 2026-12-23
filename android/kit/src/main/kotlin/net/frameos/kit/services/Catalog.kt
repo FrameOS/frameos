@@ -1,6 +1,7 @@
 package net.frameos.kit.services
 
 import net.frameos.kit.contracts.SceneLayouts
+import net.frameos.kit.contracts.Services
 import net.frameos.kit.contracts.StoreCategories
 import net.frameos.kit.core.ApiClient
 import net.frameos.kit.core.ApiError
@@ -22,8 +23,15 @@ import net.frameos.kit.models.Frame
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
-/** The account's service-key groups (`/api/settings`, cloud/docs: frames' "Service settings"). */
-val serviceSettingGroups = listOf("unsplash", "openAI", "homeAssistant", "immich", "github", "frameOS")
+/** The services an install grants a scene, of which the plane gives it those it declares. */
+internal suspend fun FrameOsService.grantableServices(): List<String> =
+    Services.grantable(
+        try {
+            serviceSettings()
+        } catch (_: ApiError) {
+            emptyMap()
+        },
+    )
 
 /**
  * One page of the catalog. Cloud: the store's browse (featured first) or the
@@ -125,9 +133,9 @@ suspend fun FrameOsService.install(item: CatalogItem, frame: Frame, activate: Bo
 private suspend fun FrameOsService.installStoreScene(storeId: String, frame: Frame, activate: Boolean): ActionOutcome {
     // Installing is the owner's consent (the SPA's templatesLogic): the scene
     // gets the API keys it declares. The route grants only what the scene
-    // declares (`settings_groups` ∩ declared), so naming every group grants
+    // declares (`settings_groups` ∩ declared), so naming every service grants
     // exactly that.
-    val body = jsonObject("scene_id" to storeId, "activate" to activate, "settings_groups" to serviceSettingGroups).entries
+    val body = jsonObject("scene_id" to storeId, "activate" to activate, "settings_groups" to grantableServices()).entries
     val layouts = layoutsWornBy(storeId, frame)
     val answer = client.post(
         framePath(frame, "/scenes/add"),
@@ -181,13 +189,14 @@ internal suspend fun FrameOsService.backendInstall(
     frame: Frame, source: Map<String, JsonValue>, activate: Boolean, cover: String? = null,
 ): ActionOutcome {
     val scenes = source["scenes"].array
+    val services = grantableServices()
     val arguments = buildMap {
         putAll(source)
         // A name is for one scene; several keep their own.
         if (scenes != null && scenes.size != 1) remove("name")
         // As on the cloud: a store scene is granted the keys it declares
         // (the tool grants only what the scenes declare among these).
-        put("settings_groups", JsonValue.of(serviceSettingGroups))
+        put("settings_groups", JsonValue.of(services))
         // A frame with an active layout has it on what joins.
         SceneLayouts.active(frame["scenes"].items)?.let { put("layout", it) }
         putAll(backendFrameArguments(frame))

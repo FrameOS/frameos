@@ -51,7 +51,9 @@
       "options": ["preview", "fullsize"],
       "label": "Image size",
       "hint": "preview is resized by Immich and much lighter on memory; fullsize downloads the original."
-    }
+    },
+    { "name": "url", "type": "string", "value": "", "label": "Server URL", "settingsKey": "immich.url" },
+    { "name": "apiKey", "type": "string", "secret": true, "value": "", "label": "API key", "settingsKey": "immich.apiKey" }
   ],
   "output": [{ "name": "image", "type": "image" }],
   "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "900" }

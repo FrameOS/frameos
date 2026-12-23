@@ -27,7 +27,8 @@
       "options": ["auto", "always", "never"],
       "label": "Save asset",
       "hint": "Saves the image to the frame's assets folder. auto follows the frame's save-assets setting."
-    }
+    },
+    { "name": "accessKey", "type": "string", "secret": true, "value": "", "label": "Access key", "settingsKey": "unsplash.accessKey" }
   ],
   "output": [{ "name": "image", "type": "image" }],
   "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "900" }

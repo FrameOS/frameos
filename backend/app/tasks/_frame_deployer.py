@@ -16,10 +16,11 @@ from gzip import compress
 from arq import ArqRedis as Redis
 from sqlalchemy.orm import Session
 
-from app.models.frame import SERVICE_SETTING_GROUPS, Frame, get_frame_json, get_interpreted_scenes_json
+from app.models.frame import Frame, get_frame_json, get_interpreted_scenes_json
 from app.utils.frame_secrets import SETTINGS_FINGERPRINTS_KEY
 from app.models.log import new_log as log
 from app.utils.local_exec import exec_local_command
+from app.utils.services import is_service
 from app.utils.remote_exec import RemoteTransport, rename_path, upload_file, run_command
 from app.drivers.drivers import Driver
 from app.drivers.waveshare import write_waveshare_driver_nim, get_variant_folder
@@ -244,9 +245,8 @@ class FrameDeployer:
         if not isinstance(held, dict):
             return
         kept: list[str] = []
-        for group in SERVICE_SETTING_GROUPS:
-            value = held.get(group)
-            if not isinstance(value, dict) or not value or group in shipped_before:
+        for group, value in held.items():
+            if not is_service(group) or not isinstance(value, dict) or not value or group in shipped_before:
                 continue
             if settings.get(group) not in (None, "", {}, []):
                 continue

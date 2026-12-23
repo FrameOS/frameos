@@ -64,24 +64,23 @@ proc keepServiceKeys*(): bool =
   if not result:
     typed = nil
 
-const CustomKeysGroup* = "custom"
-  ## The settings group a plane sends the owner's own keys in, by service
-  ## (docs/service-keys.md): `{"todoist": {"token": "…"}}`.
-
-proc customKeys*(payload: JsonNode): JsonNode =
-  ## That group as a frame keeps it: strings with something in them. nil for none.
+proc serviceSettings*(payload: JsonNode): JsonNode =
+  ## The service keys a plane sent (docs/service-keys.md), as a frame keeps
+  ## them: `{"todoist": {"token": "…"}}`, a group a service, strings with
+  ## something in them. What a service is called and which fields it has is
+  ## the plane's to know; the one field held back here is the backend's own
+  ## OpenAI key, which a backend before 2026.12.8 sends along.
+  result = newJObject()
   if payload.isNil or payload.kind != JObject:
-    return nil
+    return
   for service, fields in payload.fields:
     if fields.kind != JObject:
       continue
-    var kept = newJObject()
+    let kept = newJObject()
     for field, value in fields.fields:
-      if value.kind == JString and value.str.len > 0:
+      if value.kind == JString and value.str.len > 0 and field != "backendApiKey":
         kept.fields[field] = newJString(value.str)
     if kept.fields.len > 0:
-      if result.isNil:
-        result = newJObject()
       result.fields[service] = kept
 
 proc withServiceKeys*(settings: JsonNode, group: string): JsonNode =

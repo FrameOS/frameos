@@ -665,8 +665,8 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
                 "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
                 "maxItems": 16,
                 "description": (
-                    "Service-settings groups to GRANT store scenes (unsplash, openAI, homeAssistant, immich, github, "
-                    "frameOS); only groups the scenes declare take effect. A store scene gets no key without a grant; "
+                    "Services whose keys to GRANT store scenes (unsplash, openAI, homeAssistant, immich, github, "
+                    "frameOS, or one of your own, like todoist); only groups the scenes declare take effect. A store scene gets no key without a grant; "
                     "the answer's declared_settings_groups / granted_settings_groups say what it asked for and has."
                 ),
             },

@@ -611,7 +611,7 @@ in CI instead of on a customer's frame.
 |---|---|---|
 | Full (Linux/Raspberry Pi FrameOS) | the whole table | — |
 | ESP32 (microcontroller firmware) | `set_scenes`, `set_current_scene`, `get_state`, `render`, `scene_event` (from firmware **2026.9.21**; delivered under the runtime lock before the ack, `busy` when a render holds it past 3 s; a thin-client build without the scene runtime answers `unsupported_verb`), `reboot`, `restart_runtime` (identical to `reboot`: on ESP32 the runtime *is* the firmware), `set_settings` (the `name`/`rotate`/`scaling_mode` subset plus the power keys `deep_sleep`, `deep_sleep_on_battery`, `wake_check_seconds` (all picked up on the next render pass) and `battery_pin`/`battery_divider` (acked, then deferred-rebooted — the ADC is set up once at boot; from firmware **2026.8.39** also `battery_enable_pin`, the divider's enable GPIO, same deferred reboot, gated on the reported version; from firmware **2026.10.12** `buzzer_pin` and `buzzer_tone_hz`, the button beep's GPIO and pitch, applied live; from firmware **2026.10.20** `voice_chat` and the microphone's `mic_clk_pin`/`mic_data_pin`/`mic_pwr_pin`, and the status LED's `led_pin`/`led_type`, all applied live; from firmware **2026.11.5** `frame_settings_on_screen`, applied live; from firmware **2026.12.7** `volume`, `muted`, `microphone_off` and `input_gain`, applied live), and from firmware **2026.8.31** `debug` (debug_logging, pushed into the Nim runtime on the next render pass), `max_http_response_bytes` (1 KiB … 64 MiB; handed to the runtime at init → deferred reboot) and `gpio_buttons` (the Pi shape, ≤ FOS_GPIO_BUTTONS_MAX = 8 entries, labels without `:`/newline; `fos_buttons_init` runs at boot → deferred reboot) — a provider gates those three on the reported version, and any other allowlisted key refuses the whole verb with `setting_not_allowed`, so a provider should not enqueue them; `rotate` is normalized to 0/90/180/270 and, when it actually changes, acked first and then rebooted, because the renderer sizes its canvas once at init; `scaling_mode` is normalized to contain/cover/stretch/center and applied live on the next render pass — it is the fallback fit for image consumers without their own placement, so no reboot. from firmware **2026.8.34** `timezone` (an IANA name) plus `timezone_data` (that zone's **tzdata slice**: its transitions from last year to ten years out in the full tzdata.json's `{timezones, dstChanges}` shape, ~1.5 KB — the chip carries no tz database, so the slice is the zone. The device keeps it at `/state/tz.json`, loads it into the Nim runtime's chrono (exact conversions for scenes and apps) and installs the POSIX TZ rule chrono derives from it with `setenv("TZ")`, so libc `localtime`, QuickJS `Date` and the on-device schedule all follow, DST included; applied live, gated on the reported version like the 2026.8.31 keys. The provider fetches the slice from `https://tz.frameos.net/zone/<Zone>.json` (published by the `../tz` generator; the self-hosted backend cuts it from its own tzdata) and sends it in the command payload only — it is never stored as a frame setting. A `timezone` without `timezone_data` is still accepted: the device fetches the same URL once on its next online render pass. `timezone_data` on its own is refused. Before 2026.8.34 the device's only timezone concept was the `utcOffsetMinutes` that rides along with `set_schedule`, which firmware with a zone installed now ignores in favour of the zone), `assets_list`, `asset_get`, `asset_put`, `asset_put_chunk` (parts under `.uploads/` on the card, 256 KiB raw per chunk), `asset_mkdir`, `asset_delete`, `asset_rename` (all seven only while the SD card is mounted — otherwise an empty listing / `not_found`; `thumb` is ignored and the original bytes are returned; write acks are sent after the SD write finishes, from the same job queue the reads use), `image_get` (`image/bmp`), `get_logs` (replays the on-device ring of the last 128 lines), `get_metrics` (newest sample; the device also pushes a `metrics` message after every render pass when `telemetry:metrics` is granted), `set_schedule` (evaluated on-device once per wall-clock minute; matching uses the installed time zone (2026.8.34+, `timezone` setting) or, without one, UTC plus a provider/backend-supplied `utcOffsetMinutes`; `setCurrentScene`, `render`, and from firmware **2026.8.32** `restart`/`reboot` — both `esp_restart()` after flushing the log — are handled by the firmware, anything else is handed to the Nim runtime), `refresh_service_settings` (the firmware's
-settings poll fetches the six groups itself — from the provider on a cloud-only
+settings poll fetches the service groups itself — from the provider on a cloud-only
 frame, from the FrameOS backend's `/embedded/settings` payload when one is
 configured, in which case the nudge is refused `backend_managed` because the
 provider is not that frame's settings source; the copy lives in RAM and is
@@ -1005,11 +1005,10 @@ Response `200`:
 ```
 
 - `settings` — group → field → value, for every group that has a usable
-  value. Deliverable groups and fields are exactly:
-  `frameOS{apiKey}`, `github{api_key}`, `homeAssistant{url,accessToken}`,
-  `immich{url,apiKey}`, `openAI{apiKey}`, `unsplash{accessKey}`, and the
-  owner's own keys (`docs/service-keys.md`) by service in one more group,
-  `custom{service{field}}`, sent to FrameOS 2026.12.8 and later. An empty
+  value. Deliverable are the services of `docs/services.json` with their
+  `fields` (never their `planeFields`, the AI chat's key among them), and any
+  service of the owner's own (`docs/service-keys.md`) with every key it has,
+  sent to FrameOS 2026.12.8 and later. An empty
   string counts as "not configured" and is omitted.
 - `groups` — every group the owner has **granted** the frame's assigned
   scenes, whether or not the owner has filled it in. A group in `groups` but
@@ -1057,11 +1056,11 @@ when it can). The workspace asks the owner to deliver keys when a scene that
 uses them is added to such a frame, and the scene drawer says so with a
 **Deliver keys** button; both turn the switch on, never by themselves.
 
-**The six groups are cloud-owned on a managed frame.** A group absent from
+**Service groups are cloud-owned on a managed frame.** A service absent from
 `settings` is **deleted** on the device — not left at its previous value.
 That is the whole point: revoking a key in the provider account, or removing
 the last scene that used it, must actually take the key off the device.
-Settings groups *outside* the six are untouched by this route and stay under
+Settings groups that are no service are untouched by this route and stay under
 local control. So are the keys typed on the frame itself (its frame page's
 **Service keys**, `docs/scene-settings.md`): kept apart on the device, never
 told to the provider, and used over this copy, field by field.
@@ -1088,7 +1087,7 @@ Errors:
 `ready` scope list as additive truth and never drop a scope from their local
 copy, so an owner turning delivery off is enforced *here*, by the provider
 refusing the fetch — a device that keeps asking simply keeps getting 403.
-On that response a device should delete its local copy of all six groups, the
+On that response a device should delete its local copy of every service, the
 same way it treats a group absent from `settings`.
 
 When to fetch: on every session that reaches `ready`, on a
@@ -1098,7 +1097,7 @@ provider: 5 minutes), because a frame that was offline when the owner saved a
 key re-fetches at `ready` anyway.
 
 A device may keep its last fetched copy across reboots. The ESP32 firmware
-(**2026.8.42**+) stores the six groups in NVS next to its bearer token and
+(**2026.8.42**+) stores them in NVS next to its bearer token and
 applies them before the first render, so a deep-sleeping frame — whose only
 render pass runs before its session's `ready` could ask for a fetch — renders
 with its keys, and skips the fetch at `ready` while the copy is under the 6 h

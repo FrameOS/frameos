@@ -587,12 +587,12 @@ refused: no scene takes a frame out of its owner's hands.
 **Service keys**, a row on the frame page's list, opens a page of its own (Back
 goes to the list, Save keeps what was edited and goes back there): the frame's
 service keys, the API keys and addresses the apps read with
-`frameos.getSetting`, one field each for every key a control plane may send
-(`CloudServiceSettingsFields` in `apps.nim`; `test_scene_settings.nim` holds the page
-to it): OpenAI, Unsplash, Home Assistant's URL and access token, Immich's
-server URL and API key, GitHub, the FrameOS Gallery. A stopgap for today's
-frame-wide keys, kept small (2026-11-25): the rework of service keys
-replaces it.
+`frameos.getSetting` or a field's `settingsKey`. It has one field for every key
+of the services FrameOS knows (`docs/services.json`, written into the scene by
+`generate_services.py`), one for each key of another service the frame holds,
+and at the end **Another service** and **Its key**, a name (`todoist.token`,
+docs/service-keys.md) and its value. A name that cannot be one is said on the
+page, and nothing is saved.
 
 - **Typed here, a key is the frame's own.** It stays on the frame, never told
   to a plane (as the Wi-Fi network), and through pushes, deploys, reboots, an

@@ -23,20 +23,6 @@ export type AiInstallProposalStatus =
   | { state: "failed"; error: string }
   | { state: "dismissed" };
 
-/** Human names for the settings groups a scene can declare. */
-export const settingsGroupLabels: Record<string, string> = {
-  frameOS: "FrameOS API key",
-  github: "GitHub token",
-  homeAssistant: "Home Assistant URL and access token",
-  immich: "Immich URL and API key",
-  openAI: "OpenAI API key",
-  unsplash: "Unsplash access key",
-};
-
-export function settingsGroupLabel(group: string): string {
-  return settingsGroupLabels[group] ?? group;
-}
-
 export function isAiInstallProposal(value: unknown): value is AiInstallProposal {
   if (!value || typeof value !== "object") {
     return false;

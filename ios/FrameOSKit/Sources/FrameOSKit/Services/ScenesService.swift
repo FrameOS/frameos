@@ -363,7 +363,7 @@ extension FrameOSService {
             var rows = list["scenes"]?.arrayValue ?? []
             var row: [String: JSONValue] = [
                 "scene_id": .string(storeId),
-                "granted_settings_groups": .array(Self.serviceSettingGroups.map { .string($0) }),
+                "granted_settings_groups": .array(await grantableServices()),
             ]
             if let eventMap, !eventMap.isNull { row["event_maps"] = .object([sceneId: eventMap]) }
             if let layout, !layout.isNull { row["layouts"] = .object([sceneId: layout]) }

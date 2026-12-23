@@ -1,6 +1,5 @@
 import type { AppConfig, FrameScene } from '../../../../types'
 import { collectSecretSettingsFromScenes } from '../secretSettings'
-import { withCustomKeyGroups, withoutKeyGroup } from '../../../../utils/settingsKey'
 
 /**
  * The browser preview runs a scene's data apps with the account's real service
@@ -37,7 +36,7 @@ export function sceneHasStoreOrigin(scene: Partial<FrameScene> | null | undefine
 /** Groups with a value to hand over (the fetched settings carry them). */
 function groupsWithValues(settings: Record<string, unknown>): Set<string> {
   const present = new Set<string>()
-  for (const [group, value] of Object.entries(withCustomKeyGroups(settings ?? {}))) {
+  for (const [group, value] of Object.entries(settings ?? {})) {
     if (value && typeof value === 'object' && Object.values(value as Record<string, unknown>).some((v) => v)) {
       present.add(group)
     }
@@ -86,7 +85,7 @@ export function previewKeyGroupsRemembered(
 
 /** The settings the preview gets: `denied` groups are dropped entirely. */
 export function settingsWithoutGroups<T extends Record<string, unknown>>(settings: T, denied: string[]): T {
-  return denied.reduce(withoutKeyGroup, settings)
+  return Object.fromEntries(Object.entries(settings).filter(([group]) => !denied.includes(group))) as T
 }
 
 export function readRememberedPreviewKeyDecisions(

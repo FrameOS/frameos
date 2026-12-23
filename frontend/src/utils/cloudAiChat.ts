@@ -59,16 +59,6 @@ export function isCloudAiInstallProposal(value: unknown): value is CloudAiInstal
   )
 }
 
-/** Human names for the settings groups a scene can declare. */
-export const cloudSettingsGroupLabels: Record<string, string> = {
-  frameOS: 'FrameOS API key',
-  github: 'GitHub token',
-  homeAssistant: 'Home Assistant URL and access token',
-  immich: 'Immich URL and API key',
-  openAI: 'OpenAI API key',
-  unsplash: 'Unsplash access key',
-}
-
 export interface CloudAiChatRequest {
   prompt: string
   chatId: string

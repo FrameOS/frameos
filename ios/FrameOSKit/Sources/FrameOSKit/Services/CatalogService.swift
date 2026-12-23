@@ -103,8 +103,10 @@ extension FrameOSService {
         }
     }
 
-    /// The account's service-key groups (`/api/settings`, cloud/docs: frames' "Service settings").
-    public static let serviceSettingGroups = ["unsplash", "openAI", "homeAssistant", "immich", "github", "frameOS"]
+    /// The services an install grants a scene, of which the plane gives it those it declares.
+    func grantableServices() async -> [JSONValue] {
+        Services.grantable((try? await serviceSettings()) ?? [:]).map { .string($0) }
+    }
 
     /// `./x` in a repository index is relative to the index (the SPA's resolveRepositoryUrl).
     static func resolveRepositoryURL(_ value: String, _ repositoryURL: String) -> String {
@@ -121,11 +123,12 @@ extension FrameOSService {
             // Installing is the owner's consent (the SPA's templatesLogic): the
             // scene gets the API keys it declares. The route grants only what
             // the scene declares (`settings_groups` ∩ declared), so naming
-            // every group grants exactly that.
-            let groups = grantSettings ?? Self.serviceSettingGroups
+            // every service grants exactly that.
+            let groups: [JSONValue]
+            if let grantSettings { groups = grantSettings.map { .string($0) } } else { groups = await grantableServices() }
             var body: [String: JSONValue] = [
                 "scene_id": .string(storeId), "activate": .bool(activate),
-                "settings_groups": .array(groups.map { .string($0) }),
+                "settings_groups": .array(groups),
             ]
             // A frame with an active layout has it on what joins (the SPA's layoutsWornBy).
             let installed = (try? await installedScenes(frame).map(\.scene)) ?? []
@@ -193,7 +196,7 @@ extension FrameOSService {
         var arguments = source
         // As on the cloud: a store scene is granted the keys it declares
         // (the tool grants only what the scenes declare among these).
-        arguments["settings_groups"] = .array(Self.serviceSettingGroups.map { .string($0) })
+        arguments["settings_groups"] = .array(await grantableServices())
         // A frame with an active layout has it on what joins.
         if let active = SceneLayouts.active(frame["scenes"]?.arrayValue ?? []) { arguments["layout"] = active }
         arguments["confirm"] = true

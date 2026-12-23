@@ -111,7 +111,7 @@ fun AppPages(
         Screen.Chats -> ChatsScreen(app, nav::open)
         is Screen.Chat -> ChatScreen(app, current.kind, screen, back)
         Screen.Settings -> SettingsScreen(app, accounts, state, nav::open, addAccount)
-        Screen.ServiceKeys -> ServiceKeysScreen(app, current.kind, back)
+        Screen.ServiceKeys -> ServiceKeysScreen(app, back)
         is Screen.DeleteAccount -> DeleteAccountScreen(app, state, screen.accountId, back)
         is Screen.OfFrame -> Unit
     }

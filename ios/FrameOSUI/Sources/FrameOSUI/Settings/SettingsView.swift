@@ -110,39 +110,71 @@ struct ServiceKeysView: View {
     @Environment(AppModel.self) private var app
     @State private var settings: [String: JSONValue] = [:]
     @State private var edits: [String: [String: String]] = [:]
+    /// Services added here that have no key saved yet.
+    @State private var added: [String] = []
+    /// The name typed for a service FrameOS does not know, nil while none is asked for.
+    @State private var newName: String?
     @State private var loading = false
 
-    /// The SPA's ServicesSettingsForm groups; a backend's AI chat has a key of its own.
-    var groups: [(key: String, title: String, fields: [(String, String)])] {
-        [
-        ("openAI", "OpenAI", app.current?.kind == .backend
-            ? [("apiKey", "API key for frames"), ("backendApiKey", "API key for AI chat")]
-            : [("apiKey", "API key for frames")]),
-        ("unsplash", "Unsplash", [("accessKey", "Access key")]),
-        ("homeAssistant", "Home Assistant", [("url", "URL"), ("accessToken", "Access token")]),
-        ("immich", "Immich", [("url", "URL"), ("apiKey", "API key")]),
-        ("github", "GitHub", [("api_key", "API key")]),
-        ]
+    var shown: [String] {
+        let saved = Services.withKeys(settings)
+        return saved + added.filter { !saved.contains($0) }
+    }
+
+    func fields(_ service: String) -> [(name: String, label: String)] {
+        let saved = Services.fields(service, in: settings)
+        let typed = Services.isOwnService(service) ? (edits[service] ?? [:]).keys.sorted() : []
+        return saved + typed.filter { name in !saved.contains { $0.name == name } }.map { ($0, "\(service).\($0)") }
     }
 
     var body: some View {
         Form {
-            ForEach(groups, id: \.key) { group in
-                Section(group.title) {
-                    ForEach(group.fields, id: \.0) { field, title in
-                        TextField(title, text: binding(group.key, field)).plainInput()
+            ForEach(shown, id: \.self) { service in
+                Section {
+                    ForEach(fields(service), id: \.name) { field in
+                        TextField(field.label, text: binding(service, field.name)).plainInput()
                     }
-                    if edits[group.key] != nil {
-                        AsyncButton {
-                            await save(group.key)
-                        } label: { Text("Save \(group.title)") }
+                    if edits[service] != nil {
+                        AsyncButton { await save(service) } label: { Text("Save \(Services.title(service))") }
                     }
+                    AsyncButton { await remove(service) } label: { Text("Remove").foregroundStyle(.red) }
+                } header: {
+                    Text(Services.title(service))
+                } footer: {
+                    Text(KnownService.all.first { $0.id == service }?.about ?? "A service of your own.")
                 }
+            }
+            Section {
+                Menu("Add service key") {
+                    ForEach(KnownService.all.filter { !shown.contains($0.id) }) { service in
+                        Button(service.title) { added.append(service.id) }
+                    }
+                    Button("Something else") { newName = "" }
+                }
+                if let name = newName {
+                    TextField("todoist.token", text: Binding { newName ?? "" } set: { newName = $0 }).plainInput()
+                    Button("Add") { addOwn(name) }
+                        .disabled(Services.ownKeyName(name.trimmingCharacters(in: .whitespaces)) == nil)
+                }
+            } footer: {
+                if newName != nil {
+                    Text("Name the key as the scenes that use it do: the service, a dot and the key, like todoist.token.")
+                }
+            }
+            Section {
+                TextField("OpenAI API key", text: binding("openAI", "backendApiKey")).plainInput()
+                if edits["openAI"]?["backendApiKey"] != nil {
+                    AsyncButton { await save("openAI") } label: { Text("Save AI chat") }
+                }
+            } header: {
+                Text("AI chat")
+            } footer: {
+                Text("The key the AI that writes scenes uses. It is never sent to a frame.")
             }
         }
         .overlay { if loading && settings.isEmpty { ProgressView() } }
         .readableWidth()
-        .navigationTitle("API keys")
+        .navigationTitle("Service keys")
         .inlineTitle()
         .task { await load() }
     }
@@ -155,6 +187,13 @@ struct ServiceKeysView: View {
         }
     }
 
+    func addOwn(_ name: String) {
+        guard let key = Services.ownKeyName(name.trimmingCharacters(in: .whitespaces)) else { return }
+        edits[key.service, default: [:]][key.field] = ""
+        if !shown.contains(key.service) { added.append(key.service) }
+        newName = nil
+    }
+
     func load() async {
         loading = true
         defer { loading = false }
@@ -162,13 +201,28 @@ struct ServiceKeysView: View {
     }
 
     func save(_ group: String) async {
-        guard let service = app.service else { return }
         var values = settings[group]?.objectValue ?? [:]
         for (field, value) in edits[group] ?? [:] { values[field] = .string(value) }
-        let payload = values
+        await post(group, values, message: "Saved.")
+    }
+
+    /// The keys go; what the control plane keeps in the group for itself stays.
+    func remove(_ service: String) async {
+        var values = settings[service]?.objectValue ?? [:]
+        for field in fields(service) { values[field.name] = nil }
+        added.removeAll { $0 == service }
+        if settings[service] == nil {
+            edits[service] = nil
+        } else {
+            await post(service, values, message: "Removed.")
+        }
+    }
+
+    private func post(_ group: String, _ values: [String: JSONValue], message: String) async {
+        guard let service = app.service else { return }
         await app.perform("Save keys") {
-            try await service.saveServiceSettings(group: group, values: payload)
-            return ActionOutcome(kind: .done, message: "Saved.")
+            try await service.saveServiceSettings(group: group, values: values)
+            return ActionOutcome(kind: .done, message: message)
         }
         edits[group] = nil
         await load()

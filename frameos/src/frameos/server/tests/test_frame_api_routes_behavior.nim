@@ -553,7 +553,7 @@ suite "frame api route behavior":
         body = $(%*{
           "frameOS": {"apiKey": "new-gallery-key"},
           "openAI": {"apiKey": "new-openai", "backendApiKey": "ignored-openai"},
-          "homeAssistant": {"url": "http://ha-new.local"},
+          "homeAssistant": {"url": "http://ha-new.local", "accessToken": "ha-token"},
           "posthog": {"backendApiKey": "ignored-posthog"},
           "buildHost": {"sshKey": "ignored-build-host"},
         }),
@@ -571,26 +571,26 @@ suite "frame api route behavior":
       let savedConfig = parseFile(configPath)
       check savedConfig["settings"]["frameOS"]["apiKey"].getStr() == "new-gallery-key"
       check savedConfig["settings"]["openAI"]["apiKey"].getStr() == "new-openai"
-      check savedConfig["settings"]["openAI"]["backendApiKey"].getStr() == "hidden-openai"
+      check not savedConfig["settings"]["openAI"].hasKey("backendApiKey")
       check savedConfig["settings"]["homeAssistant"]["url"].getStr() == "http://ha-new.local"
       check savedConfig["settings"]["homeAssistant"]["accessToken"].getStr() == "ha-token"
       check savedConfig["settings"]["posthog"]["backendApiKey"].getStr() == "hidden-posthog"
       check savedConfig["settings"]["buildHost"]["sshKey"].getStr() == "hidden-build-host"
       check globalFrameConfig.settings["openAI"]["apiKey"].getStr() == "new-openai"
 
-      # The owner's own keys: a backend's push replaces them whole, a save that
-      # says nothing of them (this frame's own page) leaves them, no answer has them.
-      proc save(body: JsonNode): string =
-        httpRequest(server.port, "POST", "/api/settings",
-          headers = [("Cookie", adminCookie), ("Content-Type", "application/json")], body = $body).body
-      proc own(): JsonNode = parseFile(configPath)["settings"]{"custom"}
-      check "td-1" notin save(%*{"custom": {"todoist": {"token": "td-1"}}})
-      discard save(%*{"github": {"api_key": "g"}})
-      check own() == %*{"todoist": {"token": "td-1"}}
-      check globalFrameConfig.settings["custom"]["todoist"]["token"].getStr() == "td-1"
-      discard save(%*{"custom": {"plex": {"token": "px"}}})
-      check own() == %*{"plex": {"token": "px"}}
-      discard save(%*{"custom": {}})
+      # Any other service: replaced whole, left alone by a save that does not
+      # name it, gone with its last key.
+      proc save(body: JsonNode) =
+        discard httpRequest(server.port, "POST", "/api/settings",
+          headers = [("Cookie", adminCookie), ("Content-Type", "application/json")], body = $body)
+      proc own(): JsonNode = parseFile(configPath)["settings"]{"todoist"}
+      save(%*{"todoist": {"token": "td-1", "project": "p"}})
+      save(%*{"github": {"api_key": "g"}})
+      check own() == %*{"token": "td-1", "project": "p"}
+      check globalFrameConfig.settings["todoist"]["token"].getStr() == "td-1"
+      save(%*{"todoist": {"token": "td-2"}})
+      check own() == %*{"token": "td-2"}
+      save(%*{"todoist": {"token": ""}})
       check own() == nil
     finally:
       if hadConfigEnv:

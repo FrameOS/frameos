@@ -1,12 +1,30 @@
 # Service keys
 
-A key is saved once and read by every scene the owner allows. OpenAI,
-Unsplash, Home Assistant, Immich, GitHub and the FrameOS Gallery have a section
-of their own in the settings; any other service is one of **Your own keys**.
+A key is saved once, in the settings under **Service keys**, and read by every
+scene the owner allows. Each service has a card there with its keys. **Add
+service key** offers the services FrameOS knows and then **Something else**.
 
-## A key of your own
+## The services FrameOS knows: `docs/services.json`
 
-1. Save it in the settings under a name, `todoist.token`: a service and a key.
+One table says what they are: a service's settings group, its title and what it
+is for, and its fields with their labels. `python3
+frameos/tools/generate_services.py` writes every copy from it (the backend's
+`services_gen.py`, the SPA's `services.gen.ts`, which the cloud reads too, the
+frame page's list, the phone apps'), and the backend suite runs its `--check`.
+Never list a service, or a field of one, by hand.
+
+- `fields` are what scenes read and a frame is sent. Each is a secret unless it
+  is an address (`url`).
+- `planeFields` stay on the control plane: the AI chat's OpenAI key and model,
+  Home Assistant sync's MQTT password. No frame and no preview gets one.
+  `cloud: true` marks those the cloud stores too.
+- `otherGroups` are the settings groups that are no service (`ssh_keys`,
+  `buildHost`, ...). A new settings group goes on that list, or it reads as a
+  service of the owner's own and may be sent to a frame.
+
+## Any other service
+
+1. Save its key under a name, `todoist.token`: a service and a key.
 2. A scene's field names it (docs/scene-guide.md "Service keys"):
 
    ```json
@@ -19,30 +37,31 @@ of their own in the settings; any other service is one of **Your own keys**.
    any other service. A value typed into the field wins.
 
 A name is `service.key`: letters, digits and `_`, starting with a letter, 41
-characters each at most, and no service that has a section of its own or names
-another part of the settings (`docs/custom-key-fixtures.json`). At most 32 keys,
-8 KB together.
+characters each at most, and neither a known service nor one of `otherGroups`
+(`docs/service-key-fixtures.json`, replayed by the backend, the SPA and both
+phone apps). At most 32 such keys, 8 KB together. Every one is a secret.
 
-## Where it is
+## Where a key is
 
-One settings group, `custom: {service: {field: value}}`, everywhere:
+A service is a settings group of its own everywhere, `{service: {field:
+value}}`, whether FrameOS knows it or not:
 
 | Where | |
 |---|---|
-| Backend | the project's `custom` settings row |
-| Cloud | the account's `custom` row, each value encrypted |
-| A frame | `settings.custom` beside the other groups (frame.json on a Pi, NVS on an ESP32) |
+| Backend | the project's settings row of that name |
+| Cloud | the account's row of that name, each secret encrypted |
+| A frame | `settings.<service>` (frame.json on a Pi, NVS on an ESP32) |
 
-`GET /api/settings` answers every value masked; `POST` with `custom` replaces
-the group whole, a mask keeping what is stored. A frame is sent the services its
-scenes were granted and no others, and the runtime gives each scene its own
-(`settingAt` in `js_runtime/app_runtime.nim`). No scene can ask for `custom`
-itself.
+`GET /api/settings` answers every secret masked. `POST` replaces each service
+it names whole, a mask keeping what is stored, and a service of the owner's own
+left with no key is removed. A frame is sent the services its scenes were
+granted and no others, and the runtime gives each scene its own (`settingAt` in
+`js_runtime/app_runtime.nim`). A frame keeps no list of services: it takes the
+groups its plane sends.
 
-FrameOS 2026.12.8 and later. An older frame ignores the group, and the field
-stays empty. The cloud does not send it to one: the board would drop it and
-keep the answer's ETag, then be told after its update that nothing changed.
+A key can also be typed on the frame, on its page's **Service keys**
+(docs/scene-settings.md), and in the phone apps' settings.
 
-Not yet: typing one on the frame's own Service keys page, or saving one in the
-phone apps. A store scene installed from a phone gets it once it is allowed in
-the frame's settings in the browser.
+FrameOS 2026.12.8 and later read a service it does not know. The cloud does not
+send one to an older frame: the board would drop it and keep the answer's ETag,
+then be told after its update that nothing changed.

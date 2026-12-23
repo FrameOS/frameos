@@ -9,7 +9,7 @@ from typing import Any, Optional
 from sqlalchemy import JSON
 from sqlalchemy import ForeignKey, Integer, String, Double, DateTime, Boolean, Text
 from sqlalchemy.orm import Session, mapped_column, object_session
-from app.utils.custom_keys import CUSTOM_KEYS_GROUP, is_custom_key_service
+from app.utils.services import frame_fields, is_service
 from app.utils.scene_execution import scene_carries_nim
 from app.database import Base
 
@@ -1016,13 +1016,6 @@ def scene_declared_setting_groups(scene: Any, app_configs: dict) -> set[str]:
     return declared
 
 
-# The service settings groups a scene's apps can be granted: the six every
-# runtime knows (CloudServiceSettingsGroups in frameos/src/frameos/apps.nim,
-# the SPA's settingsDetails, which its install grants from), beside the owner's
-# own (utils/custom_keys.py).
-SERVICE_SETTING_GROUPS = ("frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash")
-
-
 def grant_store_scene_setting_groups(frame: "Frame", scenes: list, app_configs: Optional[dict] = None) -> list[str]:
     """Grant the frame (``service_setting_groups``) the service groups the
     store-origin scenes among ``scenes`` declare, as installing them from the
@@ -1039,7 +1032,7 @@ def grant_store_scene_setting_groups(frame: "Frame", scenes: list, app_configs: 
     granting = [
         group
         for group in sorted(group for group in declared if isinstance(group, str))
-        if (group in SERVICE_SETTING_GROUPS or is_custom_key_service(group)) and group not in granted
+        if is_service(group) and group not in granted
     ]
     if granting:
         frame.service_setting_groups = granted + granting
@@ -1094,23 +1087,13 @@ def shipped_frame_settings(frame: "Frame", all_settings: dict, app_configs: Opti
         if key in granted_to_store_scenes:
             setting_keys.add(key)
 
-    final_settings: dict[str, Any] = {}
-    all_custom = all_settings.get(CUSTOM_KEYS_GROUP)
-    for key in sorted(setting_keys, key=str):
-        if key == CUSTOM_KEYS_GROUP:
-            continue  # every key of the owner's own at once: no scene's to ask for
-        if is_custom_key_service(key):
-            own = all_custom.get(key) if isinstance(all_custom, dict) else None
-            if isinstance(own, dict) and own:
-                final_settings.setdefault(CUSTOM_KEYS_GROUP, {})[key] = own
-            continue
-        value = all_settings.get(key, None)
-        if key == "homeAssistant" and isinstance(value, dict):
-            # Frame apps only need the URL + token; keep the backend sync
-            # internals (MQTT credentials, sync flags) off the devices.
-            value = {k: v for k, v in value.items() if k in ("url", "accessToken")}
-        final_settings[key] = value
-    return final_settings
+    # Services alone, and of each what a frame gets: a scene may declare any
+    # name, the backend's SSH keys among them.
+    return {
+        key: frame_fields(key, all_settings.get(key))
+        for key in sorted(setting_keys, key=str)
+        if is_service(key)
+    }
 
 
 def ensure_agent_shared_secret(agent: Any, previous: Any = None) -> dict:

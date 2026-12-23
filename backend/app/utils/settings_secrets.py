@@ -21,21 +21,19 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from app.utils.custom_keys import CUSTOM_KEYS_GROUP
+from app.utils.services import is_own_service
+from app.utils.services_gen import KNOWN_SERVICES
 
 MASK_BULLETS = "••••••••"
 
-# Secret leaves by group, mirroring the `secret` markers on the settings form
-# (frontend/src/scenes/settings/Settings.tsx) and secretSettings.ts.
+# Secret leaves by group: the services' from docs/services.json, then the
+# other groups', mirroring the `secret` markers on the settings form
+# (frontend/src/scenes/settings/Settings.tsx). In a service of the owner's own
+# every field is one (`_secret_fields`).
 SECRET_SETTING_FIELDS: dict[str, frozenset[str]] = {
+    **{service: frozenset(known["secrets"]) for service, known in KNOWN_SERVICES.items()},
     "defaults": frozenset({"wifiPassword"}),
-    "homeAssistant": frozenset({"accessToken", "mqttPassword"}),
-    "frameOS": frozenset({"apiKey"}),
-    "github": frozenset({"api_key"}),
-    "immich": frozenset({"apiKey"}),
-    "openAI": frozenset({"apiKey", "backendApiKey"}),
     "posthog": frozenset({"backendApiKey"}),
-    "unsplash": frozenset({"accessKey"}),
     "buildHost": frozenset({"sshKey"}),
     "modalSandbox": frozenset({"tokenId", "tokenSecret"}),
 }
@@ -55,7 +53,16 @@ def is_masked_setting_value(value: Any) -> bool:
 
 
 def is_secret_setting_field(group: str, field: str) -> bool:
-    return field in SECRET_SETTING_FIELDS.get(group, frozenset())
+    return is_own_service(group) or field in SECRET_SETTING_FIELDS.get(group, frozenset())
+
+
+def _secret_groups(settings: dict[str, Any]) -> list[tuple[dict[str, Any], str, list[str]]]:
+    """Every group with secrets in it: the group, its name, those fields."""
+    return [
+        (value, group, [field for field in value if is_secret_setting_field(group, field)])
+        for group, value in settings.items()
+        if isinstance(value, dict) and (group in SECRET_SETTING_FIELDS or is_own_service(group))
+    ]
 
 
 def _mask_ssh_keys(group: Any) -> Any:
@@ -75,20 +82,10 @@ def mask_settings(settings: dict[str, Any]) -> dict[str, Any]:
     """The GET view: every secret leaf replaced by its mask. Non-string
     secret values (nothing stores those) pass through untouched."""
     masked = copy.deepcopy(settings)
-    for group, fields in SECRET_SETTING_FIELDS.items():
-        value = masked.get(group)
-        if not isinstance(value, dict):
-            continue
+    for value, _group, fields in _secret_groups(masked):
         for field in fields:
             if isinstance(value.get(field), str):
                 value[field] = mask_setting_value(value[field])
-    if isinstance(masked.get(CUSTOM_KEYS_GROUP), dict):
-        # Every key of the owner's own is a secret.
-        masked[CUSTOM_KEYS_GROUP] = {
-            service: {field: mask_setting_value(str(value)) for field, value in fields.items()}
-            for service, fields in masked[CUSTOM_KEYS_GROUP].items()
-            if isinstance(fields, dict)
-        }
     if SSH_KEYS_GROUP in masked:
         masked[SSH_KEYS_GROUP] = _mask_ssh_keys(masked[SSH_KEYS_GROUP])
     return masked
@@ -117,26 +114,11 @@ def _resolve_ssh_keys(posted: Any, stored: Any) -> Any:
     return resolved
 
 
-def _resolve_custom_keys(posted: dict[str, Any], stored: Any) -> dict[str, Any]:
-    resolved: dict[str, Any] = {}
-    for service, fields in posted.items():
-        current = stored.get(service) if isinstance(stored, dict) else None
-        for field, value in (fields if isinstance(fields, dict) else {}).items():
-            if is_masked_setting_value(value):
-                value = current.get(field) if isinstance(current, dict) else None
-            if value:
-                resolved.setdefault(service, {})[field] = value
-    return resolved
-
-
 def resolve_masked_settings(payload: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
     """The POST side: a secret posted as its own mask keeps the stored value
     (or is dropped when nothing is stored). Returns a new payload."""
     resolved = copy.deepcopy(payload)
-    for group, fields in SECRET_SETTING_FIELDS.items():
-        value = resolved.get(group)
-        if not isinstance(value, dict):
-            continue
+    for value, group, fields in _secret_groups(resolved):
         current_group = stored.get(group) if isinstance(stored.get(group), dict) else {}
         for field in fields:
             if not is_masked_setting_value(value.get(field)):
@@ -146,8 +128,6 @@ def resolve_masked_settings(payload: dict[str, Any], stored: dict[str, Any]) -> 
                 value[field] = current
             else:
                 value.pop(field, None)
-    if isinstance(resolved.get(CUSTOM_KEYS_GROUP), dict):
-        resolved[CUSTOM_KEYS_GROUP] = _resolve_custom_keys(resolved[CUSTOM_KEYS_GROUP], stored.get(CUSTOM_KEYS_GROUP))
     if SSH_KEYS_GROUP in resolved:
         resolved[SSH_KEYS_GROUP] = _resolve_ssh_keys(resolved[SSH_KEYS_GROUP], stored.get(SSH_KEYS_GROUP))
     return resolved

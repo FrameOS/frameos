@@ -1,5 +1,5 @@
 {
-  "about": "Which names a service key of the owner's own may have (docs/service-keys.md). Replayed by backend/app/utils/tests/test_custom_keys.py and cloud/apps/auth-web/src/test/shared-spa/custom-key-fixtures.test.ts.",
+  "about": "Which names a service key of the owner's own may have (docs/service-keys.md). Replayed by backend/app/utils/tests/test_services.py and cloud/apps/auth-web/src/test/shared-spa/service-keys.test.ts.",
   "names": [
     { "name": "todoist.token", "service": "todoist", "field": "token" },
     { "name": "my_plex2.api_key", "service": "my_plex2", "field": "api_key" },
@@ -16,7 +16,8 @@
     { "name": "openAI.apiKey", "service": null },
     { "name": "openai.apiKey", "service": null },
     { "name": "homeassistant.token", "service": null },
-    { "name": "custom.token", "service": null },
+    { "name": "custom.token", "service": "custom", "field": "token" },
+    { "name": "schedule.token", "service": null },
     { "name": "ssh_keys.private", "service": null },
     { "name": "buildHost.sshKey", "service": null },
     { "name": "defaults.wifiPassword", "service": null },

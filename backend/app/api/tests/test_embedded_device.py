@@ -1163,7 +1163,7 @@ async def test_settings_returns_scene_required_service_settings(async_client, no
     payload.pop('schedule')  # covered by test_settings_includes_schedule_and_utc_offset
     assert payload == {
         'homeAssistant': {'accessToken': 'not-for-esp'},
-        'openAI': {'apiKey': 'sk-frame', 'backendApiKey': 'sk-backend'},
+        'openAI': {'apiKey': 'sk-frame'},  # never the backend's own
         'unsplash': {'accessKey': 'unsplash-key'},
     }
     assert frame_object['name'] == 'ESP32 Frame'

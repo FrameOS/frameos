@@ -33,6 +33,7 @@ import {
   type AiReplyReportStatus,
 } from "../utils/aiReplyReport";
 import { chatLinkPath, parseChatLink } from "../utils/chatLinks";
+import { serviceKeyLabel } from "../utils/services";
 import {
   AiChatRequestError,
   AiChatTransportError,
@@ -45,7 +46,6 @@ import {
 import {
   approveAiInstallProposal,
   isAiInstallProposal,
-  settingsGroupLabel,
   type AiInstallProposal,
   type AiInstallProposalStatus,
 } from "./lib/ai-install-proposal";
@@ -449,7 +449,7 @@ function InstallProposalCard({
         {groups.length > 0 ? (
           <>
             The scene declares that it uses your{" "}
-            {groups.map(settingsGroupLabel).join(", ")}; approving hands{" "}
+            {groups.map(serviceKeyLabel).join(", ")}; approving hands{" "}
             {groups.length === 1 ? "that key" : "those keys"} to this frame.
           </>
         ) : (
