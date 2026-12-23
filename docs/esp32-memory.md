@@ -887,7 +887,7 @@ that was 20 KB from where the runtime was made, which is however far down the
 first scene's start was. A user's Agenda in a layout then drew
 `SyntaxError: stack overflow` in place of the calendar after the update to
 2026.12.3. Measured on an E1002 (8 MB, one shared runtime), the Agenda sample in
-the Pocket reader layout (then "reTerminal Sticky"), bytes from where the runtime was made:
+the Pocket apps layout (then "reTerminal Sticky"), bytes from where the runtime was made:
 
 | | 2026.12.2 | 2026.12.3 |
 | --- | ---: | ---: |

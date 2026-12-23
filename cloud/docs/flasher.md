@@ -272,26 +272,32 @@ On a board that takes taps (its firmware event map swipes: `fos_board.c`
 switcher, its home. On a board of keys the first picked scene that is not the
 Scene store is marked `default`: a clock, not the shop.
 
-**A layout** (docs/scene-layouts.md) is picked under the presets, in one
-select with each layout's picture: "No layout", then "Premium layouts"
-(the layouts whose `settings.devices` name the board: the Pocket reader on the
-Sticky and the X4 Pro), "Desktops" and "Full screen".
+**Layouts** (docs/scene-layouts.md) are ticked under the presets, any number
+of them, in one list with each layout's picture: "Premium layouts"
+(the layouts whose `settings.devices` name the board: Table of Contents and
+Pocket apps on the Sticky and the X4 Pro), "Desktops" and "Full screen". Under
+it, one of the ticked is the default layout, or "No layout" is.
 Every repo sample that is one layout a standalone frame can run is offered
 (`flasherLayoutOf` in `sampleCatalog.ts`; build.mjs serves each beside the
-samples, its file fetched only when it is picked). A board starts on the
-layout made for it (the reTerminal Sticky's, and `reTerminal` on the E1001 to
-E1004) and any other board on none (`defaultBoardLayout`); a layout picked by
-hand stays when another board is picked that can wear it. The layout goes to
-the board right after the Scene store, in the first batch, and every scene
-names it the way a control plane installs one (`layout: {sceneId}`,
-`starterSceneSet`). It is also made the frame's own choice, the frame page's
-Layout (`set layout`, after the time zone; `-` with no layout, since a flash
+samples, its file fetched only when it is picked). One whose `frameosVersion`
+is newer than the release the flasher writes is not (`boardLayouts`). A board
+starts on every layout made for it, the first of them the default
+(`boardLayoutPicks`; `STARTS_WITH` in `sampleCatalog.ts` says which is first):
+Table of Contents, with Pocket apps beside it, on the Sticky and the X4 Pro,
+and `reTerminal` on the E1001 to E1004. Any other board starts on none. Layouts
+ticked by hand stay when another board is picked that can wear them. A layout
+whose tick goes hands the default to the first one left (`withLayoutsPicked`).
+The layouts go to the board right after the Scene store, in the first batch,
+and every scene names the default the way a control plane installs one
+(`layout: {sceneId}`, `starterSceneSet`); the others are on the frame to change
+to, on the frame page's Layout. The default is also made the frame's own choice,
+that same page's (`set layout`, after the time zone; `-` with none, since a flash
 leaves `/state` and a choice from before with it): the scene switcher a tap
 board opens on as its home wears that choice alone, never what the scenes
 name, and so does a scene installed on the frame later. A board on firmware
-from before the key skips it, and only its home goes without. A frame of a backend or of FrameOS Cloud is not given one
-here: its scenes and the layout they wear are its plane's, chosen in the
-frame's Settings.
+from before the key skips it, and only its home goes without. A frame of a
+backend or of FrameOS Cloud is not given layouts here: its scenes and the
+layout they wear are its plane's, chosen in the frame's Settings.
 
 ## What is counted
 

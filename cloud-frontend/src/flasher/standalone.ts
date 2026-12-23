@@ -155,7 +155,8 @@ function setting(key: EmbeddedUsbConfigKey, value: string, secret = false) {
  * Then the layout, as the frame's own choice (`set layout`, the frame page's
  * Layout): the scene switcher the board opens on as its home wears the
  * frame's choice alone, never what the scenes name, and so does a scene
- * installed on the frame later. Sent with no layout too (`-`, each scene's
+ * installed on the frame later. Only the default is sent, however many are
+ * installed, and with no default too (`-`, each scene's
  * own): a flash leaves `/state`, and a choice from before with it.
  */
 export function standaloneProvisioning(
@@ -445,6 +446,9 @@ function presetCandidates(
   }
 }
 
+/** The most layouts any board starts with (`boardLayoutPicks`: the Sticky's and the X4 Pro's two). */
+export const LAYOUT_PLACES = 2
+
 export interface PresetPicks {
   /** The samples ticked: the Scene store first, then the preset's that fit. */
   picked: string[]
@@ -453,8 +457,8 @@ export interface PresetPicks {
 }
 
 /** What a preset ticks: the Scene store, then its samples while the board has
- * room for them. One scene's place is kept for the layout they may wear
- * (`pickedSceneCount`), so a preset with a layout is never a set the board
+ * room for them. The places of the layouts a board starts with
+ * (`LAYOUT_PLACES`) are kept, so a preset with those is never a set the board
  * cannot take: the repo's samples are more than a set holds. `maxScenes`: what
  * a set holds on the release the flasher writes (`standaloneMaxScenes`). `board`:
  * whose own preset 'best' is. */
@@ -475,7 +479,7 @@ export function presetPicks(
     if (picked.includes(sample.name)) {
       continue
     }
-    if (bytes + sample.bytes > room.bytes || count + sample.scenes > maxScenes - 1) {
+    if (bytes + sample.bytes > room.bytes || count + sample.scenes > maxScenes - LAYOUT_PLACES) {
       noRoom.push(sample.name)
       continue
     }
@@ -493,47 +497,81 @@ export function defaultScenePreset(board = ''): ScenePresetKey {
 
 export interface PickedScenes {
   samples: FlasherSample[]
-  /** The layout every scene wears, sent with them: one scene more. */
-  layout: FlasherLayout | null
-  /** What goes to the board, the layout included. */
+  /** The layouts sent with them, a scene each. */
+  layouts: FlasherLayout[]
+  /** What goes to the board, the layouts included. */
   bytes: number
-  /** The picked samples' scenes, the layout not among them. */
+  /** The picked samples' scenes, the layouts not among them. */
   scenes: number
 }
 
 /** The picked samples in the list's order, the Scene store always among them,
- * and the layout they wear. */
+ * and the layouts beside them. */
 export function pickedScenes(
   samples: FlasherSample[],
   picked: readonly string[],
-  layout: FlasherLayout | null = null
+  layouts: readonly FlasherLayout[] = []
 ): PickedScenes {
   const chosen = samples.filter((sample) => sample.store || picked.includes(sample.name))
   return {
     samples: chosen,
-    layout,
-    bytes: chosen.reduce((sum, sample) => sum + sample.bytes, 0) + (layout?.bytes ?? 0),
+    layouts: [...layouts],
+    bytes: [...chosen, ...layouts].reduce((sum, entry) => sum + entry.bytes, 0),
     scenes: chosen.reduce((sum, sample) => sum + sample.scenes, 0),
   }
 }
 
-/** How many scenes go to the board: the picked ones and the layout. */
+/** How many scenes go to the board: the picked ones and the layouts. */
 export function pickedSceneCount(picked: PickedScenes): number {
-  return picked.scenes + (picked.layout ? 1 : 0)
+  return picked.scenes + picked.layouts.length
 }
 
 /** The layouts a board can wear: those made for it (`settings.devices`), and
- * every one made for no board in particular. */
-export function boardLayouts(board: string, layouts: readonly FlasherLayout[]): FlasherLayout[] {
-  return layouts.filter((layout) => layout.devices.length === 0 || layout.devices.includes(board))
+ * every one made for no board in particular. One that needs a newer FrameOS
+ * than the release the flasher writes is left out, once that is known. */
+export function boardLayouts(
+  board: string,
+  layouts: readonly FlasherLayout[],
+  release: string | null = null
+): FlasherLayout[] {
+  return layouts.filter(
+    (layout) =>
+      (layout.devices.length === 0 || layout.devices.includes(board)) &&
+      (!release || !layout.since || releaseIsSince(release, layout.since))
+  )
 }
 
-/** The layout a board starts with: the first made for it
- * (sampleCatalog.ts `STARTS_WITH`), else none (""). The
- * reTerminal Sticky and the E1001 to E1004 have theirs: the keys' help and
- * the bar around every scene (docs/scene-layouts.md "Made for a device"). */
-export function defaultBoardLayout(board: string, layouts: readonly FlasherLayout[]): string {
-  return layouts.find((layout) => layout.devices.includes(board))?.name ?? ''
+export interface LayoutPicks {
+  /** The layouts installed, by name. */
+  picked: string[]
+  /** The one of them every scene wears, "" for none. */
+  worn: string
+}
+
+/** The layouts a board starts with: all made for it, the first of them
+ * (sampleCatalog.ts `STARTS_WITH`) the default; none for any other board. The
+ * Sticky and the X4 Pro get Table of Contents, and Pocket apps beside it; the
+ * E1001 to E1004 get reTerminal (docs/scene-layouts.md "Made for a device"). */
+export function boardLayoutPicks(
+  board: string,
+  layouts: readonly FlasherLayout[],
+  release: string | null = null
+): LayoutPicks {
+  const picked = boardLayouts(board, layouts, release)
+    .filter((layout) => layout.devices.includes(board))
+    .map((layout) => layout.name)
+  return { picked, worn: picked[0] ?? '' }
+}
+
+/** The picks once `next` are ticked: the default stays while it is one of
+ * them, else it is the first; the first layout ticked is the default, and one
+ * ticked beside others leaves "no layout" as it was chosen. */
+export function withLayoutsPicked(picks: LayoutPicks, next: readonly string[]): LayoutPicks {
+  const keepsNone = picks.worn === '' && picks.picked.length > 0
+  return {
+    picked: [...next],
+    worn: next.includes(picks.worn) || (keepsNone && next.length > 0) ? picks.worn : (next[0] ?? ''),
+  }
 }
 
 export interface FlasherLayoutGroup {
@@ -542,10 +580,14 @@ export interface FlasherLayoutGroup {
 }
 
 /** The picker's groups: the premium layouts (those made for the board, as the
- * Pocket reader is for the Sticky and the X4 Pro), then the desktops, then the
- * layouts around one scene. */
-export function flasherLayoutGroups(board: string, layouts: readonly FlasherLayout[]): FlasherLayoutGroup[] {
-  const offered = boardLayouts(board, layouts)
+ * Table of Contents is for the Sticky and the X4 Pro), then the desktops, then
+ * the layouts around one scene. */
+export function flasherLayoutGroups(
+  board: string,
+  layouts: readonly FlasherLayout[],
+  release: string | null = null
+): FlasherLayoutGroup[] {
+  const offered = boardLayouts(board, layouts, release)
   return [
     { title: 'Premium layouts', layouts: offered.filter((layout) => layout.devices.length > 0) },
     { title: 'Desktops', layouts: offered.filter((layout) => layout.devices.length === 0 && layout.desktop) },
@@ -593,15 +635,17 @@ function sceneIsLayout(scene: Record<string, unknown>): boolean {
  * of keys alone boots into the first scene that is not the store (a clock, not
  * the shop), or the store when it is all there is.
  *
- * With a layout every scene wears it, the way a control plane installs one
+ * The layouts go right after the Scene store: in the first batch the board
+ * stores, so no scene waits for the layout it names. Every scene wears `worn`
+ * (a layout scene's id, "" for none), the way a control plane installs one
  * (`layout: {sceneId}` beside the scene, docs/scene-layouts.md "Control
- * planes"), and it goes right after the Scene store: in the first batch the
- * board stores, so no scene waits for the layout it names.
+ * planes"); the others are there to change to on the frame.
  */
 export function starterSceneSet(
   sampleScenes: readonly (readonly Record<string, unknown>[])[],
   kind: Pick<StandaloneBoardKind, 'touch'>,
-  layout: Record<string, unknown> | null = null
+  layouts: readonly Record<string, unknown>[] = [],
+  worn = ''
 ): Record<string, unknown>[] {
   const scenes = sampleScenes.flatMap((scenes) => scenes.map((scene) => ({ ...scene })))
   scenes.sort((a, b) => Number(b.id === SCENE_STORE_ID) - Number(a.id === SCENE_STORE_ID))
@@ -615,15 +659,14 @@ export function starterSceneSet(
       delete scene.default
     }
   }
-  const layoutId = layout && typeof layout.id === 'string' ? layout.id : ''
-  if (layout && layoutId) {
+  if (worn && layouts.some((layout) => layout.id === worn)) {
     for (const scene of scenes) {
       if (!sceneIsLayout(scene)) {
-        scene.layout = { sceneId: layoutId }
+        scene.layout = { sceneId: worn }
       }
     }
-    const { default: _default, ...worn } = layout
-    scenes.splice(scenes[0]?.id === SCENE_STORE_ID ? 1 : 0, 0, worn)
   }
+  const installed = layouts.map(({ default: _default, ...layout }) => layout)
+  scenes.splice(scenes[0]?.id === SCENE_STORE_ID ? 1 : 0, 0, ...installed)
   return scenes
 }

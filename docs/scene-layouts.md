@@ -38,11 +38,13 @@ to the AI. The runtime does not check: a layout with no yield shows no content.
 **Starters.** Every repo sample whose scene is a layout (`Top bar`, `Bottom bar`,
 `Side rail`, `Windows 98`, `Tiling`, `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy`,
 `Commander`, `Teletext`, `E-reader`, `Polaroid`, `Front page`, `Terminal`,
-`Gallery wall`, `Pocket reader`, `reTerminal`, `Contents` in `repo/scenes/samples`) is also one click away on both planes
+`Gallery wall`, `Pocket apps`, `reTerminal`, `Table of Contents` in `repo/scenes/samples`) is also one click away on both planes
 (`frontend/scripts/generateLayoutStarters.mjs`): "New layout" in the frame's
 Layouts group, "Add layout" at the end of the Add scene drawer while it has none,
-and "Add a layout" in its Settings under Layouts. The iOS app offers the same
-list (the script also writes `ios/FrameOSKit/.../LayoutStarters.json`): "New
+and "Add more layouts" in its Settings under Layouts. A frame can have any number
+of them: each list stays open for the next, and one is the default layout, the
+one every scene wears. The phone apps offer the same
+list, ticked and added together with the default picked beside the button (the script also writes `ios/FrameOSKit/.../LayoutStarters.json`): "New
 layout" under a frame's Layouts, "Add layout" in Add scene while it has none. Each sample's `thumb.jpg` is
 shown in those lists and saved as the added layout's picture. Every list of
 starters shows the desktops apart from the full screen layouts, each by name
@@ -903,10 +905,11 @@ page's Info column, and "Use as layout" in a backend's saved scene Edit dialog
 A layout's drawer has Activate: it goes on every scene and what changed is
 pushed (Deactivate takes it off them all). The layout every scene wears is the
 frame's **active layout** (`activeFrameLayout`), marked in the Layouts group even
-while that is collapsed. The same choice is the one Layout select in the frame's
+while that is collapsed. The same choice is the one Default layout select in the frame's
 Settings; each scene's own select is under Advanced. A starter added to a frame
 wearing none goes on every scene, one added next to a layout in use waits for its
-own Activate, and a scene that joins a frame with an active layout wears it
+own Activate (or "Default layout" on it in that list), and a scene that joins a
+frame with an active layout wears it
 (`withActiveLayoutOnNewScenes`; on the cloud the assignment row says so too).
 "Layout settings" in the scene's menu edits `layout.state`, and so does the gear
 beside each select in those Settings; the one beside the Layout select writes it
@@ -960,7 +963,7 @@ would be the picture's). Where the canvas is
 under 320 px (a scale of 2 and up on these) the letters keep their size and the
 room around them gives way (`room`). `test_contents_layout.nim` uses it by keys.
 
-## Made for a device: the reTerminal and Pocket reader layouts
+## Made for a device: the reTerminal and Pocket apps layouts
 
 Two samples are made for particular frames. The E-series one knows where
 its keys are on the case (Seeed's drawings), so what a key does is written
@@ -974,8 +977,8 @@ Both give the settings the whole panel, and draw only when the scene draws:
 on e-paper the chrome never wakes the frame sooner than its scene would
 (`scene_rhythm.nim`).
 
-- **`Pocket reader`** (`layout-reterminal-sticky`: it was the "reTerminal Sticky"
-  layout until 2026.12.5, and keeps its id), for the Sticky and the
+- **`Pocket apps`** (`layout-reterminal-sticky`: it was the "reTerminal Sticky"
+  layout until 2026.12.5 and the "Pocket reader" until 2026.12.8, and keeps its id), for the Sticky and the
   XTEINK X4 Pro, the same 800x480 glass held the same way. What differs is the
   keys, in `BOARDS` at the top of the app (every key's label, the press key and
   its name, where the arrows point, a Home key), and the board is the first
@@ -1094,8 +1097,9 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   the time along the top or the bottom), never cut.
 
 Both are on the store's Device layouts shelf (`settings.devices` names the
-boards), the browser flasher starts those boards on them (its Layout select,
-cloud/docs/flasher.md), and both are set up through their fields, on the install or from the
+boards), the browser flasher starts those boards with them (on the Sticky and the
+X4 Pro Table of Contents is the default and `Pocket apps` is beside it to change
+to, cloud/docs/flasher.md), and both are set up through their fields, on the install or from the
 frame page's Layout: whether the signal, the battery and the time show (24 or 12
 hours, or none), whether the small hold words and the help lines do (the
 E-series' hint under the name; the Sticky's date, in its bar and on its home

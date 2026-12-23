@@ -3,7 +3,7 @@
 A layout draws its scene from inside its own render, so the scene starts 5 KB
 further down the stack than alone, and a split's panel in a layout another few
 KB. What has to fit there is QuickJS compiling an app, a few hundred bytes a
-level of nested JSX. The Agenda sample in the Pocket reader layout was 16
+level of nested JSX. The Agenda sample in the Pocket apps layout was 16
 bytes inside the limit on 2026.12.2 and 144 over on 2026.12.3: the frame showed
 "SyntaxError: stack overflow" where its calendar was, and no suite had put one
 of the bigger samples in a layout (a user's frame, 2026-12-14).

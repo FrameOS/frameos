@@ -407,7 +407,7 @@ proc rhythmPassDropped*() =
   ## did not, so its canvas is marked as holding nothing of the pass, and the
   ## next one draws the hole and the chrome again. Marked, the hole was left as
   ## it was: the scene list opened by a swipe over the Internet radio showed
-  ## the radio inside the Pocket reader layout's home screen (a watch, 2026-12-21).
+  ## the radio inside the Pocket apps layout's home screen (a watch, 2026-12-21).
   passDropped = true
 
 proc rhythmRequestFreshPass*() =

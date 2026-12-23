@@ -300,7 +300,7 @@ final class Panel extends ScrollView {
                 ? "Each scene fills the whole screen. A layout puts a bar with the time over them, or opens them in windows like a desktop."
                 : "Scenes are shown in " + name + ".", 13, MUTED));
         LinearLayout buttons = row();
-        buttons.addView(button("Choose a layout", v -> host.openLayoutPicker()));
+        buttons.addView(button("Choose layouts", v -> host.openLayoutPicker()));
         scenes.addView(buttons);
     }
 

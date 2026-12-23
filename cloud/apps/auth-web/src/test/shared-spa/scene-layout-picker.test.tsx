@@ -202,6 +202,24 @@ describe("the Layouts section of a frame's settings", () => {
     expect(scenes.values.activeLayoutId).toBeNull();
   });
 
+  it("adds several starters, the first the default, and another when it is chosen", async () => {
+    const logic = await mounted();
+    logic.actions.setFrameFormValues({ scenes: [frame.scenes[0]] } as never);
+    const layouts = frameLayoutsLogic({ frameId });
+    layouts.mount();
+    layouts.actions.addStarterLayout("Table of Contents");
+    layouts.actions.addStarterLayout("Pocket apps");
+    const added = layouts.values.addedStarterLayoutIds;
+    expect([...added.keys()].sort()).toEqual(["Pocket apps", "Table of Contents"]);
+    expect(layouts.values.commonLayoutId).toBe(added.get("Table of Contents"));
+
+    // The starters stay open for the next, and the select is the default.
+    render(<FrameLayoutsFields frameId={frameId} />);
+    expect(screen.getByRole("button", { name: "Top bar" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Layout for all scenes"), { target: { value: added.get("Pocket apps") } });
+    expect(sceneNamed(logic, "clock")?.layout).toEqual({ sceneId: added.get("Pocket apps") });
+  });
+
   it("is on every surface that saves scenes", () => {
     for (const surface of ["backend", "frameAdmin", "cloudLinux", "cloudEsp32", "cloudVirtual"] as const) {
       expect(frameSettingsSectionRenders("layouts", surface)).toBe(true);
