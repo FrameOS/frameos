@@ -1211,10 +1211,13 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     # A request, not a delivery: the scene hears "render" from the render pass.
     # Somebody outside the scene asking (the API, the cloud, a schedule, a
     # button, the preview) gets every embedded scene drawn anew, due or not;
-    # the scene's own requests and the runtime's (a code drawn over the
-    # picture) do not (scene_rhythm.nim).
+    # the scene's own requests do not (scene_rhythm.nim).
     if envelope.origin notin {eoScene, eoSystem}:
       rhythmRequestFreshPass()
+    elif envelope.origin == eoSystem:
+      # The runtime has news for what shows (a link's code, a store's answer):
+      # that scene runs, in a layout as without one, and none beside it.
+      rhythmMarkDue(loop.host.sceneFor(none(SceneId)))
     if not loop.asleepTo(envelope.origin):
       loop.c.render_wanted = true
     result = true

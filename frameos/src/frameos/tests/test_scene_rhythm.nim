@@ -322,8 +322,9 @@ suite "scene rhythm":
 
   test "the dispatcher asks for a fresh pass for renders from outside the scene only":
     var renders = 0
-    let loop = newEventLoop(EventHost(requestRender: proc () = inc renders), config)
     let scene = newScene(splitId)
+    let loop = newEventLoop(EventHost(requestRender: proc () = inc renders,
+      sceneFor: proc (target: Option[SceneId]): FrameScene = scene), config)
     discard scene.pass()
     rhythmClockOverride = 1001.0
     loop.enqueue(eoScene, "render", %*{})

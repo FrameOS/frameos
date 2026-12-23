@@ -1530,6 +1530,12 @@ proc sceneAwaited*(): bool =
   ## May the next pass show the loading mark (scene_rhythm.nim)?
   rhythmAwaited(host.scene)
 
+proc requestScenePass*() =
+  ## The firmware has news for the scene showing: the next pass runs it, in a
+  ## layout as without one (event_loop.nim's rule for a `render` of the
+  ## runtime's own).
+  rhythmMarkDue(host.scene)
+
 var lastNextSleep: float = -1
 var lastPersistLook: MonoTime
 

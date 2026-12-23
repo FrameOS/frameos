@@ -926,6 +926,28 @@ suite "the loading mark and a layout":
     rhythmClockOverride = 1001.0
     discard pass(scene) # the pass that request asked for
 
+  test "a render the runtime asks for runs the scene inside its layout, not only the layout":
+    # A link's code came and the frame page was asked to show it: in a layout
+    # it kept its old picture until its own 300 seconds were up (a Sticky,
+    # 2026-12-23). A scene's own ask leaves the clocks alone.
+    let scene = newScene("tests/content")
+    discard pass(scene)
+    let runs = scene.state{"runs"}.getInt()
+    var host = EventHost()
+    host.requestRender = proc () = discard
+    host.sceneFor = proc (target: Option[SceneId]): FrameScene = scene
+    host.runScene = proc (scene: FrameScene, event: string, payload: JsonNode) = discard
+    host.log = proc (entry: JsonNode) = discard
+    let loop = newEventLoop(host, config)
+    rhythmClockOverride = 1001.0
+    discard loop.dispatchNow(eoScene, "render", %*{})
+    discard pass(scene)
+    check scene.state{"runs"}.getInt() == runs
+    discard loop.dispatchNow(eoSystem, "render", %*{})
+    check rhythmAwaited(scene)
+    discard pass(scene)
+    check scene.state{"runs"}.getInt() == runs + 1
+
   test "a scene that repeats within seconds is not waited for, layout or none":
     let inLayout = newScene("tests/fastInHole")
     discard pass(inLayout)

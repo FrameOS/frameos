@@ -849,15 +849,18 @@ static bool should_keep_packed_snapshot(size_t len)
     return largest_psram >= len && free_psram >= len + FOS_SNAPSHOT_MIN_PSRAM_AFTER_COPY;
 }
 
+/* Set by any task, taken by the render task right before it renders: what a
+ * render was asked for beyond its time (frameos_nim_request_*_pass). */
+static bool s_render_fresh = false;
+static bool s_render_scene = false;
+
 void fos_client_render_now(void)
 {
+    __atomic_store_n(&s_render_scene, true, __ATOMIC_SEQ_CST);
     if (s_events) {
         xEventGroupSetBits(s_events, RENDER_NOW_BIT);
     }
 }
-
-/* Set by any task, taken by the render task right before it renders. */
-static bool s_render_fresh = false;
 
 void fos_client_render_fresh(void)
 {
@@ -4104,8 +4107,14 @@ static esp_err_t render_once(bool quiet)
         s_charging_told = FOS_CHARGING_NOT_ASKED;
         /* Somebody asked for this render: every scene inside the current
          * one runs, also those not yet due (frameos/scene_rhythm.nim). */
+        const bool scene_asked = __atomic_exchange_n(&s_render_scene, false, __ATOMIC_SEQ_CST);
         if (__atomic_exchange_n(&s_render_fresh, false, __ATOMIC_SEQ_CST)) {
             frameos_nim_request_fresh_pass();
+        } else if (scene_asked) {
+            /* The firmware's own ask: the scene showing alone. In a layout it
+             * waited out its interval, and a link's code came up five minutes
+             * after it was asked for (a Sticky, 2026-12-23). */
+            frameos_nim_request_scene_pass();
         }
         /* Someone tapping: a UI's chrome due only by its clock waits (below). */
         frameos_nim_set_interactive(fos_display_supports_partial() && fos_input_hold_engaged(&s_input_hold));

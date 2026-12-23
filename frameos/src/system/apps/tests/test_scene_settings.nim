@@ -1800,6 +1800,15 @@ check "the_frame_page_links_a_control_plane":
   facts["link"]["qr"] = %"https://cloud.example.com/device?user_code=ABCD-1234"
   words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Change address" in words and "Cloud address" notin words, words
+  # Its buttons and the code are on the panel whole, whatever the size: held
+  # upright the words go under the QR code, not beside it.
+  for (w, h) in [(480, 800), (384, 640), (320, 533), (800, 480), (533, 320),
+                 (480, 480), (1200, 1600)]:
+    let picture = page.drawSized(w, h)
+    picture.preview("settings-frame-cloud-code-" & $w & "x" & $h)
+    for label in ["Cancel", "Change address"]:
+      let box = withText(label)
+      doAssert box.x >= 0 and box.x + box.w <= w.float32, label & " at " & $w & "x" & $h & ": " & $box.x & "+" & $box.w
   discard scene.draw()
   scene.tap(regionWith(20000 + 11))
   words = texts(page.tree(480, 480, false, "", info = facts))

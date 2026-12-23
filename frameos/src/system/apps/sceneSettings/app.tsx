@@ -1049,8 +1049,16 @@ function pressButton(label, run, asks) {
 function linkPage(link, width, height, address) {
   const backend = link.to === 'backend'
   const code = str(link.code)
-  const side = Math.min(div(height * 45, 100), div(width * 2, 5))
   const failed = str(link.failed)
+  // The words beside the QR code where the code and the longest button fit
+  // there (11 letters' heights), else under it: a panel held upright, or a
+  // large render scale on a small one.
+  const inner = width - 2 * L.pad
+  const least = L.size * 11
+  const beside = Math.min(div(height * 45, 100), div(width * 2, 5))
+  const under = inner - beside - L.gap < least
+  // Under it the words and the buttons still show without scrolling.
+  const side = under ? Math.min(Math.max(height - L.size * 20, 96), div(height * 2, 5), inner) : beside
   const qr = code && side >= 96 && str(link.qr) ? frameos.qr(link.qr) : null
   // A module a whole number of the panel's pixels, so its edges are sharp (a
   // dither on e-paper would grey them): the code in the middle of its box,
@@ -1084,7 +1092,7 @@ function linkPage(link, width, height, address) {
     </div>
   )
   return (
-    <div className={`flex items-center${px('p', L.pad)}${px('gap', L.gap)}`}>
+    <div className={`flex ${under ? 'flex-col' : 'items-center'}${px('p', L.pad)}${px('gap', L.gap)}`}>
       {qr ? (
         <div className={`shrink-0 bg-white${px('w', side)}${px('h', side)}${px('pl', div(side - sharp, 2))}${px('pt', div(side - sharp, 2))}`}>
           <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} className={`shrink-0${px('w', sharp)}${px('h', sharp)}`}>
@@ -1092,7 +1100,7 @@ function linkPage(link, width, height, address) {
           </svg>
         </div>
       ) : null}
-      <div className={`flex-1 min-w-0 flex flex-col${px('gap', div(L.gap, 2))}`}>{words}</div>
+      <div className={`${under ? '' : 'flex-1 '}min-w-0 flex flex-col${px('gap', div(L.gap, 2))}`}>{words}</div>
     </div>
   )
 }
