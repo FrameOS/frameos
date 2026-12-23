@@ -446,14 +446,9 @@ export class InkLight {
     let y = (lr * 54 + lg * 183 + lb * 19) >> 8
     const lips = (pink * (256 - skin)) >> 8
     if (skin + pink > 0) {
-      const strong = (share256((saturation - 70) * 4) * Math.max(skin, lips)) >> 8
-      const kept =
-        ((((256 - ((skin * 51) >> 8) - ((strong * 110) >> 8)) * (256 - (pink >> 2))) >> 8) *
-          (256 - ((lips * 51) >> 8))) >>
-        8
+      const kept = ((((256 - ((skin * 51) >> 8)) * (256 - (pink >> 2))) >> 8) * (256 - ((lips * 51) >> 8))) >> 8
       skin = Math.max(skin, lips)
-      const gain =
-        4096 + ((strong * 900) >> 8) + div((123 - div(532 * share256(div((y - 819) * 5, 16)), 256)) * skin, 256)
+      const gain = 4096 + div((123 - div(532 * share256(div((y - 819) * 5, 16)), 256)) * skin, 256)
       lr = ((y + div((lr - y) * kept, 256)) * gain) >> 12
       lg = ((y + div((lg - y) * kept, 256)) * gain) >> 12
       lb = ((y + div((lb - y) * kept, 256)) * gain) >> 12

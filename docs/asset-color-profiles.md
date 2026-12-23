@@ -251,9 +251,7 @@ On color inks the fit also looks after a photo's colors (`photoRow` in
   lose a fifth of their blue. As they were, they came out too green; with less
   color altogether a forest was cold.
 * **Skin** loses a fifth of its color, gets a little lighter in the shade and
-  a tenth darker where it is bright. Strongly colored skin, a face in warm
-  light indoors, loses up to three fifths and gets lighter: two such faces came
-  out red. More than that made a child's face pale. Lips lose more, or they stood out red. A
+  a tenth darker where it is bright. Lips lose more, or they stood out red. A
   red jacket is too saturated to be skin and stays red.
 * **A pale blue nearly as bright as the white ink** is made whiter.
 * **Sharpening**: half of how much a pixel is brighter or darker than what is

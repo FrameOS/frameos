@@ -534,10 +534,6 @@ suite "the frame's automatic fit":
       check skin.skin > 200
       check skin.r > skin.g and skin.g > skin.b
       check strength(skin) < before(r, g, b)
-    # A face in warm light indoors came out red: strong skin loses more, not all.
-    let (indoors, outdoors) = (strength(asPhoto(190, 125, 85)) / before(190, 125, 85), strength(asPhoto(205, 165, 145)) / before(205, 165, 145))
-    check indoors < outdoors - 0.1
-    check indoors > 0.4 # pale is as wrong
     let lips = asPhoto(180, 100, 110)
     check lips.skin > 200
     check lips.b > lips.g # pink: the warmth made them red
