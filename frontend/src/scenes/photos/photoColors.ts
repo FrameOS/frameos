@@ -1,5 +1,5 @@
 import type { FrameType } from '../../types'
-import { applyAssetColors, autoEndPoints } from '../../utils/assetColors/adjust'
+import { applyAssetColors } from '../../utils/assetColors/adjust'
 import {
   type PanelPaletteKind,
   autoFitByDefaultForKind,
@@ -9,11 +9,10 @@ import {
   panelPaletteForFrame,
   visiblePalette,
 } from '../../utils/assetColors/devicePalette'
-import { ditherToPalette } from '../../utils/assetColors/dither'
+import { ditherIsWarm, ditherToPanel, fitToPanel } from '../../utils/assetColors/panelLook'
 import {
   type AssetColorProfile,
   type RgbTriplet,
-  defaultAssetColorProfile,
   parseAssetColorProfile,
   profileHasAdjustments,
   serializeAssetColorProfile,
@@ -53,6 +52,8 @@ export interface PhotoPreviewTarget {
   width: number
   height: number
   autoFit: boolean
+  /** The frame's look is FrameOS Warm (`colors.dither`). */
+  warm: boolean
   /** The frame's fine tuning (`colors.global`), when it has any. */
   global: AssetColorProfile | null
 }
@@ -65,6 +66,7 @@ export const FULL_FIDELITY_TARGET: PhotoPreviewTarget = {
   width: 0,
   height: 0,
   autoFit: false,
+  warm: false,
   global: null,
 }
 
@@ -95,6 +97,7 @@ function frameTarget(frame: FrameType): PhotoPreviewTarget {
     palette: panelPaletteForFrame(frame, deviceLabel),
     ...panelRenderSize(frame),
     autoFit: mode === 'on' || (mode !== 'off' && panelAutoFitByDefault(frame, deviceLabel)),
+    warm: ditherIsWarm(frame),
     global: global && profileHasAdjustments(global) ? { ...global, palette: null } : null,
   }
 }
@@ -111,6 +114,7 @@ export function photoPreviewTargets(frames: FrameType[]): PhotoPreviewTarget[] {
         palette: paletteForKind(kind),
         ...PANEL_FAMILY_SIZE,
         autoFit: autoFitByDefaultForKind(kind),
+        warm: false,
         global: null,
       })
     ),
@@ -213,16 +217,13 @@ export function renderPhotoPreview(
   if (profile && profileHasAdjustments(profile)) {
     applyAssetColors(imageData.data, profile)
   } else if (target.autoFit) {
-    const endPoints = autoEndPoints(imageData.data, palette.length > 0 ? palette : null)
-    if (endPoints) {
-      applyAssetColors(imageData.data, { ...defaultAssetColorProfile(), ...endPoints })
-    }
+    fitToPanel(imageData.data, width, height, palette, target.warm)
   }
   if (target.global) {
     applyAssetColors(imageData.data, target.global)
   }
   if (target.group !== 'original' && palette.length > 0) {
-    ditherToPalette(imageData.data, width, height, palette)
+    ditherToPanel(imageData.data, width, height, palette, target.warm)
   }
   return imageData
 }

@@ -360,5 +360,12 @@ def test_a_spectra6_displays_workspace_copy_is_the_same_dither_in_the_colors_the
     assert seen.size == (32, 48)
     assert seen.getpixel((0, 0)) == (107, 17, 25)
     assert seen.getpixel((1, 0)) == (240, 240, 240)
+    # Dithered by the runtime (FrameOS Warm): its inks, by the panel's own index.
+    packed = bytes([0x56]) + bytes([0x11]) * (24 * 32 - 1)
+    png, inked = scene_pictures_for_board(
+        _PanelFrame(41, "frame", 90, measured), plan, bytes(rgba), None, "spectra6", None, packed
+    )
+    shown = Image.open(io.BytesIO(png)).convert("RGB")
+    assert [shown.getpixel((x, 0)) for x in range(3)] == [(0, 0, 255), (0, 255, 0), (255, 255, 255)]
     # Any color: no inks, nothing to keep beside the PNG.
     assert scene_pictures_for_board(_PanelFrame(41, "frame", 90, None), plan, bytes(rgba), None)[1] is None

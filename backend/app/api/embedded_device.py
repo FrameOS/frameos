@@ -242,6 +242,17 @@ def _pack_bits(values: bytes, width: int, height: int, bits: int, pad: int = 0) 
     ])
 
 
+def _unpacked_indices(packed: bytes, width: int, height: int) -> bytes:
+    """One wire index per pixel out of a 4-bit panel's bytes (_pack_bits)."""
+    row = (width + 1) // 2 * 2
+    values = bytearray(len(packed) * 2)
+    values[0::2] = packed.translate(bytes(value >> 4 for value in range(256)))
+    values[1::2] = packed.translate(bytes(value & 0x0F for value in range(256)))
+    if row == width:
+        return bytes(values)
+    return b"".join(bytes(values[y * row:y * row + width]) for y in range(height))
+
+
 def _pack_1bpp(image) -> bytes:
     return _pack_bits(_dithered_gray_levels(image, 2), image.width, image.height, 1)
 
@@ -1101,13 +1112,20 @@ class _PanelFrame:
 
 
 async def _fosb_off_the_loop(
-    frame: Frame, plan: _ThinClientPlan, rgba: bytes | None, photo_palette: list[str] | None = None
+    frame: Frame,
+    plan: _ThinClientPlan,
+    rgba: bytes | None,
+    photo_palette: list[str] | None = None,
+    packed: bytes | None = None,
 ) -> bytes:
     """_fosb_from_rgba on a worker thread. Dithering a 13.3" Spectra 6 panel
     is ~0.2 s of CPU, which on the event loop stalls every other request and
     every device's pull meanwhile (Pillow lets go of the GIL in its convert,
     and the Python part is preempted). The cloud packs in its render worker
-    for the same reason (docs/server-rendering.md "Packing")."""
+    for the same reason (docs/server-rendering.md "Packing"). ``packed`` is
+    the picture the runtime packed itself (FrameOS Warm): it goes out as it is."""
+    if packed is not None and len(packed) == embedded_buffer_size(plan.width, plan.height, plan.pixel_format):
+        return fosb_payload(plan.width, plan.height, plan.pixel_format, packed)
     return await asyncio.to_thread(_fosb_from_rgba, _PanelFrame.of(frame), plan, rgba, photo_palette)
 
 
@@ -1275,6 +1293,7 @@ async def _render_thin_client_now(
     the device always gets a valid frame."""
     scene_logs: list[str] = []
     photo_palette: list[str] = []
+    packed: list[bytes] = []
     kept_state = await _thin_client_kept_state(redis, frame)
     started = time.monotonic()
     try:
@@ -1291,6 +1310,7 @@ async def _render_thin_client_now(
             scene_logs=scene_logs,
             frame_json=plan.frame_json,
             render_palette=photo_palette,
+            panel_packed=packed,
             kept_state=kept_state,
         )
     except RenderQueueFull as exc:
@@ -1325,10 +1345,11 @@ async def _render_thin_client_now(
 
         inks = (embedded_usb_disk_settings(frame) or {}).get("inks", "rgb")
         body, inked = await asyncio.to_thread(
-            scene_pictures_for_board, _PanelFrame.of(frame), plan, rgba, picture.max_bytes, inks, photo_palette
+            scene_pictures_for_board, _PanelFrame.of(frame), plan, rgba, picture.max_bytes, inks, photo_palette,
+            *packed,
         )
     else:
-        body = await _fosb_off_the_loop(frame, plan, rgba, photo_palette)
+        body = await _fosb_off_the_loop(frame, plan, rgba, photo_palette, *packed)
         inked = None
     if rgba is None:
         # The diagnostic card: no scene, so no opinion on the next picture.
@@ -1501,15 +1522,22 @@ USB_DISK_PNG_MAX_BYTES = 16 * 1024 * 1024
 SPECTRA6_INKS = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0), (0, 0, 0), (0, 0, 255), (0, 255, 0)]
 
 
-def usb_disk_inked(image, palette: list[tuple[int, int, int]]):
+def usb_disk_inked(image, palette: list[tuple[int, int, int]], packed: bytes | None = None):
     """``image`` dithered to ``palette`` (the inks as they look on the glass:
     panel_palette's, the frame's colors fitted onto the stock table) with
     each pixel written as its ink's pure primary: a paletted image of
-    SPECTRA6_INKS, which the display shows as FrameOS dithered it."""
+    SPECTRA6_INKS, which the display shows as FrameOS dithered it. ``packed``
+    is the same picture dithered by the runtime (FrameOS Warm), as a Spectra 6
+    panel's bytes."""
     from PIL import Image
 
     entries = [(index, rgb) for index, rgb in enumerate(palette) if max(rgb) <= 255]
-    indices = _dithered_indices(image, [rgb for _, rgb in entries])
+    width, height = image.size
+    if packed is not None and len(packed) == (width + 1) // 2 * height:
+        place = {index: at for at, (index, _) in enumerate(entries)}
+        indices = _unpacked_indices(packed, width, height).translate(bytes(place.get(i, 0) for i in range(256)))
+    else:
+        indices = _dithered_indices(image, [rgb for _, rgb in entries])
     # An index past the table (Pillow pads a short palette) is the first ink's.
     table = bytes(value if value < len(entries) else 0 for value in range(256))
     inked = Image.frombytes("P", image.size, indices.translate(table))
@@ -1556,6 +1584,7 @@ def scene_pictures_for_board(
     max_bytes: int | None,
     inks: str = "rgb",
     photo_palette: list[str] | None = None,
+    packed: bytes | None = None,
 ) -> tuple[bytes, tuple[Any, list[tuple[int, int, int]]] | None]:
     """The scene as a PNG for a USB disk (docs/usb-disk.md), the diagnostic
     card without a render: turned to the display's own shape (the frame's
@@ -1586,7 +1615,7 @@ def scene_pictures_for_board(
             FOS_PIXEL_4BPP_SPECTRA6, getattr(frame, "palette", None), photo_palette if rgba is not None else None
         )
         palette = palette or SPECTRA6_PALETTE
-        inked = usb_disk_inked(image, palette)
+        inked = usb_disk_inked(image, palette, packed)
         body = encode(inked, optimize=True, bits=4)
         if len(body) > limit:
             raise HTTPException(
@@ -1701,6 +1730,7 @@ async def prerender_thin_client(db: Session, redis, frame: Frame, as_of_ms: int)
     revision = await render_revision(redis, int(frame.id))
     plan = await _thin_client_plan(db, redis, frame)
     photo_palette: list[str] = []
+    packed: list[bytes] = []
     started = time.monotonic()
     try:
         rgba, rendered_state, _saved_assets = await render_scene_rgba_and_state(
@@ -1714,6 +1744,7 @@ async def prerender_thin_client(db: Session, redis, frame: Frame, as_of_ms: int)
             now_ms=as_of_ms,
             frame_json=plan.frame_json,
             render_palette=photo_palette,
+            panel_packed=packed,
         )
     except RenderQueueFull:
         return False
@@ -1721,7 +1752,7 @@ async def prerender_thin_client(db: Session, redis, frame: Frame, as_of_ms: int)
         # The pull at the wake renders (and falls back to the card) itself.
         return False
     await remember_render_ms(redis, int(frame.id), int((time.monotonic() - started) * 1000))
-    body = await _fosb_off_the_loop(frame, plan, rgba, photo_palette)
+    body = await _fosb_off_the_loop(frame, plan, rgba, photo_palette, *packed)
     # The workspace's copy, published by the pull that takes it.
     preview = await asyncio.to_thread(_scene_png, plan, rgba)
     # Still asleep for the same wake, and nothing written or held meanwhile?

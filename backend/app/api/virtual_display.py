@@ -102,14 +102,16 @@ def virtual_display_frame_json(frame: Frame) -> dict:
     }
 
 
-def virtual_display_pictures(frame: Frame, image, photo_palette: list[str] | None = None) -> tuple[bytes, bytes]:
+def virtual_display_pictures(
+    frame: Frame, image, photo_palette: list[str] | None = None, packed: bytes | None = None
+) -> tuple[bytes, bytes]:
     """The scene (an RGB PIL image at virtual_display_scene_size) as the
     display's PNG, turned to its shape and written in the pure inks
     (usb_disk_inked, the dither every Spectra 6 frame makes), and as the
     workspace sees it: the same dither upright, in the colors the inks look
-    like."""
+    like. ``packed``: dithered by the runtime (FrameOS Warm)."""
     palette = panel_palette(FOS_PIXEL_4BPP_SPECTRA6, getattr(frame, "palette", None), photo_palette) or SPECTRA6_PALETTE
-    inked = usb_disk_inked(rotate_for_panel(image, frame.rotate), palette)
+    inked = usb_disk_inked(rotate_for_panel(image, frame.rotate), palette, packed)
     display = io.BytesIO()
     inked.save(display, format="PNG", optimize=True, bits=4)
 

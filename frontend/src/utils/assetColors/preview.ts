@@ -2,7 +2,7 @@ import { devices } from '../../devices'
 import type { FrameType } from '../../types'
 import { type AutoEndPoints, applyAssetColors, autoEndPoints } from './adjust'
 import { visiblePalette } from './devicePalette'
-import { ditherToPalette } from './dither'
+import { ditherToPanel } from './panelLook'
 import { type AssetColorProfile, type RgbTriplet, defaultAssetColorProfile } from './profile'
 
 // The "Set colors" editor's preview arithmetic: a photo placed on a
@@ -107,12 +107,14 @@ export function renderColorPreview(
     profile: AssetColorProfile
     panelPalette: RgbTriplet[] | null
     dithered: boolean
+    /** The frame's look is FrameOS Warm (`colors.dither`). */
+    warm?: boolean
     adjusted: boolean
     /** The frame's fine tuning (`colors.global`), run on the finished frame after the photo's own. */
     globalProfile?: AssetColorProfile | null
   }
 ): ImageData | null {
-  const { width, height, fit, profile, panelPalette, dithered, adjusted, globalProfile } = options
+  const { width, height, fit, profile, panelPalette, dithered, warm, adjusted, globalProfile } = options
   work.width = width
   work.height = height
   const context = work.getContext('2d', { willReadFrequently: true })
@@ -129,7 +131,7 @@ export function renderColorPreview(
   }
   const palette = profile.palette && profile.palette.length > 0 ? profile.palette : visiblePalette(panelPalette)
   if (dithered && palette.length > 0) {
-    ditherToPalette(imageData.data, width, height, palette)
+    ditherToPanel(imageData.data, width, height, palette, !!warm)
   }
   return imageData
 }

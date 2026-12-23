@@ -8,8 +8,9 @@
 // Protocol: a single JSON object on stdin
 //   {assetsDir, width, height, name, timeZone, settingsJson, scenesJson,
 //    sceneId, statesJson, frameAssetsRoot, saveAssetsJson, assetsWriteBudget,
-//    controlEventsJson, deviceInputJson, nowMs, frameJson, keptStateJson}
-// and exactly width*height*4 bytes of RGBA on stdout on success (exit 0).
+//    controlEventsJson, deviceInputJson, nowMs, frameJson, keptStateJson, packPanel}
+// and width*height*4 bytes of RGBA on stdout on success (exit 0), followed by
+// the panel's own bytes when `packPanel` asked and the frame's dither is Warm.
 // All logs go to stderr; any failure exits non-zero with a message there.
 // statesJson ({sceneId: stateObject}) seeds backend-persisted scene state;
 // after a successful render the post-render state is reported on stderr as
@@ -754,6 +755,24 @@ if (len !== outWidth * outHeight * 4) {
 
 writeBackSavedAssets()
 
+// FrameOS Warm (the frame's `colors.dither`): the runtime packs the picture for
+// the panel itself, with the packer a frame runs, and the bytes follow the
+// RGBA on stdout (`packedBytes` on the state line). Nothing for FrameOS
+// Neutral, which the Python caller packs, or from an older bundle.
+let packed = Buffer.alloc(0)
+if (request.packPanel && request.frameJson && typeof Module._frameos_wasm_pack_panel === 'function') {
+  try {
+    const rotate = Number(JSON.parse(request.frameJson).rotate) || 0
+    const bytes = call('frameos_wasm_pack_panel', 'number', ['number'], [rotate])
+    if (bytes > 0) {
+      const at = call('frameos_wasm_packed', 'number', [], [])
+      packed = Buffer.from(Module.HEAPU8.slice(at, at + bytes))
+    }
+  } catch (error) {
+    process.stderr.write(`embedded_wasm_render: panel packing failed (${error})\n`)
+  }
+}
+
 // Report the post-render scene state so the backend can persist what the
 // scene changed. Best-effort: a failure here must not fail the render.
 try {
@@ -813,6 +832,7 @@ try {
     sceneId: info.currentSceneId || request.sceneId || '',
     state,
     seeded: stateSeeded,
+    ...(packed.length ? { packedBytes: packed.length } : {}),
     ...(Array.isArray(palette) ? { palette } : {}),
     ...timing,
     ...(typeof keptState === 'string' ? { keptState } : {}),
@@ -821,9 +841,10 @@ try {
   }) + '\n')
 } catch (error) {
   process.stderr.write(`embedded_wasm_render: state readback failed: ${error}\n`)
+  packed = Buffer.alloc(0) // nobody was told of it
 }
 
-process.stdout.write(Buffer.from(Module.HEAPU8.buffer, ptr, len), (err) => {
+process.stdout.write(Buffer.concat([Buffer.from(Module.HEAPU8.buffer, ptr, len), packed]), (err) => {
   if (err) fail(`stdout write failed: ${err}`)
   process.exit(0)
 })

@@ -181,11 +181,25 @@ thread (`setDitherWarm`, set by `setFrameColorSettings`), and a Pi's driver
 library, which has a copy of its own, is told before each render
 (`frameos_driver_set_dither_warm`, optional: an older library draws Neutral).
 
-**The runtime alone has Warm.** It was judged picture by picture on a 13.3"
-Spectra 6 beside the old dither and OpenDisplay's (2026-12-23). The editor's preview, the
-preview package, the cloud's packer and the backend's still dither over sRGB
-numbers, so what they show and what they pack for a board they render for is
-FrameOS Neutral until they are ported (`frameos_wasm_set_frame` turns Warm off).
+Warm was judged picture by picture on a 13.3" Spectra 6 beside the old dither
+and OpenDisplay's (2026-12-23). **It is written twice: the runtime's, and one
+port for the previews.**
+
+* What a plane renders for a panel (a thin client, a board set to render on the
+  server, a USB disk, a virtual frame on a display) the wasm runtime dithers
+  and packs itself (`frameos_wasm_pack_panel`, docs/server-rendering.md
+  "Packing"), so neither plane's packer knows Warm. A runtime from before it
+  draws Neutral, fit and dither.
+* What a page draws for the eye (the settings' preview, the photo editors, a
+  frame's scene previews and tiles) goes through `fitToPanel` and
+  `ditherToPanel` (`frontend/src/utils/assetColors/panelLook.ts`), whose Warm
+  is `inkLight.ts`. `docs/ink-light-fixtures.json` pins it to the runtime:
+  `test_asset_colors.nim` writes it (`INK_LIGHT_FIXTURES=write`) and
+  `asset-colors.test.ts` replays it. A change to `ink_light.nim`, to Warm's fit
+  or to Warm's rows changes the port and the corpus with it.
+
+A scene previewed with no frame (the store) and a virtual frame without a
+display have no `colors`, so they are Neutral.
 
 A panel of color inks (Spectra 6, seven colors, black / white / yellow / red)
 is dithered in light (`frameos/src/frameos/utils/ink_light.nim`; every

@@ -106,6 +106,7 @@ export interface photoColorsLogicValues {
   previewSizeKey: string
   previewTarget: PhotoPreviewTarget
   previewTargetKey: string
+  warmDither: boolean
   previewTargets: PhotoPreviewTarget[]
   previousImagePath: string | null
   profile: AssetColorProfile
@@ -280,6 +281,7 @@ export interface photoColorsLogicMeta {
     savedProfileLoading: (saving: boolean) => boolean
     panelPalette: (previewTarget: PhotoPreviewTarget) => RgbTriplet[] | null
     globalProfile: (previewTarget: PhotoPreviewTarget) => AssetColorProfile | null
+    warmDither: (previewTarget: PhotoPreviewTarget) => boolean
     imageSize: (
       previewTarget: PhotoPreviewTarget,
       source: PreviewSource | null,
@@ -516,6 +518,7 @@ export const photoColorsLogic = kea<photoColorsLogicType>([
       (s) => [s.previewTarget],
       (previewTarget: PhotoPreviewTarget): AssetColorProfile | null => previewTarget.global,
     ],
+    warmDither: [(s) => [s.previewTarget], (previewTarget: PhotoPreviewTarget): boolean => previewTarget.warm],
     imageSize: [
       (s) => [s.previewTarget, s.source, s.entry],
       (

@@ -2186,9 +2186,13 @@
   picture. Every number of it was judged by the owner on a 13.3" Spectra 6
   (2026-12-23), so a change to one is judged on glass again. Both looks and
   both walks (`forEachPaletteDithered`, `palette_pack.nim`) go through one row
-  loop (`utils/dither_rows.nim`). The runtime alone has Warm for now; the
-  SPA's, the preview package's, the cloud's and the backend's dithers draw
-  Neutral until it is ported.
+  loop (`utils/dither_rows.nim`). Warm is written twice, never in a
+  plane's packer: the runtime packs what a plane renders for a panel
+  (`frameos_wasm_pack_panel`, docs/server-rendering.md "Packing"), and a page
+  draws it with the port (`utils/assetColors/inkLight.ts`, asked for through
+  `panelLook.ts`'s `fitToPanel` and `ditherToPanel`), pinned by
+  `docs/ink-light-fixtures.json`: change the Nim, the port and the corpus
+  together.
 
 ## Photos: `docs/photos.md` is the contract
 

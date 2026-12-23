@@ -176,7 +176,6 @@ suite "asset colour profiles":
       6, 6, 1, 2, 1, 1, 2, 1, 5, 6, 6, 1, 2, 1, 2, 1]
 
   test "the dither of a small gradient, pinned: FrameOS Warm":
-    # The runtime alone has it (docs/asset-color-profiles.md "The two dithers").
     setDitherWarm(true)
     defer: setDitherWarm(false)
     let image = gradient(8, 4)
@@ -185,6 +184,82 @@ suite "asset colour profiles":
       indices.add(index)
     check indices == @[0, 0, 0, 3, 0, 3, 3, 3, 6, 5, 6, 1, 3, 0, 3, 3,
       6, 6, 6, 0, 1, 2, 1, 3, 6, 6, 0, 6, 0, 0, 0, 2]
+
+  test "FrameOS Warm's corpus, which the previews' port replays":
+    # docs/ink-light-fixtures.json: frontend/src/utils/assetColors/inkLight.ts
+    # is held to it by asset-colors.test.ts. INK_LIGHT_FIXTURES=write writes it.
+    setDitherWarm(true)
+    defer:
+      setDitherWarm(false)
+      setFrameColorSettings(parseFrameColorSettings(nil))
+      setAssetColorsPanelPalette(@[])
+    const path = currentSourcePath().parentDir / "../../../../../docs/ink-light-fixtures.json"
+    var colors: seq[(int, int, int)]
+    for r in [0, 25, 90, 170, 255]:
+      for g in [0, 60, 130, 205, 255]:
+        for b in [0, 45, 120, 190, 255]: colors.add((r, g, b))
+    for color in [(205, 150, 120), (160, 110, 85), (190, 125, 85), (180, 100, 110), (110, 130, 70), (200, 212, 235)]:
+      colors.add(color) # skin, warm light indoors, lips, leaves, a flag's white
+    let panels = newJArray()
+    for palette in [panelPaletteForDevice("waveshare.EPD_13in3e"), saturated7ColorPalette, saturated4ColorPalette]:
+      let light = inkLightFor(palette)
+      let (inLight, photo, luts) = (newJArray(), newJArray(), newJArray())
+      for (r, g, b) in colors:
+        var
+          row = [r.int16, g.int16, b.int16]
+          color = r.uint32 or (g.uint32 shl 8) or (b.uint32 shl 16)
+          luma: uint8
+        light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+        light.photoRow(cast[ptr UncheckedArray[uint32]](color.addr), cast[ptr UncheckedArray[uint8]](luma.addr), 1)
+        inLight.add(%*[row[0].int, row[1].int, row[2].int])
+        photo.add(%*[int(color and 255), int((color shr 8) and 255), int((color shr 16) and 255),
+          int(color shr 24), luma.int])
+      for (lo, hi) in [(0, 255), (30, 157)]:
+        var
+          histogram: array[256, int]
+          lut: array[256, uint8]
+          levels: seq[int]
+        histogram[lo] = 500
+        histogram[hi] = 500
+        check light.lightFitLut(histogram, 1000, lut)
+        for level in lut: levels.add(level.int)
+        luts.add(%*{"lo": lo, "hi": hi, "lut": levels})
+      var image = gradient(24, 16)
+      setAssetColorsPanelPalette(palette)
+      setFrameColorSettings(FrameColorSettings(autoFit: "on", warm: true))
+      forgetFittedPhotos()
+      applyAutoFitToDrawn(image, 0, 0, 24, 16)
+      let fitted = pixelsOf(image)
+      image = gradient(24, 16)
+      var indices: seq[int]
+      image.forEachPaletteDithered(palette, x, y, index):
+        indices.add(index)
+      let inks = newJArray()
+      for (r, g, b) in palette: inks.add(%*[r, g, b])
+      panels.add(%*{"palette": inks, "inLight": inLight, "photo": photo, "fit": luts,
+        "gradientFitted": fitted, "gradientDithered": indices})
+    let tried = newJArray()
+    for (r, g, b) in colors: tried.add(%*[r, g, b])
+    if getEnv("INK_LIGHT_FIXTURES") == "write":
+      writeFile(path, $(%*{"colors": tried, "panels": panels}) & "\n")
+    # The tables are floats: a level more or less is another C library's.
+    proc near(a, b: JsonNode, slack: int): bool =
+      if a.kind == JInt: return abs(a.getInt() - b.getInt()) <= slack
+      if a.len != b.len: return false
+      for i in 0 ..< a.len:
+        if not near(a[i], b[i], slack): return false
+      true
+    let kept = parseFile(path)
+    check kept["colors"] == tried
+    check kept["panels"].len == panels.len
+    for i in 0 ..< panels.len:
+      let (now, was) = (panels[i], kept["panels"][i])
+      check now["palette"] == was["palette"]
+      check near(now["inLight"], was["inLight"], 2)
+      check near(now["photo"], was["photo"], 1)
+      check near(now["gradientFitted"], was["gradientFitted"], 2)
+      check now["gradientDithered"] == was["gradientDithered"]
+      for j in 0 .. 1: check near(now["fit"][j]["lut"], was["fit"][j]["lut"], 1)
 
 suite "the frame's automatic fit":
   setup:

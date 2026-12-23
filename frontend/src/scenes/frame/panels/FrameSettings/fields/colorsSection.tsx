@@ -7,14 +7,14 @@ import { Spinner } from '../../../../../components/Spinner'
 import { Switch } from '../../../../../components/Switch'
 import { frameAssetsApiPath } from '../../../../../utils/frameAssetsApi'
 import { getBasePath } from '../../../../../utils/getBasePath'
-import { applyAssetColors, autoEndPoints } from '../../../../../utils/assetColors/adjust'
+import { applyAssetColors } from '../../../../../utils/assetColors/adjust'
 import {
   paletteDeviceOf,
   panelAutoFitByDefault,
   panelPaletteForFrame,
   visiblePalette,
 } from '../../../../../utils/assetColors/devicePalette'
-import { ditherToPalette } from '../../../../../utils/assetColors/dither'
+import { ditherIsWarm, ditherToPanel, fitToPanel } from '../../../../../utils/assetColors/panelLook'
 import {
   type AssetColorProfile,
   defaultAssetColorProfile,
@@ -74,6 +74,7 @@ function FrameColorsPreview({
   const deviceLabel = deviceLabelFor(paletteDeviceOf(panel))
   const palette = visiblePalette(panelPaletteForFrame(panel, deviceLabel))
   const autoFit = colors.autoFit === 'on' || (colors.autoFit !== 'off' && panelAutoFitByDefault(panel, deviceLabel))
+  const warm = ditherIsWarm({ colors })
 
   useEffect(() => {
     let cancelled = false
@@ -114,19 +115,16 @@ function FrameColorsPreview({
       if (autoFit) {
         // The whole image counts as "the drawn photo" here: the frame fits
         // each image it draws, and the stored image is usually one photo.
-        const endPoints = autoEndPoints(imageData.data, palette.length > 0 ? palette : null)
-        if (endPoints) {
-          applyAssetColors(imageData.data, { ...defaultAssetColorProfile(), ...endPoints })
-        }
+        fitToPanel(imageData.data, source.width, source.height, palette, warm)
       }
       applyAssetColors(imageData.data, global)
       if (dithered && palette.length > 0) {
-        ditherToPalette(imageData.data, source.width, source.height, palette)
+        ditherToPanel(imageData.data, source.width, source.height, palette, warm)
       }
       context.putImageData(imageData, 0, 0)
     })
     return () => window.cancelAnimationFrame(handle)
-  }, [source, global, autoFit, dithered, palette.length, frame.palette])
+  }, [source, global, autoFit, warm, dithered, palette.length, frame.palette])
 
   return (
     <div className="space-y-2">
@@ -202,11 +200,10 @@ export function ColorsSection(): JSX.Element {
                 className="min-w-0 flex-1"
               />
             </label>
-            {colors.dither === 'warm' ? (
+            {colors.dither === 'warm' && frame.frameos_version && !cloudFrameSupportsDither(frame.frameos_version) ? (
               <p className="frameos-muted text-xs">
-                {frame.frameos_version && !cloudFrameSupportsDither(frame.frameos_version)
-                  ? `This frame needs FrameOS ${ditherCloudFrameSettingsMinVersion} or newer for FrameOS Warm. Until it is updated it draws FrameOS Neutral.`
-                  : 'Previews here, and pictures rendered on a server, are still drawn in FrameOS Neutral.'}
+                This frame needs FrameOS {ditherCloudFrameSettingsMinVersion} or newer for FrameOS Warm. Until it is
+                updated it draws FrameOS Neutral.
               </p>
             ) : null}
           </>

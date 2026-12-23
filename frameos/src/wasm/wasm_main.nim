@@ -33,6 +33,8 @@ from frameos/layout_choice import chooseLayout
 import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/dither
+from frameos/utils/ink_light import ditherIsWarm
+from frameos/utils/palette_pack import packPalette, paletteRowBytes
 import frameos/utils/asset_colors
 from frameos/panel_shape import boardPanelCorners, boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound,
   panelNameCorners, panelNameIsFast, panelNameIsPaper, panelIsRound
@@ -126,6 +128,11 @@ var
   # it comes from plain malloc, outside the simulated ceiling.
   rgbaOut: ptr UncheckedArray[ColorRGBX]
   rgbaOutPixels = 0
+  # The palette panel `frameos_wasm_set_frame` named: its table with the
+  # frame's own colors on it, empty for any other panel. And the last picture
+  # packed for it (frameos_wasm_pack_panel).
+  panelInks: seq[(int, int, int)] = @[]
+  packedOut: ptr UncheckedArray[uint8]
   # The frame page (frameos_wasm_set_frame_page) and what its last Save could
   # not do here.
   framePage = false
@@ -811,9 +818,7 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
     if node.hasKey("colors"):
       let colors = if node["colors"].kind == JObject: node["colors"] else: newJObject()
       frameConfig.colors = colors
-      var settings = parseFrameColorSettings(colors)
-      settings.warm = false # what packs this picture (a plane, the page) has FrameOS Neutral alone
-      setFrameColorSettings(settings)
+      setFrameColorSettings(parseFrameColorSettings(colors))
     let inches = node{"panelInches"}
     if not inches.isNil and inches.kind in {JInt, JFloat} and inches.getFloat() >= 0.0:
       frameConfig.panelInches = inches.getFloat()
@@ -891,8 +896,8 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
       let stock =
         if node{"inks"}.getStr("") == "spectra6": spectra6ColorPalette
         else: panelTable(format.getInt())
-      setAssetColorsPanelPalette(if stock.len == 0: stock
-        else: fitPaletteOverride(frameConfig.palette.colors, stock))
+      panelInks = if stock.len == 0: stock else: fitPaletteOverride(frameConfig.palette.colors, stock)
+      setAssetColorsPanelPalette(panelInks)
     true
   except Exception as e:
     setLastError("setFrame failed: " & e.msg)
@@ -1256,6 +1261,34 @@ proc frameos_wasm_buffer_len(): cint {.exportc, cdecl.} =
   if lastImage.isNil: 0.cint
   elif lastImage.format == pfRgbx and not markedPicture(): (lastImage.dataLen * 4).cint
   else: (lastImage.width * lastImage.height * 4).cint
+
+proc frameos_wasm_pack_panel(rotate: cint): cint {.exportc, cdecl.} =
+  ## The last frame as the panel's own bytes, by the packer a frame runs
+  ## (palette_pack.nim), turned clockwise by `rotate`: how many bytes there are
+  ## at `frameos_wasm_packed`. 0 where the plane packs it itself: FrameOS
+  ## Neutral (every plane has it), and a panel that is not of color inks. So
+  ## FrameOS Warm is in no plane's code (docs/asset-color-profiles.md).
+  if not ditherIsWarm() or panelInks.len == 0 or lastImage.isNil or rotate notin [0.cint, 90, 180, 270]:
+    return 0
+  try:
+    var picture = lastImage
+    if markedPicture():
+      if frameos_wasm_buffer().isNil: return 0
+      picture = newImageOver(lastImage.width, lastImage.height, rgbaOut)
+    let
+      turned = rotate in [90.cint, 270]
+      width = if turned: picture.height else: picture.width
+      height = if turned: picture.width else: picture.height
+      bytes = paletteRowBytes(width, panelInks.len) * height
+    if not packedOut.isNil: cFree(packedOut)
+    packedOut = cast[ptr UncheckedArray[uint8]](cMalloc(csize_t(bytes)))
+    if not packedOut.isNil and picture.packPalette(packedOut, bytes, activePalette(panelInks), width, height, rotate.int):
+      return bytes.cint
+  except CatchableError as e:
+    setLastError("packPanel failed: " & e.msg)
+  0
+
+proc frameos_wasm_packed(): pointer {.exportc, cdecl.} = packedOut
 
 proc frameos_wasm_width(): cint {.exportc, cdecl.} =
   if lastImage.isNil: 0.cint else: lastImage.width.cint
