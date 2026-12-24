@@ -264,6 +264,35 @@ describe("the flasher's sets of scenes", () => {
     expect(preset()).toBe("best");
   });
 
+  it("say on their buttons how many scenes each ticks", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    const sample = (name: string, store = false) => ({
+      name,
+      title: name,
+      description: "",
+      category: "Clocks & time",
+      needs: [],
+      bytes: 1024,
+      scenes: 1,
+      file: `${name}.json`,
+      thumb: null,
+      store,
+    });
+    act(() => {
+      actions.setBoard("seeed_reterminal_e1002");
+      actions.setSamples([sample("Scene store", true), sample("Clock"), sample("Weather"), sample("Other")], null);
+    });
+    const sets = screen.getByRole("group", { name: "Pick a set of scenes" });
+    for (const button of within(sets).getAllByRole("button")) {
+      const said = Number(/\d+$/.exec(button.textContent ?? "")?.[0]);
+      fireEvent.click(button);
+      expect(flasherLogic.values.chosenScenes.scenes, button.textContent ?? "").toBe(said);
+    }
+    expect(within(sets).getByRole("button", { name: "Everything 4" })).toBeTruthy();
+    expect(within(sets).getByRole("button", { name: "Only the Scene store 1" })).toBeTruthy();
+  });
+
   it("send a network's name as it is typed, spaces and all", () => {
     renderFlasher("Europe/Brussels");
     fireEvent.change(screen.getAllByLabelText("Wi-Fi network")[0]!, { target: { value: "Cafe Wifi " } });

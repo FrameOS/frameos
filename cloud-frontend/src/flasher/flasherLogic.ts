@@ -167,6 +167,8 @@ export interface flasherLogicValues {
   presetByHand: boolean
   /** The presets the board is offered. */
   presets: ScenePreset[]
+  /** How many scenes each preset ticks on this board, by its key. */
+  presetCounts: Partial<Record<ScenePresetKey, number>>
   noRoom: string[]
   query: string
   phase: FlashPhase
@@ -424,6 +426,39 @@ export const flasherLogic = kea<flasherLogicType>([
       (s) => [s.boardSamples, s.picked, s.chosenLayouts],
       (samples: FlasherSample[] | null, picked: string[], layouts: FlasherLayout[]): PickedScenes =>
         pickedScenes(samples ?? [], picked, layouts),
+    ],
+    // As applyPreset ticks them, the room of the set's layouts kept.
+    presetCounts: [
+      (s) => [
+        s.presets,
+        s.boardSamples,
+        s.boardKind,
+        s.maxScenes,
+        s.board,
+        s.layouts,
+        s.release,
+        s.layoutByHand,
+        s.chosenLayouts,
+      ],
+      (
+        presets: ScenePreset[],
+        samples: FlasherSample[] | null,
+        kind: StandaloneBoardKind,
+        maxScenes: number,
+        board: string,
+        layouts: FlasherLayout[],
+        release: string | null,
+        layoutByHand: boolean,
+        chosenLayouts: FlasherLayout[]
+      ): Partial<Record<ScenePresetKey, number>> =>
+        Object.fromEntries(
+          presets.map(({ key }) => {
+            const names = presetLayoutPicks(key, board, layouts, release).picked
+            const worn = layoutByHand ? chosenLayouts : layouts.filter((layout) => names.includes(layout.name))
+            const { picked } = presetPicks(key, samples ?? [], kind, maxScenes, board, worn)
+            return [key, pickedScenes(samples ?? [], picked).scenes]
+          })
+        ),
     ],
     scenesIssue: [
       (s) => [s.chosenScenes, s.boardKind, s.boardSamples, s.maxScenes],

@@ -7,12 +7,13 @@ import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import {
+  ANY_BOARD_LAYOUTS,
   BEST_FOR_BOARD,
   CONNECTED_APPS,
   DASHBOARD_SCENES,
-  NO_BAR_BOARDS,
   PRESET_LAYOUTS,
   REAL_APPS,
+  ROUND_BOARDS,
 } from './scenePicks'
 import { TOUCH_PRESETS } from './touchPresets'
 
@@ -535,7 +536,8 @@ export function pickedSceneCount(picked: PickedScenes): number {
 }
 
 /** The layouts a board can wear: those made for it (`settings.devices`), and
- * every one made for no board in particular. One that needs a newer FrameOS
+ * every one made for no board in particular or good on
+ * any (`ANY_BOARD_LAYOUTS`). One that needs a newer FrameOS
  * than the release the flasher writes is left out, once that is known. */
 export function boardLayouts(
   board: string,
@@ -544,7 +546,7 @@ export function boardLayouts(
 ): FlasherLayout[] {
   return layouts.filter(
     (layout) =>
-      (layout.devices.length === 0 || layout.devices.includes(board)) &&
+      (layout.devices.length === 0 || layout.devices.includes(board) || ANY_BOARD_LAYOUTS.includes(layout.id)) &&
       (!release || !layout.since || releaseIsSince(release, layout.since))
   )
 }
@@ -578,8 +580,8 @@ const LAYOUT_SHARE_OF_EVERYTHING = 0.25
 /** The layouts a set of scenes starts with, the default among them.
  * "Best for <board>" has those made for the board, and so have scenes ticked
  * by hand (`preset` null). "Everything" has every layout the board can wear,
- * the board's own the default. Any other set has one: the first of its
- * `PRESET_LAYOUTS` the board can wear. */
+ * the board's own the default, else Pocket apps. Any other set has one, off its
+ * row of `PRESET_LAYOUTS`. */
 export function presetLayoutPicks(
   preset: ScenePresetKey | null,
   board: string,
@@ -592,25 +594,28 @@ export function presetLayoutPicks(
   }
   // Before a board is picked no layout is.
   const offered = board ? boardLayouts(board, layouts, release) : []
-  if (preset === 'everything') {
-    let room = standaloneSceneRoom(standaloneBoardKind(board)).bytes * LAYOUT_SHARE_OF_EVERYTHING
-    // The default first, then the smallest: the most that fit.
-    const fits = [...offered]
-      .sort((a, b) => Number(b.name === own.worn) - Number(a.name === own.worn) || a.bytes - b.bytes)
-      .filter((layout) => {
-        if (layout.bytes > room) {
-          return false
-        }
-        room -= layout.bytes
-        return true
-      })
-    const picked = offered.filter((layout) => fits.includes(layout)).map((layout) => layout.name)
-    return { picked, worn: picked.includes(own.worn) ? own.worn : '' }
-  }
-  const first = PRESET_LAYOUTS[preset]
+  const row = PRESET_LAYOUTS[preset]
     .map((id) => offered.find((layout) => layout.id === id))
-    .find((layout) => layout && (layout.devices.length > 0 || !NO_BAR_BOARDS.includes(board)))
-  return first ? { picked: [first.name], worn: first.name } : { picked: [], worn: '' }
+    .filter((layout) => layout !== undefined)
+  const first =
+    row.find((layout) => layout.devices.includes(board)) ?? (ROUND_BOARDS.includes(board) ? undefined : row[0])
+  if (preset !== 'everything') {
+    return first ? { picked: [first.name], worn: first.name } : { picked: [], worn: '' }
+  }
+  const worn = own.worn || (first?.name ?? '')
+  let room = standaloneSceneRoom(standaloneBoardKind(board)).bytes * LAYOUT_SHARE_OF_EVERYTHING
+  // The default first, then the smallest: the most that fit.
+  const fits = [...offered]
+    .sort((a, b) => Number(b.name === worn) - Number(a.name === worn) || a.bytes - b.bytes)
+    .filter((layout) => {
+      if (layout.bytes > room) {
+        return false
+      }
+      room -= layout.bytes
+      return true
+    })
+  const picked = offered.filter((layout) => fits.includes(layout)).map((layout) => layout.name)
+  return { picked, worn: picked.includes(worn) ? worn : '' }
 }
 
 /** The picks once `next` are ticked: the default stays while it is one of
