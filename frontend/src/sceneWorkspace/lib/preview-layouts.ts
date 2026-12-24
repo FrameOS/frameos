@@ -13,6 +13,7 @@ import type { FrameScene } from "../../types";
 import {
   currentSceneLayout,
   isDesktopLayout,
+  isDeviceLayout,
   isLayoutScene,
   layoutGroups,
   layoutScenes,
@@ -105,6 +106,19 @@ export function previewLayoutIsDesktop(
   }
   const scene = scenes.find((candidate) => candidate.id === layoutId);
   return isDesktopLayout(scene as unknown as FrameScene | undefined);
+}
+
+/**
+ * Whether the preview of the layout being edited opens on the scene list: a
+ * layout made for a device draws its home there (the Table of Contents has its
+ * contents page nowhere else), any other is seen around a scene.
+ */
+export function previewLayoutOpensOnHome(
+  scenes: readonly PreviewLayoutScene[],
+  layoutId: string | null | undefined,
+): boolean {
+  const scene = layoutId ? scenes.find((candidate) => candidate.id === layoutId) : undefined;
+  return isDeviceLayout(scene as unknown as FrameScene | undefined);
 }
 
 function asFrameScenes(scenes: readonly PreviewLayoutScene[]): FrameScene[] {

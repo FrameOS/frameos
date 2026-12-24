@@ -90,6 +90,7 @@ import {
   PREVIEW_LAYOUT_SETTINGS_STORAGE_KEY,
   previewLayoutGroups,
   previewLayoutIsDesktop,
+  previewLayoutOpensOnHome,
   previewLayouts,
   previewLayoutScene,
   scenesAroundEditedLayout,
@@ -505,15 +506,21 @@ export function SceneLivePreviewPanel({
           : editorScenes,
     [aroundLayout, editorScenes, chosenAmong, layoutChoice, ranLayoutSettings],
   );
-  // A desktop runs the scenes side by side, as a Pi or an ESP32 does: the
-  // preview's host is windowed for one (the layout edited, chosen, or worn).
-  const windowed = useMemo(() => {
-    if (!editorScenes) {
-      return false;
-    }
-    const layoutId = editedLayoutId ?? layoutChoice ?? wornPreviewLayout(editorScenes, editorSceneId);
-    return previewLayoutIsDesktop(editorScenes, layouts, layoutId);
-  }, [editorScenes, editedLayoutId, layoutChoice, editorSceneId, layouts]);
+  // The layout edited, chosen, or worn. Any of them runs on a windowed host,
+  // as on a Pi or an ESP32: that is what lists the scenes for the layout
+  // (`app.frame.scenes`). A desktop also runs them side by side.
+  const ranLayoutId = editorScenes
+    ? editedLayoutId ?? layoutChoice ?? wornPreviewLayout(editorScenes, editorSceneId)
+    : "";
+  const windowed = Boolean(ranLayoutId);
+  const onDesktop = useMemo(
+    () => previewLayoutIsDesktop(editorScenes ?? [], layouts, ranLayoutId),
+    [editorScenes, layouts, ranLayoutId],
+  );
+  // A layout with a home of its own opens there, once there are scenes to list.
+  const opensOnHomeRef = useRef(false);
+  opensOnHomeRef.current =
+    Boolean(aroundLayout?.start) && previewLayoutOpensOnHome(editorScenes ?? [], editedLayoutId);
   // The scene the runtime opens on: the one edited, or, for a layout, the
   // first scene wearing it.
   const startSceneRef = useRef<string | null>(null);
@@ -1090,6 +1097,9 @@ export function SceneLivePreviewPanel({
           }
           if (runtime?.sceneStateSeeded !== true && Object.keys(replay).length > 0) {
             preview.setSceneState(replay);
+          }
+          if (opensOnHomeRef.current) {
+            preview.sendEvent("sceneSwitcher", {});
           }
         },
         onFrame: (frame) => {
@@ -2228,7 +2238,7 @@ export function SceneLivePreviewPanel({
             outOfMemory.limitBytes - (deviceLimits?.previewOverheadBytes ?? 0)
           )}{" "}
           usable and could not get it, so this would fail on that frame.{" "}
-          {windowed
+          {onDesktop
             ? "On a desktop every open window runs its scene beside the others: close a window before opening another, or try the device with more memory. "
             : null}
           The preview stops here and starts again when the scene or the size

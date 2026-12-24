@@ -41,6 +41,7 @@ const previews = vi.hoisted(
       options: PreviewCallbacks & { scenes: unknown[] };
       destroy: ReturnType<typeof vi.fn>;
       setSceneState: ReturnType<typeof vi.fn>;
+      sendEvent: ReturnType<typeof vi.fn>;
       selectScene: ReturnType<typeof vi.fn>;
       setFastMode: ReturnType<typeof vi.fn>;
       setPanelPalette: ReturnType<typeof vi.fn>;
@@ -810,14 +811,34 @@ describe("SceneLivePreviewPanel layout", () => {
     for (const scene of worn) {
       expect(scene.layout).toEqual({ sceneId: "my-chrome" });
     }
-    // Opens on a scene wearing it, never on the layout alone; not a desktop.
+    // Opens on a scene wearing it, never on the layout alone. The layout is
+    // listed the frame's scenes, as on a frame.
     const options = last.options as unknown as { sceneId?: string; windowed?: boolean };
     expect(options.sceneId).toBe(worn[0]!.id);
-    expect(options.windowed).toBe(false);
+    expect(options.windowed).toBe(true);
+    const ready = { currentSceneId: worn[0]!.id, scenes: [] };
+    act(() => last.options.onReady!(ready));
+    expect(last.sendEvent).not.toHaveBeenCalled();
     // The Layout select shows the layout and is not changed there.
     const select = (await screen.findByLabelText("Layout")) as HTMLSelectElement;
     expect(select.disabled).toBe(true);
     expect(select.value).toBe("my-chrome");
+  });
+
+  it("opens a device's layout being edited on the scene list, where its home is", async () => {
+    const layout = {
+      fields: [],
+      id: "my-contents",
+      name: "My contents",
+      nodes: [],
+      settings: { devices: ["xteink_x4_pro"], isLayout: true },
+    };
+    render(<SceneLivePreviewPanel editorSceneId="my-contents" sceneId="scene-1" scenes={[layout]} />);
+    await waitFor(() => expect(previews.length > 0 && ranScenes(previews.length - 1).length > 1).toBe(true));
+    const last = previews[previews.length - 1]!;
+    expect((last.options as unknown as { windowed?: boolean }).windowed).toBe(true);
+    act(() => last.options.onReady!({ currentSceneId: ranScenes(previews.length - 1)[1]!.id, scenes: [] }));
+    expect(last.sendEvent.mock.calls).toEqual([["sceneSwitcher", {}]]);
   });
 
   it("runs a desktop being edited windowed, around the scenes beside it", async () => {
