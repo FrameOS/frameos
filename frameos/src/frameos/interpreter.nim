@@ -1,4 +1,5 @@
 import frameos/utils/failing
+import frameos/defect_guard
 import frameos/types
 import frameos/values
 import frameos/spool
@@ -64,12 +65,12 @@ when not defined(frameosEmbedded):
 
 proc appSourcesInJson*(text, sceneId, keyword: string): JsonNode
 proc mapSourceNodeId*(source: string): NodeId
-var sceneFileReader*: proc (sceneId: SceneId): string {.nimcall, gcsafe.}
+var sceneFileReader*: proc (sceneId: SceneId): string {.nimcall, gcsafe, raises: [Exception].}
   ## The host's text of a scene (sfHost); "" for none. An ESP32's slot file
   ## (embedded_runtime.nim, from the slot cache when it has it), the browser
   ## preview's payload (wasm_main.nim).
 
-var systemAppSources*: proc (sceneId, keyword: string): JsonNode {.nimcall.}
+var systemAppSources*: proc (sceneId, keyword: string): JsonNode {.nimcall, raises: [Exception].}
   ## A system app's files, from the image (system/apps.nim): its config.json
   ## and its main file, which on an ESP32 is the image's bytecode.
 
@@ -170,7 +171,7 @@ proc deployedScenesFingerprint*(): string =
 when defined(testing):
   proc setDeployedScenesFingerprintForTest*(fingerprint: string) =
     deployedScenesDigest = fingerprint
-var sceneLoader*: proc (sceneId: SceneId): bool {.nimcall.}
+var sceneLoader*: proc (sceneId: SceneId): bool {.nimcall, raises: [Exception].}
   ## Set on the ESP32, which keeps one scene resident (embedded_runtime.nim):
   ## a scene node naming one that is not resident yet (a split's panel) asks
   ## the firmware to read it off flash before the node's scene starts.
@@ -412,13 +413,13 @@ proc dropLayout(layout: FrameScene) =
     releaseJsAppRuntime(InterpretedFrameScene(layout).app)
     cleanupSceneJs(InterpretedFrameScene(layout))
 
-var takeParkedLayout*: proc(layoutId: string): FrameScene {.nimcall.}
+var takeParkedLayout*: proc(layoutId: string): FrameScene {.nimcall, raises: [Exception].}
   ## A host that drops one scene for the next (single_scene_host.nim) keeps the
   ## layout the dropped one wore and hands it back here: the next scene wearing
   ## it skips reading, parsing and starting it again, and keeps its warm caches
   ## (1.2 s of each scene switch on a reTerminal E1003, 2026-11-10).
 
-var releaseParkedLayout*: proc(layoutId: string, before: proc(layout: FrameScene) {.nimcall.}) {.nimcall.}
+var releaseParkedLayout*: proc(layoutId: string, before: proc(layout: FrameScene) {.nimcall, raises: [Exception].}) {.nimcall, raises: [Exception].}
   ## The same host's: the layout it keeps parked when it is NOT `layoutId`,
   ## let go (after `before` has seen it). A scene that starts another layout
   ## leaves the parked one to nobody, and it held its interpreters until the
@@ -507,7 +508,10 @@ proc startLayout(owner: FrameScene, layoutId: string, ownId: string, ownState: J
   if exported of ExportedInterpretedScene:
     try:
       let state = wornState()
-      result = exported.init(layoutId.SceneId, owner.frameConfig, owner.logger, state)
+      var layout: FrameScene
+      guarded:
+        layout = exported.init(layoutId.SceneId, owner.frameConfig, owner.logger, state)
+      result = layout
       result.shownName = owner.shownName
       if carried.layoutId == layoutId and not carried.state.isNil:
         for key, value in carried.state.pairs:
@@ -730,7 +734,7 @@ proc parseEmbedProps(props: string, quiet: var bool): JsonNode =
     if result.hasKey(key):
       result.delete(key)
 
-var hostSceneFor* {.threadvar.}: proc(sceneId: SceneId): FrameScene {.closure, gcsafe.}
+var hostSceneFor* {.threadvar.}: proc(sceneId: SceneId): FrameScene {.closure, gcsafe, raises: [Exception].}
   ## A host that runs a frame's scenes side by side (runner.nim,
   ## single_scene_host.nim): its instance of a scene, started if need be,
   ## and a built-in scene's only while it is open (it has nothing to show
@@ -1277,13 +1281,14 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
       context.decodeTargetNodeId = appId
     var picture = canvas
     try:
-      if profile: scene.profileStart(appId, context)
-      let app = scene.appOf()
-      forgetGraphScenes(app)
-      picture = app.pictureOfDynamicJsApp(context)
-      if profile: scene.profileEnd(appId, context, true, picture)
-      runGraphScenes(app, context)
-      fitGraphUis(app, context)
+      guarded:
+        if profile: scene.profileStart(appId, context)
+        let app = scene.appOf()
+        forgetGraphScenes(app)
+        picture = app.pictureOfDynamicJsApp(context)
+        if profile: scene.profileEnd(appId, context, true, picture)
+        runGraphScenes(app, context)
+        fitGraphUis(app, context)
     except Exception as e:
       # An app that threw, or returned no picture: its error is the picture,
       # painted over the canvas (never a second full-frame image beside it).
@@ -1553,7 +1558,10 @@ proc runEventApps(scene: InterpretedFrameScene, context: ExecutionContext) =
     return
   try:
     inc eventListenersRun
-    if onEventDynamicJsApp(scene.app, context):
+    var kept = false
+    guarded:
+      kept = onEventDynamicJsApp(scene.app, context)
+    if kept:
       if context.event in ["keyDown", "button", evBack, evForward]:
         # Its own: no Tab, Enter or Escape of the UI's (keysPlanned), and no
         # way back for a list a layout stands in for (runEvent).
@@ -1660,11 +1668,12 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
     # The scene's app draws. It catches its own error; what reaches here is
     # what nothing in it can stop, the run's deadline.
     try:
-      if context.event == "render":
-        scene.runSceneApp(context)
-        inc eventListenersRun
-      else:
-        eventListenersRun += flowDynamicJsApp(scene.appOf(), context)
+      guarded:
+        if context.event == "render":
+          scene.runSceneApp(context)
+          inc eventListenersRun
+        else:
+          eventListenersRun += flowDynamicJsApp(scene.appOf(), context)
     except Exception as e:
       self.logListenerError(context.event, 0.NodeId, e)
   scene.runEventApps(context)
@@ -2099,6 +2108,17 @@ proc render*(self: FrameScene, context: ExecutionContext): Image =
   runEvent(self, context)
   result = context.image
 
+when defectsJump:
+  markRun = proc(mark: var RunMark) {.nimcall, raises: [], gcsafe.} =
+    markAppRun(mark)
+    mark.scene = cast[pointer](yieldScene)
+    mark.pass = rhythmDepth()
+
+  restoreRun = proc(mark: RunMark) {.nimcall, raises: [], gcsafe.} =
+    restoreAppRun(mark)
+    yieldScene = cast[FrameScene](mark.scene)
+    rhythmBackTo(mark.pass)
+
 proc clearRunNodeStacks*(scene: FrameScene) =
   ## After an out-of-memory abort (single_scene_host.recoverAbortedRun), for
   ## the scene and every child scene it holds: the runs of its program that
@@ -2370,7 +2390,7 @@ proc readSettings(s: string, i: var int): FrameSceneSettings =
     of "opens": result.opens = readText(s, i)
     else: skipJson(s, i)
 
-proc readList[T](s: string, i: var int, read: proc(s: string, i: var int): T {.nimcall.}): seq[T] =
+proc readList[T](s: string, i: var int, read: proc(s: string, i: var int): T {.nimcall, raises: [Exception].}): seq[T] =
   ## A list of objects; an item that is not one (null) is skipped.
   if openValue(s, i, '['):
     while moreItems(s, i, ']'):
@@ -2595,7 +2615,11 @@ proc parseInterpretedScenes*(data: string, files = SceneFiles()): Table[SceneId,
     return
   for scene in scenes:
     try:
-      result[scene.id] = buildInterpretedSceneExport(scene)
+      var built: ExportedInterpretedScene
+      let input = addr scene # a loop's own variable is no closure's to hold
+      guarded:
+        built = buildInterpretedSceneExport(input[])
+      result[scene.id] = built
       deployedSceneOrder.add(scene.id)
     except Exception as e:
       echo "Warning: Failed to load interpreted scene: ", e.msg

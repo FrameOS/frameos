@@ -455,7 +455,7 @@ type
     shownName*: string
     ## A built-in scene (system/): what runs it, and the layout of the scene it
     ## was opened from, around it. `systemScene` is on that layout.
-    ownRun*: proc (self: FrameScene, context: ExecutionContext) {.nimcall.}
+    ownRun*: proc (self: FrameScene, context: ExecutionContext) {.nimcall, raises: [Exception].}
     wornLayout*: FrameScene
     wornLayoutFailedFor*: string
     standsIn*: bool
@@ -956,17 +956,17 @@ proc isDesktopOpen*(layout: FrameScene): bool =
     let open = layout.state{"openScenes"}
     result = not open.isNil and open.kind == JArray and open.len > 0
 
-var onDesktop*: proc(): bool {.nimcall, gcsafe.}
+var onDesktop*: proc(): bool {.nimcall, gcsafe, raises: [Exception].}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of
   ## windows, a layout that keeps the scenes it has open (`openScenes`,
   ## docs/scene-layouts.md "Windows"). A built-in scene there is sized like
   ## the desktop's apps, not like the whole panel (the system apps' own unit).
-var frameLayoutShown*: proc(): FrameScene {.nimcall, gcsafe.}
+var frameLayoutShown*: proc(): FrameScene {.nimcall, gcsafe, raises: [Exception].}
   ## Set by the interpreter: the layout the frame's scene wears on the run at
   ## hand, nil outside one. On a desktop that is the scene with the focus: the
   ## frame page drawn in a window beside it wears none itself (the one layout
   ## instance goes along with the focus), and asks here for the frame's.
-var layoutToWear*: proc(id: string): FrameScene {.nimcall, gcsafe.}
+var layoutToWear*: proc(id: string): FrameScene {.nimcall, gcsafe, raises: [Exception].}
   ## Set by the interpreter: a layout the frame holds and does not wear, as it
   ## would be put on, its public fields and what they hold, with nothing of it
   ## started; nil for one that cannot be read. The frame page shows its

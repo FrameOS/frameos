@@ -2,6 +2,7 @@ import frameos/utils/failing
 import pixie
 import pixie/fileformats/svg
 import pixie/fileformats/jpeg as pixie_jpeg
+import frameos/defect_guard
 import frameos/ui/display_list
 from frameos/panel_shape import RoundInset
 import base64
@@ -924,7 +925,7 @@ proc decodeIntoTargetWithDegrade*(target: Image, fit: ScaledDecodeFit,
         continue
     failPixie(refusalMsg)
 
-proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
+proc decodeStreamInto(format: string, source: JpegSourceProc, totalLen: int,
     target: Image, fit: ScaledDecodeFit, rewind: proc(),
     collectBeforeDecode = false, seekable = false): bool =
   ## The format dispatch shared by every sequential-source decode into a
@@ -1011,6 +1012,16 @@ proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
   else:
     discard
   false
+
+proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
+    target: Image, fit: ScaledDecodeFit, rewind: proc(),
+    collectBeforeDecode = false, seekable = false): bool =
+  ## decodeStreamInto, a Defect of a decoder (bytes nobody here made) an error
+  ## of this picture's: the caller's file or socket is closed as for any other.
+  var decoded = false
+  guarded:
+    decoded = decodeStreamInto(format, source, totalLen, target, fit, rewind, collectBeforeDecode, seekable)
+  decoded
 
 proc isDecodeFit*(scalingMode: string): bool =
   ## A placement a decode goes straight into its target under: cover, contain,

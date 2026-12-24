@@ -34,6 +34,7 @@ from ./utils/svg_frames import forgetPanelFrames
 from ./ui/events import uiMoving
 import pixie/fileformats/svg
 import ./js_runtime/runtime as jsRuntime
+import frameos/defect_guard
 import frameos/scene_listing
 from system/apps import systemSceneExport
 import ./screen_lock
@@ -211,7 +212,7 @@ proc takeParked(layoutId: string): FrameScene {.nimcall.} =
 
 takeParkedLayout = takeParked
 
-proc releaseOtherParked(layoutId: string, before: proc(layout: FrameScene) {.nimcall.}) {.nimcall.} =
+proc releaseOtherParked(layoutId: string, before: proc(layout: FrameScene) {.nimcall, raises: [Exception].}) {.nimcall.} =
   if not parkedLayout.isNil and parkedLayout.id.string != layoutId:
     before(parkedLayout)
     dropParkedLayout()
@@ -539,7 +540,10 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
     if not scenes.hasKey(sceneId) or scenes[sceneId].isLayout:
       return nil
   try:
-    result = host.startScene(sceneId, scenes[sceneId], persisted = true)
+    var started: FrameScene
+    guarded:
+      started = host.startScene(sceneId, scenes[sceneId], persisted = true)
+    result = started
     host.windows[sceneId] = result
     host.windowOrder.add sceneId
     host.drawn.add sceneId
@@ -836,7 +840,8 @@ proc buildForInput(host: SingleSceneHost) =
       getInterpretedScenes().getOrDefault(sceneId, nil) == host.unbuilt:
     return
   try:
-    discard host.ensureScene()
+    guarded:
+      discard host.ensureScene()
     host.unbuilt = nil
   except Exception as error:
     host.unbuilt = host.exported
@@ -1005,12 +1010,15 @@ proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionCon
         host.dropWindows()
         host.dropScene()
       discard settleIdleJsAppRuntimes(false, host.residentScenes())
-    scene = host.startScene(id, exported, persisted = true)
-    # The pass's own context, lent: its canvas is where the picture goes.
-    context.scene = scene
-    asyncPumped = false
-    host.events.hostRun:
-      result = exported.render(scene, context)
+    var drawn: Image
+    guarded:
+      scene = host.startScene(id, exported, persisted = true)
+      # The pass's own context, lent: its canvas is where the picture goes.
+      context.scene = scene
+      asyncPumped = false
+      host.events.hostRun:
+        drawn = exported.render(scene, context)
+    result = drawn
     next = lockScenePace(scene, context)
     if not host.keepState.isNil:
       host.keepState(scene, exported)

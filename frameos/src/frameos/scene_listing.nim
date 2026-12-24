@@ -21,15 +21,15 @@ type
     category*: string ## its category by its name ("Photos"), as the scene has it, "" for none
     opens*: string ## the file types it opens ("pdf", "txt md"), as the scene has it, "" for none
 
-  SwitcherListing* = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.}
+  SwitcherListing* = proc (): seq[SwitcherEntry] {.nimcall, gcsafe, raises: [Exception].}
     ## The frame's scenes in its scene list's order, with their names.
 
   SwitcherThumbnail* = proc (frameConfig: FrameConfig, sceneId: string,
-      width, height: int): Image {.nimcall, gcsafe.}
+      width, height: int): Image {.nimcall, gcsafe, raises: [Exception].}
     ## A scene's last picture, `width` x `height` or smaller in that shape, or
     ## nil. Kept by a Linux host (scene_switcher_linux.nim); nothing has drawn
     ## it since the switcher drew names alone (2026-11-21).
-  SwitcherThumbnailPass* = proc (start: bool): bool {.nimcall, gcsafe.}
+  SwitcherThumbnailPass* = proc (start: bool): bool {.nimcall, gcsafe, raises: [Exception].}
     ## Around a render's pictures: `start` before the first, then after the
     ## last, whether one was left out for time.
 

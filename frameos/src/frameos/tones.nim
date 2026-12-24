@@ -28,7 +28,7 @@ const
     ## `frameos.tone()`: the frame's chime, a rising C major arpeggio twice
     ## (C7 E7 G7), near a piezo's resonance where it is loudest. 1.6 s.
 
-var toneSink*: proc (notes: string): bool {.nimcall, gcsafe.}
+var toneSink*: proc (notes: string): bool {.nimcall, gcsafe, raises: [Exception].}
   ## Plays notes as `normalizeTones` writes them and says whether something
   ## will (a buzzer, a speaker, an LED, a page or a board to hand them to).
   ## Called with "" it only answers whether something would (`app.frame.tone`).

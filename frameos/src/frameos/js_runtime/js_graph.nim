@@ -183,7 +183,7 @@ proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramN
   runtime.graph = graph
 
 var graphSceneRunner*: proc(scene: InterpretedFrameScene, nodeId: NodeId, state: JsonNode,
-    context: ExecutionContext) {.nimcall.}
+    context: ExecutionContext) {.nimcall, raises: [Exception].}
   ## Set by the interpreter: a scene node's turn, `state` what its wired
   ## inputs set of its scene's, in `context` (its canvas the node's room).
 
@@ -327,7 +327,7 @@ proc zoneAt(ctx: ptr JSContext, at: float, what: int): JSValue =
         first = false
   if what == 0: JS_NewInt32(ctx, offset.int32) else: nimStringToJS(ctx, name)
 
-proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
+proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall, raises: [Exception].} =
   ## What the graph interpreter asks of the runtime and no app may: the call's
   ## number, then its arguments (graph/core.js).
   result = jsUndefined(ctx)

@@ -146,7 +146,7 @@ else:
     ## Requests in flight at once, the frame over. A fifth waits for a worker.
 
   when defined(testing):
-    var jsIoHook*: proc(request: JsIoRequest): JsIoResult {.gcsafe, nimcall.}
+    var jsIoHook*: proc(request: JsIoRequest): JsIoResult {.gcsafe, nimcall, raises: [Exception].}
       ## Test seam: answers every request here instead of on the network. Set
       ## before the first request; the workers only read it.
 

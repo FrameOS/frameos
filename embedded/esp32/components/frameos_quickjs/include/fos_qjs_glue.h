@@ -48,6 +48,10 @@ struct JSRuntime *fos_js_new_runtime_accounted(fos_js_runtime_account_t *account
  * this reader into its copy of quickjs.c). */
 size_t fos_js_gc_threshold(struct JSRuntime *rt);
 
+/* Whether a runtime whose contexts are gone still holds an object, which
+ * JS_FreeRuntime asserts it does not (burrito.nim freeRuntime). */
+int fos_js_still_held(struct JSRuntime *rt);
+
 /* How far down the calling task's stack `rt` may go from now on: while it
  * compiles (nothing native runs under the parser), or while it runs. A new
  * runtime has the second; a compile asks for the first and puts it back

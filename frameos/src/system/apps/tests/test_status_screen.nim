@@ -171,7 +171,7 @@ proc same(a, b: Image): bool =
 # A system app's files as the image hands them over, or a test's own main
 # file in their place: one no engine reads.
 var broken = ""
-var imageSources: proc (sceneId, keyword: string): JsonNode {.nimcall.}
+var imageSources: proc (sceneId, keyword: string): JsonNode {.nimcall, raises: [Exception].}
 proc testSources(sceneId, keyword: string): JsonNode {.nimcall.} =
   result = imageSources(sceneId, keyword)
   if broken.len > 0 and sceneId == StatusScreenId:

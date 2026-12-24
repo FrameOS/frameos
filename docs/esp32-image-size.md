@@ -657,32 +657,12 @@ QuickJS change, so they add up to a little more than the bin's −67,392.
 
 ## Measured, needs a decision
 
+(`--panics:on`, first in this table until 2026-12-24, is done: "A Defect is
+caught at a guard" below.)
+
 | Lever | Saves | Cost |
 |---|---:|---|
-| `--panics:on` | −149,168 | see below |
 | QuickJS without `CONFIG_ALL_UNICODE` / `CONFIG_ATOMICS` | −49,054 | no `String#normalize`, no `\p{…}` on the ESP32; needs a quickts release |
-
-**`--panics:on`, re-measured.** Spread over all Nim code (app_runtime −19.9 K,
-interpreter −19.0 K, svg −6.3 K, sceneSettings −6.1 K, …): it is the
-error-propagation branch after every call that can raise a Defect. The
-longjmp barrier the doc of 2026-09-01 asked for exists now: every render
-entry in `frameos_nim_glue.c` arms `s_nim_oom_jmp`, and
-`fos_nim_recover_oom_abort_impl` puts back what the skipped `finally`s owned.
-Under panics a Defect goes `raiseExceptionAux` → `reportUnhandledError`,
-which calls `unhandledExceptionHook` first, so a hook that longjmps to the
-armed guard (and returns, to the reboot, when none is armed) needs no
-patched system file. What changes:
-
-- A Defect in a node fails the whole render (and leaks what that render held,
-  as an OOM abort does) instead of failing the node: the interpreter's
-  per-node `except Exception` no longer sees Defects. Four in a row restart
-  the frame (`FOS_OOM_RESTART_STREAK`, `fos_oom_policy.h`).
-- A Defect in a Nim bridge function called from JS no longer becomes a JS
-  `RangeError` / `Error` (`burrito.nim`'s `except RangeDefect`); it aborts the
-  render. The bridge's number conversions would want clamping first.
-- Entry points that are not guarded today (scene load, catalog, events, the
-  tick, settings) reboot on a Defect unless the guard is armed in every
-  glue entry, which is mechanical.
 
 **QuickJS unicode/atomics, re-measured**: libunicode −43,958, quickjs −3,808,
 libregexp −736, `pthread_cond_var` −552. The quickts change is three guards
@@ -3223,3 +3203,51 @@ point.
   console or in an error. Nothing in it repeats.
 - Nothing over 8 KB hides outside Nim and QuickJS: `client_task` 7.8 KB,
   `http_parser_execute` 7.6 KB, `render_once` 7.6 KB.
+
+## A Defect is caught at a guard: −111,664 (2026-12-24)
+
+Built with `--panics:on`, Nim writes no error check after a call that can only
+fail by a Defect (an index past the end, an overflow, a failed assert). It was
+left alone because a Defect then ends the program, and a frame's desktop must
+not go down with one window. Now it jumps instead: `patched_excpt.nim` hands
+it to the innermost guard (`frameos/defect_guard.nim`, the longjmp in
+`defect/fos_defect_guard.c`), which raises it again as an ordinary error for
+the `except` that was there all along. Local 8 MB S3 image, main 9d80983a1:
+
+| | Bytes |
+|---|---:|
+| main | 3,489,616 (96.8 %) |
+| with the guard, `--panics:on`, a raise without its proc's name, and the raisers of failed checks declared `noreturn, cold` | 3,377,952 (93.7 %) |
+
+**Where the guards stand**: each native a script calls (a script's `try`
+catches it, `RangeError` for a range check, as before), the module loader, a
+scene's or a window's app, its `onEvent` and its handlers, an event, a scene's
+start and its build, the layout's start, the lock's picture, the status
+screen, a picture's decode, the whole render. Behind them all is the guard
+each entry of `frameos_nim_glue.c` has (`NIM_RUN`), the one an allocation that
+failed jumps to: a Defect that gets there is logged as `render:defectAbort`
+and counts toward the same restart (`fos_oom_policy.h`).
+
+**What it costs, against a Defect handed up call by call:**
+
+- What the calls it jumped over had allocated is lost until the frame
+  restarts. A scene that hits a Defect at every render shows its error as it
+  did, but in time runs the memory down, and then the frame restarts. Before,
+  it showed the error forever.
+- A JavaScript runtime may be left with values nothing lets go of. QuickJS
+  asserts there are none when it is freed, a panic on the ESP32, so after a
+  Defect was caught a runtime is asked first (`freeRuntime` in burrito.nim)
+  and what is left of it stays behind.
+- A small entry with no guard of its own (a flag set, the scene's id read)
+  restarts the frame on a Defect. None of them reads data.
+
+**The trap in it**: under `--panics:on` Nim 2.2.4 takes a call through a proc
+type with a pragma and no `raises` (`proc(id: string): bool {.nimcall.}`) as
+one that never fails, and leaves out the check for ordinary errors too. A
+native's `ValueError` went past the script that called it, silently. 43 such
+types say `raises: [Exception]` now (+768 B), and the build refuses a new one
+(`tools/check_nim_raises.py`, which says how it comes about). The sites were
+listed by a compiler patched to report them, and the checker finds them all.
+
+Tested on a host built the way the firmware is (`test_defect_guard.nims`),
+which the runtime's own suites also ran in. Not run on a board yet.

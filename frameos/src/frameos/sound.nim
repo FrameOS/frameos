@@ -432,7 +432,7 @@ proc soundError*(): string =
 
 # ------------------------------------------------- a change made on the frame
 
-var soundSaver*: proc (payload: JsonNode) {.nimcall, gcsafe.}
+var soundSaver*: proc (payload: JsonNode) {.nimcall, gcsafe, raises: [Exception].}
   ## How a change made on the frame (a volume key, a schedule, the frame
   ## page) is kept: server/api.nim's persist of frame.json, with the
   ## contract's keys (`volume`, `muted`, `sound_route`). Set at the start

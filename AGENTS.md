@@ -808,10 +808,19 @@
 
 - Flash is the budget (the 8 MB layout's 3520 KB OTA slot), and every cut is
   in that doc with what it measured: read it before proposing one, and add
-  to it. Three decisions stand: QuickJS keeps its Unicode tables and its
+  to it. Two decisions stand: QuickJS keeps its Unicode tables and its
   built-ins (Atomics, Proxy, the ES2025 additions: measured 2026-11-24 and
-  kept), and a Defect stays catchable (no `--panics:on`): with the desktops
-  a failed node must not take the other windows with it.
+  kept), and a Defect costs one app or window, never the frame: with the
+  desktops a failed node must not take the other windows with it.
+- **A Defect on the ESP32 jumps to a guard** (`--panics:on`,
+  `frameos/defect_guard.nim`), past every `finally`, `defer` and destructor
+  on its way. So whatever QuickJS (or another C library that keeps state on
+  its stack) calls in Nim has a `guarded` of its own; what a run under way
+  keeps in a global is put back by `markRun` / `restoreRun`; and an entry of
+  `frameos_nim_glue.c` that reads data goes through `NIM_RUN`. **A proc type
+  with a pragma says what it raises** (`{.nimcall, raises: [Exception].}`):
+  without it Nim drops the check for ordinary errors as well, and
+  `embedded/esp32/tools/check_nim_raises.py` refuses the build.
 - **Where an object stands is `embedded/esp32/link_order.txt`** (S3): callers
   near what they call, because a `CALL8` is 3 bytes and reaches 512 KB and a
   longer call is 6. A new module needs no line (the file's `*` stands for

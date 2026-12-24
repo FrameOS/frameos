@@ -11,6 +11,7 @@
 #      AOT app library, hot-updatable from the backend without reflashing)
 #   2. the status screen, a system app (embedded_scene.nim hosts it)
 
+import frameos/defect_guard
 import std/[json, math, monotimes, options, strformat, times]
 import pixie
 from pixie/fontformats/filefont import fileFontPages, fileFontMemos, releaseFontFiles
@@ -520,13 +521,21 @@ var keptPaint: tuple[known: bool, x, y, w, h: int]
   ## (svg_frames.takePanelPaint): reported with the picture to the firmware,
   ## whose IT8951 hashes only that before the upload (fos_display_hint_damage).
 
+proc renderFrameGuarded(): typeof(renderFrameImage()) =
+  ## A Defect of the render costs this picture, its error drawn as any other's
+  ## (frameos/defect_guard.nim). One past here ends at the glue's own guard.
+  var rendered: typeof(renderFrameImage())
+  guarded:
+    rendered = renderFrameImage()
+  rendered
+
 proc renderKeptFrameImage(): tuple[image: Image, source: string] =
   ## renderFrameImage for a canvas that is packed afterwards: a panel with a
   ## partial waveform keeps the SVG damage records an LCD's buffer has.
   keptPaint = (false, 0, 0, 0, 0)
   let kept = beginKeptCanvasFrame()
   try:
-    result = renderFrameImage()
+    result = renderFrameGuarded()
     if kept:
       keptPaint = takePanelPaint()
   finally:
@@ -964,7 +973,7 @@ proc fos_nim_render_impl(
     let cacheAtStart = probeBegin()
     let start = getMonoTime()
     discard takeRenderDropped()
-    let rendered = renderFrameImage()
+    let rendered = renderFrameGuarded()
     releaseFontFiles() # no file on the card held open between renders
     if takeRenderDropped():
       # A press came while it ran (fos_nim_render_panel_impl's renderDropAsked):

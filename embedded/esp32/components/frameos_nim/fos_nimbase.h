@@ -56,3 +56,29 @@ static inline __attribute__((always_inline)) void fos_nim_zero_words(void *p, un
         else                                                                  \
             __builtin_memset((p), 0, (size));                                 \
     } while (0)
+
+/*
+ * Every `raise` hands over the name of its proc, its file and its line for the
+ * one entry of the exception's trace: "file(line) proc" in a render error's
+ * log line. The file and the line say which raise it was, and the names were a
+ * string for every proc that raises. N_NIMCALL puts the name in parentheses as
+ * N_INLINE does, so the prototypes and the definition are no use of the macro.
+ */
+#undef N_NIMCALL
+#define N_NIMCALL(rettype, name) rettype(name)
+#define raiseExceptionEx(e, ename, procname, filename, line)                  \
+    (raiseExceptionEx)((e), (ename), 0, (filename), (line))
+
+/*
+ * A failed check does not come back: the image is built with `--panics:on`, and
+ * the raise jumps to a guard (frameos/defect_guard.nim). Nothing after the call
+ * is compiled for it, and it stands out of the way of the code that runs.
+ */
+#define FOS_NR __attribute__((noreturn, cold))
+N_LIB_PRIVATE N_NOINLINE(void, raiseOverflow)(void) FOS_NR;
+N_LIB_PRIVATE N_NOINLINE(void, raiseIndexError2)(NI, NI) FOS_NR;
+N_LIB_PRIVATE N_NOINLINE(void, raiseIndexError4)(NI, NI, NI) FOS_NR;
+N_LIB_PRIVATE N_NOINLINE(void, raiseRangeErrorI)(NI64, NI64, NI64) FOS_NR;
+N_LIB_PRIVATE N_NOINLINE(void, raiseRangeErrorNoArgs)(void) FOS_NR;
+N_LIB_PRIVATE N_NOINLINE(void, raiseDivByZero)(void) FOS_NR;
+N_LIB_PRIVATE N_NOINLINE(void, raiseObjectConversionError)(void) FOS_NR;

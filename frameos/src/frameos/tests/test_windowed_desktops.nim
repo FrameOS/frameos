@@ -318,7 +318,7 @@ proc shot(image: Image, name: string) =
     createDir(shots)
     image.writeFile(shots / name & ".png")
 
-proc withOwnSize(size: string, ids: varargs[string]): proc(): JsonNode {.closure, gcsafe.} =
+proc withOwnSize(size: string, ids: varargs[string]): proc(): JsonNode {.closure, gcsafe, raises: [Exception].} =
   ## The scene listing as it is now, with `ids` (every scene, without any)
   ## saying a window size of their own (settings.windowSize, as the hosts list
   ## it in app.frame.scenes).

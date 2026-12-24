@@ -95,9 +95,9 @@ elif defined(frameosEmbedded) or defined(frameosWasm):
   export events_gen.EventOrigin
 
   type
-    EmbeddedLogHook* = proc(payload: JsonNode) {.gcsafe, nimcall.}
+    EmbeddedLogHook* = proc(payload: JsonNode) {.gcsafe, nimcall, raises: [Exception].}
     EmbeddedEventHook* = proc(sceneId: Option[SceneId], event: string,
-                             payload: JsonNode, origin: EventOrigin) {.gcsafe, nimcall.}
+                             payload: JsonNode, origin: EventOrigin) {.gcsafe, nimcall, raises: [Exception].}
 
   var embeddedLogHook*: EmbeddedLogHook
   var embeddedEventHook*: EmbeddedEventHook
@@ -106,7 +106,7 @@ elif defined(frameosEmbedded) or defined(frameosWasm):
   ## announces a decode that will take minutes has to go out before it
   ## (utils/image.nim), or it arrives with the result. The cloud path streams
   ## from its own task and needs nothing; the wasm host leaves this nil.
-  var embeddedLogFlushHook*: proc() {.gcsafe, nimcall.}
+  var embeddedLogFlushHook*: proc() {.gcsafe, nimcall, raises: [Exception].}
 
   proc flushLogsNow*() {.gcsafe.} =
     if not embeddedLogFlushHook.isNil:
@@ -226,7 +226,7 @@ else:
   # it is still going, which is how it knows a render's own dispatches from
   # everybody else's (event_loop.nim, `hostRun`). Every other thread has no
   # sink and uses the channel.
-  type LocalEventSink* = proc(scene: Option[SceneId], event: string, payload: JsonNode, origin: EventOrigin) {.gcsafe.}
+  type LocalEventSink* = proc(scene: Option[SceneId], event: string, payload: JsonNode, origin: EventOrigin) {.gcsafe, raises: [Exception].}
   var localEventSink* {.threadvar.}: LocalEventSink
 
   proc queueEvent(scene: Option[SceneId], event: string, payload: sink JsonNode, origin: EventOrigin,

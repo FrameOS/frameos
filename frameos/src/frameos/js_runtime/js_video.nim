@@ -391,7 +391,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
       result["fps"] = %(round(probe.fps * 100) / 100)
 
 when defined(frameosWasm):
-  var browserSoundRefusal*: proc (url: string): string {.nimcall, gcsafe.}
+  var browserSoundRefusal*: proc (url: string): string {.nimcall, gcsafe, raises: [Exception].}
     ## Why the page may not play `url` ("" it may): the browser's own rules
     ## for what a scene may reach from it (the app's own server, the
     ## viewer's network from a public page, a cloud frame's local network

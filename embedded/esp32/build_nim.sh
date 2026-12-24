@@ -88,6 +88,12 @@ nim c --hints:off -d:release -d:frameosQuickjsNoLibc -d:frameosQuickjsLib="$HOST
 # -d:nimStringHash2 hashes strings with murmur instead of FarmHash, whose
 # 64-bit arithmetic is 3 KB on a 32-bit core. No string hash leaves the
 # runtime, so only the order a string-keyed Table iterates in changes.
+#
+# --panics:on: a Defect jumps to a guard (src/frameos/defect_guard.nim) and no
+# error check is written for one, 95+ KB of flash. Nim then also leaves out the
+# check after a call through a proc type that does not say what it raises:
+# check_nim_raises.py refuses the build for one.
+python3 "$SCRIPT_DIR/tools/check_nim_raises.py" "$FRAMEOS_DIR"
 # shellcheck disable=SC2086
 nim c \
     $EXTRA_NIM_FLAGS \
@@ -97,6 +103,7 @@ nim c \
     --mm:orc \
     --threads:off \
     --exceptions:goto \
+    --panics:on \
     --noMain \
     --opt:size \
     -d:release \

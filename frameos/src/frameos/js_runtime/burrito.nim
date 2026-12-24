@@ -83,6 +83,7 @@
 import frameos/utils/failing
 import std/[tables, macros, json, strutils, os, monotimes, times]
 import frameos/js_runtime/run_budget
+import frameos/defect_guard
 
 # quickjs-libc (the std and os modules, the POSIX event loop, qjsc bytecode
 # evaluation) is linked and bound on Linux hosts only: FreeRTOS and the wasm
@@ -132,8 +133,9 @@ type
     malloc_limit*: csize_t
     opaque*: pointer
   JSMemoryUsage* {.importc: "JSMemoryUsage", header: "quickjs/quickjs.h", bycopy.} = object
-    ## Only the field FrameOS reads; the C struct has many more.
+    ## Only the fields FrameOS reads; the C struct has many more.
     malloc_size*: int64
+    obj_count*, shape_count*, js_func_count*: int64
   ## `const void *` as C spells it: the usable-size callback's parameter type
   ## in JSMallocFunctions, which clang refuses to take a plain `void *` for.
   ConstPointer* {.importc: "const void *", nodecl.} = distinct pointer
@@ -440,11 +442,11 @@ type
   #     # No need to call JS_FreeValue(ctx, arg) - handled automatically!
   #     return nimStringToJS(ctx, "processed: " & str)
   #
-  NimFunction0* = proc(ctx: ptr JSContext): JSValue {.nimcall.}
-  NimFunction1* = proc(ctx: ptr JSContext, arg: JSValue): JSValue {.nimcall.}
-  NimFunction2* = proc(ctx: ptr JSContext, arg1, arg2: JSValue): JSValue {.nimcall.}
-  NimFunction3* = proc(ctx: ptr JSContext, arg1, arg2, arg3: JSValue): JSValue {.nimcall.}
-  NimFunctionVariadic* = proc(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.}
+  NimFunction0* = proc(ctx: ptr JSContext): JSValue {.nimcall, raises: [Exception].}
+  NimFunction1* = proc(ctx: ptr JSContext, arg: JSValue): JSValue {.nimcall, raises: [Exception].}
+  NimFunction2* = proc(ctx: ptr JSContext, arg1, arg2: JSValue): JSValue {.nimcall, raises: [Exception].}
+  NimFunction3* = proc(ctx: ptr JSContext, arg1, arg2, arg3: JSValue): JSValue {.nimcall, raises: [Exception].}
+  NimFunctionVariadic* = proc(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall, raises: [Exception].}
 
   # Function registry entry
   NimFunctionKind* = enum
@@ -1463,6 +1465,29 @@ proc nimFunctionTrampolineInner(ctx: ptr JSContext, contextData: ptr BurritoCont
     return JS_Throw(ctx, errorObj)
 
 
+when defectsJump:
+  type NativeCall = object
+    ctx: ptr JSContext
+    data: ptr BurritoContextData
+    argc, magic: cint
+    argv: ptr JSValueConst
+    answer: JSValue
+
+  proc runNativeCall(env: pointer) {.cdecl.} =
+    let call = cast[ptr NativeCall](env)
+    call.answer = nimFunctionTrampolineInner(call.ctx, call.data, call.argc, call.argv, call.magic)
+
+  proc guardedNativeCall(ctx: ptr JSContext, contextData: ptr BurritoContextData, argc: cint,
+      argv: ptr JSValueConst, magic: cint): JSValue =
+    ## A Defect stops here, an error of the script's: it must not jump across
+    ## the interpreter that called (defect_guard.nim). Every native goes
+    ## through it, so its guard is made without a closure.
+    var call = NativeCall(ctx: ctx, data: contextData, argc: argc, magic: magic, argv: argv)
+    let caught = catchDefect(runNativeCall, addr call)
+    if caught.isNil: call.answer
+    elif caught.ofRange: JS_ThrowRangeError(ctx, "%s", caught.msg.cstring)
+    else: JS_Throw(ctx, nimStringToJS(ctx, "Nim Error: " & caught.msg))
+
 proc nimFunctionTrampoline(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: ptr JSValueConst,
     magic: cint): JSValue {.cdecl.} =
   ## Generic trampoline that calls registered Nim functions from JavaScript.
@@ -1477,7 +1502,10 @@ proc nimFunctionTrampoline(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint
   # spinning, so it must not eat the interpreter-time budget…
   let guard = contextData.guard
   enterNativeCall(guard)
-  result = nimFunctionTrampolineInner(ctx, contextData, argc, argv, magic)
+  when defectsJump:
+    result = guardedNativeCall(ctx, contextData, argc, argv, magic)
+  else:
+    result = nimFunctionTrampolineInner(ctx, contextData, argc, argv, magic)
   leaveNativeCall(guard)
   # …but it does count against the run's wall-clock deadline. A binding that
   # came back after it has passed fails right here, so a script whose last
@@ -1628,6 +1656,40 @@ proc newQuickJS*(config: QuickJSConfig = defaultConfig()): QuickJS =
   result = QuickJS(runtime: rt, context: ctx, contextData: contextData, nextFunctionId: 1, config: config,
                    guard: guard, account: account)
 
+when defectsJump:
+  proc stillHeld(rt: ptr JSRuntime): bool =
+    ## Whether anything in `rt`, its context gone, is referenced yet. A Defect
+    ## that jumped past a JS_FreeValue leaves a value counted once too often:
+    ## never freed early, never freed at all.
+    JS_RunGC(rt)
+    when defined(frameosEmbedded):
+      proc fos_js_still_held(rt: ptr JSRuntime): cint {.importc: "fos_js_still_held",
+          header: "fos_qjs_glue.h".}
+      fos_js_still_held(rt) != 0
+    else:
+      var usage: JSMemoryUsage
+      JS_ComputeMemoryUsage(rt, addr usage)
+      usage.obj_count + usage.shape_count + usage.js_func_count > 0
+
+proc heapBytes*(js: QuickJS): int {.raises: [], gcsafe.}
+
+proc freeRuntime(js: var QuickJS) =
+  ## JS_FreeRuntime, but for one a caught Defect left values in
+  ## (defect_guard.nim): QuickJS asserts that there are none, which on the
+  ## ESP32 is a panic, so what is left of it stays behind, off the scene's
+  ## budget, as `abandon` leaves a whole one.
+  when defectsJump:
+    if defectsCaught > 0 and stillHeld(js.runtime):
+      let budget = js.config.heapBudget
+      if budget != nil:
+        let held = js.heapBytes().csize_t
+        budget.usedBytes = if budget.usedBytes > held: budget.usedBytes - held else: 0
+      js.account = nil # read by the allocator, should anything call it
+      js.runtime = nil
+      return
+  JS_FreeRuntime(js.runtime)
+  js.runtime = nil
+
 proc close*(js: var QuickJS) =
   ## Clean up QuickJS instance with proper sequence to avoid memory issues
   if js.context != nil and js.runtime != nil:
@@ -1652,8 +1714,7 @@ proc close*(js: var QuickJS) =
     JS_FreeContext(js.context)
     js.context = nil
 
-    JS_FreeRuntime(js.runtime)
-    js.runtime = nil
+    js.freeRuntime()
 
   # Free Nim-side data last
   if js.contextData != nil:
@@ -1712,7 +1773,7 @@ proc applyLimits*(js: var QuickJS, config: QuickJSConfig) =
     js.guard.defaultBudgetMs = config.executionTimeoutMs
   js.config = config
 
-proc heapBytes*(js: QuickJS): int =
+proc heapBytes*(js: QuickJS): int {.raises: [], gcsafe.} =
   ## The bytes this interpreter's heap holds, by QuickJS's own accounting
   ## (malloc_size). The ESP32's account holds the same count; elsewhere it is
   ## a walk of the heap: not for every frame.

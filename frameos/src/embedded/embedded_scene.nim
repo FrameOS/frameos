@@ -22,6 +22,7 @@
 
 import std/[json, strutils]
 import pixie
+import frameos/defect_guard
 import frameos/types
 import frameos/interpreter
 from frameos/single_scene_host import cleanupScene
@@ -146,11 +147,14 @@ proc renderStatusInto*(canvas: Image): Image =
     failed = true
     complained = false
     try:
-      let exported = systemSceneExport(StatusScreenId)
-      if shown.isNil:
-        shown = exported.init(StatusScreenId.SceneId, hostConfig, watched, newJObject())
-      result = exported.render(shown, ExecutionContext(scene: shown, event: "render", payload: newJObject(),
-        image: canvas, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
+      var drawn: Image
+      guarded:
+        let exported = systemSceneExport(StatusScreenId)
+        if shown.isNil:
+          shown = exported.init(StatusScreenId.SceneId, hostConfig, watched, newJObject())
+        drawn = exported.render(shown, ExecutionContext(scene: shown, event: "render", payload: newJObject(),
+          image: canvas, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
+      result = drawn
     except CatchableError, Defect:
       complained = true
       why = getCurrentExceptionMsg()

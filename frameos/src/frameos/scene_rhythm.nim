@@ -144,7 +144,7 @@ when defined(testing):
     ## Tests set how long a pass takes (seconds), which a set clock cannot
     ## measure; 0 = measured.
 
-var builtInRunner*: proc(scene: FrameScene, context: ExecutionContext): bool {.nimcall.}
+var builtInRunner*: proc(scene: FrameScene, context: ExecutionContext): bool {.nimcall, raises: [Exception].}
   ## Set by the interpreter: a built-in scene's event, through the layout it
   ## wears; false when it wears none, and the scene runs by itself.
 
@@ -696,6 +696,10 @@ proc rhythmForgetCanvases*(wholeFrames = true) =
   inc canvasesForgotten
   forgetCanvasMarks()
   forgetPanelRegions(wholeFrames)
+
+proc rhythmBackTo*(depth: int) =
+  ## The renders a Defect jumped out of are over.
+  passDepth = depth
 
 proc rhythmResetAfterAbort*() =
   ## The ESP32's out-of-memory abort skips every `finally`: the next render

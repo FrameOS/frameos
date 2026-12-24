@@ -34,6 +34,7 @@
 ## other threads reach it through `channels.eventChannel`, which the runner
 ## empties into `enqueue`.
 
+import frameos/defect_guard
 import std/[hashes, json, monotimes, options, os, tables]
 import ./events
 import ./event_log
@@ -1304,9 +1305,17 @@ proc drain*(loop: EventLoop, budget = DefaultDrainBudget): int =
         break
       inc result
       var ok = false
+      when defectsJump:
+        let hostRuns = loop.c.host_runs
       try:
-        ok = loop.process(envelope)
+        guarded:
+          ok = loop.process(envelope)
       except Exception as e:
+        when defectsJump:
+          if e of DefectCaught:
+            # The `finally`s the jump went past: hostRun's and runOnScene's.
+            loop.c.host_runs = hostRuns
+            offerFramePage()
         loop.logError(envelope.nameOf, e)
       finally:
         fos_dispatch_done(addr loop.c, addr envelope.c, ok)
@@ -1403,6 +1412,7 @@ proc deliverLifecycle*(loop: EventLoop, scene: FrameScene, event: string, payloa
     loop.logEvent(event, eoSystem, payload, scene)
   loop.hostRun:
     try:
-      loop.host.runScene(scene, event, payload)
+      guarded:
+        loop.host.runScene(scene, event, payload)
     except Exception as e:
       loop.logError(event, e)

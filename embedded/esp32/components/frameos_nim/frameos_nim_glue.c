@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <setjmp.h>
+#include "fos_defect_guard.h"
 #include "fos_http_chunks.h"
 #include "fos_tls_sessions.h"
 #include "fos_oom_policy.h"
@@ -681,6 +682,29 @@ void fos_nim_fatal_oom(size_t size)
     /* No guard armed: fall through to Nim's raiseOutOfMem (log + reboot). */
 }
 
+/* A Defect no guard of the runtime's own waited for (frameos/defect_guard.nim):
+ * it ends at the entry the call came in by, as an allocation that failed does,
+ * with its words in the note. */
+static char s_nim_defect[96]; /* empty: the abort is out of memory */
+
+void fos_nim_fatal_defect(const char *name, const char *msg)
+{
+    ESP_LOGE("fos_nim", "%s: %s", name ? name : "Defect", msg ? msg : "");
+    if (s_nim_oom_jmp_armed) {
+        size_t at = 0;
+        const char *parts[] = {name ? name : "Defect", ": ", msg ? msg : ""};
+        for (int i = 0; i < 3; i++) {
+            for (const char *c = parts[i]; *c && at < sizeof(s_nim_defect) - 1; c++) {
+                /* It goes into a line of JSON. */
+                s_nim_defect[at++] = (*c < ' ' || *c == '"' || *c == '\\' || *c & 0x80) ? ' ' : *c;
+            }
+        }
+        s_nim_defect[at] = '\0';
+        s_nim_oom_jmp_armed = false;
+        longjmp(s_nim_oom_jmp, 1);
+    }
+}
+
 /* Whether an abort restarts the frame: fos_oom_policy.h (what leaks, and
  * why free memory alone does not say). */
 static fos_oom_policy_t s_oom_policy;
@@ -689,9 +713,12 @@ static fos_oom_policy_t s_oom_policy;
  * counter read, microseconds, not the heap walk the largest block is. */
 static size_t s_free_at_guard = 0;
 
-static inline void nim_guard_note_free(void)
+/* Before the setjmp of a guarded entry; whoever opens one closes it. */
+static void nim_guard_open(void)
 {
     s_free_at_guard = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_nim_defect[0] = '\0';
+    s_nim_oom_jmp_armed = true;
 }
 
 static int s_frame_width = 0;
@@ -797,6 +824,8 @@ void fos_scenes_mark_oom_restart(void);
 
 static void nim_oom_abort_note(const char *what)
 {
+    s_nim_oom_jmp_armed = false; /* the recovery below runs unguarded, as it did */
+    fos_guard_forget();
     /* The longjmp skipped every Nim `finally` between the guard and the
      * failed allocation. Put back what they owned before anything else runs
      * Nim: left alone, the aborted render's wall-clock deadline stayed armed
@@ -819,19 +848,21 @@ static void nim_oom_abort_note(const char *what)
     size_t free_psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     bool restart = fos_oom_policy_abort(&s_oom_policy, s_free_at_guard, free_psram,
                                         largest, canvas_bytes);
-    ESP_LOGE("fos_nim", "%s aborted: out of memory (abort streak %u, PSRAM free %u largest block %u, baseline %u, leaked %u, canvas needs %u)",
-             what, s_oom_policy.streak, (unsigned)free_psram, (unsigned)largest,
+    ESP_LOGE("fos_nim", "%s aborted: %s (abort streak %u, PSRAM free %u largest block %u, baseline %u, leaked %u, canvas needs %u)",
+             what, s_nim_defect[0] ? s_nim_defect : "out of memory", s_oom_policy.streak, (unsigned)free_psram, (unsigned)largest,
              (unsigned)s_oom_policy.baseline, (unsigned)s_oom_policy.leaked,
              (unsigned)canvas_bytes);
     /* The serial line above never reaches the cloud; this one does, so the
      * "render-cycle-failed" it precedes has a cause next to it. */
-    char line[448];
+    char line[576];
     snprintf(line, sizeof(line),
-             "{\"event\":\"memory:oomAbort\",\"source\":\"esp32\","
+             "{\"event\":\"%s\",\"source\":\"esp32\",\"error\":\"%s\","
              "\"where\":\"%s\",\"requestBytes\":%u,\"streak\":%u,\"freePsram\":%u,"
              "\"largestPsramBlock\":%u,\"baselinePsram\":%u,\"leakedPsram\":%u,"
              "\"jsDropped\":%d,\"jsDroppedBytes\":%u,\"httpReleased\":%d,"
              "\"status\":\"%s\"}",
+             s_nim_defect[0] ? "render:defectAbort" : "memory:oomAbort",
+             s_nim_defect[0] ? s_nim_defect : "out of memory",
              what, (unsigned)s_nim_oom_request, s_oom_policy.streak, (unsigned)free_psram, (unsigned)largest,
              (unsigned)s_oom_policy.baseline, (unsigned)s_oom_policy.leaked, js_dropped, (unsigned)js_bytes, http_released,
              restart ? "restarting" : "leaked");
@@ -847,6 +878,21 @@ static void nim_oom_abort_note(const char *what)
         esp_restart();
     }
 }
+
+/* An entry of the runtime under its guard: `run`, or `failed` when it ran out
+ * of memory or hit a Defect. Only while the Nim lock is held, which is not
+ * recursive: one entry never runs in another. */
+#define NIM_RUN(what, run, failed)          \
+    do {                                    \
+        nim_guard_open();                   \
+        if (setjmp(s_nim_oom_jmp) == 0) {   \
+            run;                            \
+        } else {                            \
+            nim_oom_abort_note(what);       \
+            failed;                         \
+        }                                   \
+        s_nim_oom_jmp_armed = false;        \
+    } while (0)
 
 bool frameos_nim_available(void) { return true; }
 
@@ -918,8 +964,8 @@ bool frameos_nim_init(int width, int height, const char *frame_name,
         NimMain();
         s_nim_started = true;
     }
-    s_nim_ready = fos_nim_init_impl(width, height, frame_name, (int)max_http_response_bytes,
-                                    rotate);
+    NIM_RUN("start", s_nim_ready = fos_nim_init_impl(width, height, frame_name,
+            (int)max_http_response_bytes, rotate), s_nim_ready = false);
     nim_lock_give();
     return s_nim_ready;
 }
@@ -929,9 +975,8 @@ int frameos_nim_render(uint8_t *buf, size_t len, int pixel_format)
     if (!s_nim_ready) return -1;
     if (!nim_lock_take()) return -1;
     int result;
-    nim_guard_note_free();
+    nim_guard_open();
     if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
         result = fos_nim_render_impl(buf, len, pixel_format);
         if (result == 0) {
             press_map_publish();
@@ -951,9 +996,8 @@ int frameos_nim_render_panel(uint8_t *buf, size_t len, int pixel_format, uint32_
     if (!s_nim_ready || !buf) return -1;
     if (!nim_lock_take()) return -1;
     int result;
-    nim_guard_note_free();
+    nim_guard_open();
     if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
         result = fos_nim_render_panel_impl(buf, len, pixel_format, generation);
         if (result == 0) {
             press_map_publish();
@@ -1033,9 +1077,8 @@ int frameos_nim_render_alloc(uint8_t **buf, size_t *len, int pixel_format)
     if (!nim_lock_take()) return -1;
     int result;
     s_pending_render_buffer = NULL;
-    nim_guard_note_free();
+    nim_guard_open();
     if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
         result = fos_nim_render_alloc_impl(buf, len, pixel_format);
         if (result == 0) {
             press_map_publish();
@@ -1063,9 +1106,8 @@ int frameos_nim_repack_alloc(uint8_t **buf, size_t *len, int pixel_format)
     if (!nim_lock_take()) return -1;
     int result;
     s_pending_render_buffer = NULL;
-    nim_guard_note_free();
+    nim_guard_open();
     if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
         result = fos_nim_repack_alloc_impl(buf, len, pixel_format);
     } else {
         nim_oom_abort_note("repack");
@@ -1098,7 +1140,8 @@ const char *frameos_nim_scene_info_json_wait(int timeout_ms)
 {
     if (!s_nim_ready) return "{\"loaded\":0,\"available\":0,\"hasScene\":false,\"scenes\":[]}";
     if (!nim_lock_take_for(timeout_ms)) return NULL;
-    const char *json = fos_nim_scene_info_json_impl();
+    const char *json;
+    NIM_RUN("scene info", json = fos_nim_scene_info_json_impl(), json = NULL);
     nim_lock_give();
     return json;
 }
@@ -1134,7 +1177,8 @@ const char *frameos_nim_scene_state_json_wait(int timeout_ms)
 {
     if (!s_nim_ready) return "{}";
     if (!nim_lock_take_for(timeout_ms)) return NULL;
-    const char *json = fos_nim_scene_state_json_impl();
+    const char *json;
+    NIM_RUN("scene state", json = fos_nim_scene_state_json_impl(), json = NULL);
     nim_lock_give();
     return json;
 }
@@ -1143,7 +1187,8 @@ char *frameos_nim_voice_screen_copy(int timeout_ms)
 {
     if (!s_nim_ready) return NULL;
     if (!nim_lock_take_for(timeout_ms)) return NULL;
-    const char *json = fos_nim_voice_screen_impl();
+    const char *json;
+    NIM_RUN("voice screen", json = fos_nim_voice_screen_impl(), json = NULL);
     size_t len = json ? strlen(json) : 0;
     char *copy = len ? heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
     if (copy) memcpy(copy, json, len + 1);
@@ -1171,8 +1216,16 @@ bool frameos_nim_scene_snapshot_wait(int timeout_ms, const char **info_json,
      * buffers (sceneInfoBuffer / sceneStateBuffer), so both stay valid after
      * the lock is released, until the next call of either. */
     if (!nim_lock_take_for(timeout_ms)) return false;
-    if (info_json) *info_json = fos_nim_scene_info_json_impl();
-    if (state_json) *state_json = fos_nim_scene_state_json_impl();
+    nim_guard_open();
+    if (setjmp(s_nim_oom_jmp) == 0) {
+        if (info_json) *info_json = fos_nim_scene_info_json_impl();
+        if (state_json) *state_json = fos_nim_scene_state_json_impl();
+    } else {
+        nim_oom_abort_note("scene info");
+        if (info_json) *info_json = NULL;
+        if (state_json) *state_json = NULL;
+    }
+    s_nim_oom_jmp_armed = false;
     nim_lock_give();
     return true;
 }
@@ -1182,15 +1235,7 @@ bool frameos_nim_set_scene(const char *scene_id)
     if (!s_nim_ready || scene_id == NULL) return false;
     if (!nim_lock_take()) return false;
     bool ok;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        ok = fos_nim_set_scene_impl(scene_id);
-    } else {
-        nim_oom_abort_note("scene switch");
-        ok = false;
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("scene switch", ok = fos_nim_set_scene_impl(scene_id), ok = false);
     nim_lock_give();
     return ok;
 }
@@ -1200,15 +1245,7 @@ bool frameos_nim_open_home(void)
     if (!s_nim_ready) return false;
     if (!nim_lock_take()) return false;
     bool ok;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        ok = fos_nim_open_home_impl();
-    } else {
-        nim_oom_abort_note("scene switch");
-        ok = false;
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("scene switch", ok = fos_nim_open_home_impl(), ok = false);
     nim_lock_give();
     return ok;
 }
@@ -1217,7 +1254,8 @@ bool frameos_nim_scene_running(const char *scene_id)
 {
     if (!s_nim_ready || scene_id == NULL) return false;
     if (!nim_lock_take()) return false;
-    bool running = fos_nim_scene_running_impl(scene_id);
+    bool running;
+    NIM_RUN("scene running", running = fos_nim_scene_running_impl(scene_id), running = false);
     nim_lock_give();
     return running;
 }
@@ -1227,15 +1265,7 @@ int frameos_nim_load_scenes(const char *const *scenes, const size_t *lens, int s
     if (!s_nim_ready || scenes == NULL || lens == NULL || scene_count <= 0) return 0;
     if (!nim_lock_take()) return 0;
     int count;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        count = fos_nim_load_scenes_impl(scenes, lens, scene_count);
-    } else {
-        nim_oom_abort_note("scene load");
-        count = 0;
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("scene load", count = fos_nim_load_scenes_impl(scenes, lens, scene_count), count = 0);
     nim_lock_give();
     return count;
 }
@@ -1244,7 +1274,8 @@ int frameos_nim_set_scene_catalog(const char *index_json)
 {
     if (!s_nim_ready || index_json == NULL) return 0;
     if (!nim_lock_take()) return 0;
-    int result = fos_nim_set_scene_catalog_impl(index_json);
+    int result;
+    NIM_RUN("scene catalog", result = fos_nim_set_scene_catalog_impl(index_json), result = 0);
     nim_lock_give();
     return result;
 }
@@ -1256,15 +1287,7 @@ int frameos_nim_load_scene(const char *scene_json)
     /* Guarded like the whole set: unguarded, a scene switch that did not fit
      * rebooted the frame from Nim's raiseOutOfMem. */
     int result;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        result = fos_nim_load_scene_impl(scene_json);
-    } else {
-        nim_oom_abort_note("scene load");
-        result = 0;
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("scene load", result = fos_nim_load_scene_impl(scene_json), result = 0);
     nim_lock_give();
     return result;
 }
@@ -1273,14 +1296,7 @@ void frameos_nim_drop_scene(void)
 {
     if (!s_nim_ready) return;
     if (!nim_lock_take()) return;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        fos_nim_drop_scene_impl();
-    } else {
-        nim_oom_abort_note("scene drop");
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("scene drop", fos_nim_drop_scene_impl(), (void)0);
     nim_lock_give();
 }
 
@@ -1353,7 +1369,8 @@ bool frameos_nim_set_rotation(int rotate)
 {
     if (!s_nim_ready) return false;
     if (!nim_lock_take()) return false;
-    bool ok = fos_nim_set_rotation_impl(rotate);
+    bool ok;
+    NIM_RUN("rotation", ok = fos_nim_set_rotation_impl(rotate), ok = false);
     nim_lock_give();
     return ok;
 }
@@ -1362,7 +1379,7 @@ void frameos_nim_set_colors(const char *json)
 {
     if (!s_nim_ready || json == NULL) return;
     if (!nim_lock_take()) return;
-    fos_nim_set_colors_impl(json);
+    NIM_RUN("colors", fos_nim_set_colors_impl(json), (void)0);
     nim_lock_give();
 }
 
@@ -1370,7 +1387,7 @@ void frameos_nim_set_palette(const char *json)
 {
     if (!s_nim_ready || json == NULL) return;
     if (!nim_lock_take()) return;
-    fos_nim_set_palette_impl(json);
+    NIM_RUN("palette", fos_nim_set_palette_impl(json), (void)0);
     nim_lock_give();
 }
 
@@ -1378,7 +1395,7 @@ void frameos_nim_set_event_map(const char *json)
 {
     if (!s_nim_ready || json == NULL) return;
     if (!nim_lock_take()) return;
-    fos_nim_set_event_map_impl(json);
+    NIM_RUN("event map", fos_nim_set_event_map_impl(json), (void)0);
     nim_lock_give();
 }
 
@@ -1386,7 +1403,7 @@ void frameos_nim_restore_lock(int rule, bool touched)
 {
     if (!s_nim_ready) return;
     if (!nim_lock_take()) return;
-    fos_nim_restore_lock_impl(rule, touched);
+    NIM_RUN("screen lock", fos_nim_restore_lock_impl(rule, touched), (void)0);
     nim_lock_give();
 }
 
@@ -1402,7 +1419,8 @@ bool frameos_nim_set_keyboard_layout_json(const char *json)
 {
     if (!s_nim_ready || json == NULL) return false;
     if (!nim_lock_take()) return false;
-    bool ok = fos_nim_set_keyboard_layout_json_impl(json);
+    bool ok;
+    NIM_RUN("keyboard layout", ok = fos_nim_set_keyboard_layout_json_impl(json), ok = false);
     nim_lock_give();
     return ok;
 }
@@ -1411,7 +1429,7 @@ void frameos_nim_set_time_zone(const char *time_zone)
 {
     if (!s_nim_ready || time_zone == NULL) return;
     if (!nim_lock_take()) return;
-    fos_nim_set_time_zone_impl(time_zone);
+    NIM_RUN("time zone", fos_nim_set_time_zone_impl(time_zone), (void)0);
     nim_lock_give();
 }
 
@@ -1420,7 +1438,8 @@ bool frameos_nim_load_tz_data(const char *slice_json, const char *time_zone, cha
     if (rule_out && rule_len) rule_out[0] = '\0';
     if (!s_nim_ready || slice_json == NULL || slice_json[0] == '\0') return false;
     if (!nim_lock_take()) return false;
-    const char *rule = fos_nim_load_tz_data_impl(slice_json, time_zone ? time_zone : "");
+    const char *rule;
+    NIM_RUN("time zone", rule = fos_nim_load_tz_data_impl(slice_json, time_zone ? time_zone : ""), rule = "");
     bool ok = rule != NULL && rule[0] != '\0';
     if (ok && rule_out && rule_len) {
         strlcpy(rule_out, rule, rule_len);
@@ -1433,7 +1452,7 @@ void frameos_nim_set_status_info(const fos_status_info_t *info)
 {
     if (!s_nim_ready || info == NULL) return;
     if (!nim_lock_take()) return;
-    fos_nim_set_status_info_impl(info);
+    NIM_RUN("status screen", fos_nim_set_status_info_impl(info), (void)0);
     nim_lock_give();
 }
 
@@ -1441,7 +1460,7 @@ bool frameos_nim_set_portal_screen(const char *ssid, const char *pass, const cha
 {
     if (!s_nim_ready) return false;
     if (!nim_lock_take()) return false;
-    fos_nim_set_portal_screen_impl(ssid, pass, ip);
+    NIM_RUN("setup screen", fos_nim_set_portal_screen_impl(ssid, pass, ip), (void)0);
     nim_lock_give();
     return true;
 }
@@ -1450,7 +1469,8 @@ double frameos_nim_scene_interval(void)
 {
     if (!s_nim_ready) return 0;
     if (!nim_lock_take()) return 0;
-    double interval = fos_nim_scene_interval_impl();
+    double interval;
+    NIM_RUN("scene interval", interval = fos_nim_scene_interval_impl(), interval = 0);
     nim_lock_give();
     return interval;
 }
@@ -1468,7 +1488,8 @@ double frameos_nim_next_sleep(void)
 {
     if (!s_nim_ready) return -1;
     if (!nim_lock_take()) return -1;
-    double next_sleep = fos_nim_next_sleep_impl();
+    double next_sleep;
+    NIM_RUN("next sleep", next_sleep = fos_nim_next_sleep_impl(), next_sleep = -1);
     nim_lock_give();
     return next_sleep;
 }
@@ -1487,14 +1508,7 @@ bool frameos_nim_tick(void)
     if (!s_nim_ready) return false;
     if (!nim_lock_take_for(0)) return false;
     bool made = false;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        made = fos_nim_tick_impl();
-    } else {
-        nim_oom_abort_note("input tick");
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("input tick", made = fos_nim_tick_impl(), (void)0);
     nim_lock_give();
     return made;
 }
@@ -1513,14 +1527,7 @@ bool frameos_nim_idle_work(void)
     if (!s_nim_ready) return false;
     if (!nim_lock_take_for(0)) return false;
     bool more = false;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        more = fos_nim_idle_work_impl();
-    } else {
-        nim_oom_abort_note("idle work");
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("idle work", more = fos_nim_idle_work_impl(), (void)0);
     nim_lock_give();
     return more;
 }
@@ -1529,7 +1536,8 @@ int frameos_nim_next_async_ms(void)
 {
     if (!s_nim_ready) return -1;
     if (!nim_lock_take_for(0)) return -1;
-    int ms = fos_nim_next_async_ms_impl();
+    int ms;
+    NIM_RUN("timers", ms = fos_nim_next_async_ms_impl(), ms = -1);
     nim_lock_give();
     return ms;
 }
@@ -1544,15 +1552,7 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
         return false;
     }
     bool ok;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        ok = fos_nim_send_event_impl((unsigned int)origin, event, payload_json ? payload_json : "{}");
-    } else {
-        nim_oom_abort_note("event dispatch");
-        ok = false;
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("event dispatch", ok = fos_nim_send_event_impl((unsigned int)origin, event, payload_json ? payload_json : "{}"), ok = false);
     nim_lock_give();
     return ok;
 }
@@ -1569,15 +1569,7 @@ bool frameos_nim_send_input(uint32_t origin, const fos_input_t *input)
     if (!s_nim_ready || input == NULL) return false;
     if (!nim_lock_take()) return false;
     bool ok;
-    nim_guard_note_free();
-    if (setjmp(s_nim_oom_jmp) == 0) {
-        s_nim_oom_jmp_armed = true;
-        ok = fos_nim_send_input_impl((unsigned int)origin, input);
-    } else {
-        nim_oom_abort_note("input dispatch");
-        ok = false;
-    }
-    s_nim_oom_jmp_armed = false;
+    NIM_RUN("input dispatch", ok = fos_nim_send_input_impl((unsigned int)origin, input), ok = false);
     nim_lock_give();
     return ok;
 }
@@ -1655,7 +1647,7 @@ void frameos_nim_apply_service_settings(const char *json)
     /* A NULL payload is the revocation case: clear every cloud-owned group. */
     if (json == NULL) json = "{}";
     if (!nim_lock_take()) return;
-    fos_nim_apply_service_settings_impl(json);
+    NIM_RUN("service settings", fos_nim_apply_service_settings_impl(json), (void)0);
     nim_lock_give();
 }
 

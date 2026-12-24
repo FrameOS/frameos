@@ -1124,7 +1124,7 @@ proc takeParked(layoutId: string): FrameScene {.nimcall.} =
     result = parkedLayout
     parkedLayout = nil
 
-proc releaseOtherParked(layoutId: string, before: proc(layout: FrameScene) {.nimcall.}) {.nimcall.} =
+proc releaseOtherParked(layoutId: string, before: proc(layout: FrameScene) {.nimcall, raises: [Exception].}) {.nimcall.} =
   if not parkedLayout.isNil and parkedLayout.id.string != layoutId:
     before(parkedLayout)
     dropParkedLayout()

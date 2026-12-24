@@ -458,6 +458,10 @@ when defined(frameosEmbedded) or defined(frameosWasm):
         except CatchableError:
           0
 
+    proc httpHeld*(): bool =
+      ## A call under way holds a stream, a body or a spilled file.
+      heldStreams.len + heldBodyChunks.len + heldSpillPaths.len > 0
+
     proc releaseStrandedHttp*(): int =
       ## After an out-of-memory abort (embedded_main.nim): close the streams
       ## and free the bodies the aborted call was holding; returns how many.
@@ -1074,7 +1078,7 @@ else:
       result["Accept-Encoding"] = "identity"
 
   proc guardFetchProgress(startedAt: float, maxBytes: int, maxSeconds: float):
-      proc(total, progress, speed: BiggestInt) {.closure, gcsafe.} =
+      proc(total, progress, speed: BiggestInt) {.closure, gcsafe, raises: [Exception].} =
     result = proc(total, progress, speed: BiggestInt) {.closure, gcsafe.} =
       if maxBytes > 0 and (total > maxBytes.BiggestInt or progress > maxBytes.BiggestInt):
         failIo(&"HTTP response exceeded {maxBytes} bytes")
@@ -1160,7 +1164,7 @@ else:
       failIo("HTTP request exceeded time limit")
     min(timeoutMs, remaining)
 
-  type HttpBodySink* = proc(chunk: string) {.closure, gcsafe.}
+  type HttpBodySink* = proc(chunk: string) {.closure, gcsafe, raises: [Exception].}
     ## Receives body bytes as they come off the socket. What makes the byte
     ## side of the value pipeline work: a consumer that folds (a SpoolWriter,
     ## a hash) never needs the body to exist whole in memory.

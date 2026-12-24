@@ -9,6 +9,7 @@ import pixie/fileformats/svg
 import frameos/apps as frameos_apps
 import frameos/js_runtime/runtime
 import frameos/js_runtime/run_budget
+import frameos/defect_guard
 import frameos/types
 import frameos/scene_listing
 from frameos/scene_rhythm import batteryCharging
@@ -352,14 +353,14 @@ var currentEnv: JsAppEvalEnv
   ## Every interpreter is entered from one thread, and a scene's apps share
   ## its context, so the call says which app is talking, never the context.
 var nextJsAppKey = 0
-var accelerometerReader*: proc (x, y, z: var float): bool {.nimcall, gcsafe.}
+var accelerometerReader*: proc (x, y, z: var float): bool {.nimcall, gcsafe, raises: [Exception].}
   ## Which way gravity pulls, in g along the picture's axes as it shows now
   ## (x to its right, y to its bottom, z out of the glass), where the frame
   ## has an accelerometer (docs/accelerometer.md): the ESP32's `fos_imu_gravity`
   ## (embedded_runtime.nim), a test's stub. nil, or false, where there is none;
   ## a panel driver that reads one outside the runtime (the Android app,
   ## panel_gravity.nim) is the fallback.
-var climateReader*: proc (celsius, humidity: var float): int {.nimcall, gcsafe.}
+var climateReader*: proc (celsius, humidity: var float): int {.nimcall, gcsafe, raises: [Exception].}
   ## The air at the frame, in degrees Celsius and percent of relative humidity
   ## (docs/climate.md): 1 with a reading, 0 where the sensor there is did not
   ## answer, -1 without one. The ESP32's `fos_climate_latest`
@@ -3322,15 +3323,15 @@ else:
     ## nothing dims it.
 
 var
-  layoutWrappedSceneId*: proc(owner: FrameScene): string {.nimcall.}
+  layoutWrappedSceneId*: proc(owner: FrameScene): string {.nimcall, raises: [Exception].}
     ## Set by the interpreter: the id of the scene a layout wraps, else the
     ## scene's own (`app.frame.sceneId`).
-  windowSceneListing* {.threadvar.}: proc(): JsonNode {.closure, gcsafe.}
+  windowSceneListing* {.threadvar.}: proc(): JsonNode {.closure, gcsafe, raises: [Exception].}
     ## Set by a host that runs a frame's scenes side by side (runner.nim,
     ## single_scene_host.nim): the scenes a layout can open in windows,
     ## `[{id, name}]` in the frame's order (`app.frame.scenes`). Unset, a
     ## layout shows one scene.
-  frameStatus*: proc (): JsonNode {.nimcall.}
+  frameStatus*: proc (): JsonNode {.nimcall, raises: [Exception].}
     ## Set by a host that draws the status screen (system/apps/statusScreen;
     ## an ESP32, embedded_scene.nim): what the frame says of itself there,
     ## `app.frame.status`, for a system app alone. Unset, no app has the key.
@@ -4110,13 +4111,14 @@ proc jsAppModuleNormalize(ctx: ptr JSContext, baseName: cstring, name: cstring,
   ## `./counter.ts` from two importers are one module, evaluated once.
   var canonical = ""
   try:
-    let (runtime, base) = moduleOwner(ctx, $baseName)
-    canonical = joinModulePath(base, $name)
-    if not runtime.isNil:
-      let resolved = runtime.resolveModuleName(canonical)
-      if resolved.len > 0:
-        canonical = resolved
-      canonical = runtime.modulePrefix & canonical
+    guarded:
+      let (runtime, base) = moduleOwner(ctx, $baseName)
+      canonical = joinModulePath(base, $name)
+      if not runtime.isNil:
+        let resolved = runtime.resolveModuleName(canonical)
+        if resolved.len > 0:
+          canonical = resolved
+        canonical = runtime.modulePrefix & canonical
   except CatchableError:
     canonical = $name
   js_strdup(ctx, canonical.cstring)
@@ -4165,7 +4167,7 @@ proc loadAppJsonModule(ctx: ptr JSContext, name: string, text: string): ptr JSMo
 
 proc ownFrameos(runtime: JsAppRuntime, name: string): string
 proc graphNamespace(runtime: JsAppRuntime): JSValue
-proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.}
+proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall, raises: [Exception].}
   ## js_graph.nim, below.
 
 proc loadAppScriptModule(ctx: ptr JSContext, runtime: JsAppRuntime, name: string): ptr JSModuleDef =
@@ -4182,7 +4184,7 @@ proc loadAppScriptModule(ctx: ptr JSContext, runtime: JsAppRuntime, name: string
   if result == nil:
     rethrowNamingModule(ctx, moduleName)
 
-proc jsAppModuleLoader(ctx: ptr JSContext, moduleName: cstring, opaque: pointer): ptr JSModuleDef {.cdecl.} =
+proc loadAppModule(ctx: ptr JSContext, moduleName: cstring): ptr JSModuleDef =
   ## QuickJS calls this for every `import` the app's modules make. Modules are
   ## the app's own files and nothing else: there is no package registry on a
   ## frame, so a bare specifier fails the same way a missing file does.
@@ -4206,6 +4208,17 @@ proc jsAppModuleLoader(ctx: ptr JSContext, moduleName: cstring, opaque: pointer)
   except CatchableError as error:
     discard JS_ThrowInternalError(ctx, "%s", ("Could not load module '" & name & "': " & error.msg).cstring)
     return nil
+
+proc jsAppModuleLoader(ctx: ptr JSContext, moduleName: cstring, opaque: pointer): ptr JSModuleDef {.cdecl.} =
+  ## Guarded: QuickJS calls it (defect_guard.nim).
+  var loaded: ptr JSModuleDef
+  try:
+    guarded:
+      loaded = loadAppModule(ctx, moduleName)
+  except CatchableError as error:
+    discard JS_ThrowInternalError(ctx, "%s", error.msg.cstring)
+    return nil
+  loaded
 
 proc storeImageJson(runtime: JsAppRuntime, image: Image): JsonNode =
   if image.isNil:
@@ -6272,18 +6285,19 @@ proc keepUiRegions(runtime: JsAppRuntime, owner: AppRoot, sceneId: string,
   # loaded again since the last one (a switch away and back), with a new app.
   target.call = proc(handler: int, name: string, event: JsonNode, hit: UiHit) {.closure, raises: [].} =
     try:
-      runtime.callJsxHandler(owner, handler, name, event, hit)
+      guarded:
+        runtime.callJsxHandler(owner, handler, name, event, hit)
     except Exception:
       discard # a handler's failure is logged; one in the logging has nowhere to go
 
 var embeddedSceneRenderer*: proc(owner: FrameScene, nodeId: NodeId, index: int, sceneId, props: string,
-    x, y: float32, visible: array[4, float32], width, height: int, asHole: bool, context: ExecutionContext): Image {.nimcall.}
+    x, y: float32, visible: array[4, float32], width, height: int, asHole: bool, context: ExecutionContext): Image {.nimcall, raises: [Exception].}
   ## Set by the interpreter: a `<Scene>`'s or `<yield />`'s picture, or with
   ## `asHole` the scene itself drawn into the canvas (non-nil when it was).
   ## (`x`, `y`) is where it lands in the owner's canvas and `visible` the part
   ## of that which shows (left, top, right, bottom), for the pointer.
 
-var embeddedYieldReady*: proc(owner: FrameScene): bool {.nimcall.}
+var embeddedYieldReady*: proc(owner: FrameScene): bool {.nimcall, raises: [Exception].}
   ## Set by the interpreter: whether `owner` is a layout with a scene to wrap.
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
@@ -7387,6 +7401,43 @@ when defined(testing):
               min(drawn.height, context.image.height), drawn)
     finally:
       runtime.clearTransientImages()
+
+when defectsJump:
+  proc markAppRun*(mark: var RunMark) {.nimcall, raises: [], gcsafe.} =
+    ## The app call under way, noted at a guard (defect_guard.nim).
+    {.cast(gcsafe).}:
+      mark.env = cast[pointer](currentEnv)
+      mark.apps = jsRuntimeStack.len
+      mark.tree = treePause()
+      treeLeave(mark.tree)
+      mark.drop = cast[pointer](drawDropAsked)
+      mark.handler = handlerRunning
+      mark.kept = keptParses
+      when defined(frameosEmbedded): mark.holdsHttp = httpHeld()
+
+  proc restoreAppRun*(mark: RunMark) {.nimcall, raises: [], gcsafe.} =
+    ## What the `finally`s a Defect jumped over would have put back: each
+    ## call inside the guard ends as `invoke` and `get` end it.
+    {.cast(gcsafe).}:
+      while jsRuntimeStack.len > mark.apps:
+        let runtime = jsRuntimeStack.pop()
+        if runtime.isNil or not runtime.ready:
+          continue
+        try:
+          runtime.closeLineStreams()
+          runtime.clearTransientImages()
+        except CatchableError:
+          discard
+        if runtime notin jsRuntimeStack:
+          runtime.js.disarmDeadline()
+      currentEnv = cast[JsAppEvalEnv](mark.env)
+      treeLeave(mark.tree)
+      drawDropAsked = cast[typeof(drawDropAsked)](mark.drop)
+      handlerRunning = mark.handler
+      keptParses = mark.kept
+      when defined(frameosEmbedded):
+        if not mark.holdsHttp:
+          discard releaseStrandedHttp()
 
 include frameos/js_runtime/js_graph
 

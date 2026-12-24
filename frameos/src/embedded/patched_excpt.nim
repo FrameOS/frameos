@@ -1,10 +1,11 @@
 # The embedded build's copy of Nim 2.2's system/excpt (config.nims, patchFile,
-# frameosEmbedded only). The one change is `nimInErrorMode`, the flag a raise
+# frameosEmbedded only). The first change is `nimInErrorMode`, the flag a raise
 # sets and the check after every call that can raise reads: a 32-bit word and
 # not a bool. An Xtensa load of a word is two bytes of code and of a byte
 # three (RISC-V: two and four), and the image has some 13,000 of those checks.
 # The C side is components/frameos_nim/fos_nimbase.h, whose NIM_UNLIKELY
 # reads the word; build_nim.sh refuses a nimcache where the flag is no word.
+# And a raise is noted by its file and line, without its proc's name.
 # Lines that differ from Nim's say "FrameOS". docs/esp32-image-size.md.
 when (NimMajor, NimMinor) != (2, 2):
   {.error: "re-derive src/embedded/patched_excpt.nim from this Nim's lib/system/excpt.nim".}
@@ -471,6 +472,12 @@ when gotoBasedExceptions:
 proc raiseExceptionAux(e: sink(ref Exception)) {.nodestroy.} =
   when defined(nimPanics):
     if e of Defect:
+      # FrameOS: to the innermost guard (frameos/defect_guard.nim), else to the
+      # guard of the firmware's own entry; what comes back has neither.
+      let (name, msg) = (e.name, cstring(e.msg))
+      {.emit: ["extern void fos_guard_throw(void *defect);\n",
+        "extern void fos_nim_fatal_defect(const char *name, const char *msg);\n",
+        "fos_guard_throw(", e, ");\n", "fos_nim_fatal_defect(", name, ", ", msg, ");\n"].}
       reportUnhandledError(e)
       rawQuit(1)
 
@@ -515,8 +522,10 @@ proc raiseExceptionEx(e: sink(ref Exception), ename, procname, filename: cstring
         auxWriteStackTrace(framePtr, e.trace)
         e.trace.add reraisedFrom(reraisedFromEnd)
   else:
-    if procname != nil and filename != nil:
-      e.trace.add StackTraceEntry(procname: procname, filename: filename, line: line)
+    # FrameOS: the image passes no proc's name (fos_nimbase.h): a file and its
+    # line say which raise it was.
+    if filename != nil:
+      e.trace.add StackTraceEntry(procname: cstring"", filename: filename, line: line)
   raiseExceptionAux(e)
 
 proc raiseException(e: sink(ref Exception), ename: cstring) {.compilerRtl.} =

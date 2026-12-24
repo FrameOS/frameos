@@ -53,7 +53,7 @@ def test_glue_guards_every_scene_load():
     # rebooted the frame from Nim's raiseOutOfMem when it ran unguarded.
     glue = (ESP32_DIR / "components" / "frameos_nim" / "frameos_nim_glue.c").read_text()
     for impl in ("fos_nim_load_scene_impl(scene_json)", "fos_nim_load_scenes_impl(scenes, lens, scene_count)"):
-        call = glue.index(impl)
-        assert "s_nim_oom_jmp_armed = true;" in glue[call - 200 : call], impl
+        assert re.search(r'NIM_RUN\("[^"]+", \w+ = ' + re.escape(impl) + ",", glue), impl
     assert "fos_oom_policy_abort(" in glue
-    assert glue.count("nim_guard_note_free();") == glue.count("if (setjmp(s_nim_oom_jmp) == 0)")
+    opened = len(re.findall(r"nim_guard_open\(\);[ \\]*\n\s*if \(setjmp\(s_nim_oom_jmp\) == 0\)", glue))
+    assert opened == glue.count("if (setjmp(s_nim_oom_jmp) == 0)") == glue.count("nim_guard_open();")

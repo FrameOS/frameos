@@ -21,10 +21,10 @@ const
   FavouritesStateId = "frame-favourites"
 
 var
-  layoutListing*: proc(): seq[LayoutEntry] {.nimcall, gcsafe.}
+  layoutListing*: proc(): seq[LayoutEntry] {.nimcall, gcsafe, raises: [Exception].}
     ## The layouts on the frame: the interpreter's, or an ESP32's list off flash.
-  layoutStateRead*: proc(id: string): JsonNode {.nimcall, gcsafe.}
-  layoutStateWrite*: proc(id: string, state: JsonNode) {.nimcall, gcsafe.}
+  layoutStateRead*: proc(id: string): JsonNode {.nimcall, gcsafe, raises: [Exception].}
+  layoutStateWrite*: proc(id: string, state: JsonNode) {.nimcall, gcsafe, raises: [Exception].}
   saved {.threadvar.}: JsonNode
   chosen {.threadvar.}: string
   chosenRead {.threadvar.}: bool

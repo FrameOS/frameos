@@ -170,7 +170,8 @@ And two things changed on the visibility side:
 - `render:degraded` (utils/image.nim) is logged each time the ladder drops a
   rung, with the rung, the decode size and the headroom it was planned
   against. A frame whose photos got soft now says why in the cloud log.
-- `memory:oomAbort` (frameos_nim_glue.c) is logged on every abort, with
+- `memory:oomAbort` (frameos_nim_glue.c; `render:defectAbort` for a Defect no
+  inner guard caught, by the same rules) is logged on every abort, with
   free/largest PSRAM and the post-first-render baseline. When the aborts
   have leaked more than `FOS_OOM_LEAK_RESTART_PERCENT` (50%) of that
   baseline, the frame restarts immediately instead of rendering

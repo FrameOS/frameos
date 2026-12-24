@@ -243,7 +243,7 @@ const SpoolFreeMarginBytes* = 256 * 1024
   ## also holds the scene store and its updates, and SPIFFS needs slack to
   ## garbage-collect; an SD card is never this tight.
 
-var spoolFreeSpaceProbe*: proc(dir: string): int64 {.nimcall, gcsafe.} = getAvailableDiskSpace
+var spoolFreeSpaceProbe*: proc(dir: string): int64 {.nimcall, gcsafe, raises: [Exception].} = getAvailableDiskSpace
   ## How the spool asks a directory's filesystem for its free bytes (-1 for
   ## "unknown"). A variable so tests can stand in a filesystem of any size.
 
