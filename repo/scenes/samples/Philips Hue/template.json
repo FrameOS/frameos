@@ -1,6 +1,6 @@
 {
   "name": "Philips Hue",
-  "description": "Your Philips Hue lights on the frame. Every room and zone is a tile in the real colors of its lights; open one for a big brightness bar, its scenes in their colors, whites, colors and each light, with lights the bridge cannot reach marked. Turn a rotary knob or press the frame's next and previous keys to dim the room, press the knob or the Action key to turn it on or off, or tap. A frame with no touch and no keys does it from the scene's settings: the room to show, and lights to turn on or off, a scene or a brightness to set once. Finds the bridge by itself and pairs with a press of its round button: no account and no password. The bridge must be on the frame's network (on a frame managed by FrameOS Cloud, turn on Local network access), and answer over HTTP, which the newest bridge software is closing.",
+  "description": "Your Philips Hue rooms and lights in their real colors: turn them on or off, dim them, and pick a scene or a color. Finds the bridge on your network and pairs with a press of its button.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,
