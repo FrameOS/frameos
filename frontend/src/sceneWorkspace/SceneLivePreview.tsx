@@ -55,7 +55,6 @@ import {
   Settings,
   Upload,
   X,
-  Zap,
 } from "lucide-react";
 import {
   useEffect,
@@ -259,12 +258,6 @@ const DEFAULT_DEVICE = "esp32";
 /** Which panel the dither checkbox turns on first — the newest colour e-ink,
  * and what the 13.3" boards FrameOS ships for use. */
 const DEFAULT_PANEL: PanelPaletteKey = "spectra6";
-
-/** "every 42 ms (about 24 times a second)" for the fast-render prompt. */
-export function describeRenderRate(intervalMs: number): string {
-  const ms = Math.max(1, Math.round(intervalMs));
-  return `every ${ms} ms (about ${formatFps(1000 / ms)} times a second)`;
-}
 
 /** "24" / "7.5": whole numbers from 10 up, one decimal below. */
 export function formatFps(fps: number): string {
@@ -556,30 +549,20 @@ export function SceneLivePreviewPanel({
   // runtime a Restart starts: the running one has it already.
   const frameRenderScaleRef = useRef(0);
 
-  // Render pacing. The runtime throttles every scene to one render per
-  // second; a scene asking for more (a 24 fps slideshow) gets to ask the
-  // visitor once, and only runs at full speed after "Run at full speed".
-  // The answer survives runtime restarts (editor edits, Restart, Resize).
-  const [fastMode, setFastMode] = useState(false);
   // The mouse cursor over the picture: the browser's, in the shape the scene
   // asks for (the default), or the frame's own drawn into the picture with
-  // the browser's hidden (frameos-wasm's cursor.ts). Survives restarts like
-  // fastMode; offered once the runtime says it knows the cursor.
+  // the browser's hidden (frameos-wasm's cursor.ts). Survives restarts;
+  // offered once the runtime says it knows the cursor.
   const [drawnCursor, setDrawnCursor] = useState(false);
   const [cursorKnown, setCursorKnown] = useState(false);
-  const [fastRenderRequest, setFastRenderRequest] = useState<{
-    intervalMs: number;
-    answered: boolean;
-  } | null>(null);
   // The rate the runtime actually renders at (last FPS_WINDOW frames),
-  // shown on the real-time toggle; arrival times live in a ref, the figure
-  // is published with the batched frame status.
+  // said after the render time once it is an animation's; the arrival times
+  // behind it live in a ref.
   const frameArrivalsRef = useRef<number[]>([]);
   // Upload or Download in the Files scene that came after the tap's gesture
   // ran out: the page asks with a button, whose click opens the picker or
   // saves the file (frameos-wasm's files.ts).
   const [fileRequest, setFileRequest] = useState<PreviewFileRequest | null>(null);
-  const [measuredFps, setMeasuredFps] = useState<number | null>(null);
 
   // The browser asset folder dialog, and the running preview it manages
   // (previewRef is not reactive; this state follows the runtime's life).
@@ -938,7 +921,6 @@ export function SceneLivePreviewPanel({
     setSceneInfo(null);
     setLogs([]);
     frameArrivalsRef.current = [];
-    setMeasuredFps(null);
     // A new runtime starts with a clean heap: what the last one ran out of
     // (or measured) is not this one's.
     setOutOfMemory(null);
@@ -1025,7 +1007,8 @@ export function SceneLivePreviewPanel({
             }
           : {}),
         ...lanAccessOption(sceneWorkspaceHost().previewLanAccess()),
-        fastMode,
+        // As often as the scene asks, as on a frame.
+        fastMode: true,
         drawnCursor,
         windowed,
         // The frame's own page in the scene settings (the gear by Save, a
@@ -1058,16 +1041,6 @@ export function SceneLivePreviewPanel({
               limitBytes: info.limitBytes,
             });
           }
-        },
-        onFastRenderRequest: (intervalMs) => {
-          if (cancelled) {
-            return;
-          }
-          // A restart re-asks; keep the answer already given.
-          setFastRenderRequest((current) => ({
-            intervalMs,
-            answered: current?.answered ?? false,
-          }));
         },
         onAssetsChanged: () => {
           if (!cancelled) {
@@ -1118,8 +1091,10 @@ export function SceneLivePreviewPanel({
           }
           scheduleFlush("frame", () => {
             if (!cancelled) {
-              setStatus(`Rendered ${frame.width}×${frame.height} in ${frame.renderMs} ms`);
-              setMeasuredFps(measureFps(frameArrivalsRef.current));
+              const fps = measureFps(frameArrivalsRef.current);
+              setStatus(
+                `Rendered ${frame.width}×${frame.height} in ${frame.renderMs} ms${fps !== null && fps >= 2 ? ` · ${formatFps(fps)} fps` : ""}`,
+              );
             }
           });
         },
@@ -1194,9 +1169,8 @@ export function SceneLivePreviewPanel({
       }
       setPreviewInstance((current) => (current === preview ? null : current));
     };
-    // fastMode and drawnCursor reach a running runtime through their setters
-    // below; only a fresh runtime reads them from the options, so they are
-    // no dependency here.
+    // drawnCursor reaches a running runtime through its setter below; only a
+    // fresh runtime reads it from the options, so it is no dependency here.
   }, [scenes, viewport, storedSettings, previewSettings, restartCount, previewGated, windowed]);
 
   useEffect(() => {
@@ -1207,12 +1181,6 @@ export function SceneLivePreviewPanel({
   function chooseDrawnCursor(drawn: boolean) {
     setDrawnCursor(drawn);
     previewRef.current?.setDrawnCursor(drawn);
-  }
-
-  function answerFastRender(enabled: boolean) {
-    setFastMode(enabled);
-    setFastRenderRequest((current) => (current ? { ...current, answered: true } : current));
-    previewRef.current?.setFastMode(enabled);
   }
 
   // The editor switched scenes while the runtime is up: follow it.
@@ -1764,34 +1732,6 @@ export function SceneLivePreviewPanel({
         {/* The picture is pinned with the rows above it, so it stays in view
             while the log, the settings and the form scroll underneath; its
             handle drags it taller or shorter. */}
-        {/* Over the picture, not under it: below, the picture took the eye
-            and this went unread. */}
-        {fastRenderRequest && !fastRenderRequest.answered ? (
-          <div className="notice live-preview__fast" role="status">
-            <Zap aria-hidden className="live-preview__fast-icon" size={18} />
-            <span className="live-preview__fast-copy">
-              This scene wants to render {describeRenderRate(fastRenderRequest.intervalMs)}. The
-              preview is holding it to one render per second — let it go at full speed? It keeps your
-              browser busy while the editor is open.
-            </span>
-            <span className="button-row">
-              <button
-                className="button button-primary button--small"
-                onClick={() => answerFastRender(true)}
-                type="button"
-              >
-                Run at full speed
-              </button>
-              <button
-                className="button button--subtle button--small"
-                onClick={() => answerFastRender(false)}
-                type="button"
-              >
-                Keep 1 fps
-              </button>
-            </span>
-          </div>
-        ) : null}
         <div className="live-preview-panel__picture">
           {previewGated ? (
             <div className="live-preview__gate" role="status">
@@ -1863,11 +1803,11 @@ export function SceneLivePreviewPanel({
       {fileRequest ? (
         <div className="notice live-preview__file-request" role="status">
           {fileRequest.op === "upload" ? (
-            <Upload aria-hidden className="live-preview__fast-icon" size={18} />
+            <Upload aria-hidden className="live-preview__notice-icon" size={18} />
           ) : (
-            <Download aria-hidden className="live-preview__fast-icon" size={18} />
+            <Download aria-hidden className="live-preview__notice-icon" size={18} />
           )}
-          <span className="live-preview__fast-copy">
+          <span className="live-preview__notice-copy">
             {fileRequest.op === "upload"
               ? `The scene asks for files from this computer${fileRequest.name ? ` for “${fileRequest.name}”` : ""}. They stay in this browser's preview folder.`
               : `The scene asks to save “${fileRequest.name}” to this computer.`}
@@ -1890,22 +1830,6 @@ export function SceneLivePreviewPanel({
           </span>
         </div>
       ) : null}
-      {fastRenderRequest?.answered ? (
-        <label
-          className="live-preview-panel__auto-apply live-preview__fast-toggle"
-          title="Let the scene render as often as it asks instead of once per second"
-        >
-          <input
-            checked={fastMode}
-            onChange={(event) => answerFastRender(event.target.checked)}
-            type="checkbox"
-          />
-          Real-time rendering
-          {fastMode && measuredFps !== null
-            ? ` · ${formatFps(measuredFps)} fps`
-            : ` (the scene asks for ~${formatFps(1000 / Math.max(1, fastRenderRequest.intervalMs))} fps)`}
-        </label>
-      ) : null}
       {/* With a layout: the frame's own ways home and to the settings, which are
           swipes and keys on a frame and nothing here. Then the log's button, and
           the frame's cursor beside it where there is room. */}
@@ -1925,12 +1849,12 @@ export function SceneLivePreviewPanel({
             <button
               className="button button--subtle button--small"
               disabled={!runtimeReady}
-              onClick={() => previewRef.current?.sendEvent("sceneSettings", {})}
-              title="The scene's settings on the frame's own screen; press again to go back. On a frame: swipe down from the top"
+              onClick={() => previewRef.current?.sendEvent("sceneSettings", { page: "frame" })}
+              title="The frame's own settings page, the scene's settings in it; press again to go back. On a frame: swipe down from the top"
               type="button"
             >
               <Settings aria-hidden size={16} />
-              Scene settings
+              Settings
             </button>
           </>
         ) : null}

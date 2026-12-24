@@ -4,7 +4,6 @@ import clsx from 'clsx'
 import { memo, useEffect, useRef, useState } from 'react'
 import {
   ArrowTopRightOnSquareIcon,
-  BoltIcon,
   CheckIcon,
   CursorArrowRaysIcon,
   EyeIcon,
@@ -80,12 +79,6 @@ export function renderLogLine(line: string): JSX.Element | string {
   return line
 }
 
-/** "every 42 ms (about 24 times a second)" for the fast-render prompt. */
-export function describeRenderRate(intervalMs: number): string {
-  const ms = Math.max(1, Math.round(intervalMs))
-  return `every ${ms} ms (about ${formatFps(1000 / ms)} times a second)`
-}
-
 /** "24" / "7.5": whole numbers from 10 up, one decimal below. */
 export function formatFps(fps: number): string {
   return fps >= 10 ? Math.round(fps).toString() : fps.toFixed(1).replace(/\.0$/, '')
@@ -159,8 +152,6 @@ export function LivePreviewModal({ frameId }: { frameId: FrameId }): JSX.Element
     storedKeysNotice,
     lastRenderMs,
     renderCount,
-    fastMode,
-    fastRenderRequest,
     measuredFps,
   } = useValues(livePreviewLogic({ frameId }))
   const {
@@ -169,8 +160,6 @@ export function LivePreviewModal({ frameId }: { frameId: FrameId }): JSX.Element
     openPreviewImage,
     dispatchPreviewEvent,
     forcePreviewRender,
-    setFastMode,
-    dismissFastRenderRequest,
     openPreviewAssets,
     pressPreviewButton,
     releasePreviewButton,
@@ -374,26 +363,6 @@ export function LivePreviewModal({ frameId }: { frameId: FrameId }): JSX.Element
             </div>
           ) : null}
 
-          {fastRenderRequest && !fastRenderRequest.answered ? (
-            <div
-              className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-sm"
-              data-testid="fast-render-request"
-            >
-              <BoltIcon className="h-5 w-5 shrink-0 text-amber-600" />
-              <span className="min-w-0 flex-1">
-                This scene wants to render {describeRenderRate(fastRenderRequest.intervalMs)}. The preview is holding it
-                to one render per second — let it go at full speed? It will keep your browser busy while this dialog is
-                open.
-              </span>
-              <Button size="small" color="primary" onClick={() => setFastMode(true)}>
-                Run at full speed
-              </Button>
-              <Button size="small" color="secondary" onClick={dismissFastRenderRequest}>
-                Keep 1 fps
-              </Button>
-            </div>
-          ) : null}
-
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button size="small" color="secondary" onClick={forcePreviewRender}>
               Re-render
@@ -417,20 +386,6 @@ export function LivePreviewModal({ frameId }: { frameId: FrameId }): JSX.Element
               <FolderOpenIcon className="h-4 w-4" />
               Browser assets
             </Button>
-            {fastRenderRequest?.answered ? (
-              <Checkbox
-                value={fastMode}
-                onChange={(checked) => setFastMode(checked)}
-                label={
-                  fastMode && measuredFps !== null
-                    ? `Real-time rendering · ${formatFps(measuredFps)} fps`
-                    : `Real-time rendering (the scene asks for ~${formatFps(
-                        1000 / Math.max(1, fastRenderRequest.intervalMs)
-                      )} fps)`
-                }
-                title="Let the scene render as often as it asks instead of once per second"
-              />
-            ) : null}
             {previewClickEvents.map((event) => (
               <Button
                 key={`${event.keyword}:${event.label ?? ''}`}
@@ -467,6 +422,7 @@ export function LivePreviewModal({ frameId }: { frameId: FrameId }): JSX.Element
                 <>
                   {renderCount} render{renderCount === 1 ? '' : 's'}
                   {lastRenderMs !== null ? `, last ${lastRenderMs} ms` : ''}
+                  {measuredFps !== null && measuredFps >= 2 ? `, ${formatFps(measuredFps)} fps` : ''}
                 </>
               ) : null}
             </span>

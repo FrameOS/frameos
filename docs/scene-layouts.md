@@ -66,8 +66,8 @@ playground, a Pi and an ESP32 do): the layout is listed the scenes
 (`app.frame.scenes`), and a desktop opens them side by side. With none it runs
 one scene, and lists nothing. The preview has no event map, so with a layout
 two buttons under the picture stand in for the swipes and keys of a frame: Home
-(`sceneSwitcher`, the list or the layout's own home) and Scene settings
-(`sceneSettings`).
+(`sceneSwitcher`, the list or the layout's own home) and Settings, the frame
+page (`sceneSettings {page: "frame"}`).
 
 **Editing a layout.** A layout run on its own has nothing in its `<yield />`.
 When the scene being edited is a layout, the preview runs it around the scenes
@@ -938,7 +938,8 @@ go of the layout alone when its file in the index is another one
 
 `Table of Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
 frame as a book. Its home is a contents page, the categories its chapters and
-the scenes its pages, any number of them. The time stands in grey across from
+the scenes its pages, any number of them. A chapter opens on its scenes, be it
+one. The time stands in grey across from
 its title (24-hour unless `twentyFourHour` is off), drawn again as the minute
 turns. The first chapter is the frame's favourites (docs/scene-switcher.md
 "Favourites", the same list), each by the page it has in its own chapter, the

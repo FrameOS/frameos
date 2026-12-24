@@ -105,13 +105,6 @@ export interface PreviewAssetsInfo {
   maxBytes: number
 }
 
-/** The scene asked to render every `intervalMs` — faster than the 1 fps throttle. */
-export interface FastRenderRequest {
-  intervalMs: number
-  /** The user accepted or declined; the banner is gone, the toggle stays. */
-  answered: boolean
-}
-
 /**
  * Bytes of one file in the running preview's browser asset folder, for
  * thumbnails. Rejects when no preview runs for the frame.
@@ -200,8 +193,6 @@ export interface livePreviewLogicValues {
   frame: FrameType // frameLogic
   frameForm: Partial<FrameType> // frameLogic
   scenes: FrameScene[] // scenesLogic
-  fastMode: boolean
-  fastRenderRequest: FastRenderRequest | null
   gpioButtons: GPIOButton[]
   lastRenderMs: number | null
   livePreviewScene: FrameScene | null
@@ -252,18 +243,12 @@ export interface livePreviewLogicActions {
   deletePreviewAsset: (path: string) => {
     path: string
   }
-  dismissFastRenderRequest: () => {
-    value: true
-  }
   dispatchPreviewEvent: (
     name: string,
     payload: Record<string, any>
   ) => {
     name: string
     payload: Record<string, any>
-  }
-  fastRenderRequested: (intervalMs: number) => {
-    intervalMs: number
   }
   forcePreviewRender: () => {
     value: true
@@ -329,14 +314,8 @@ export interface livePreviewLogicActions {
   releasePreviewButton: (button: GPIOButton) => {
     button: GPIOButton
   }
-  resetFastRender: () => {
-    value: true
-  }
   resetPreviewAssets: () => {
     value: true
-  }
-  setFastMode: (enabled: boolean) => {
-    enabled: boolean
   }
   setPreviewSettings: (settings: Record<string, Record<string, any>>) => {
     settings: Record<string, Record<string, any>>
@@ -433,11 +412,6 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
     dispatchPreviewEvent: (name: string, payload: Record<string, any>) => ({ name, payload }),
     forcePreviewRender: true,
     setPreviewSettings: (settings: Record<string, Record<string, any>>) => ({ settings }),
-    // Render pacing: the worker throttles to 1 fps and asks before going faster.
-    fastRenderRequested: (intervalMs: number) => ({ intervalMs }),
-    dismissFastRenderRequest: true,
-    setFastMode: (enabled: boolean) => ({ enabled }),
-    resetFastRender: true,
     // The browser asset folder (the worker's /srv/assets, kept in IndexedDB).
     openPreviewAssets: true,
     closePreviewAssets: true,
@@ -542,27 +516,6 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
       {} as Record<string, Record<string, any>>,
       {
         setPreviewSettings: (_, { settings }) => settings,
-      },
-    ],
-    // Whether the worker may render faster than once a second. Survives
-    // restarts of the same scene (state edits, new keys); a different scene
-    // starts throttled again.
-    fastMode: [
-      false,
-      {
-        setFastMode: (_, { enabled }) => enabled,
-        resetFastRender: () => false,
-        closeLivePreview: () => false,
-      },
-    ],
-    fastRenderRequest: [
-      null as FastRenderRequest | null,
-      {
-        fastRenderRequested: (state, { intervalMs }) => ({ intervalMs, answered: state?.answered ?? false }),
-        dismissFastRenderRequest: (state) => (state ? { ...state, answered: true } : state),
-        setFastMode: (state) => (state ? { ...state, answered: true } : state),
-        resetFastRender: () => null,
-        closeLivePreview: () => null,
       },
     ],
     previewAssetsOpen: [
@@ -727,13 +680,6 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
       cache.assetRequester = null
       cache.assetRequest = null
       clearUiFlushes(cache)
-      // A different scene starts throttled again; a restart of the same one
-      // (state edits, new keys) keeps the user's fast-mode answer.
-      if (cache.lastOpenedSceneId !== sceneId) {
-        actions.resetFastRender()
-      }
-      cache.lastOpenedSceneId = sceneId
-
       // An explicit `scenes` list lets callers preview scenes that aren't installed
       // on the frame yet (e.g. templates in the "add scene" panel); otherwise fall
       // back to the frame's own scenes.
@@ -942,9 +888,6 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
           case 'error':
             actions.previewErrored(String(msg.message ?? 'Unknown live preview error'))
             break
-          case 'fastRenderRequest':
-            actions.fastRenderRequested(Number(msg.intervalMs) || 0)
-            break
           case 'assetsChanged':
             actions.previewAssetsChanged()
             break
@@ -980,7 +923,8 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
         proxyUrl,
         proxyFirst,
         sceneId,
-        fastMode: values.fastMode,
+        // As often as the scene asks, as on a frame.
+        fastMode: true,
         // Apps may save into the browser folder; it is the user's own
         // browser storage, so the frame's saveAssets setting doesn't apply.
         saveAssets: true,
@@ -1005,11 +949,7 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
       cache.assetRequester?.rejectAll()
       cache.assetRequester = null
       cache.assetRequest = null
-      cache.lastOpenedSceneId = null
       setLivePreviewHash(null)
-    },
-    setFastMode: ({ enabled }) => {
-      cache.worker?.postMessage({ type: 'setFastMode', enabled })
     },
     openPreviewAssets: () => {
       actions.loadPreviewAssets()
