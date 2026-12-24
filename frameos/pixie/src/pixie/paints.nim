@@ -1,6 +1,10 @@
 import blends, chroma, common, images, vmath
 
 # See common.nim's hotInline: per-pixel helpers inlined into -Os callers.
+when defined(frameosEmbedded):
+  {.pragma: rarely, codegenDecl: rarelyDecl.} # common.nim says which
+else:
+  {.pragma: rarely.}
 {.pragma: hotInline, inline, codegenDecl: "static inline __attribute__((always_inline)) $# $#$#".}
 
 
@@ -190,7 +194,7 @@ proc toLineSpace(at, to, point: Vec2): float32 {.inline.} =
 
 proc initGradientRows*(
   paint: Paint, origin: Vec2, exact: bool, pixels, width, height: int
-): GradientRows {.raises: [PixieError].} =
+): GradientRows {.raises: [PixieError], rarely.} =
   ## The rows of `paint` (a gradient) as `fillGradient` would fill them into
   ## a `width` x `height` image at `origin`; `pixels` decides for the colour
   ## table (see `gradientLutSize`). Reads the paint's opacity as it is now:

@@ -41,6 +41,16 @@ proc runRows*(fn: RowsProc, ctx: pointer, rows, blockRows: int, shared: bool) {.
     else:
       fn(ctx, 0, 0, rows.int32)
 
+# A proc no loop over pixels waits on (a path's setup, a picture turned once,
+# a blend mode nothing draws a frame with), in a module the firmware compiles
+# at -O2 for its loops: GCC compiles a cold function for size. Every other
+# host compiles it as it did.
+const rarelyDecl* = "__attribute__((cold)) $# $#$#"
+when defined(frameosEmbedded):
+  {.pragma: rarely, codegenDecl: rarelyDecl.}
+else:
+  {.pragma: rarely.}
+
 # Small per-pixel helpers: inlined where a loop calls them even when the
 # caller is compiled for size (the ESP32 firmware is -Os, where gcc called
 # these: a dozen calls a pixel in a gradient filled into a 4-bit grey
@@ -1080,7 +1090,7 @@ proc toContiguousSeq*(image: Image): seq[ColorRGBX] {.raises: [].} =
         image.width * 4
       )
 
-proc toRgbxImage*(image: Image): Image {.raises: [].} =
+proc toRgbxImage*(image: Image): Image {.raises: [], rarely.} =
   ## An RGBX copy of any image. For an RGBX image this is `copy`; for a 565
   ## image it is the expansion a filter or scaler that only knows RGBA needs.
   result = Image()
@@ -1112,7 +1122,7 @@ proc toRgbxImage*(image: Image): Image {.raises: [].} =
         image.width * 4
       )
 
-proc toRgb565Image*(image: Image): Image {.raises: [].} =
+proc toRgb565Image*(image: Image): Image {.raises: [], rarely.} =
   ## A 565 copy of any image — the quantising direction.
   result = Image()
   result.width = image.width
@@ -1132,7 +1142,7 @@ proc toRgb565Image*(image: Image): Image {.raises: [].} =
       for x in 0 ..< image.width:
         result.pixels16[dst + x] = rgbxToRgb565(image.getPixel(src + x))
 
-proc toGray8Image*(image: Image): Image {.raises: [].} =
+proc toGray8Image*(image: Image): Image {.raises: [], rarely.} =
   ## A luma copy of any image — the quantising direction, like toRgb565Image.
   result = Image()
   result.width = image.width
@@ -1152,7 +1162,7 @@ proc toGray8Image*(image: Image): Image {.raises: [].} =
       for x in 0 ..< image.width:
         result.pixels8[dst + x] = rgbxToGray8(image.getPixel(src + x))
 
-proc toGray4Image*(image: Image): Image {.raises: [].} =
+proc toGray4Image*(image: Image): Image {.raises: [], rarely.} =
   ## A sixteen-grey copy of any image, dithered when it quantises.
   result = Image()
   result.width = image.width
@@ -1189,7 +1199,7 @@ proc newImageFromUnchecked*(
   result.storage = data
   result.pixels = cast[ptr UncheckedArray[ColorRGBX]](result.storage[0].addr)
 
-proc view*(image: Image, x, y, w, h: int): Image {.raises: [PixieError].} =
+proc view*(image: Image, x, y, w, h: int): Image {.raises: [PixieError], rarely.} =
   ## A window onto part of `image`, sharing its pixels. Writes through.
   ##
   ## Views of views are flattened onto the original owner, so nesting costs one
