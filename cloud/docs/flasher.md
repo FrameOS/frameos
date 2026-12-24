@@ -225,7 +225,11 @@ taste: a clock and the weather, plus the frame's tools on a touch board),
 e-paper" (none of those: a suggestion, never a limit), "Everything" (every
 sample, on any panel) and "Only the Scene store". A preset
 follows the board picked after it: the board's own, or the one picked by hand
-where the board has it; a tick by hand ends that. A preset fills
+where the board has it; a tick by hand ends that. The layouts follow the
+preset too (`presetLayoutPicks`): on a board with a set of its own, the
+layouts made for the board come with that set and the other sets start with
+none; any other board has its layouts with every set. Layouts ticked by hand
+stay. A preset fills
 the board while it has room, one scene's place kept for the layout the scenes
 may wear, and says how many did not fit (the repo's samples are more than one
 set holds, so "Everything" leaves the last of the list out); a set picked by

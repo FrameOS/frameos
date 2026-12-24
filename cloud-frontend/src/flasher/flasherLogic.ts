@@ -61,7 +61,6 @@ import {
 import {
   CUSTOM_BOARD,
   boardFromQuery,
-  boardLayoutPicks,
   boardLayouts,
   boardScenePresets,
   defaultScenePreset,
@@ -69,6 +68,7 @@ import {
   pickedSceneCount,
   pickedScenes,
   pickedScenesProblem,
+  presetLayoutPicks,
   presetPicks,
   samplesForBoard,
   sceneUploadSeconds,
@@ -608,9 +608,10 @@ export const flasherLogic = kea<flasherLogicType>([
         if (values.preset !== null && values.samples) {
           actions.applyPreset(values.preset, values.presetByHand)
         }
-        // And the board's own layouts, those this release runs.
-        if (!values.layoutByHand) {
-          actions.setLayoutPicks(boardLayoutPicks(values.board, values.layouts, values.release), false)
+        // And the board's own layouts, those this release runs. A set with no
+        // layouts whose scenes were then ticked by hand keeps none.
+        if (!values.layoutByHand && (values.preset !== null || values.chosenLayouts.length > 0)) {
+          actions.setLayoutPicks(presetLayoutPicks(values.preset, values.board, values.layouts, values.release), false)
         }
       },
       loadStoreCovers: async () => {
@@ -637,15 +638,15 @@ export const flasherLogic = kea<flasherLogicType>([
           const keep = values.presetByHand && values.presets.some((option) => option.key === values.preset)
           actions.applyPreset(keep ? values.preset : defaultScenePreset(board), keep)
         }
-        // So do the layouts: the board's own (the reTerminals'), else none,
+        // So do the layouts: the set's on this board (the reTerminals' own), else none,
         // unless some were ticked that this board can wear too.
         if (!values.layoutByHand || values.chosenLayouts.length === 0) {
-          actions.setLayoutPicks(boardLayoutPicks(board, values.layouts, values.release), false)
+          actions.setLayoutPicks(presetLayoutPicks(values.preset, board, values.layouts, values.release), false)
         }
       },
       setLayouts: ({ layouts }) => {
         if (!values.layoutByHand) {
-          actions.setLayoutPicks(boardLayoutPicks(values.board, layouts, values.release), false)
+          actions.setLayoutPicks(presetLayoutPicks(values.preset, values.board, layouts, values.release), false)
         }
       },
       pickLayouts: ({ names }) => {
@@ -667,6 +668,10 @@ export const flasherLogic = kea<flasherLogicType>([
           values.board
         )
         actions.setPicks(picked, preset, noRoom)
+        // The set's layouts too, unless layouts were ticked by hand.
+        if (!values.layoutByHand) {
+          actions.setLayoutPicks(presetLayoutPicks(preset, values.board, values.layouts, values.release), false)
+        }
       },
       runSetup: async () => {
         // In the click: the port prompt is the engine's first await.

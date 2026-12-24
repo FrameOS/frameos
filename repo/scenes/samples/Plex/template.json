@@ -1,6 +1,6 @@
 {
   "name": "Plex",
-  "description": "Your Plex Media Server's library on the frame, like a living room app: what is playing now with its progress, continue watching and recently added as shelves of posters, every library as a grid a page at a time, and a title's own page with its backdrop, year, rating, length, genres, summary, cast, and a show's seasons and episodes with what you have watched. On a Raspberry Pi frame with a screen, a movie or an episode plays on the frame itself, without sound: from where you left it, in a stream your server makes for the panel's size, with Continue watching kept in step on your other devices. Tap a poster, or turn a rotary knob and press it; Back goes up a level. A frame with no input follows its settings: what to show, a library or a title by name, a cycle through the titles, and a title to play or stop. Signs in with a four letter code entered at plex.tv/link (no password on the frame), and talks to your server directly, at home or through Plex Remote Access. Playing away from the server's home network needs Plex Pass or a Remote Watch Pass.",
+  "description": "Your Plex library on the frame: what is playing, continue watching, recently added and every title's own page. A Raspberry Pi frame with a screen plays movies and episodes too. Sign in with a code at plex.tv/link.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

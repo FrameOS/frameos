@@ -36,17 +36,36 @@ export const REAL_APPS = [
 
 // What suits a small touch e-paper held in the hand, beside the real apps.
 const HANDHELD_PAPER_SCENES = [
-  // Clocks and things to look at.
+  // Clocks and the weather.
   'Watch faces',
   'Clock',
   'Word clock',
   'World clock',
+  'Year progress',
   'Sun and moon',
+  'Mega weather',
+  'Weather in words',
+  'Weather year',
+  // Calendars.
+  'Agenda',
+  'Day agenda',
+  'Calendar',
+  'Up next',
+  // Pictures and things to read.
   'Book highlights',
   'On this day',
   'XKCD',
   'NASA picture of the day',
   'Wikimedia Commons',
+  'Image from URL',
+  'SD card image',
+  'Abstract Architecture',
+  'Low Poly Animals',
+  // Sound, notes and files.
+  'Internet radio',
+  'Mixtape',
+  'Text memos',
+  'Download to assets',
   // Games that wait for a move.
   'Sudoku',
   'Solitaire',
@@ -57,8 +76,11 @@ const HANDHELD_PAPER_SCENES = [
   'Chess puzzle of the day',
   'Checkers',
   'Reversi',
+  'Gomoku',
+  'Blackjack',
   '2048',
   'Snake',
+  'Life counter',
   // Made for fast screens, and they look good here too.
   'DVD Logo Bounce',
   'Pixel toys',

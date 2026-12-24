@@ -187,6 +187,47 @@ describe("the flasher's layouts", () => {
     expect(chosen()).toEqual(["Top bar"]);
   });
 
+  it("follow the set of scenes on a board that has its own, until ticked by hand", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    act(() => {
+      actions.setBoard("seeed_reterminal_sticky");
+      actions.setLayouts(all);
+      actions.setSamples([], null);
+    });
+    expect(chosen()).toEqual(["Contents", "Pocket apps"]);
+    act(() => actions.applyPreset("apps", true));
+    expect(chosen()).toEqual([]);
+    // Scenes ticked by hand from there, and the release's listing, bring none back.
+    act(() => {
+      actions.togglePicked("Clock");
+      actions.setRelease("v2026.12.8");
+    });
+    expect(chosen()).toEqual([]);
+    act(() => actions.applyPreset("best", true));
+    expect(chosen()).toEqual(["Contents", "Pocket apps"]);
+    expect(flasherLogic.values.defaultLayout?.title).toBe("Contents");
+
+    act(() => {
+      actions.pickLayouts(["Top bar layout"]);
+      actions.applyPreset("apps", true);
+    });
+    expect(chosen()).toEqual(["Top bar"]);
+  });
+
+  it("stay the board's with every set on a board without its own", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    act(() => {
+      actions.setBoard("seeed_reterminal_e1002");
+      actions.setLayouts([layout("reTerminal", ["seeed_reterminal_e1002"]), layout("Top bar")]);
+      actions.setSamples([], null);
+    });
+    expect(chosen()).toEqual(["reTerminal"]);
+    act(() => actions.applyPreset("apps", true));
+    expect(chosen()).toEqual(["reTerminal"]);
+  });
+
   it("wait for a release that runs them", () => {
     renderFlasher("Europe/Brussels");
     const { actions } = flasherLogic;

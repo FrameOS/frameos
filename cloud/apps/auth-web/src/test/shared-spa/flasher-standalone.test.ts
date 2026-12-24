@@ -475,17 +475,20 @@ describe("the boards' screens", () => {
 
 /** The samples as cloud-frontend/build.mjs reads them. */
 function repoSampleIndex() {
-  const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
+  // Both shelves, as cloud-frontend/build.mjs reads them.
+  const root = fileURLToPath(new URL("../../../../../../repo/scenes/", import.meta.url));
   return flasherSampleIndex(
-    readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => ({
-        name: entry.name,
-        title: entry.name,
-        description: "",
-        hasImage: true,
-        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
-      })),
+    ["samples", "gallery"].flatMap((shelf) =>
+      readdirSync(join(root, shelf), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => ({
+          name: entry.name,
+          title: entry.name,
+          description: "",
+          hasImage: true,
+          scenes: readRepoScenes(join(root, shelf, entry.name, "scenes.json")),
+        })),
+    ),
   );
 }
 

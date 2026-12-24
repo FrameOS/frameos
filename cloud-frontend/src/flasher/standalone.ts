@@ -379,7 +379,7 @@ export function boardScenePresets(board: string): ScenePreset[] {
         {
           key: 'best',
           label: `Best for ${best.shortName}`,
-          description: `The real applications, and scenes that work well on the ${best.shortName} or show what it can do.`,
+          description: `The real applications, and scenes that work well on the ${best.shortName} or show what it can do, with the layouts made for it.`,
         },
         ...scenePresets,
       ]
@@ -561,6 +561,21 @@ export function boardLayoutPicks(
     .filter((layout) => layout.devices.includes(board))
     .map((layout) => layout.name)
   return { picked, worn: picked[0] ?? '' }
+}
+
+/** The layouts a set of scenes starts with. On a board with a set of its own
+ * (`BEST_FOR_BOARD`) the board's layouts belong to that set, and the other sets
+ * start with none; on any other board every set has the board's. `preset` is
+ * null when the scenes were ticked by hand: the board's. */
+export function presetLayoutPicks(
+  preset: ScenePresetKey | null,
+  board: string,
+  layouts: readonly FlasherLayout[],
+  release: string | null = null
+): LayoutPicks {
+  return BEST_FOR_BOARD[board] && preset !== null && preset !== 'best'
+    ? { picked: [], worn: '' }
+    : boardLayoutPicks(board, layouts, release)
 }
 
 /** The picks once `next` are ticked: the default stays while it is one of
