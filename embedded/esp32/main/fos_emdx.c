@@ -123,6 +123,16 @@ static void log_error(const char *step, const char *error)
     log_line(line);
 }
 
+/* `event` about picture `number`, and why: waiting for the display, or a push
+ * that failed (`step`, NULL for none). */
+static void log_picture(const char *event, const char *step, uint32_t number, const char *why)
+{
+    char line[320];
+    snprintf(line, sizeof(line), "{\"event\":\"%s\",\"source\":\"esp32\",%s\"picture\":%lu,\"error\":\"%s\"}", event,
+             step ? step : "", (unsigned long)number, why);
+    log_line(line);
+}
+
 static void finished(uint32_t number)
 {
     if (number > s_finished) s_finished = number;
@@ -159,6 +169,16 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
+/* Whether `fd` can be read (or, `writes`, written) within `ms`. */
+static bool ready_within(int fd, bool writes, int ms)
+{
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(fd, &set);
+    struct timeval tv = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000};
+    return select(fd + 1, writes ? NULL : &set, writes ? &set : NULL, NULL, &tv) > 0;
+}
+
 /* `n` bytes off the plain socket (the greeting), within `timeout_ms`. */
 static bool plain_read(int fd, uint8_t *out, size_t n, int timeout_ms)
 {
@@ -166,12 +186,7 @@ static bool plain_read(int fd, uint8_t *out, size_t n, int timeout_ms)
     int64_t end = now_ms() + timeout_ms;
     while (got < n) {
         int64_t left = end - now_ms();
-        if (left <= 0) return false;
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(fd, &r);
-        struct timeval tv = {.tv_sec = (time_t)(left / 1000), .tv_usec = (suseconds_t)((left % 1000) * 1000)};
-        if (select(fd + 1, &r, NULL, NULL, &tv) <= 0) return false;
+        if (left <= 0 || !ready_within(fd, false, (int)left)) return false;
         int k = recv(fd, out + got, n - got, 0);
         if (k <= 0) return false;
         got += (size_t)k;
@@ -248,14 +263,10 @@ static int connect_within(const struct sockaddr_in *to, int timeout_ms, bool *as
         return -1;
     }
     if (r != 0) {
-        fd_set w;
-        FD_ZERO(&w);
-        FD_SET(fd, &w);
-        struct timeval tv = {.tv_sec = timeout_ms / 1000, .tv_usec = (timeout_ms % 1000) * 1000};
         int error = 0;
         socklen_t len = sizeof(error);
-        if (select(fd + 1, NULL, &w, NULL, &tv) <= 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) != 0 ||
-            error != 0) {
+        if (!ready_within(fd, true, timeout_ms) ||
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) != 0 || error != 0) {
             /* No answer within the time, or one that says nobody listens:
              * a display asleep is off the network. */
             *asleep = true;
@@ -295,8 +306,7 @@ static open_result_t conn_open(conn_t *c, const char *host, const char *pin, con
     if (!plain_read(c->fd, greeting, sizeof(greeting), IO_TIMEOUT_MS) ||
         memcmp(greeting, FOS_MDC_GREETING, FOS_MDC_BANNER_LEN) != 0) {
         *why = "the display did not offer TLS on 1515: is it an EMDX, with network control on?";
-        conn_close(c);
-        return OPEN_FAILED;
+        goto failed;
     }
 #if defined(MBEDTLS_PSA_CRYPTO_C)
     psa_crypto_init();
@@ -311,16 +321,14 @@ static open_result_t conn_open(conn_t *c, const char *host, const char *pin, con
     if (mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
                                     MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
         *why = "no TLS for the display";
-        conn_close(c);
-        return OPEN_FAILED;
+        goto failed;
     }
     mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_NONE);
     mbedtls_ssl_conf_rng(&c->conf, rng, NULL);
     mbedtls_ssl_conf_read_timeout(&c->conf, IO_TIMEOUT_MS);
     if (mbedtls_ssl_setup(&c->ssl, &c->conf) != 0) {
         *why = "no room for the display's TLS";
-        conn_close(c);
-        return OPEN_FAILED;
+        goto failed;
     }
     mbedtls_ssl_set_bio(&c->ssl, &c->net, mbedtls_net_send, NULL, mbedtls_net_recv_timeout);
     int r;
@@ -329,14 +337,12 @@ static open_result_t conn_open(conn_t *c, const char *host, const char *pin, con
         if ((r != MBEDTLS_ERR_SSL_WANT_READ && r != MBEDTLS_ERR_SSL_WANT_WRITE) || now_ms() > end) {
             ESP_LOGW(TAG, "handshake: -0x%04x", (unsigned)-r);
             *why = "the TLS with the display failed";
-            conn_close(c);
-            return OPEN_FAILED;
+            goto failed;
         }
     }
     if (!tls_write(c, (const uint8_t *)pin, strlen(pin))) {
         *why = "the display closed the connection";
-        conn_close(c);
-        return OPEN_FAILED;
+        goto failed;
     }
     char answer[FOS_MDC_AUTH_ANSWER_MAX];
     int got = tls_read(c, (uint8_t *)answer, FOS_MDC_BANNER_LEN, IO_TIMEOUT_MS, false);
@@ -361,6 +367,7 @@ static open_result_t conn_open(conn_t *c, const char *host, const char *pin, con
             *why = "the display answered the PIN with something unexpected";
             break;
     }
+failed:
     conn_close(c);
     return OPEN_FAILED;
 }
@@ -527,6 +534,14 @@ static void respond(int fd, const char *status, const char *type, uint32_t lengt
     if (n > 0 && (size_t)n < sizeof(head)) send_all(fd, head, (size_t)n);
 }
 
+/* `text` of the display's own JSON, made safe for a log line. */
+static void keep_text(const char *text, char *out, size_t out_len)
+{
+    size_t len = strlen(text);
+    fos_mdc_text(&(fos_mdc_reply_t){.ack = true, .payload = (const uint8_t *)text,
+                                    .payload_len = (uint8_t)(len > 255 ? 255 : len)}, out, out_len);
+}
+
 /* What the display says of its download (firmware 1130.7): the picture's own
  * status, `Successful` once it has it, and an error when there is one. */
 static void read_progress(serve_t *s, const char *body)
@@ -537,14 +552,8 @@ static void read_progress(serve_t *s, const char *body)
     const char *status = cJSON_GetStringValue(cJSON_GetObjectItem(image ? image : root, "status"));
     const char *error = cJSON_GetStringValue(cJSON_GetObjectItem(image ? image : root, "error_message"));
     if (!error || !*error) error = cJSON_GetStringValue(cJSON_GetObjectItem(root, "error_message"));
-    if (status) fos_mdc_text(&(fos_mdc_reply_t){.ack = true, .payload = (const uint8_t *)status,
-                                                .payload_len = (uint8_t)(strlen(status) > 255 ? 255 : strlen(status))},
-                             s->display_status, sizeof(s->display_status));
-    if (error && *error) {
-        fos_mdc_text(&(fos_mdc_reply_t){.ack = true, .payload = (const uint8_t *)error,
-                                        .payload_len = (uint8_t)(strlen(error) > 255 ? 255 : strlen(error))},
-                     s->display_error, sizeof(s->display_error));
-    }
+    if (status) keep_text(status, s->display_status, sizeof(s->display_status));
+    if (error && *error) keep_text(error, s->display_error, sizeof(s->display_error));
     cJSON_Delete(root);
 }
 
@@ -733,11 +742,7 @@ static bool push(conn_t *c, const picture_t *p, serve_t *s, const char **why)
         }
         if (s->served_whole && (s->display_status[0] && strcmp(s->display_status, "Downloading") != 0)) break;
         if (s->served_whole && now_ms() - s->served_at_ms > PROGRESS_WAIT_MS) break;
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(listener, &r);
-        struct timeval tv = {.tv_sec = 0, .tv_usec = 100000};
-        if (select(listener + 1, &r, NULL, NULL, &tv) > 0) {
+        if (ready_within(listener, false, 100)) {
             int client = accept(listener, NULL, NULL);
             if (client >= 0) {
                 serve_one(client, s);
@@ -779,6 +784,14 @@ static bool wifi_up_within(int ms)
 static void rest_ms(uint32_t ms)
 {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));
+}
+
+/* After a failure: twice as long as after the one before. */
+static void rest_after_failure(uint32_t *retry_ms)
+{
+    *retry_ms = *retry_ms ? *retry_ms * 2 : ASLEEP_RETRY_MS;
+    if (*retry_ms > FAILED_RETRY_MAX_MS) *retry_ms = FAILED_RETRY_MAX_MS;
+    rest_ms(*retry_ms);
 }
 
 static void finish_active(void)
@@ -848,13 +861,7 @@ static void emdx_task(void *arg)
                 s_active.tries++;
                 bool waited_for = s_active.waited_for;
                 unlock();
-                if (say) {
-                    char line[256];
-                    snprintf(line, sizeof(line),
-                             "{\"event\":\"%s\",\"source\":\"esp32\",\"picture\":%lu,\"error\":\"%s\"}",
-                             opened == OPEN_ASLEEP ? "emdx:waiting" : "emdx:error", (unsigned long)number, why);
-                    log_line(line);
-                }
+                if (say) log_picture(opened == OPEN_ASLEEP ? "emdx:waiting" : "emdx:error", NULL, number, why);
                 /* The panel buffer cannot wait: the next render tries again. */
                 if (waited_for) {
                     finish_active();
@@ -863,9 +870,7 @@ static void emdx_task(void *arg)
                 if (opened == OPEN_ASLEEP) {
                     rest_ms(ASLEEP_RETRY_MS);
                 } else {
-                    failed_retry_ms = failed_retry_ms ? failed_retry_ms * 2 : ASLEEP_RETRY_MS;
-                    if (failed_retry_ms > FAILED_RETRY_MAX_MS) failed_retry_ms = FAILED_RETRY_MAX_MS;
-                    rest_ms(failed_retry_ms);
+                    rest_after_failure(&failed_retry_ms);
                 }
             } else {
                 if (opened != OPEN_ASLEEP || check_tries == 1) log_error("connect", why);
@@ -914,18 +919,12 @@ static void emdx_task(void *arg)
                     log_source(had, now, FOS_MDC_SOURCE_PHONE);
                 }
             } else {
-                snprintf(line, sizeof(line),
-                         "{\"event\":\"emdx:error\",\"source\":\"esp32\",\"step\":\"push\",\"picture\":%lu,"
-                         "\"error\":\"%s\"}",
-                         (unsigned long)active.pic.number, why);
-                log_line(line);
+                log_picture("emdx:error", "\"step\":\"push\",", active.pic.number, why);
                 if (active.waited_for) {
                     finish_active();
                 } else {
-                    failed_retry_ms = failed_retry_ms ? failed_retry_ms * 2 : ASLEEP_RETRY_MS;
-                    if (failed_retry_ms > FAILED_RETRY_MAX_MS) failed_retry_ms = FAILED_RETRY_MAX_MS;
                     conn_close(c);
-                    rest_ms(failed_retry_ms);
+                    rest_after_failure(&failed_retry_ms);
                     continue;
                 }
             }

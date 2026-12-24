@@ -197,11 +197,26 @@ proc cut(a, b: Rect): Rect =
     y = max(a.y, b.y)
   rect(x, y, max(min(a.x + a.w, b.x + b.w) - x, 0), max(min(a.y + a.h, b.y + b.h) - y, 0))
 
+proc inside*(r, window: Rect): bool {.inline.} =
+  ## Whether `r` lies wholly in `window`.
+  r.x >= window.x and r.y >= window.y and r.x + r.w <= window.x + window.w and r.y + r.h <= window.y + window.h
+
 proc meets(a, b: Rect): bool {.inline.} =
   a.x <= b.x + b.w and b.x <= a.x + a.w and a.y <= b.y + b.h and b.y <= a.y + a.h
 
 proc overlaps(a, b: Rect): bool {.inline.} =
   a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+
+proc groupBox(parent: Placement, item: DlItem): Rect =
+  ## A group's clip on the target, its parent placed as `parent`: as pixie
+  ## placed a nested viewport, its corners under the parent's transform,
+  ## inside the parent's clip.
+  if item.clip.w < 0:
+    return rect(0, 0, 0, 0)
+  let
+    a = parent.m * vec2(item.clip.x, item.clip.y)
+    b = parent.m * vec2(item.clip.x + item.clip.w, item.clip.y + item.clip.h)
+  rect(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y)).cut(parent.clip)
 
 proc place*(list: DisplayList, width, height: int, into: var Placed) =
   ## Where each item of `list` lands on a `width` x `height` target.
@@ -221,13 +236,7 @@ proc place*(list: DisplayList, width, height: int, into: var Placed) =
       into.groupOf[i] = stack[^1]
       var g = Placement(m: parent.m * item.m, clip: parent.clip, layered: item.layer.len > 0 or parent.layered)
       if item.clip.w >= 0:
-        # As pixie placed a nested viewport: its corners under the parent's
-        # transform, inside the parent's clip.
-        let
-          a = parent.m * vec2(item.clip.x, item.clip.y)
-          b = parent.m * vec2(item.clip.x + item.clip.w, item.clip.y + item.clip.h)
-          box = rect(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y))
-        g.clip = if parent.clip.w < 0: box else: box.cut(parent.clip)
+        g.clip = parent.groupBox(item)
       into.groups.add g
       stack.add int32(into.groups.high)
     of dlClose:
@@ -313,6 +322,19 @@ proc fitted(item: DlItem): tuple[box: Rect, clip: Rect] =
   let (box, clips) = pictureBox(item.image, item.x, item.y, item.w, item.h, aspects[min(item.fit.int, 2)])
   (box, if clips: rect(item.x, item.y, item.w, item.h) else: rect(0, 0, -1, -1))
 
+proc glyphBounds(item: DlItem, g: DlGlyph, m: Mat3, clip: Rect): Rect =
+  let b =
+    if not g.image.isNil:
+      squareBounds(g.x, g.y, g.image.width.float32, g.image.height.float32, m)
+    elif g.path.isNil:
+      rect(0, 0, 0, 0)
+    else:
+      var r = pathBounds(g.path, m * translate(vec2(g.x, g.y)), item.outlineWidth)
+      if g.strike != 0:
+        r = r.join(pathBounds(g.path, m * translate(vec2(g.x + g.strike, g.y)), item.outlineWidth))
+      r
+  b.cut(clip)
+
 proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
   ## The pixels the item can touch on the target, `m` its units onto the
   ## target's pixels and `clip` where it shows (w < 0: all); w = 0 for none.
@@ -357,17 +379,7 @@ proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
   of dlText:
     b = rect(0, 0, 0, 0)
     for g in item.glyphs:
-      let gb =
-        if not g.image.isNil:
-          squareBounds(g.x, g.y, g.image.width.float32, g.image.height.float32, m)
-        elif g.path.isNil:
-          rect(0, 0, 0, 0)
-        else:
-          var r = pathBounds(g.path, m * translate(vec2(g.x, g.y)), item.outlineWidth)
-          if g.strike != 0:
-            r = r.join(pathBounds(g.path, m * translate(vec2(g.x + g.strike, g.y)), item.outlineWidth))
-          r
-      b = b.join(gb)
+      b = b.join(item.glyphBounds(g, m, rect(0, 0, -1, -1)))
   of dlPicture:
     if item.image.isNil or item.image.width <= 0 or item.image.height <= 0 or item.w <= 0 or item.h <= 0:
       b = rect(0, 0, 0, 0)
@@ -392,8 +404,12 @@ proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
   item.boundsFor = k
   b.cut(clip)
 
-proc boundsIn*(list: DisplayList, placed: Placed, i: int): Rect {.inline.} =
-  let g = placed.groups[placed.groupOf[i]]
+proc groupAt(placed: Placed, i: int): ptr Placement {.inline.} =
+  ## The group item `i` is in, read where it lies: a copy of one is 56 bytes.
+  unsafeAddr placed.groups[placed.groupOf[i]]
+
+proc boundsIn*(list: DisplayList, placed: Placed, i: int): Rect =
+  let g = placed.groupAt(i)
   list.items[i].boundsUnder(g.m, g.clip)
 
 # -------- Drawing
@@ -597,16 +613,16 @@ proc hiddenUnder(list: DisplayList, placed: Placed, window: Rect): int =
     if item.kind == dlOpen:
       if item.layer.len > 0:
         # A layer's pictures, drawn for all it holds.
-        let g = placed.groups[placed.groupOf[i]].layerPlace(item)
+        let g = placed.groupAt(i)[].layerPlace(item)
         for k in countdown(item.layer.high, 0):
           band(item.layer[k], g, i)
       continue
     if not item.isLeaf:
       continue
-    let g = placed.groups[placed.groupOf[i]]
+    let g = placed.groupAt(i)
     if g.layered:
       continue
-    band(item, g, i)
+    band(item, g[], i)
   0
 
 type DrawDropped* = object of PixieError
@@ -656,7 +672,7 @@ proc renderPlaced(list: DisplayList, placed: Placed, target: Image, originX, ori
         continue
       if item.layer.len > 0:
         # Its pictures, for all it holds.
-        let at = placed.groups[placed.groupOf[i]].layerPlace(item)
+        let at = placed.groupAt(i)[].layerPlace(item)
         if i >= first:
           for picture in item.layer:
             if windowed and not picture.boundsUnder(at.m, at.clip).meets(window):
@@ -674,7 +690,7 @@ proc renderPlaced(list: DisplayList, placed: Placed, target: Image, originX, ori
       inc i
     else:
       if i >= first:
-        let g = placed.groups[placed.groupOf[i]]
+        let g = placed.groupAt(i)
         if not windowed or item.boundsUnder(g.m, g.clip).meets(window):
           dropCheck(drawn)
           target.drawClipped(item, g.m, shift, g.clip)
@@ -741,10 +757,10 @@ iterator pictures*(list: DisplayList, placed: Placed): tuple[item: DlItem, m: Ma
     while i < list.items.len:
       let item = list.items[i]
       if item.kind == dlPicture:
-        let g = placed.groups[placed.groupOf[i]]
+        let g = placed.groupAt(i)
         yield (item, g.m, g.clip)
       elif item.kind == dlOpen and item.layer.len > 0:
-        let g = placed.groups[placed.groupOf[i]].layerPlace(item)
+        let g = placed.groupAt(i)[].layerPlace(item)
         for picture in item.layer:
           yield (picture, g.m, g.clip)
         i += item.span.int + 1
@@ -794,7 +810,7 @@ proc paintedBounds*(list: DisplayList, width, height: int): Rect =
   while i < list.items.len:
     let item = list.items[i]
     if item.kind == dlOpen and item.layer.len > 0:
-      let g = placed.groups[placed.groupOf[i]].layerPlace(item)
+      let g = placed.groupAt(i)[].layerPlace(item)
       for picture in item.layer:
         result = result.join(picture.boundsUnder(g.m, g.clip))
       i += item.span.int + 2
@@ -907,19 +923,6 @@ proc sameGlyphs(a, b: DlItem): bool {.raises: [].} =
       return false
   true
 
-proc glyphBounds(item: DlItem, g: DlGlyph, m: Mat3, clip: Rect): Rect =
-  let b =
-    if not g.image.isNil:
-      squareBounds(g.x, g.y, g.image.width.float32, g.image.height.float32, m)
-    elif g.path.isNil:
-      rect(0, 0, 0, 0)
-    else:
-      var r = pathBounds(g.path, m * translate(vec2(g.x, g.y)), item.outlineWidth)
-      if g.strike != 0:
-        r = r.join(pathBounds(g.path, m * translate(vec2(g.x + g.strike, g.y)), item.outlineWidth))
-      r
-  b.cut(clip)
-
 proc textDamage(a, b: DlItem, ga, gb: Placement, boxes: var seq[Rect]) =
   ## Two sets of one element's text in the same place: the glyphs that differ,
   ## where they were and where they are.
@@ -940,16 +943,6 @@ proc sameText(a, b: DlItem): bool =
   ## compare tells where).
   a.kind == dlText and b.kind == dlText and a.key == b.key and a.key != 0 and a.opacity == b.opacity and
     a.outline == b.outline and a.outlineWidth == b.outlineWidth
-
-proc groupBox(parent: Placement, item: DlItem): Rect =
-  ## A group's clip on the target (place's), its parent placed as `parent`.
-  if item.clip.w < 0:
-    return rect(0, 0, 0, 0)
-  let
-    a = parent.m * vec2(item.clip.x, item.clip.y)
-    b = parent.m * vec2(item.clip.x + item.clip.w, item.clip.y + item.clip.h)
-    box = rect(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y))
-  if parent.clip.w < 0: box else: box.cut(parent.clip)
 
 proc snapped(r: Rect): Rect =
   ## `r` with its corners on whole pixels, as drawClipped puts a clip's.
@@ -1073,26 +1066,26 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   while i < b.len:
     let item = b[i]
     if item.kind == dlOpen and item.layeredB:
-      let parent = placedB.groups[placedB.groupOf[i]]
+      let parent = placedB.groupAt(i)
       var same = false
       if item.mark == epoch and item.markAt.int > last:
         let at = item.markAt.int
-        let was = placedA.groups[placedA.groupOf[at]]
-        if samePlace(was, parent) and item.stateIn(versions) == item.stateB:
+        let was = placedA.groupAt(at)
+        if samePlace(was[], parent[]) and item.stateIn(versions) == item.stateB:
           same = true
           scratchMatched[at] = true
           last = at
       if not same:
-        boxes.addBox(snappedBox(parent, item))
+        boxes.addBox(snappedBox(parent[], item))
         full()
       i += item.span.int + 2
       continue
     if item.isLeaf:
-      let gb = placedB.groups[placedB.groupOf[i]]
+      let gb = placedB.groupAt(i)
       var same = false
       if item.mark == epoch and item.markAt.int > last:
         let at = item.markAt.int
-        if samePlace(placedA.groups[placedA.groupOf[at]], gb) and
+        if samePlace(placedA.groupAt(at)[], gb[]) and
             (item.kind != dlPicture or item.stateIn(versions) == item.stateB):
           same = true
           scratchMatched[at] = true
@@ -1102,7 +1095,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
         # card put out again since a frame from further back), in order.
         let at = keyed(item.key)
         if at > last and not scratchMatched[at] and a[at].kind == item.kind and
-            samePlace(placedA.groups[placedA.groupOf[at]], gb) and sameItem(a[at], item):
+            samePlace(placedA.groupAt(at)[], gb[]) and sameItem(a[at], item):
           same = true
           scratchMatched[at] = true
           last = at
@@ -1112,7 +1105,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
         elif item.kind == dlSvg and item.key != 0 and not item.whole:
           svgs.add i
         else:
-          boxes.addBox(item.boundsUnder(gb.m, gb.clip))
+          boxes.addBox(next.boundsIn(placedB, i))
           full()
     inc i
   # A text that changed, against the same element's text before, glyph by glyph.
@@ -1125,19 +1118,19 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     for j in texts:
       let
         item = b[j]
-        gb = placedB.groups[placedB.groupOf[j]]
+        gb = placedB.groupAt(j)
       var found = false
       for u in unmatched:
         let was = a[u]
         if not scratchMatched[u] and sameText(was, item):
-          let ga = placedA.groups[placedA.groupOf[u]]
-          if samePlace(ga, gb):
+          let ga = placedA.groupAt(u)
+          if samePlace(ga[], gb[]):
             scratchMatched[u] = true
-            textDamage(was, item, ga, gb, boxes)
+            textDamage(was, item, ga[], gb[], boxes)
             found = true
             break
       if not found:
-        boxes.addBox(item.boundsUnder(gb.m, gb.clip))
+        boxes.addBox(next.boundsIn(placedB, j))
       full()
   # An <svg> in a UI that changed, against the same element's before, element
   # by element (pixie's damageRects, as a drawing's two frames are): the tree
@@ -1148,13 +1141,13 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   for j in svgs:
     let
       item = b[j]
-      gb = placedB.groups[placedB.groupOf[j]]
+      gb = placedB.groupAt(j)
       at = keyed(item.key)
     var found = false
     if at >= 0 and not scratchMatched[at] and a[at].kind == dlSvg and not a[at].whole and
         a[at].units == item.units:
-      let ga = placedA.groups[placedA.groupOf[at]]
-      if samePlace(ga, gb):
+      let ga = placedA.groupAt(at)
+      if samePlace(ga[], gb[]):
         let
           was = a[at].parsedSvg(ga.m, a[at].units[0], a[at].units[1])
           now = item.parsedSvg(gb.m, item.units[0], item.units[1])
@@ -1172,7 +1165,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
               let box = rect(r.x.float32, r.y.float32, r.w.float32, r.h.float32)
               boxes.addBox(if gb.clip.w >= 0: box.cut(gb.clip) else: box)
     if not found:
-      boxes.addBox(item.boundsUnder(gb.m, gb.clip))
+      boxes.addBox(next.boundsIn(placedB, j))
     full()
   # What the frame before drew that this one does not, where it was.
   i = 0
@@ -1180,13 +1173,12 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     let item = a[i]
     if item.kind == dlOpen and item.mark == epoch and item.markAt.int == i:
       if not scratchMatched[i]:
-        boxes.addBox(snappedBox(placedA.groups[placedA.groupOf[i]], item))
+        boxes.addBox(snappedBox(placedA.groupAt(i)[], item))
         full()
       i += item.span.int + 2
       continue
     if item.isLeaf and not scratchMatched[i]:
-      let ga = placedA.groups[placedA.groupOf[i]]
-      boxes.addBox(item.boundsUnder(ga.m, ga.clip))
+      boxes.addBox(previous.boundsIn(placedA, i))
       full()
     inc i
   DlDamage(boxes: boxes)
@@ -1201,6 +1193,55 @@ type
     dx*, dy*: int       ## by this much
     rects*: seq[Rect]   ## then repainted: what scrolled in, and everything else that changed
     leap*: bool         ## it moved by `most` of its size or more: nothing looked at
+
+proc exactBounds(item: DlItem, m: Mat3): Rect =
+  ## The pixels a square box or a shape along the axes covers under `m`, all
+  ## on whole pixels (w < 0: not such an item, or not so placed).
+  result = rect(0, 0, -1, -1)
+  if m[0, 1] != 0 or m[1, 0] != 0:
+    return
+  case item.kind
+  of dlRect:
+    let
+      a = m * vec2(item.x, item.y)
+      b = m * vec2(item.x + item.w, item.y + item.h)
+    if a.x == round(a.x) and a.y == round(a.y) and b.x == round(b.x) and b.y == round(b.y):
+      result = rect(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y))
+  of dlFill:
+    var r: Rect
+    if item.stamp == 0 and not item.path.isNil and
+        item.path.onWholePixels(m * translate(vec2(item.x, item.y)), r):
+      result = r
+  else:
+    discard
+
+proc movedBy(a, b: Mat3, by: var Vec2): bool =
+  ## Whether `b` is `a` moved by whole pixels (none included), and how far.
+  if a[0, 0] != b[0, 0] or a[0, 1] != b[0, 1] or a[1, 0] != b[1, 0] or a[1, 1] != b[1, 1]:
+    return false
+  let
+    mx = b[2, 0].float64 - a[2, 0].float64
+    my = b[2, 1].float64 - a[2, 1].float64
+  by = vec2(mx.float32, my.float32)
+  mx == round(mx) and my == round(my) and abs(mx) < 1e6 and abs(my) < 1e6
+
+proc shifted(r: Rect, d: Vec2): Rect =
+  rect(r.x + d.x, r.y + d.y, r.w, r.h)
+
+proc repaint(list: DisplayList, placed: Placed, first, last: int, d: Vec2, window: Rect,
+    boxes: var seq[Rect], over = rect(0, 0, -1, -1)): int {.discardable.} =
+  ## What the items [first, last) of `list` can touch, moved by `d`, into
+  ## `boxes` as far as it lies in `window`: with `over`, only of those that
+  ## lay over it. How many of them do.
+  for k in first ..< last:
+    if list.items[k].isLeaf:
+      let was = list.boundsIn(placed, k)
+      if over.w >= 0 and not was.overlaps(over):
+        continue
+      let r = was.shifted(d).cut(window)
+      if r.w > 0 and r.h > 0:
+        boxes.addBox(r)
+        inc result
 
 proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil): bool =
   ## Whether `item`, drawn under `ma` before and `mb` now (the same moved by
@@ -1235,8 +1276,6 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
       if g.path.isNil:
         return false
       for strike in [0'f32, g.strike]:
-        if strike == 0 and g.strike != 0 and false:
-          discard
         let
           ta = ma * translate(vec2(g.x + strike, g.y))
           tb = mb * translate(vec2(g.x + strike, g.y))
@@ -1260,15 +1299,7 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
     not item.path.isMoving and item.path.fromCoverageCache(ta, width, height) and
       item.path.fromCoverageCache(tb, width, height)
   of dlRect:
-    for m in [ma, mb]:
-      if m[0, 1] != 0 or m[1, 0] != 0:
-        return false
-      let
-        a = m * vec2(item.x, item.y)
-        b = m * vec2(item.x + item.w, item.y + item.h)
-      if a.x != round(a.x) or a.y != round(a.y) or b.x != round(b.x) or b.y != round(b.y):
-        return false
-    true
+    item.exactBounds(ma).w >= 0 and item.exactBounds(mb).w >= 0
   else:
     false
 
@@ -1305,8 +1336,8 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
     while i < b.len:
       let open = b[i]
       if open.kind == dlOpen and open.scroller > 0 and open.layer.len == 0 and open.clip.w > 0:
-        let gb = placedB.groups[placedB.groupOf[i + 1]]
-        let box = groupBox(placedB.groups[placedB.groupOf[i]], open)
+        let gb = placedB.groupAt(i + 1)
+        let box = groupBox(placedB.groupAt(i)[], open)
         if box.w > 0 and box.h > 0 and box.x == round(box.x) and box.y == round(box.y) and
             box.w == round(box.w) and box.h == round(box.h):
           for k in 0 ..< a.len:
@@ -1318,23 +1349,18 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
               continue
             if k + 1 >= a.len:
               continue
-            let ga = placedA.groups[placedA.groupOf[k + 1]]
-            if groupBox(placedA.groups[placedA.groupOf[k]], was) != box:
+            let ga = placedA.groupAt(k + 1)
+            if groupBox(placedA.groupAt(k)[], was) != box:
               continue
-            if ga.m[0, 0] != gb.m[0, 0] or ga.m[0, 1] != gb.m[0, 1] or ga.m[1, 0] != gb.m[1, 0] or
-                ga.m[1, 1] != gb.m[1, 1]:
-              continue
-            let
-              mx = gb.m[2, 0].float64 - ga.m[2, 0].float64
-              my = gb.m[2, 1].float64 - ga.m[2, 1].float64
-            if (mx != 0 or my != 0) and mx == round(mx) and my == round(my) and abs(mx) < 1e6 and abs(my) < 1e6:
-              (ia, ib, d) = (k, i, vec2(mx.float32, my.float32))
+            var by: Vec2
+            if movedBy(ga.m, gb.m, by) and (by.x != 0 or by.y != 0):
+              (ia, ib, d) = (k, i, by)
               break finding
       inc i
   if ia < 0:
     return
   let
-    box = groupBox(placedB.groups[placedB.groupOf[ib]], b[ib])
+    box = groupBox(placedB.groupAt(ib)[], b[ib])
     x0 = clamp(round(box.x).int, 0, width)
     y0 = clamp(round(box.y).int, 0, height)
     x1 = clamp(round(box.x + box.w).int, 0, width)
@@ -1349,17 +1375,16 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
     return
   let window = rect(x0.float32, y0.float32, (x1 - x0).float32, (y1 - y0).float32)
   var boxes: seq[Rect]
-  template inWindow(r: Rect): Rect = r.cut(window)
-  template moved(r: Rect): Rect = rect(r.x + d.x, r.y + d.y, r.w, r.h).cut(window)
+  const Still = vec2(0, 0)
   const MaxMisses = 64
   # Under the content: one flat colour, the same in both; what lies between
   # repainted.
-  proc under(list: DisplayList, placed: Placed, first: int, shift: bool, boxes: var seq[Rect]): int =
+  proc under(list: DisplayList, placed: Placed, first: int, d: Vec2, window: Rect, boxes: var seq[Rect]): int =
     for k in countdown(first - 1, 0):
       let item = list.items[k]
       if not item.isLeaf:
         continue
-      let g = placed.groups[placed.groupOf[k]]
+      let g = placed.groupAt(k)
       if g.layered:
         continue
       let bounds = item.boundsUnder(g.m, g.clip)
@@ -1369,12 +1394,11 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
       if item.kind == dlRect and item.hidesBand(g.m, g.clip, window, top, bottom) and
           top <= window.y and bottom >= window.y + window.h:
         return k
-      boxes.addBox(if shift: rect(bounds.x + d.x, bounds.y + d.y, bounds.w, bounds.h).cut(window)
-                   else: bounds.cut(window))
+      boxes.addBox(bounds.shifted(d).cut(window))
     -1
   let
-    hb = under(next, placedB, ib, false, boxes)
-    ha = under(previous, placedA, ia, true, boxes)
+    hb = under(next, placedB, ib, Still, window, boxes)
+    ha = under(previous, placedA, ia, d, window, boxes)
   if hb < 0 or ha < 0 or b[hb].color != a[ha].color:
     return
   # The content, matched in order: the same item moved, drawn the same moved.
@@ -1388,17 +1412,16 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
     let item = b[i]
     if not item.isLeaf:
       continue
-    let gb = placedB.groups[placedB.groupOf[i]]
+    let gb = placedB.groupAt(i)
     # Its match: the next leaf of the content before that is it.
     var k = j
     while k < a1 and a[k] != item:
       inc k
     var ok = false
     if k < a1:
-      let ga = placedA.groups[placedA.groupOf[k]]
-      ok = ga.m[0, 0] == gb.m[0, 0] and ga.m[0, 1] == gb.m[0, 1] and ga.m[1, 0] == gb.m[1, 0] and
-        ga.m[1, 1] == gb.m[1, 1] and gb.m[2, 0].float64 - ga.m[2, 0].float64 == d.x.float64 and
-        gb.m[2, 1].float64 - ga.m[2, 1].float64 == d.y.float64 and
+      let ga = placedA.groupAt(k)
+      var by: Vec2
+      ok = movedBy(ga.m, gb.m, by) and by == d and
         (ga.clip == window or ga.clip.w == gb.clip.w and ga.clip.h == gb.clip.h and
           gb.clip.x - ga.clip.x == d.x and gb.clip.y - ga.clip.y == d.y and min(ga.clip.x, gb.clip.x) >= 0 and
           min(ga.clip.y, gb.clip.y) >= 0) and
@@ -1407,47 +1430,21 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
         item.movable(ga.m, gb.m, width, height)
       if ok:
         # What it skipped of the content before: gone, where it moved to.
-        for s in j ..< k:
-          if a[s].isLeaf:
-            let gs = placedA.groups[placedA.groupOf[s]]
-            let r = a[s].boundsUnder(gs.m, gs.clip).moved
-            if r.w > 0 and r.h > 0:
-              boxes.addBox(r)
-              inc misses
+        misses += previous.repaint(placedA, j, k, d, window, boxes)
         j = k + 1
     if not ok:
       # Out of sight both times, it costs nothing (and fills afresh there).
-      let here = item.boundsUnder(gb.m, gb.clip).inWindow
-      if here.w > 0 and here.h > 0:
-        boxes.addBox(here)
-        inc misses
+      misses += next.repaint(placedB, i, i + 1, Still, window, boxes)
       if k < a1:
-        let ga = placedA.groups[placedA.groupOf[k]]
-        let there = a[k].boundsUnder(ga.m, ga.clip).moved
-        if there.w > 0 and there.h > 0:
-          boxes.addBox(there)
-          inc misses
+        misses += previous.repaint(placedA, k, k + 1, d, window, boxes)
         j = k + 1
     if misses > MaxMisses:
       return
-  for s in j ..< a1:
-    if a[s].isLeaf:
-      let gs = placedA.groups[placedA.groupOf[s]]
-      boxes.addBox(a[s].boundsUnder(gs.m, gs.clip).moved)
+  previous.repaint(placedA, j, a1, d, window, boxes)
   # Over the window (its scroll bar, an overlay): repainted where it is, and
   # where its pixels moved to.
-  for i in b1 + 1 ..< b.len:
-    if b[i].isLeaf:
-      let g = placedB.groups[placedB.groupOf[i]]
-      let r = b[i].boundsUnder(g.m, g.clip)
-      if r.overlaps(window):
-        boxes.addBox(r.inWindow)
-  for i in a1 + 1 ..< a.len:
-    if a[i].isLeaf:
-      let g = placedA.groups[placedA.groupOf[i]]
-      let r = a[i].boundsUnder(g.m, g.clip)
-      if r.overlaps(window):
-        boxes.addBox(r.moved)
+  next.repaint(placedB, b1 + 1, b.len, Still, window, boxes)
+  previous.repaint(placedA, a1 + 1, a.len, d, window, boxes, over = window)
   # What scrolled in: boxes of their own, joined with nothing else (two that
   # overlap are drawn twice, the same pixels). Joined, the strip across the
   # foot of a short list met its bar, as tall as the window and at its edge,
@@ -1461,29 +1458,6 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
   result.rects = boxes
 
 # -------- A box that moved
-
-proc inside*(r, window: Rect): bool {.inline.}
-
-proc exactBounds(item: DlItem, m: Mat3): Rect =
-  ## The pixels a square box or a shape along the axes covers under `m`, all
-  ## on whole pixels (w < 0: not such an item, or not so placed).
-  result = rect(0, 0, -1, -1)
-  if m[0, 1] != 0 or m[1, 0] != 0:
-    return
-  case item.kind
-  of dlRect:
-    let
-      a = m * vec2(item.x, item.y)
-      b = m * vec2(item.x + item.w, item.y + item.h)
-    if a.x == round(a.x) and a.y == round(a.y) and b.x == round(b.x) and b.y == round(b.y):
-      result = rect(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y))
-  of dlFill:
-    var r: Rect
-    if item.stamp == 0 and not item.path.isNil and
-        item.path.onWholePixels(m * translate(vec2(item.x, item.y)), r):
-      result = r
-  else:
-    discard
 
 type
   DlMove* = object
@@ -1500,7 +1474,7 @@ type
       ## it had no pixels on the target to come from.
     uncovered*: seq[Rect] ## and where it was and is not: what lies there now
 
-proc minusRect(a, b: Rect): seq[Rect] =
+proc minusRect*(a, b: Rect): seq[Rect] =
   ## `a` less `b`, as at most four boxes: bands above and below `b`, and its
   ## sides between them.
   if a.w <= 0 or a.h <= 0:
@@ -1551,7 +1525,7 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
 
     let
       (b0, b1) = (i + 1, i + 1 + open.span.int)
-      gb = placedB.groups[placedB.groupOf[b0]]
+      gb = placedB.groupAt(b0)
     i = b1 + 1
     if gb.layered:
       continue
@@ -1593,21 +1567,15 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     if abase < 0:
       continue
     let
-      ga = placedA.groups[placedA.groupOf[abase]]
-      gbase = placedB.groups[placedB.groupOf[base]]
-    if ga.m[0, 0] != gbase.m[0, 0] or ga.m[0, 1] != gbase.m[0, 1] or ga.m[1, 0] != gbase.m[1, 0] or
-        ga.m[1, 1] != gbase.m[1, 1]:
+      ga = placedA.groupAt(abase)
+      gbase = placedB.groupAt(base)
+    var d: Vec2
+    if not movedBy(ga.m, gbase.m, d) or d.x == 0 and d.y == 0:
       continue
     let
-      mx = gbase.m[2, 0].float64 - ga.m[2, 0].float64
-      my = gbase.m[2, 1].float64 - ga.m[2, 1].float64
-    if mx == 0 and my == 0 or mx != round(mx) or my != round(my) or abs(mx) > 1e5 or abs(my) > 1e5:
-      continue
-    let
-      d = vec2(mx.float32, my.float32)
       boxB = b[base].exactBounds(gbase.m)
       boxA = a[abase].exactBounds(ga.m)
-    if boxB.w <= 0 or boxB.h <= 0 or boxA != rect(boxB.x - d.x, boxB.y - d.y, boxB.w, boxB.h):
+    if boxB.w <= 0 or boxB.h <= 0 or boxA != boxB.shifted(-d):
       continue
     # A clip around it: the same in both frames, or one that cuts nothing of it.
     let target = rect(0, 0, width.float32, height.float32)
@@ -1615,28 +1583,27 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
         ga.clip.w >= 0 and not boxA.inside(ga.clip)):
       continue
     let
-      visA = (if ga.clip.w >= 0: boxA.cut(ga.clip) else: boxA).cut(target)
-      visB = (if gbase.clip.w >= 0: boxB.cut(gbase.clip) else: boxB).cut(target)
+      visA = boxA.cut(ga.clip).cut(target)
+      visB = boxB.cut(gbase.clip).cut(target)
     var
       boxes: seq[Rect]
       pairs: seq[(int32, int32)]
       ok = true
       misses = 0
     const MaxMisses = 64
-    template inB(r: Rect): Rect = r.cut(boxB)
-    template moved(r: Rect): Rect = rect(r.x + d.x, r.y + d.y, r.w, r.h).cut(boxB)
+    const Still = vec2(0, 0)
     # What it holds, matched in order: the same item moved, drawn the same moved.
     var j = a0
     for k in b0 ..< b1:
       let item = b[k]
       if not item.isLeaf:
         continue
-      let g = placedB.groups[placedB.groupOf[k]]
+      let g = placedB.groupAt(k)
       let bounds = item.boundsUnder(g.m, g.clip)
       # Inside the box under it, all it can touch (exactly, for one on whole
       # pixels; else with the pixel around a fill pixie counts).
       var exact = item.exactBounds(g.m)
-      if exact.w >= 0 and g.clip.w >= 0:
+      if exact.w >= 0:
         exact = exact.cut(g.clip)
       let touches = if exact.w >= 0: exact else: bounds
       if touches.w > 0 and touches.h > 0 and not touches.inside(boxB):
@@ -1647,13 +1614,12 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
         inc at
       var same = false
       if at < a1:
-        let gw = placedA.groups[placedA.groupOf[at]]
+        let gw = placedA.groupAt(at)
         # Its clip moved with it, or cuts nothing of the box in either frame
         # (one around the box: none cuts it).
-        same = gw.m[0, 0] == g.m[0, 0] and gw.m[0, 1] == g.m[0, 1] and gw.m[1, 0] == g.m[1, 0] and
-          gw.m[1, 1] == g.m[1, 1] and g.m[2, 0].float64 - gw.m[2, 0].float64 == mx and
-          g.m[2, 1].float64 - gw.m[2, 1].float64 == my and
-          (g.clip == rect(gw.clip.x + d.x, gw.clip.y + d.y, gw.clip.w, gw.clip.h) or
+        var by: Vec2
+        same = movedBy(gw.m, g.m, by) and by == d and
+          (g.clip == gw.clip.shifted(d) or
             g.clip == gw.clip and g.clip == gbase.clip or
             (g.clip.w < 0 or boxB.inside(g.clip)) and (gw.clip.w < 0 or boxA.inside(gw.clip))) and
           (item.kind != dlPicture or item.stateIn(versions) == item.version)
@@ -1662,50 +1628,31 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
           # when its pixels do not move exactly.
           pairs.add (int32(at), int32(k))
           if not item.movable(gw.m, g.m, width, height, like):
-            boxes.addBox(bounds.inB)
+            boxes.addBox(bounds.cut(boxB))
             inc misses
-        if same:
           # What it skipped of the frame before: gone, where its pixels went.
-          for s in j ..< at:
-            if a[s].isLeaf:
-              let gs = placedA.groups[placedA.groupOf[s]]
-              boxes.addBox(a[s].boundsUnder(gs.m, gs.clip).moved)
-              inc misses
+          misses += previous.repaint(placedA, j, at, d, boxB, boxes)
           j = at + 1
       if not same:
-        boxes.addBox(bounds.inB)
+        boxes.addBox(bounds.cut(boxB))
         inc misses
         if at < a1:
-          let gw = placedA.groups[placedA.groupOf[at]]
-          boxes.addBox(a[at].boundsUnder(gw.m, gw.clip).moved)
+          previous.repaint(placedA, at, at + 1, d, boxB, boxes)
           j = at + 1
       if misses > MaxMisses:
         ok = false
         break
     if not ok:
       continue
-    for s in j ..< a1:
-      if a[s].isLeaf:
-        let gs = placedA.groups[placedA.groupOf[s]]
-        boxes.addBox(a[s].boundsUnder(gs.m, gs.clip).moved)
+    previous.repaint(placedA, j, a1, d, boxB, boxes)
     # Over it: repainted where it is, and where its pixels came along to.
-    for k in b1 + 1 ..< b.len:
-      if b[k].isLeaf:
-        let g = placedB.groups[placedB.groupOf[k]]
-        let r = b[k].boundsUnder(g.m, g.clip)
-        if r.overlaps(boxB):
-          boxes.addBox(r.inB)
-    for k in a1 + 1 ..< a.len:
-      if a[k].isLeaf:
-        let g = placedA.groups[placedA.groupOf[k]]
-        let r = a[k].boundsUnder(g.m, g.clip)
-        if r.overlaps(boxA):
-          boxes.addBox(r.moved)
+    next.repaint(placedB, b1 + 1, b.len, Still, boxB, boxes)
+    previous.repaint(placedA, a1 + 1, a.len, d, boxB, boxes, over = boxA)
     # Where it showed and does not: what lies there now.
     let uncovered = visA.minusRect(visB)
     # What comes from the target's own pixels: what showed of it, moved, where
     # it shows. What showed nowhere (off the target, behind its clip): drawn.
-    let have = rect(visA.x + d.x, visA.y + d.y, visA.w, visA.h).cut(visB)
+    let have = visA.shifted(d).cut(visB)
     if have.w <= 0 or have.h <= 0:
       continue
     for r in visB.minusRect(have):
@@ -1721,43 +1668,34 @@ proc movedPlaced*(placedA, placedB: Placed, m: DlMove): Placed =
   result = placedA
   if not m.found:
     return
-  # What it held that is gone: where its pixels went (groupMove repaints it
-  # there), not where it was, which they no longer show.
-  var shifted: seq[(int32, int32)]
-  for i in m.first ..< m.last:
-    let g = placedA.groupOf[i]
-    var to = -1'i32
-    for (was, now) in shifted:
-      if was == g:
-        to = now
-        break
-    if to < 0:
-      var p = placedA.groups[g]
-      p.m[2, 0] = p.m[2, 0] + m.dx.float32
-      p.m[2, 1] = p.m[2, 1] + m.dy.float32
-      if p.clip.w >= 0:
-        p.clip = rect(p.clip.x + m.dx.float32, p.clip.y + m.dy.float32, p.clip.w, p.clip.h)
-      result.groups.add p
-      to = int32(result.groups.high)
-      shifted.add (g, to)
-    result.groupOf[i] = to
-  var taken: seq[(int32, int32)] # a group of `placedB`, and its copy in the result
-  for (ai, bi) in m.pairs:
-    let g = placedB.groupOf[bi]
+  var taken: seq[(int32, int32)] # a group already placed anew (`placedB`'s as -1 - g), and its number
+  template placeAnew(i: int32, key: int32, made: Placement) =
     var to = -1'i32
     for (was, now) in taken:
-      if was == g:
+      if was == key:
         to = now
         break
     if to < 0:
-      result.groups.add placedB.groups[g]
+      result.groups.add made
       to = int32(result.groups.high)
-      taken.add (g, to)
-    result.groupOf[ai] = to
-
-proc inside*(r, window: Rect): bool {.inline.} =
-  ## Whether `r` lies wholly in `window`.
-  r.x >= window.x and r.y >= window.y and r.x + r.w <= window.x + window.w and r.y + r.h <= window.y + window.h
+      taken.add (key, to)
+    result.groupOf[i] = to
+  # What it held that is gone: where its pixels went (groupMove repaints it
+  # there), not where it was, which they no longer show.
+  for step in 0 ..< m.last - m.first + m.pairs.len:
+    let held = step < m.last - m.first
+    let (i, g) =
+      if held: (int32(m.first + step), placedA.groupOf[m.first + step])
+      else:
+        let pair = m.pairs[step - (m.last - m.first)]
+        (pair[0], placedB.groupOf[pair[1]])
+    var p = if held: placedA.groups[g] else: placedB.groups[g]
+    if held:
+      let d = vec2(m.dx.float32, m.dy.float32)
+      p.m[2, 0] = p.m[2, 0] + d.x
+      p.m[2, 1] = p.m[2, 1] + d.y
+      p.clip = p.clip.shifted(d)
+    placeAnew(i, (if held: g else: -1 - g), p)
 
 proc versionsOf*(list: DisplayList): seq[(DlItem, int32)] =
   ## What `list`'s pictures and layers are at, for a frame kept of it to

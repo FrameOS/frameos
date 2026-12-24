@@ -186,6 +186,11 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_buzzer_pcm|fos_codec|fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
     set_source_files_properties(${fos_veneered_srcs} PROPERTIES
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h")
+    # Their helpers called once stay calls: put into the one caller they
+    # cost these files 1.7 KB (longer jumps, more spills), measured a file at
+    # a time; most others are smaller with them put in.
+    set_property(SOURCE fos_buttons.c fos_client.c fos_emdx.c fos_scenes.c fos_settings.c fos_store.c fos_voice.c
+        APPEND PROPERTY COMPILE_OPTIONS "-fno-inline-functions-called-once")
 endif()
 
 # The setup page (fos_http.c's GET /) is setup_page.html gzipped here and

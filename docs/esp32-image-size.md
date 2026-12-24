@@ -3106,3 +3106,23 @@ and the player's choice between the two. The 32 MB S3 image, one tree built
 with and without it: 3,466,288 → 3,470,368. The sample timer is set on its
 registers: ESP-IDF's gptimer driver alone was 2.7 KB more, on the bench build
 before it.
+
+## The new code of 2026.12.7 and .8, written shorter: −13,648 (2026-12-24)
+
+The same pictures, sounds and answers, less code. On a local build of
+2026.12.8, 3,489,616 → **3,475,968 (96.4 %)**; by object, before the link:
+
+| Where | Saved |
+|---|---:|
+| `ui/display_list.nim`: one `repaint` for what a move, a scroll and a dragged group each wrote out, one reader of where an item's groups put it, the glyphs' bounds worked out in one place | 6,963 |
+| `utils/svg_frames.nim`: a held frame is a ref and no `Option` of a large value (whose copies and destroys were most of it), one search for the newest, one mover of rows | 3,757 |
+| `render_probe.nim`: its line through two helpers | 1,610 |
+| std's `options`, no longer made for a held frame | 565 |
+| `ui/layout.nim`: one maker of a region | 159 |
+| `fos_emdx.c`, `fos_audio_player.c`: one way out of a failure, one skip over a sound's bytes | not split out |
+| `-fno-inline-functions-called-once` for seven files of `main` | about 1,700 |
+
+The flag is a file's own: measured one at a time, most of `main` is smaller
+without it (−564 for all of them together, −2,929 for the best of each).
+`fos_mix.c` and `fos_piezo.c` would win 510 more and were left alone, because
+their loops run for every sample.
