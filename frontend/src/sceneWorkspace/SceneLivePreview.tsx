@@ -42,6 +42,7 @@ import {
   CircleDollarSign,
   Download,
   FolderOpen,
+  House,
   ImageDown,
   KeyRound,
   Loader2,
@@ -1905,8 +1906,34 @@ export function SceneLivePreviewPanel({
             : ` (the scene asks for ~${formatFps(1000 / Math.max(1, fastRenderRequest.intervalMs))} fps)`}
         </label>
       ) : null}
-      {/* The log's button, and the frame's cursor beside it where there is room. */}
+      {/* With a layout: the frame's own ways home and to the settings, which are
+          swipes and keys on a frame and nothing here. Then the log's button, and
+          the frame's cursor beside it where there is room. */}
       <div className="live-preview__toggles">
+        {windowed ? (
+          <>
+            <button
+              className="button button--subtle button--small"
+              disabled={!runtimeReady}
+              onClick={() => previewRef.current?.sendEvent("sceneSwitcher", { home: true, stay: true })}
+              title="Every scene, as the layout shows them. On a frame: swipe up from the bottom, or the Home key"
+              type="button"
+            >
+              <House aria-hidden size={16} />
+              Home
+            </button>
+            <button
+              className="button button--subtle button--small"
+              disabled={!runtimeReady}
+              onClick={() => previewRef.current?.sendEvent("sceneSettings", {})}
+              title="The scene's settings on the frame's own screen; press again to go back. On a frame: swipe down from the top"
+              type="button"
+            >
+              <Settings aria-hidden size={16} />
+              Scene settings
+            </button>
+          </>
+        ) : null}
         <button
           aria-expanded={showLogs}
           className="button button--subtle button--small"

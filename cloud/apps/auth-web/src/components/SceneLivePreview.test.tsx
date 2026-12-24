@@ -839,6 +839,21 @@ describe("SceneLivePreviewPanel layout", () => {
     expect((last.options as unknown as { windowed?: boolean }).windowed).toBe(true);
     act(() => last.options.onReady!({ currentSceneId: ranScenes(previews.length - 1)[1]!.id, scenes: [] }));
     expect(last.sendEvent.mock.calls).toEqual([["sceneSwitcher", {}]]);
+
+    // The way back there from a scene, and to the settings: a frame's swipes.
+    last.sendEvent.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Scene settings" }));
+    expect(last.sendEvent.mock.calls).toEqual([
+      ["sceneSwitcher", { home: true, stay: true }],
+      ["sceneSettings", {}],
+    ]);
+  });
+
+  it("offers no Home for a scene with no layout: one scene runs, and none are listed", async () => {
+    render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[{ fields: [], id: "a", name: "A", nodes: [] }]} />);
+    await waitFor(() => expect(previews.length).toBeGreaterThan(0));
+    expect(screen.queryByRole("button", { name: "Home" })).toBeNull();
   });
 
   it("runs a desktop being edited windowed, around the scenes beside it", async () => {

@@ -64,7 +64,10 @@ the starters load with the panel rather than the page. With a
 layout chosen, worn or edited the preview runs windowed (`windowed`, as the
 playground, a Pi and an ESP32 do): the layout is listed the scenes
 (`app.frame.scenes`), and a desktop opens them side by side. With none it runs
-one scene, and lists nothing.
+one scene, and lists nothing. The preview has no event map, so with a layout
+two buttons under the picture stand in for the swipes and keys of a frame: Home
+(`sceneSwitcher`, the list or the layout's own home) and Scene settings
+(`sceneSettings`).
 
 **Editing a layout.** A layout run on its own has nothing in its `<yield />`.
 When the scene being edited is a layout, the preview runs it around the scenes
