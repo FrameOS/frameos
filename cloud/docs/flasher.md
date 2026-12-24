@@ -216,22 +216,26 @@ store page in a new tab (the store's public listing, matched by that name,
 set (`presetPicks` in `standalone.ts`): "Best for Sticky" and "Best for X4
 Pro", first and picked to start with on those two boards alone (the real
 applications and what suits or shows off the board), "Real Applications"
-(apps with something to do in them that need no account, hub or speaker; on a
-board without touch, those its buttons can use), both short lists by hand in
+(apps with something to do in them, then those that want an account, a hub or
+a speaker, Plex and Philips Hue among them, which "Best for" leaves out; on a
+board without touch, those its buttons can use), "E-paper dashboards" (what
+looks good on a wall untouched and before it is set up, every AI gallery
+among it), all short lists by hand in
 `scenePicks.ts` (another board's set is a row of `BEST_FOR_BOARD` there),
 "A few to start" (a short list by
 taste: a clock and the weather, plus the frame's tools on a touch board),
-"Interactive LCD scenes" (what needs `touch`, `keys` or `fast`), "Best for
-e-paper" (none of those: a suggestion, never a limit), "Everything" (every
-sample, on any panel) and "Only the Scene store". A preset
+"Interactive LCD scenes" (what needs `touch`, `keys` or `fast`), "Everything"
+(every sample and layout, on any panel) and "Only the Scene store". A preset
 follows the board picked after it: the board's own, or the one picked by hand
 where the board has it; a tick by hand ends that. The layouts follow the
-preset too (`presetLayoutPicks`): on a board with a set of its own, the
-layouts made for the board come with that set and the other sets start with
-none; any other board has its layouts with every set. Layouts ticked by hand
-stay. A preset fills
-the board while it has room, one scene's place kept for the layout the scenes
-may wear, and says how many did not fit (the repo's samples are more than one
+preset too (`presetLayoutPicks`): "Best for" has every layout made for the
+board, "Everything" every layout the board can wear (in a quarter of its room
+at most), and each other set the first of its row in `PRESET_LAYOUTS`
+(`scenePicks.ts`) the board can wear: on the Sticky and the X4 Pro Pocket
+apps, Table of Contents for the dashboards; the reTerminal layout on the E1001
+to E1004; elsewhere a top bar or a front page, and none on a round or a very
+small glass. Layouts ticked by hand stay. A preset fills
+the board while it has room, that of its layouts kept, and says how many did not fit (the repo's samples are more than one
 set holds, so "Everything" leaves the last of the list out); a set picked by
 hand that the board cannot take is refused before the flash: more scenes
 than the firmware it writes holds, or more than 70% of the layout's `/state`

@@ -604,14 +604,11 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       setRelease: () => {
-        // A preset is ticked again for the scenes the release holds.
+        // A preset is ticked again for the scenes the release holds, and its
+        // layouts for those this release runs (`chosenLayouts` leaves the
+        // others out of a set ticked by hand).
         if (values.preset !== null && values.samples) {
           actions.applyPreset(values.preset, values.presetByHand)
-        }
-        // And the board's own layouts, those this release runs. A set with no
-        // layouts whose scenes were then ticked by hand keeps none.
-        if (!values.layoutByHand && (values.preset !== null || values.chosenLayouts.length > 0)) {
-          actions.setLayoutPicks(presetLayoutPicks(values.preset, values.board, values.layouts, values.release), false)
         }
       },
       loadStoreCovers: async () => {
@@ -631,17 +628,18 @@ export const flasherLogic = kea<flasherLogicType>([
         actions.applyPreset(values.preset ?? defaultScenePreset(values.board), values.presetByHand)
       },
       setBoard: ({ board }) => {
+        // Layouts follow the board too: the set's on it (applyPreset), or the
+        // board's own when the scenes were ticked by hand, unless some were
+        // ticked that this board can wear.
+        if (!values.layoutByHand || values.chosenLayouts.length === 0) {
+          actions.setLayoutPicks(presetLayoutPicks(values.preset, board, values.layouts, values.release), false)
+        }
         // Picks a preset made follow the board (what fits its panel and its
         // room), and the preset is the board's own ("Best for Sticky") unless
         // another was picked that this board has too; scenes ticked by hand stay.
         if (values.preset !== null) {
           const keep = values.presetByHand && values.presets.some((option) => option.key === values.preset)
           actions.applyPreset(keep ? values.preset : defaultScenePreset(board), keep)
-        }
-        // So do the layouts: the set's on this board (the reTerminals' own), else none,
-        // unless some were ticked that this board can wear too.
-        if (!values.layoutByHand || values.chosenLayouts.length === 0) {
-          actions.setLayoutPicks(presetLayoutPicks(values.preset, board, values.layouts, values.release), false)
         }
       },
       setLayouts: ({ layouts }) => {
@@ -660,18 +658,20 @@ export const flasherLogic = kea<flasherLogicType>([
         actions.setLayoutPicks({ picked: values.chosenLayouts.map((layout) => layout.name), worn: name }, true)
       },
       applyPreset: ({ preset }) => {
+        // The set's layouts first, unless layouts were ticked by hand: the
+        // scenes fill the room they leave.
+        if (!values.layoutByHand) {
+          actions.setLayoutPicks(presetLayoutPicks(preset, values.board, values.layouts, values.release), false)
+        }
         const { picked, noRoom } = presetPicks(
           preset,
           values.boardSamples ?? [],
           values.boardKind,
           values.maxScenes,
-          values.board
+          values.board,
+          values.chosenLayouts
         )
         actions.setPicks(picked, preset, noRoom)
-        // The set's layouts too, unless layouts were ticked by hand.
-        if (!values.layoutByHand) {
-          actions.setLayoutPicks(presetLayoutPicks(preset, values.board, values.layouts, values.release), false)
-        }
       },
       runSetup: async () => {
         // In the click: the port prompt is the engine's first await.

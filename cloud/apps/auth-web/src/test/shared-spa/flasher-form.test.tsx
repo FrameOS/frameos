@@ -140,11 +140,11 @@ describe("the flasher's scenes on a board with no microphone", () => {
 });
 
 describe("the flasher's layouts", () => {
-  const layout = (name: string, devices: string[] = [], since: string | null = null) => ({
+  const layout = (name: string, devices: string[] = [], since: string | null = null, id = name) => ({
     name: `${name} layout`,
     title: name,
     description: "",
-    id: name,
+    id,
     desktop: false,
     devices,
     bytes: 1024,
@@ -187,45 +187,41 @@ describe("the flasher's layouts", () => {
     expect(chosen()).toEqual(["Top bar"]);
   });
 
-  it("follow the set of scenes on a board that has its own, until ticked by hand", () => {
+  it("follow the set of scenes, until ticked by hand", () => {
     renderFlasher("Europe/Brussels");
     const { actions } = flasherLogic;
+    const worn = () => flasherLogic.values.defaultLayout?.title;
     act(() => {
       actions.setBoard("seeed_reterminal_sticky");
-      actions.setLayouts(all);
+      actions.setLayouts([
+        layout("Contents", readers, "2026.12.8", "layout-contents"),
+        layout("Pocket apps", readers, null, "layout-reterminal-sticky"),
+        layout("Top bar", [], null, "layout-top-bar"),
+      ]);
       actions.setSamples([], null);
     });
     expect(chosen()).toEqual(["Contents", "Pocket apps"]);
-    act(() => actions.applyPreset("apps", true));
-    expect(chosen()).toEqual([]);
-    // Scenes ticked by hand from there, and the release's listing, bring none back.
+    act(() => actions.applyPreset("interactive", true));
+    expect(chosen()).toEqual(["Pocket apps"]);
+    act(() => actions.applyPreset("paper", true));
+    expect(chosen()).toEqual(["Contents"]);
+    // Scenes ticked by hand from there, and the release's listing, change none.
     act(() => {
       actions.togglePicked("Clock");
       actions.setRelease("v2026.12.8");
     });
-    expect(chosen()).toEqual([]);
+    expect(chosen()).toEqual(["Contents"]);
+    act(() => actions.applyPreset("everything", true));
+    expect(chosen()).toEqual(["Contents", "Pocket apps", "Top bar"]);
+    expect(worn()).toBe("Contents");
     act(() => actions.applyPreset("best", true));
     expect(chosen()).toEqual(["Contents", "Pocket apps"]);
-    expect(flasherLogic.values.defaultLayout?.title).toBe("Contents");
 
     act(() => {
       actions.pickLayouts(["Top bar layout"]);
       actions.applyPreset("apps", true);
     });
     expect(chosen()).toEqual(["Top bar"]);
-  });
-
-  it("stay the board's with every set on a board without its own", () => {
-    renderFlasher("Europe/Brussels");
-    const { actions } = flasherLogic;
-    act(() => {
-      actions.setBoard("seeed_reterminal_e1002");
-      actions.setLayouts([layout("reTerminal", ["seeed_reterminal_e1002"]), layout("Top bar")]);
-      actions.setSamples([], null);
-    });
-    expect(chosen()).toEqual(["reTerminal"]);
-    act(() => actions.applyPreset("apps", true));
-    expect(chosen()).toEqual(["reTerminal"]);
   });
 
   it("wait for a release that runs them", () => {

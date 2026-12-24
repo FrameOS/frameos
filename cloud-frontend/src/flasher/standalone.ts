@@ -6,7 +6,14 @@ import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/
 import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
-import { BEST_FOR_BOARD, REAL_APPS } from './scenePicks'
+import {
+  BEST_FOR_BOARD,
+  CONNECTED_APPS,
+  DASHBOARD_SCENES,
+  NO_BAR_BOARDS,
+  PRESET_LAYOUTS,
+  REAL_APPS,
+} from './scenePicks'
 import { TOUCH_PRESETS } from './touchPresets'
 
 // A standalone ESP32 (cloud/docs/flasher.md "A standalone frame"): a board
@@ -349,7 +356,8 @@ const scenePresets: ScenePreset[] = [
   {
     key: 'apps',
     label: 'Real Applications',
-    description: 'Apps you use on the frame: a browser, book and PDF readers, notes, a calculator and more.',
+    description:
+      'Apps you use on the frame: a browser, book and PDF readers, notes, Bluesky, Plex, Philips Hue and more. Some need an account or a speaker.',
   },
   {
     key: 'starter',
@@ -363,10 +371,10 @@ const scenePresets: ScenePreset[] = [
   },
   {
     key: 'paper',
-    label: 'Best for e-paper',
-    description: 'Scenes that change slowly: clocks, calendars, weather, photos and art.',
+    label: 'E-paper dashboards',
+    description: 'Scenes that look good on a wall: AI art, weather, calendars, clocks and maps.',
   },
-  { key: 'everything', label: 'Everything', description: 'Every scene that runs on this board.' },
+  { key: 'everything', label: 'Everything', description: 'Every scene and layout that runs on this board.' },
   { key: 'store', label: 'Only the Scene store', description: 'Install scenes later from the frame itself.' },
 ]
 
@@ -406,7 +414,7 @@ function interactive(sample: FlasherSample): boolean {
  * Any sample the board is offered may go on it (`samplesForBoard`): a fast
  * scene runs on e-paper too (the DVD logo on a fast e-paper, the kitchen
  * sink), so nothing is held back by the panel; the e-paper preset only
- * suggests what changes slowly. */
+ * suggests what looks good there. */
 function presetCandidates(
   key: ScenePresetKey,
   samples: FlasherSample[],
@@ -417,14 +425,13 @@ function presetCandidates(
   const byName = (names: string[]) =>
     names.map((name) => fits.find((sample) => sample.name === name)).filter((sample) => sample !== undefined)
   // An app used by hand needs a touch screen, or to say it works with the frame's own buttons.
-  const apps = byName(REAL_APPS).filter(
-    (sample) => kind.touch || sample.needs.includes('buttons') || !interactive(sample)
-  )
+  const apps = (names: string[]) =>
+    byName(names).filter((sample) => kind.touch || sample.needs.includes('buttons') || !interactive(sample))
   switch (key) {
     case 'best':
-      return [...apps, ...byName(BEST_FOR_BOARD[board]?.scenes ?? [])]
+      return [...apps(REAL_APPS), ...byName(BEST_FOR_BOARD[board]?.scenes ?? [])]
     case 'apps':
-      return apps
+      return apps([...REAL_APPS, ...CONNECTED_APPS])
     case 'store':
       return []
     case 'starter':
@@ -438,15 +445,14 @@ function presetCandidates(
     case 'interactive':
       return fits.filter((sample) => sample.category !== DEMOS_CATEGORY && interactive(sample))
     case 'paper':
-      return fits.filter(
-        (sample) => sample.category !== DEMOS_CATEGORY && !interactive(sample) && !sample.needs.includes('fast')
-      )
+      return byName(DASHBOARD_SCENES)
     case 'everything':
       return fits
   }
 }
 
-/** The most layouts any board starts with (`boardLayoutPicks`: the Sticky's and the X4 Pro's two). */
+/** The places a set keeps for layouts, however few it starts with: as many as
+ * are made for any one board (`boardLayoutPicks`: the Sticky's and the X4 Pro's two). */
 export const LAYOUT_PLACES = 2
 
 export interface PresetPicks {
@@ -457,9 +463,9 @@ export interface PresetPicks {
 }
 
 /** What a preset ticks: the Scene store, then its samples while the board has
- * room for them. The places of the layouts a board starts with
- * (`LAYOUT_PLACES`) are kept, so a preset with those is never a set the board
- * cannot take: the repo's samples are more than a set holds. `maxScenes`: what
+ * room for them. The room of the `layouts` ticked is kept, and
+ * `LAYOUT_PLACES` places at least, so a preset with those is never a set the
+ * board cannot take. `maxScenes`: what
  * a set holds on the release the flasher writes (`standaloneMaxScenes`). `board`:
  * whose own preset 'best' is. */
 export function presetPicks(
@@ -467,11 +473,13 @@ export function presetPicks(
   samples: FlasherSample[],
   kind: StandaloneBoardKind,
   maxScenes: number = STANDALONE_MAX_SCENES_BEFORE,
-  board = ''
+  board = '',
+  layouts: readonly FlasherLayout[] = []
 ): PresetPicks {
   const room = standaloneSceneRoom(kind)
   const store = samples.filter((sample) => sample.store)
-  let bytes = store.reduce((sum, sample) => sum + sample.bytes, 0)
+  const places = Math.max(LAYOUT_PLACES, layouts.length)
+  let bytes = [...store, ...layouts].reduce((sum, entry) => sum + entry.bytes, 0)
   let count = store.reduce((sum, sample) => sum + sample.scenes, 0)
   const picked = store.map((sample) => sample.name)
   const noRoom: string[] = []
@@ -479,7 +487,7 @@ export function presetPicks(
     if (picked.includes(sample.name)) {
       continue
     }
-    if (bytes + sample.bytes > room.bytes || count + sample.scenes > maxScenes - LAYOUT_PLACES) {
+    if (bytes + sample.bytes > room.bytes || count + sample.scenes > maxScenes - places) {
       noRoom.push(sample.name)
       continue
     }
@@ -563,19 +571,46 @@ export function boardLayoutPicks(
   return { picked, worn: picked[0] ?? '' }
 }
 
-/** The layouts a set of scenes starts with. On a board with a set of its own
- * (`BEST_FOR_BOARD`) the board's layouts belong to that set, and the other sets
- * start with none; on any other board every set has the board's. `preset` is
- * null when the scenes were ticked by hand: the board's. */
+/** The share of the board's room "Everything" gives its layouts: all of them
+ * on most boards, the small ones where an 8 MB board has room for a few. */
+const LAYOUT_SHARE_OF_EVERYTHING = 0.25
+
+/** The layouts a set of scenes starts with, the default among them.
+ * "Best for <board>" has those made for the board, and so have scenes ticked
+ * by hand (`preset` null). "Everything" has every layout the board can wear,
+ * the board's own the default. Any other set has one: the first of its
+ * `PRESET_LAYOUTS` the board can wear. */
 export function presetLayoutPicks(
   preset: ScenePresetKey | null,
   board: string,
   layouts: readonly FlasherLayout[],
   release: string | null = null
 ): LayoutPicks {
-  return BEST_FOR_BOARD[board] && preset !== null && preset !== 'best'
-    ? { picked: [], worn: '' }
-    : boardLayoutPicks(board, layouts, release)
+  const own = boardLayoutPicks(board, layouts, release)
+  if (preset === null || preset === 'best') {
+    return own
+  }
+  // Before a board is picked no layout is.
+  const offered = board ? boardLayouts(board, layouts, release) : []
+  if (preset === 'everything') {
+    let room = standaloneSceneRoom(standaloneBoardKind(board)).bytes * LAYOUT_SHARE_OF_EVERYTHING
+    // The default first, then the smallest: the most that fit.
+    const fits = [...offered]
+      .sort((a, b) => Number(b.name === own.worn) - Number(a.name === own.worn) || a.bytes - b.bytes)
+      .filter((layout) => {
+        if (layout.bytes > room) {
+          return false
+        }
+        room -= layout.bytes
+        return true
+      })
+    const picked = offered.filter((layout) => fits.includes(layout)).map((layout) => layout.name)
+    return { picked, worn: picked.includes(own.worn) ? own.worn : '' }
+  }
+  const first = PRESET_LAYOUTS[preset]
+    .map((id) => offered.find((layout) => layout.id === id))
+    .find((layout) => layout && (layout.devices.length > 0 || !NO_BAR_BOARDS.includes(board)))
+  return first ? { picked: [first.name], worn: first.name } : { picked: [], worn: '' }
 }
 
 /** The picks once `next` are ticked: the default stays while it is one of
