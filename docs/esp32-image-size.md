@@ -5527,3 +5527,81 @@ Looked at and left:
   `MBEDTLS_DHM_C` is off; no switch for it was found.
 - P-521, CCM, deterministic ECDSA and the RSA key exchange stay, as the
   S3's notes above say of each.
+## The 8 MB image without SPIFFS: −19,232 (2026-12-24)
+
+*Local build of the 8 MB ESP32-S3 image on the tree above with the Defect
+guard of #1525 (not on main then): 3,324,976 → 3,305,744 bytes, 92.2 % →
+91.7 % of the slot. Host tests only: no board has run the move yet.*
+
+`/state` is LittleFS on a board flashed new and SPIFFS on the ones from
+before it, so the image carried both. SPIFFS with what is ours around it
+(`fos_spiffs_gc.c`, the wraps) is 21,984 bytes. The 8 MB image now has
+none, and a frame whose `/state` still holds one has it moved to LittleFS
+at the mount, once (`main/fos_state_migrate.c`, 2,752 bytes with its
+reader):
+
+1. the 1 MB partition is copied into the app slot the frame is not
+   running from, read back, and a header written last says the copy is
+   whole;
+2. `/state` is made LittleFS and every file is written to it from the
+   copy, read with no SPIFFS code (`main/fos_spiffs_read.c`: SPIFFS's
+   pages as ESP-IDF lays them out, checked the way SPIFFS checks them and
+   no more), the scenes and their state first and the assets after, each
+   under the name LittleFS has for it (a slot in `/s`, a folder in place
+   of its `.k` marker);
+3. the header is erased.
+
+A power cut leaves no header and the SPIFFS as it was, or a header and a
+`/state` that is made again from the copy: the mount asks for the header
+before it believes a superblock. About half a minute on a board, by the
+flash's erase and write times; nobody has timed it.
+
+What it costs, and why only this image:
+
+- **The spare slot held the image the frame would roll back to**, and a
+  frame on its first boot of an update is still on trial. The trial ends
+  before the slot is written (`esp_ota_mark_app_valid_cancel_rollback`):
+  an image that mounted its storage and then cannot render stays, where
+  before it went back. One update long, for frames from before LittleFS.
+- **Firmware from before LittleFS formats a LittleFS `/state`**, as it did
+  already: once moved, going back to one loses the scenes.
+- **A small file costs LittleFS a whole 4 KB block** and SPIFFS 256-byte
+  pages, so a `/state` full of small files does not all fit. The scenes
+  go first; an asset there is no room for stays behind and is counted in
+  the log line (`N files moved, M left behind`).
+- A 16 or 32 MB layout's `/state` (8 and 24 MB) is bigger than a spare
+  slot, and the 4 MB one has no spare slot: those images keep both file
+  systems, and so do the C3, the classic ESP32 and the S31. The rule is in
+  `main/CMakeLists.txt` (`FOS_STATE_LITTLEFS_ONLY`).
+
+Held by `tests/test_fos_spiffs_read.c` (ESP-IDF's SPIFFS writes a
+partition through 3,600 random creates, rewrites, appends, removals and
+collections, then through 300 power cuts: 74,000 files read, each the
+bytes SPIFFS reads, and a file SPIFFS stops at the reader stops at) and
+`tests/test_fos_state_migrate.c` (a frame's `/state` moved onto the
+image's LittleFS with the power cut at each of its 1,600 writes and
+erases in turn and once more after: 4,459 boots, every file there byte
+for byte and nothing else; a set LittleFS has no room for; what is no
+SPIFFS left alone). The reader also reads an image `spiffsgen.py` made.
+The firmware itself does not start under ESP-IDF's QEMU (its flash init
+asserts there, before and after this), so the half that calls the
+partition API and the VFS has run nowhere yet: **run it on a board with a
+SPIFFS `/state`, and cut its power once, before this is released.**
+
+## The checks Nim writes, measured again (2026-12-24)
+
+*The 8 MB image at 3,324,976 (before SPIFFS went, with the Defect guard of
+#1525), one setting at a time.
+Not done: each is the owner's call.*
+
+| Setting | Image | Saves | What goes |
+|---|---:|---:|---|
+| `--overflowChecks:off` | 3,300,256 | −24,720 | an integer that overflows wraps, where now it is an OverflowDefect the guard catches |
+| `--objChecks:off --fieldChecks:off` | 3,316,160 | −8,816 | a wrong object conversion or a variant's wrong field is read as it lies |
+| `--rangeChecks:off` | 3,317,664 | −7,312 | a value outside its subrange is kept |
+| `--assertions:off` | 3,318,816 | −6,160 | an `assert` is not checked (`doAssert` still is) |
+| all five | 3,278,688 | −46,288 | |
+
+Bounds checks stay on in all of them: an index is where a scene's own
+numbers reach memory. With all five and SPIFFS gone the image would be
+about 3,259,500, 90.4 % of the slot: 15 KB over the line.

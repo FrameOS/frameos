@@ -1047,8 +1047,13 @@
   `main/fos_state_fs.c` knows which: ask it for the room (`fos_state_fs_info`,
   `_has_free`), a file's cost and a wipe, never `esp_spiffs_*` or
   `esp_littlefs_*` (`test_esp32_state_fs.py`), and call `fos_state_fs_freed`
-  after removing something big. There is no migration yet, so the SPIFFS
-  rules here hold: a change is checked on both.
+  after removing something big. Only the 8 MB ESP32-S3 image has
+  no SPIFFS: it moves a SPIFFS `/state` to LittleFS at the mount, over the
+  spare app slot (`fos_state_migrate.c`, read by `fos_spiffs_read.c`; README
+  "The move from SPIFFS"; a new name the firmware writes on `/state` gets
+  its LittleFS name in `fos_state_migrate_path` and a case in
+  `tests/test_fos_state_migrate.c`). Every other image mounts what is there,
+  so the SPIFFS rules here hold: a change is checked on both.
 - A SPIFFS lookup by name (stat/open/remove/rename) is ~0.5 s on the 32 MB
   boards' 24 MB `/state`: the store lists the directory once to learn its slot
   files (never one lookup a slot: 256 of them were two minutes of a boot),
