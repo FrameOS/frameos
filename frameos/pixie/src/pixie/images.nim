@@ -1,5 +1,10 @@
 import blends, bumpy, chroma, common, internal, rgb565, simd, vmath
 
+when defined(frameosEmbedded):
+  {.pragma: rarely, codegenDecl: rarelyDecl.} # common.nim says which
+else:
+  {.pragma: rarely.}
+
 export Image, copy, dataIndex, newImage
 
 const h = 0.5.float32
@@ -165,7 +170,7 @@ proc isOpaque*(image: Image): bool {.raises: [].} =
     if not isOpaque(image.data, spanStart, spanLen):
       return false
 
-proc flipHorizontal*(image: Image) {.raises: [].} =
+proc flipHorizontal*(image: Image) {.raises: [], rarely.} =
   ## Flips the image around the Y axis.
   let halfWidth = image.width div 2
   for y in 0 ..< image.height:
@@ -195,7 +200,7 @@ proc flipHorizontal*(image: Image) {.raises: [].} =
         inc left
         dec right
 
-proc flipVertical*(image: Image) {.raises: [].} =
+proc flipVertical*(image: Image) {.raises: [], rarely.} =
   ## Flips the image around the X axis.
   let halfHeight = image.height div 2
   for y in 0 ..< halfHeight:
@@ -217,7 +222,7 @@ proc flipVertical*(image: Image) {.raises: [].} =
       for x in 0 ..< image.width:
         swap(image.data[topStart + x], image.data[bottomStart + x])
 
-proc rotate90*(image: Image) {.raises: [PixieError].} =
+proc rotate90*(image: Image) {.raises: [PixieError], rarely.} =
   ## Rotates the image 90 degrees clockwise.
   # Rotating swaps the dimensions, which a view cannot express: its rectangle
   # lives inside someone else's buffer and cannot change shape there.
@@ -777,7 +782,7 @@ type ScaleTaps = object
   weights: seq[uint32]
   longest: int
 
-proc scaleTaps(origin, size: float64, sourceSize, first, last: int): ScaleTaps =
+proc scaleTaps(origin, size: float64, sourceSize, first, last: int): ScaleTaps {.rarely.} =
   ## Output pixels [first, last) of a picture `sourceSize` pixels long drawn
   ## over [origin, origin + size). Made smaller, each output pixel is the
   ## average of the source it covers, a partly covered pixel by its share (a

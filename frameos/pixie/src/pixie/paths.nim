@@ -1,6 +1,11 @@
 import blends, bumpy, chroma, common, decodebudget, images, internal, paints,
     simd, std/fenv, std/hashes, std/monotimes, std/strutils, std/times, vmath
 
+when defined(frameosEmbedded):
+  {.pragma: rarely, codegenDecl: rarelyDecl.} # common.nim says which
+else:
+  {.pragma: rarely.}
+
 type
   WindingRule* = enum
     ## Winding rules.
@@ -594,7 +599,7 @@ const splineCircleK = 4.0 * (-1.0 + sqrt(2.0)) / 3
 
 proc roundedRect*(
   path: Path, x, y, w, h, nw, ne, se, sw: float32, clockwise = true
-) {.raises: [].} =
+) {.raises: [], rarely.} =
   ## Adds a rounded rectangle.
   ## Clockwise param can be used to subtract a rect from a path when using
   ## even-odd winding rule.
@@ -2355,7 +2360,7 @@ proc strokeShapes(
   dashes: seq[float32],
   pixelScale: float32,
   flush: proc(outline: var seq[Polygon]) {.raises: [PixieError].} = nil
-): seq[Polygon] =
+): seq[Polygon] {.rarely.} =
   ## The outline of `shapes` stroked: rectangles, joins and caps, which
   ## together cover the stroke. With `flush`, handed over a few hundred
   ## polygons at a time as they are made (and the rest returned): an opaque
@@ -3717,7 +3722,7 @@ proc findGlyph(key: GlyphKey): int32 =
   while result >= 0 and glyphMasks[result].key != key:
     result = glyphMasks[result].chain
 
-proc keepGlyph(mask: var GlyphMask): int32 =
+proc keepGlyph(mask: var GlyphMask): int32 {.rarely.} =
   ## Takes `mask` in as the newest entry, letting the oldest go first while
   ## it would not fit; -1 (and `mask` left as it is) when that would put out
   ## a glyph this pass drew.
@@ -4178,7 +4183,7 @@ proc strokePath*(
   lineJoin = MiterJoin,
   miterLimit = defaultMiterLimit,
   dashes: seq[float32] = @[]
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## Strokes a path.
   paint.opacity = clamp(paint.opacity, 0, 1)
 

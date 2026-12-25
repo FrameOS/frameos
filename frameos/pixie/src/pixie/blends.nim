@@ -2,6 +2,11 @@
 
 import chroma, common
 
+when defined(frameosEmbedded):
+  {.pragma: rarely, codegenDecl: rarelyDecl.} # common.nim says which
+else:
+  {.pragma: rarely.}
+
 # See https://www.w3.org/TR/compositing-1/
 # See https://www.khronos.org/registry/OpenGL/extensions/KHR/KHR_blend_equation_advanced.txt
 
@@ -108,7 +113,7 @@ proc blendMultiply*(backdrop, source: ColorRGBX): ColorRGBX {.inline.} =
 #   result = alphaFix(backdrop, source, result)
 #   result = result.toPremultipliedAlpha()
 
-proc blendColorBurn*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendColorBurn*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   let
     backdrop = backdrop.rgba()
     source = source.rgba()
@@ -155,7 +160,7 @@ proc blendScreen*(backdrop, source: ColorRGBX): ColorRGBX {.inline.} =
 #   result = alphaFix(backdrop, source, result)
 #   result = result.toPremultipliedAlpha()
 
-proc blendColorDodge*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendColorDodge*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   let
     backdrop = backdrop.rgba()
     source = source.rgba()
@@ -178,7 +183,7 @@ proc blendOverlay*(backdrop, source: ColorRGBX): ColorRGBX =
   result.b = hardLight(source.b, source.a, backdrop.b, backdrop.a)
   result.a = blendAlpha(backdrop.a, source.a)
 
-proc blendSoftLight*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendSoftLight*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   blendSoftLight(backdrop.color, source.color).rgbx
 
 proc blendHardLight*(backdrop, source: ColorRGBX): ColorRGBX =
@@ -212,16 +217,16 @@ proc blendExclusion*(backdrop, source: ColorRGBX): ColorRGBX =
   result.b = blend(backdrop.b.uint32, source.b.uint32)
   result.a = blendAlpha(backdrop.a, source.a)
 
-proc blendColor*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendColor*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   blendColor(backdrop.color, source.color).rgbx
 
-proc blendLuminosity*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendLuminosity*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   blendLuminosity(backdrop.color, source.color).rgbx
 
-proc blendHue*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendHue*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   blendHue(backdrop.color, source.color).rgbx
 
-proc blendSaturation*(backdrop, source: ColorRGBX): ColorRGBX =
+proc blendSaturation*(backdrop, source: ColorRGBX): ColorRGBX {.rarely.} =
   blendSaturation(backdrop.color, source.color).rgbx
 
 proc blendMask*(backdrop, source: ColorRGBX): ColorRGBX {.inline.} =
