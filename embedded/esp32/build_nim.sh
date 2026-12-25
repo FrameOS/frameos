@@ -140,6 +140,23 @@ rm -f "$NIMCACHE"/*.json
 # script). Before the folds: it only takes lines out of function bodies.
 python3 "$SCRIPT_DIR/tools/drop_nim_dead_checks.py" "$NIMCACHE"
 
+# A string or a seq let go is one call, not two tests and a call written out
+# (~12 KB of flash; see the script). After the pass above, to which a call it
+# does not know may raise; the -O2 modules stay as Nim wrote them (the
+# component's FRAMEOS_NIM_HOT_MODULES, the same names).
+python3 "$SCRIPT_DIR/tools/call_nim_frees.py" \
+    --keep=@spixie@spaths.nim.c --keep=@fcvkvr@fcnguf.nim.c \
+    --keep=@spixie@simages.nim.c --keep=@fcvkvr@fvzntrf.nim.c \
+    --keep=@spixie@sblends.nim.c --keep=@fcvkvr@foyraqf.nim.c \
+    --keep=@spixie@sinternal.nim.c --keep=@fcvkvr@fvagreany.nim.c \
+    --keep=@spixie@srgb565.nim.c --keep=@fcvkvr@feto565.nim.c \
+    --keep=@spixie@scommon.nim.c --keep=@fcvkvr@fpbzzba.nim.c \
+    --keep=@spixie@spaints.nim.c --keep=@fcvkvr@fcnvagf.nim.c \
+    --keep=@sframeos@sutils@sresample.nim.c --keep=@fsenzrbf@fhgvyf@ferfnzcyr.nim.c \
+    --keep=@sframeos@sjs_runtime@spixel_ops.nim.c --keep=@fsenzrbf@fwf_ehagvzr@fcvkry_bcf.nim.c \
+    --keep=@sframeos@sjs_runtime@styped_ops.nim.c --keep=@fsenzrbf@fwf_ehagvzr@fglcrq_bcf.nim.c \
+    "$NIMCACHE"
+
 # One out-of-line copy of each inline helper instead of one per C file
 # (~30 KB of flash; see the script).
 python3 "$SCRIPT_DIR/tools/fold_nim_inlines.py" "$NIMCACHE"
