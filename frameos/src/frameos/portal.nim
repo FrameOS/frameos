@@ -1,4 +1,4 @@
-import os, httpclient, json, strformat, strutils, times, threadpool, locks, tables
+import os, json, strformat, strutils, times, threadpool, locks, tables
 import std/[algorithm, monotimes]
 import frameos/config
 import frameos/hdmi_panels
@@ -16,8 +16,7 @@ import frameos/cloud/enrollment
 import frameos/cloud/link_state
 import frameos/privileged
 import frameos/network_state
-from std/net import destroyContext
-from frameos/utils/tls_client import clientTlsContext
+from frameos/utils/http_client import BoundedHttpResponse, boundedRequest, forgetResolvedHosts
 from frameos/cloud/contract import isIanaZone
 from frameos/setup import setupTimezone
 import drivers/drivers as frameDrivers
@@ -241,17 +240,15 @@ proc isHotspotActive*(frameOS: FrameOS): bool =
 
 proc setLogger*(l: Logger) = logger = l
 
-proc networkCheckGet(url: string): Response =
-  ## The network check's one request, through the frame's TLS client context
-  ## (`tls_client.clientTlsContext`, an Android frame's CA bundle included)
-  ## rather than std/httpclient's own. The body is read before it returns.
-  let ctx = clientTlsContext()
-  let client = newHttpClient(timeout = 5000, sslContext = ctx)
-  try:
-    result = client.get(url)
-  finally:
-    client.close()
-    ctx.destroyContext()
+proc networkCheckGet(url: string): BoundedHttpResponse =
+  ## The network check's one request. std/httpclient's timeout leaves the
+  ## connect out, and a firewall that drops what goes to the internet then
+  ## holds each address of the host for the kernel's own two minutes: a check
+  ## of 20 s took 138 s on a Pi Zero W (#392). This client bounds every phase.
+  ## A lookup that failed before the lease was in is not an answer for the
+  ## next try, so nothing is kept between them.
+  forgetResolvedHosts()
+  boundedRequest(url, timeoutMs = 5000, maxSeconds = 10)
 
 proc pLog(ev: string, extra: JsonNode = %*{}) =
   {.gcsafe.}:
