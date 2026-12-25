@@ -338,7 +338,9 @@ static fos_display_state_t s_display_state;
  * the tapping stops (the input hold's release) and before a deep sleep
  * (pay_display_state). Flash holds no hash in between (erased at the first
  * picture that owes one): a reset meanwhile refreshes the first picture after
- * it instead of skipping it under a hash of one the glass no longer shows. */
+ * it instead of skipping it under a hash of one the glass no longer shows.
+ * Pictures that come quickly without a tap (fos_pictures_fast: a clock's
+ * seconds) owe theirs the same way, until 2.5 s bring no new one. */
 static bool s_display_state_owed = false;
 static uint32_t s_display_state_owed_render = 0;
 static bool s_display_state_in_flash = true; /* not known at boot: as if */
@@ -4211,6 +4213,9 @@ static esp_err_t render_once(bool quiet)
      * (s_display_state_owed), and is not even worked out where the
      * controller keeps the picture and skips an unchanged one itself. */
     bool state_waits = local_render && fos_display_supports_partial() && fos_input_hold_engaged(&s_input_hold);
+    /* Pictures that follow each other quickly keep their hash in RAM the same
+     * way (hash_waits, below), but it is worked out: an unchanged one still
+     * skips its refresh. */
     /* A version 2 pull checked the buffer against the plane's hash already. */
     bool rendered_state_valid = err == ESP_OK && !pulled_unchanged && !file_pass && fos_display_present() &&
         !fos_display_is_lcd() && !(state_waits && fos_display_keeps_picture()) &&
@@ -4366,7 +4371,14 @@ static esp_err_t render_once(bool quiet)
                 s_display_state = rendered_state;
                 s_display_state_valid = true;
                 s_last_refresh_skipped = false;
-                save_display_state(&rendered_state);
+                /* A clock's seconds wrote NVS once a second, which erased a
+                 * page every 25 s: flash worn out in months, and 20 ms of
+                 * interrupts held off, in which the console's UART lost 200
+                 * bytes of a scene being sent. Written once they pause (the
+                 * idle wait) or the frame sleeps. */
+                bool hash_waits = local_render && fast && fos_display_supports_partial();
+                if (hash_waits) owe_display_state();
+                else save_display_state(&rendered_state);
             }
         }
     } else if (err == ESP_OK) {
@@ -6224,6 +6236,17 @@ static void client_task(void *arg)
                 fos_client_render_now();
             }
             fos_display_pulse_step();
+            /* The hash of pictures that came quickly, now that they stopped
+             * (a tapping session's is paid as its hold ends, below). */
+            if (s_display_state_owed && !fos_input_hold_engaged(&s_input_hold)) {
+                int64_t quiet_us = esp_timer_get_time() - s_last_picture_us;
+                if (quiet_us >= FOS_PICTURES_FAST_US) {
+                    pay_display_state();
+                } else {
+                    uint32_t due_ms = (uint32_t)((FOS_PICTURES_FAST_US - quiet_us) / 1000) + 1;
+                    if (due_ms < max_slice) max_slice = due_ms;
+                }
+            }
             /* An experimental waveform's stock refresh, in a quiet moment;
              * the slice ends when the quiet is over. */
             if (!touching) {

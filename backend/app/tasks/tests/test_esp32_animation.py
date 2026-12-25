@@ -173,3 +173,17 @@ def test_fos_animation_host_tests_pass(tmp_path: Path):
     )
     assert int(summary.group(1)) >= 40
     assert int(summary.group(2)) == 0
+
+
+def test_pictures_that_come_quickly_do_not_write_their_hash_each():
+    # A clock's seconds on an e-paper with a partial waveform wrote NVS once a
+    # second: a page erased every 25 s, and the bytes of a scene being sent
+    # over the UART lost while it was.
+    client = (MAIN_DIR / "fos_client.c").read_text()
+    save = client.index("bool hash_waits = local_render && fast && fos_display_supports_partial();")
+    assert "if (hash_waits) owe_display_state();" in client[save : save + 200]
+    # Paid by the idle wait once they stop, never under a tapping session's hold.
+    owed = client.index("if (s_display_state_owed && !fos_input_hold_engaged(&s_input_hold)) {")
+    paid = client[owed : owed + 700]
+    assert "quiet_us >= FOS_PICTURES_FAST_US" in paid and "pay_display_state();" in paid
+    assert "if (due_ms < max_slice) max_slice = due_ms;" in paid
