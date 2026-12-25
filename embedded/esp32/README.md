@@ -2495,6 +2495,9 @@ What differs on LittleFS:
 - An asset's folder is a folder, made by `mkdir` or by the first file written
   below it, and there are no `.k` markers.
 - There is nothing to collect before a write (`fos_spiffs_gc.c`).
+- newlib makes the buffer of a file `fopen` opens as long as the file system's
+  block: 4 KB of internal RAM a file on LittleFS, 128 bytes on SPIFFS, which
+  names none. `fos_state_fs.c` holds it to 512.
 - LittleFS keeps no count of what is in use, and counting walks every file
   (0.4 s on that board, at every boot and check-in). So the last count is kept
   in RTC memory, through a deep sleep, and each block erased since is added:

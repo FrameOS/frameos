@@ -227,6 +227,10 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=rtc_sleep_init" "-u __wrap_rtc_sleep_init")
 endif()
 
+# A file opened with fopen gets a buffer of 512 bytes at most (fos_state_fs.c):
+# LittleFS's block had it take 4 KB of internal RAM.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_fstat_r" "-u __wrap__fstat_r")
+
 # A panic goes through fos_panic_note.c first, which notes where it stopped
 # for the next boot's wake line (the S31's TinyUSB console never shows IDF's
 # panic output). -u: the only reference is panic_handler.c's, in esp_system,

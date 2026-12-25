@@ -62,6 +62,16 @@ def test_a_littlefs_partition_is_written_over_only_when_corrupt():
     assert "-Wl,--wrap=SPIFFS_mount" in cmake and "-u __wrap_SPIFFS_mount" in cmake
 
 
+def test_an_open_file_takes_no_block_of_internal_ram():
+    """newlib's buffer is st_blksize long: LittleFS's 4 KB block, for every
+    file open, was all the internal RAM an Advance 7" had left."""
+    source = (MAIN_DIR / "fos_state_fs.c").read_text()
+    assert "st->st_blksize > FILE_BUFFER) st->st_blksize = FILE_BUFFER;" in source
+    assert int(re.search(r"#define FILE_BUFFER (\d+)", source)[1]) <= 512
+    cmake = (MAIN_DIR / "CMakeLists.txt").read_text()
+    assert '"-Wl,--wrap=_fstat_r" "-u __wrap__fstat_r"' in cmake
+
+
 def test_every_erase_is_counted():
     cmake = (MAIN_DIR / "CMakeLists.txt").read_text()
     assert "-Wl,--wrap=littlefs_esp_part_erase" in cmake
