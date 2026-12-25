@@ -859,9 +859,10 @@ What the person sees sooner now (2026-11-24, `fos_press.h`, `lcd_press.h`):
   the panel is no button, and nothing is lit. A scene that hears every press
   itself takes the whole canvas, and the map a board keeps for its touch
   task says the elements of that scene's UI before it (`interpreter.pressMap`
-  `elements`; cut short, the map loses elements' boxes first): the settings
-  and the scene list hear every press, to know somebody is there, and a
-  button of theirs is lit like any other. Until 2026-12-17 such a scene's
+  `elements`; cut short, the map loses elements' boxes first). The settings
+  and the scene list hear every press only to know somebody is there, so
+  their map is their elements alone, each lit like any other. A box that only
+  scrolls is in no map, and a button inside one has its own box. Until 2026-12-17 such a scene's
   map was the one rectangle: the scene list's since it became a system app,
   and the settings' first image as one lit none of seven taps on the
   CrowPanel Advance 7.0" where main's lit each. The map a plane sends a

@@ -1909,9 +1909,13 @@
   `fos_press.h`): an LCD's touch task shades the element under a finger (the
   press map's `taken` 3, `lcd_press.c`) in the buffer on the glass at its
   first report, before any render, under the loading mark's lock; the next
-  present puts it away. A scene that hears every press itself (the settings,
-  the scene list) still says its elements' boxes first in the map a board
-  keeps (`pressMap`'s `elements`), or none of its buttons is lit. E-paper
+  present puts it away. A scene that hears every press itself still says its
+  elements' boxes first in the map a board keeps (`pressMap`'s `elements`),
+  or none of its buttons is lit; the settings and the scene list, which hear
+  them only to know somebody is there, are elements alone
+  (`takesPresses`). Only what a press does something to is in the map
+  (`fos_ui_takes`: never a box that only scrolls), because e-paper clicks
+  the buzzer by it. E-paper
   lights the LED until the answer's waveform
   has run and, on a scene whose taps are slow, inks the box with one DU
   (`fos_display_glass_rect`: its tiles `stale` until an update sends the

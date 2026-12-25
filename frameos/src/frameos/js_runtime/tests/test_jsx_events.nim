@@ -833,6 +833,29 @@ export function get(app) {
 }
 """
 
+suite "jsx press targets":
+  test "what only scrolls, swipes or hears keys is no target; what is pressed in it is":
+    let id = "tests/jsx-targets"
+    let ui = newUi("""
+      export const get = () => (
+        <div className="flex flex-col h-full bg-white" onSwipe={() => {}}>
+          <div className="h-[60px] overflow-y-auto shrink-0" onScroll={() => {}} onKeyDown={() => {}}>
+            <div className="h-[20px]" onClick={() => {}} />
+            <div className="h-[200px]" />
+          </div>
+          <div className="h-[20px] shrink-0" onPointerDown={() => {}} />
+        </div>
+      )
+    """, id)
+    discard ui.render()
+    check uiTakesPressAt(id, 10, 10)      # the row
+    check not uiTakesPressAt(id, 10, 40)  # the list beside it
+    check uiTakesPressAt(id, 10, 70)      # a pad
+    check not uiTakesPressAt(id, 10, 90)  # the page
+    var rects: seq[array[4, float32]]
+    uiPressRects(id, rects)
+    check rects.len == 2
+
 suite "jsx cursor":
   test "a cursor-* class is the mouse cursor over its element, and takes nothing from the pointer":
     let ui = newUi(cursors, "tests/jsx-cursor")

@@ -224,8 +224,10 @@ panel update or a pull for a second or more at a time). It asks the press
 map of the picture showing: the runtime's
 (`interpreter.pressMap`, the same walk as `pressTakenAt`: a layout first, a
 slot answering alone for its part, then the UI's regions that take a press:
-a field, a box that scrolls, an element with a handler, the whole canvas for
-a scene that listens for presses itself), turned onto the panel by the
+a field, an element with a handler for a press, the whole canvas for
+a scene that listens for presses itself; not a box that only scrolls, nor the
+page of the settings or the scene list, which hear every press only to know
+somebody is there: a tap that does nothing makes no sound), turned onto the panel by the
 frame's rotation (`interpreter.panelPressMap`). A frame that runs its scene
 keeps the one its last render left (`frameos_nim_press_map_takes`, made
 after every render on an e-paper board with touch and read with no lock).
