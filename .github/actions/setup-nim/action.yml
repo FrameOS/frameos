@@ -2,17 +2,15 @@ name: Set up Nim
 description: >-
   Nim 2.2.4 on PATH plus the nimble packages of frameos/ and the Remote. On the
   self-hosted pool both come with the VM image (tools/gha-runners/bin/
-  gha-image-warm.sh), so nothing is fetched; elsewhere the toolchain and the
-  packages come from the GitHub cache, and the toolchain from nim-lang.org
-  only when the cache has never been filled. `nimble install -d` in the
-  checkout still fetches whatever its own lock needs on top.
+  gha-image-warm.sh), so nothing is fetched; elsewhere the toolchain is the
+  prebuilt one on archive.frameos.net, checked against
+  .github/nim-prebuilt.sha256, and the packages come from the GitHub cache.
+  nim-lang.org is never contacted. `nimble install -d` in the checkout still
+  fetches whatever its own lock needs on top.
 inputs:
   nim-version:
     description: The Nim release; the warm image carries 2.2.4.
     default: '2.2.4'
-  github-token:
-    description: For setup-nim-action's release lookups.
-    required: true
 outputs:
   warm:
     description: "'true' when the toolchain came with the runner image."
@@ -34,35 +32,39 @@ runs:
           echo "warm=false" >> "$GITHUB_OUTPUT"
         fi
 
-    # nim-lang.org drops connections and serves 503s often enough to fail
-    # real runs — one observed window outlasted curl's five retries AND a
-    # spaced second attempt. Cache the installed toolchain: on a hit the
-    # host is never contacted at all; the download (with its one retry
-    # below) only runs when this key has never been populated.
-    - name: Cache Nim toolchain
+    # Laid out as gha-image-warm.sh lays it out (choosenim's toolchain dir,
+    # linked from ~/.nimble/bin), so a job finds Nim in one place everywhere.
+    - name: Install the prebuilt Nim
       if: steps.warm.outputs.warm != 'true'
-      id: cache_nim_toolchain
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          ~/.choosenim
-          ~/.nimble/bin
-        key: ${{ runner.os }}-nim-toolchain-${{ inputs.nim-version }}
-
-    - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-      if: steps.warm.outputs.warm != 'true' && steps.cache_nim_toolchain.outputs.cache-hit != 'true'
-      id: setup_nim
-      continue-on-error: true
-      with:
-        nim-version: ${{ inputs.nim-version }}
-        repo-token: ${{ inputs.github-token }}
-
-    - name: Retry Nim setup once
-      if: steps.warm.outputs.warm != 'true' && steps.cache_nim_toolchain.outputs.cache-hit != 'true' && steps.setup_nim.outcome == 'failure'
-      uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-      with:
-        nim-version: ${{ inputs.nim-version }}
-        repo-token: ${{ inputs.github-token }}
+      shell: bash
+      env:
+        NIM_VERSION: ${{ inputs.nim-version }}
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          x86_64) arch=amd64 ;;
+          aarch64) arch=arm64 ;;
+          *) echo "::error::no prebuilt Nim for $(uname -m)"; exit 1 ;;
+        esac
+        archive="$(. /etc/os-release && echo "$ID-$VERSION_ID")-$arch/nim-$NIM_VERSION.tar.gz"
+        expected="$(awk -v p="$archive" '$2 == p {print $1}' "$GITHUB_ACTION_PATH/../../nim-prebuilt.sha256")"
+        if [ -z "$expected" ]; then
+          echo "::error::no sha256 recorded for $archive in .github/nim-prebuilt.sha256"
+          exit 1
+        fi
+        work="$(mktemp -d)"
+        curl -fsSL --retry 5 --retry-all-errors -o "$work/nim.tar.gz" \
+          "https://archive.frameos.net/prebuilt-deps/$archive"
+        echo "$expected  $work/nim.tar.gz" | sha256sum -c -
+        tar -xzf "$work/nim.tar.gz" -C "$work"
+        nim_dir="$HOME/.choosenim/toolchains/nim-$NIM_VERSION"
+        rm -rf "$work/nim-$NIM_VERSION/nim/bin" "$nim_dir"
+        mkdir -p "$nim_dir" "$HOME/.nimble/bin"
+        cp -a "$work/nim-$NIM_VERSION/bin" "$nim_dir/bin"
+        cp -a "$work/nim-$NIM_VERSION/nim/." "$nim_dir/"
+        ln -sf "$nim_dir"/bin/* "$HOME/.nimble/bin/"
+        rm -rf "$work"
+        "$HOME/.nimble/bin/nim" --version | head -1
 
     - name: Put Nim on PATH
       shell: bash

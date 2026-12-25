@@ -11,6 +11,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
 ARG NIM_VERSION=2.2.4
+ARG NIM_SHA256=f82b419750fcce561f3f897a0486b180186845d76fb5d99f248ce166108189c7
+# nim-lang.org's own tarball, mirrored: that site goes down for hours.
+ARG NIM_SOURCE_BASE_URL=https://archive.frameos.net/source/vendor
 
 ENV DEBIAN_FRONTEND=noninteractive
 # Debian 11 left the regular mirror when its LTS ended (2026-08-31): the
@@ -40,7 +43,8 @@ WORKDIR /build
 RUN mkdir -p /artifacts
 
 RUN set -euxo pipefail \
-    && curl -fsSL -o nim.tar.xz "https://nim-lang.org/download/nim-${NIM_VERSION}.tar.xz" \
+    && curl -fsSL -o nim.tar.xz "${NIM_SOURCE_BASE_URL}/nim-${NIM_VERSION}.tar.xz" \
+    && echo "${NIM_SHA256}  nim.tar.xz" | sha256sum -c - \
     && tar -xf nim.tar.xz \
     && rm nim.tar.xz \
     && cd nim-${NIM_VERSION} \
