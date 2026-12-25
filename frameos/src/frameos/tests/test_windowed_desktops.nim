@@ -3643,6 +3643,12 @@ suite "a long list of scenes, by category (each desktop's grouped)":
     let at = switcher.find(GroupedStart)
     check at >= 0
     copies.add switcher[at ..< switcher.find("\n}\n", at)]
+    # And the Table of Contents layout's chapters.
+    let contents = readFile(currentSourcePath().parentDir /
+      "../../../../repo/scenes/samples/Table of Contents layout/Table of Contents/app.tsx")
+    let chapters = contents.find(GroupedStart)
+    check chapters >= 0
+    copies.add contents[chapters ..< contents.find("\n}\n", chapters)]
     check copies[0].len > 0
     for text in copies: check text == copies[0]
 

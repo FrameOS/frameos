@@ -1364,6 +1364,7 @@ proc sceneEvents*(self: RunnerThread): EventLoop =
         self.runSceneEvent(scene, event, payload),
       sceneListens: proc (scene: FrameScene, event: string): bool = sceneListensTo(scene, event),
       sceneOrder: proc (): seq[SceneId] = sceneOrderSnapshot(),
+      sceneCategory: proc (sceneId: SceneId, at: int): string = getSceneListing(sceneId).category,
       keyboardAt: proc (x, y: int): bool = sceneKeyboardAt(self.currentSceneId, x, y),
       log: proc (entry: JsonNode) = self.logSignal(entry),
     ), self.frameConfig)

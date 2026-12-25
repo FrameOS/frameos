@@ -509,6 +509,7 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
     # The loaded payload's order, for `setCurrentScene {direction}`; a preview
     # of one scene switches nowhere.
     host.sceneOrder = proc (): seq[SceneId] = loadedSceneOrder
+    host.sceneCategory = proc (sceneId: SceneId, at: int): string = loadedSceneCategory(sceneId, at)
     host.runtimeCommand = proc (command: RuntimeCommand, payload: JsonNode) =
       log("runtime command ignored in the preview: " & $command)
     # Backend-persisted state, seeded by frameos_wasm_set_scene_state.

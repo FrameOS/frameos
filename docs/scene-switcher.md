@@ -150,8 +150,7 @@ compared the two picture for picture).
 
 ### What it lists
 
-The host's scene list, in the order `setCurrentScene {direction}` walks it
-(`EventHost.sceneOrder`), with each scene's name (and its window size, icon and
+The host's scene list (`EventHost.sceneOrder`), with each scene's name (and its window size, icon and
 category, docs/scene-icons.md), through `sceneSwitcherListing`. Every host's
 listing carries the category (`listingItem`'s entries are the same):
 
@@ -171,7 +170,9 @@ without one, or in a category named "Other" in any case, last under "Other".
 Within a group the scenes keep the list's order (the flash.frameos.net
 flasher puts the store first). Where no scene has a category there are no
 headings, and the list is as the host gave it. The keys walk the
-tiles in the order shown. Since it is a JSX app its `grouped` is the
+tiles in the order shown, and `setCurrentScene {direction}` (an arrow held)
+walks the scenes in it too, the favourites aside: `walkedTo` in
+`event_loop.nim` is the same rule in Nim, so change the two together. Since it is a JSX app its `grouped` is the
 desktops' function word for word (`test_windowed_desktops.nim` checks the
 copies, the switcher's included).
 

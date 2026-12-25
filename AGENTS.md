@@ -396,7 +396,8 @@
   preset does), every Inky Impression's A to D the standard's
   (`frameos/device_event_map.nim` and the SPA's `deviceEventMap`, pinned
   together by `device-event-map.test.ts`). `setCurrentScene {direction}` is resolved by the
-  dispatcher from the host's `sceneOrder`, never by a host. **An installed
+  dispatcher (`walkedTo`: category by category, as the scene list groups them,
+  a category's scenes in the host's `sceneOrder`), never by a host. **An installed
   scene's** map is the install's, never the scene's: `eventMap` beside
   `nodes`, the backend keeps it on the `frame.scenes` entry (the MCP
   `frame_scene_update` carries it over), the cloud on the assignment row

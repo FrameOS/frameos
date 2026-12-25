@@ -9,8 +9,6 @@ const listShows = (frame) =>
   frame.systemScene === true && String(frame.sceneId || '').startsWith('system/sceneSwitcher')
 const on = (value) => value !== false && value !== 'false'
 
-// The chapters: the scenes by their category's name, by name, the ones with
-// none last. A scene's page is its place in the book, counted through it.
 // A key that is no category's name.
 const FAVOURITES = '*favourites'
 
@@ -31,16 +29,48 @@ const favouritesOf = (scenes) => {
 }
 const love = (id, on) => frameos.favourites((lovedOf() || []).filter((each) => each !== id).concat(on ? [id] : []))
 
-export function chaptersOf(scenes) {
-  const by = {}
-  for (const scene of scenes) {
-    const name = String(scene.category || '').trim() || 'Other'
-    ;(by[name] = by[name] || []).push(scene)
+// A list of scenes in groups by their category (`category` on each entry of
+// app.frame.scenes: the scene's settings.category, its name, "Photos"): one
+// group under each name, System first (the frame's own apps), the others by
+// name whatever the case, and the scenes with none (or "Other") last, as Other.
+// Where no scene has one, one group with no title: the list as it always was.
+// Every desktop with a list of scenes has this same function.
+function grouped(scenes) {
+  const nameOf = (scene) => {
+    const name = typeof scene.category === 'string' ? scene.category.trim() : ''
+    return name.toLowerCase() === 'other' ? '' : name
   }
-  const names = Object.keys(by).sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a < b ? -1 : a > b ? 1 : 0))
+  const names = []
+  for (const scene of scenes) {
+    const name = nameOf(scene)
+    if (name && !names.includes(name)) names.push(name)
+  }
+  if (!names.length) return [{ title: null, scenes }]
+  names.sort((a, b) => {
+    const x = a.toLowerCase()
+    const y = b.toLowerCase()
+    if ((x === 'system') !== (y === 'system')) return x === 'system' ? -1 : 1
+    return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0
+  })
+  const groups = names.map((title) => ({ title, scenes: scenes.filter((scene) => nameOf(scene) === title) }))
+  const rest = scenes.filter((scene) => !nameOf(scene))
+  if (rest.length) groups.push({ title: 'Other', scenes: rest })
+  return groups
+}
+
+// The chapters are those groups. A scene's page is its place in the book,
+// counted through it: the order a held arrow walks the scenes in too.
+export function chaptersOf(scenes) {
   let page = 1
-  return names.map((name) => {
-    const pages = by[name].map((scene) => ({ id: scene.id, name: scene.name, icon: scene.icon || '', page: page++ }))
+  if (!scenes.length) return []
+  return grouped(scenes).map((group) => {
+    const name = group.title || 'Other'
+    const pages = group.scenes.map((scene) => ({
+      id: scene.id,
+      name: scene.name,
+      icon: scene.icon || '',
+      page: page++,
+    }))
     return { key: name, name, page: pages[0].page, pages }
   })
 }

@@ -4548,6 +4548,350 @@
     ]
    },
    {
+    "name": "a direction walks the scenes as the scene list groups them: System, the categories by name whatever the case, the ones with none last",
+    "why": "A held arrow turned the pages of a book of scenes out of order (9, 10, 11, 109): it walked the order the scenes were installed in, which nothing on the frame shows.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/walkPhotoA",
+      "name": "walkPhotoA",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300,
+       "category": "Photos"
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     },
+     {
+      "id": "fixtures/dispatcher/walkNone",
+      "name": "walkNone",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     },
+     {
+      "id": "fixtures/dispatcher/walkClock",
+      "name": "walkClock",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300,
+       "category": "clocks"
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     },
+     {
+      "id": "fixtures/dispatcher/walkPhotoB",
+      "name": "walkPhotoB",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300,
+       "category": " Photos"
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     },
+     {
+      "id": "fixtures/dispatcher/walkOther",
+      "name": "walkOther",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300,
+       "category": "other"
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     },
+     {
+      "id": "fixtures/dispatcher/walkStore",
+      "name": "walkStore",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300,
+       "category": "System"
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     },
+     {
+      "id": "fixtures/dispatcher/walkFun",
+      "name": "walkFun",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300,
+       "category": "Fun"
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": []
+     }
+    ],
+    "scene": "fixtures/dispatcher/walkPhotoA",
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkPhotoB",
+       "run walkPhotoA close",
+       "run walkPhotoB open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkPhotoB"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkNone",
+       "run walkPhotoB close",
+       "run walkNone open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkNone"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkOther",
+       "run walkNone close",
+       "run walkOther open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkOther"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkStore",
+       "run walkOther close",
+       "run walkStore open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkStore"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkClock",
+       "run walkStore close",
+       "run walkClock open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkClock"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkFun",
+       "run walkClock close",
+       "run walkFun open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkFun"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "next"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkPhotoA",
+       "run walkFun close",
+       "run walkPhotoA open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkPhotoA"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkFun",
+       "run walkPhotoA close",
+       "run walkFun open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkFun"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkClock",
+       "run walkFun close",
+       "run walkClock open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkClock"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkStore",
+       "run walkClock close",
+       "run walkStore open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkStore"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkOther",
+       "run walkStore close",
+       "run walkOther open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkOther"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkNone",
+       "run walkOther close",
+       "run walkNone open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkNone"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkPhotoB",
+       "run walkNone close",
+       "run walkPhotoB open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkPhotoB"
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "setCurrentScene",
+        "payload": {
+         "direction": "prev"
+        }
+       }
+      ],
+      "trace": [
+       "select fixtures/dispatcher/walkPhotoA",
+       "run walkPhotoB close",
+       "run walkPhotoA open",
+       "render"
+      ],
+      "current": "fixtures/dispatcher/walkPhotoA"
+     }
+    ]
+   },
+   {
     "name": "a press three times is the event map's only where a rule binds one, and any other key is as fast as before",
     "why": "A key whose `triplePress` a rule binds (the frame's map, or the showing scene's) holds its second down back: the third down inside doublePressMs of the second up is the `triplePress`, which the map replaces or rewrites like any press. A key no rule binds twice or three times is a `press` at each up (UP: its first tap is a press, its second down nothing yet). Edges with no `atMs` are timed when they are delivered, so these taps, sent together, are quick ones.",
     "scenes": [

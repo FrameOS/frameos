@@ -131,6 +131,8 @@ type
       ## The frame's scene list in the control plane's order, for a
       ## `setCurrentScene {direction}` (docs/events.md, "Event map"). nil:
       ## no such switch here.
+    sceneCategory*: proc (sceneId: SceneId, at: int): string
+      ## The category of the scene at that place of it (EventHost).
     tapNoScene*: proc (x, y: int): bool
       ## A tap while there is no scene (EventHost.tapNoScene). nil: nothing.
     runtimeCommand*: proc (command: RuntimeCommand, payload: JsonNode)
@@ -553,6 +555,11 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
     host.say("scene " & sceneId.string & " could not start in a window: " & e.msg)
     return nil
 
+proc loadedSceneCategory*(sceneId: SceneId, at: int): string =
+  ## A scene's category off the scenes held whole (EventHost `sceneCategory`).
+  let scene = getInterpretedScenes().getOrDefault(sceneId, nil)
+  if not scene.isNil: result = scene.category
+
 proc loadedSceneListing*(order: seq[SceneId]): seq[SwitcherEntry] =
   ## The switcher's tiles and `app.frame.scenes` off the scenes held whole
   ## (the browser's payload, an ESP32 without a scene index), in `order`:
@@ -804,6 +811,7 @@ proc start*(host: SingleSceneHost) =
       host.runOn(scene, event, payload),
     sceneListens: proc (scene: FrameScene, event: string): bool = sceneListensTo(scene, event),
     sceneOrder: host.sceneOrder,
+    sceneCategory: host.sceneCategory,
     # A scene that failed to start has no instance (`sceneFor` is nil) and
     # is still the one the arrows walk on from.
     showing: proc (): Option[SceneId] = host.sceneId,

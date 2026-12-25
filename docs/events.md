@@ -280,10 +280,13 @@ no filter on a field hears every value of it.
   dispatch form is the scene's own fields (`sceneState: "payload"`).
 - `setCurrentScene {sceneId, direction, state}` — one that names the scene
   already showing applies `state` and renders, without a switch. `direction`
-  (`next` / `prev`) instead of a `sceneId` walks the frame's scene list in the
-  control plane's order (a pushed set first, then the deployed scenes it does
-  not name), wrapping around; the dispatcher resolves it from the host's
-  `sceneOrder` on every host, so a frame with one scene switches nowhere and
+  (`next` / `prev`) instead of a `sceneId` walks the frame's scenes as the
+  scene list shows them, wrapping around: category by category (System first,
+  then by name, the ones with none last), and within a category, or where no
+  scene has one, in the control plane's order (a pushed set first, then the
+  deployed scenes it does not name). Up to 2026.12.8 it was that order alone.
+  The dispatcher resolves it (`walkedTo`) from the host's `sceneOrder` and
+  `sceneCategory` on every host, so a frame with one scene switches nowhere and
   anything else is refused (`reason: "direction"`). While the scene switcher
   shows, a direction walks from the scene it was opened from.
 - `sceneSwitcher {}` — shows the scene switcher (`system/sceneSwitcher`, the

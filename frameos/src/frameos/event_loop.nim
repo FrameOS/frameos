@@ -34,7 +34,7 @@
 ## other threads reach it through `channels.eventChannel`, which the runner
 ## empties into `enqueue`.
 
-import std/[hashes, json, monotimes, options, os, tables]
+import std/[hashes, json, monotimes, options, os, strutils, tables]
 import ./events
 import ./event_log
 import ./types
@@ -142,6 +142,10 @@ type
       ## The frame's scene list in the control plane's order, for a
       ## `setCurrentScene` that says `direction` (`next` / `prev`) instead of
       ## a `sceneId`. nil, or an empty list: no such switch is possible here.
+    sceneCategory*: proc (sceneId: SceneId, at: int): string
+      ## The category of the scene at place `at` of `sceneOrder`, by its name,
+      ## "" for none: a direction walks the list as the scene list shows it
+      ## (`walkedTo`). nil: no scene has one.
     showing*: proc (): Option[SceneId]
       ## The scene the frame shows, by its id, when `sceneFor` has no
       ## instance of it: one that failed to start (an app this runtime does
@@ -657,11 +661,45 @@ proc switcherOpener(scene: FrameScene): string =
 proc sceneOrderOf(loop: EventLoop): seq[SceneId] =
   if loop.host.sceneOrder.isNil: newSeq[SceneId]() else: loop.host.sceneOrder()
 
+proc walkKey(category: string): string =
+  ## Where a category stands among the others, as text to compare: the scene
+  ## list's groups (`grouped`, system/apps/sceneSwitcher/app.tsx), "System"
+  ## first, then by name with case aside, the scenes with none (or "Other")
+  ## last.
+  let name = category.strip()
+  let lower = name.toLowerAscii()
+  if lower.len == 0 or lower == "other": "2"
+  elif lower == "system": "0" & name
+  else: "1" & lower & "\0" & name
+
+proc walkedTo(loop: EventLoop, order: seq[SceneId], current: int, next: bool): int =
+  ## The place in `order` of the scene after (`next`) or before the one at
+  ## `current` (-1: none, so the first or the last), wrapping around: category
+  ## by category as the scene list shows them, a category's scenes in the
+  ## list's order. With no categories, the list as it is.
+  var keys = newSeq[string](order.len)
+  for i in 0 ..< order.len:
+    keys[i] = walkKey(if loop.host.sceneCategory.isNil: "" else: loop.host.sceneCategory(order[i], i))
+  proc sooner(a, b: int): bool =
+    ## Whether the walk comes by `a` before `b`, going this way.
+    let c = cmp(keys[a], keys[b])
+    if c != 0: (c < 0) == next
+    else: a != b and (a < b) == next
+  var first = -1
+  result = -1
+  for i in 0 ..< order.len:
+    if first < 0 or sooner(i, first):
+      first = i
+    if current >= 0 and sooner(current, i) and (result < 0 or sooner(i, result)):
+      result = i
+  if result < 0:
+    result = first
+
 proc selectScene(loop: EventLoop, envelope: EventEnvelope): bool =
   ## `setCurrentScene`: by `sceneId`, or by `direction` through the host's
-  ## scene order (`next` / `prev` of the scene showing, wrapping around; the
-  ## list's first or last when nothing is). While the scene switcher shows, a
-  ## direction is its `forward` / `back` instead (the highlight a screenful of
+  ## scene order, by category (`walkedTo`: `next` / `prev` of the scene
+  ## showing, wrapping around; the first or last when nothing is). While the
+  ## scene switcher shows, a direction is its `forward` / `back` instead (the highlight a screenful of
   ## tiles on or back): the swipe or the key that walks the scenes walks the
   ## tiles there. While the scene
   ## settings show, the scene they were opened from is the one a direction
@@ -692,10 +730,7 @@ proc selectScene(loop: EventLoop, envelope: EventEnvelope): bool =
         # A scene that failed to start: no instance, still where the walk is.
         let shown = loop.host.showing()
         if shown.isSome: index = order.find(shown.get())
-      if direction == "next":
-        index = if index < 0: 0 else: (index + 1) mod order.len
-      else:
-        index = if index < 0: order.len - 1 else: (index + order.len - 1) mod order.len
+      index = loop.walkedTo(order, index, direction == "next")
       payload = if payload.isNil or payload.kind != JObject: newJObject() else: copy(payload)
       payload["sceneId"] = %order[index].string
   loop.host.selectScene(payload)
