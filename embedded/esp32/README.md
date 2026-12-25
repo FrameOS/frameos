@@ -1174,6 +1174,9 @@ DNS-rebinding name cannot answer the connect's own query with a private
 address. `docs/lan-access.md` is the cross-plane spec.
 
 The switch is `config->allow_local_network`, NVS `allow_lan`, off when absent.
+A frame linked on its own page (Link to cloud) turns it on as it enrolls, unless
+it still runs scenes a cloud pushed before (`link_keep_lan_access`); one
+enrolled with a claim token does not.
 The USB console's `set allow_local_network 1` turns it on directly (the cable
 is physical presence), and the cloud changes it with two verbs on its socket
 (the backend's command queue does not carry them, `backend_verb_allowed`):
@@ -1208,7 +1211,7 @@ is physical presence), and the cloud changes it with two verbs on its socket
 The cloud reads the value from `hardware.lanAccess` (hello and every
 `state`). The code itself is in no ack and no log line: the log says
 `lan_access:challenge`, `lan_access:shown`, `lan_access:refused` (with the
-token), `lan_access:on` and `lan_access:off`.
+token), `lan_access:on`, `lan_access:off` and `lan_access:kept` (that link).
 
 ## Power management (M4)
 

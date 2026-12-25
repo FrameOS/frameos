@@ -474,7 +474,10 @@ needs LAN access (Home Assistant, say) needs the frame's local network access
 on (`docs/lan-access.md`), and that switch is deliberately hard to reach. It is
 absent from `CLOUD_SETTINGS_ALLOWLIST`, so `set_settings` cannot set it; it is
 stripped from the bulk config save, so neither that verb nor the admin page's
-frame save can carry it. It moves only through the ceremony in
+frame save can carry it. The frame itself turns it on once: when its owner
+links a frame already in use by hand, it keeps the access it had
+(`docs/lan-access.md` "A link made by hand keeps it"). From then on it moves
+only through the ceremony in
 `frameos/local_access.nim` (`fos_lan_access.c` on ESP32): a challenge puts a
 six-digit code on the panel for five minutes, and the change applies only if
 that code comes back. The owner starts it from the frame settings on the cloud
