@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { accounts, createDb, storeScenes } from "@frameos-cloud/db";
+import { sceneAccessFlagIsRisky, type SceneAccessFlag } from "../../../../../frontend/src/utils/sceneAccess";
 import { formerCategorySlugs, storeCategories } from "./categories";
 import { storeBrowseConditions } from "./store-browse";
 import { deviceCoverUrls } from "./store-device-covers";
@@ -53,6 +54,10 @@ export type StoreDeviceScene = {
   // What it needs of a frame (sceneNeeds.ts: fast, touch, keys, linux), left
   // out when nothing.
   needs?: string[];
+  // The red permissions its apps ask for (sceneAccess.ts: "assets-write",
+  // "frame", ...), left out when none: the store on a frame says what the
+  // scene can do there before it is installed.
+  asks?: string[];
   // The day it was first public (UTC, "2026-12-21"), in `sort=latest` alone.
   added?: string;
 };
@@ -150,6 +155,7 @@ type DeviceRow = {
   added: string;
   category: string | null;
   needs: string[];
+  riskFlags: string[];
   coverKey: string | null;
   description: string | null;
   hasPreview: boolean;
@@ -161,6 +167,7 @@ type DeviceRow = {
 };
 
 function deviceScene(row: DeviceRow, thumb: string | null): StoreDeviceScene {
+  const asks = row.riskFlags.filter((flag) => sceneAccessFlagIsRisky(flag as SceneAccessFlag));
   return {
     about: clip(row.description, maxAboutLength),
     by: clip(row.publisher, maxByLength),
@@ -173,6 +180,7 @@ function deviceScene(row: DeviceRow, thumb: string | null): StoreDeviceScene {
     version: row.version,
     ...(row.icon ? { icon: row.icon } : {}),
     ...(row.needs.length > 0 ? { needs: row.needs } : {}),
+    ...(asks.length > 0 ? { asks } : {}),
   };
 }
 
@@ -197,6 +205,7 @@ function deviceColumns(older: OlderVersion) {
     name: storeScenes.name,
     needs: offered.needs,
     publisher: accounts.displayName,
+    riskFlags: offered.riskFlags,
     version: offered.version,
   };
 }

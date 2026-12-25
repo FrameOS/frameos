@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { declaredSceneGrants, grantsWidenedBy, redPermissionsAsked } from "./panel-code-grants";
+import { declaredSceneGrants, grantsWidenedBy } from "./panel-code-grants";
 
 function appScene(apps: Record<string, Record<string, string>>, nodes: unknown[] = []) {
   return {
@@ -48,7 +48,7 @@ describe("declaredSceneGrants", () => {
     ]);
     const grants = declaredSceneGrants(scene);
     expect(grants.permissions).toEqual(["assets", "files"]);
-    expect(redPermissionsAsked(grants)).toEqual(["files"]);
+    expect(grantsWidenedBy(null, grants)).toEqual(["files"]);
     expect(grantsWidenedBy({ permissions: ["assets"], settings: [] }, grants)).toEqual(["files"]);
     expect(grantsWidenedBy({ permissions: ["files"], settings: [] }, grants)).toEqual([]);
   });
@@ -134,18 +134,5 @@ describe("grantsWidenedBy", () => {
     });
     expect(grantsWidenedBy(declaredSceneGrants(before), declaredSceneGrants(after))).toEqual(["key:unsplash"]);
     expect(grantsWidenedBy(declaredSceneGrants(after), declaredSceneGrants(before))).toEqual([]);
-  });
-});
-
-describe("redPermissionsAsked", () => {
-  it("is what a store scene new to a frame may ask for none of", () => {
-    expect(redPermissionsAsked(null)).toEqual([]);
-    expect(redPermissionsAsked({ permissions: ["assets"], settings: ["openAI"] })).toEqual([]);
-    expect(
-      redPermissionsAsked({
-        permissions: ["assets", "assets-write", "code", "files", "frame", "microphone", "shell", "store"],
-        settings: [],
-      }),
-    ).toEqual(["assets-write", "code", "files", "frame", "microphone", "shell", "store"]);
   });
 });

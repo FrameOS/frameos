@@ -217,6 +217,19 @@ describe("store repository indexes", () => {
       expect(browsed.scenes).toMatchObject([{ description: "The second", version: 2 }]);
     });
 
+    it("says what a scene can do on the frame past its own data", async () => {
+      const accountId = await seedPublisher();
+      const mixtape = await seedScene(accountId, { name: "Mixtape" });
+      await seedVersion(mixtape.id, 1, "2026.8.0", { riskFlags: ["assets", "assets-write", "key:openAI"] });
+      const clock = await seedScene(accountId, { name: "Clock" });
+      await seedVersion(clock.id, 1, "2026.8.0", { riskFlags: ["assets"] });
+      const listed = await readJson(await getDeviceScenes(request("/api/store/device/scenes?version=2026.11.17")));
+      const asks = Object.fromEntries(
+        (listed.scenes as { asks?: string[]; name: string }[]).map((scene) => [scene.name, scene.asks]),
+      );
+      expect(asks).toEqual({ Clock: undefined, Mixtape: ["assets-write"] });
+    });
+
     it("is listed for frames the same way, and scenes.json hands a FrameOS that version", async () => {
       const scene = await seedClock();
       const ctx = { params: Promise.resolve({ sceneId: scene.id }) };

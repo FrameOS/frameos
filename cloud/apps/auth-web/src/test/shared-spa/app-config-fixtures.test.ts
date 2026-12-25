@@ -15,7 +15,7 @@ import {
   scenesAppConfigProblem,
   withAppPermissions,
 } from "../../../../../../frontend/src/utils/sceneAccess";
-import { declaredSceneGrants, grantsWidenedBy, redPermissionsAsked } from "../../lib/panel-code-grants";
+import { declaredSceneGrants, grantsWidenedBy } from "../../lib/panel-code-grants";
 import { detectRiskFlags } from "../../lib/store";
 
 interface ConfigCase {
@@ -77,7 +77,7 @@ describe("app config.json (docs/app-config-fixtures.json)", () => {
         expect(app?.declared).toBeNull();
         expect(app?.permissions).toEqual(everything);
         expect(detectRiskFlags([scene])).toEqual(everything);
-        expect(redPermissionsAsked(declaredSceneGrants(scene))).toEqual(["assets-write", "code", "frame", "store"]);
+        expect(grantsWidenedBy(null, declaredSceneGrants(scene))).toEqual(["assets-write", "code", "frame", "store"]);
         expect(grantsWidenedBy(declaredSceneGrants(sceneWith("{}")), declaredSceneGrants(scene))).not.toEqual([]);
         return;
       }

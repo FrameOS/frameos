@@ -9,7 +9,6 @@ import {
   currentSceneAssignments,
   maxScenesForFrame,
   redeployAssignedScenesToFrame,
-  sceneUpdateTarget,
   updateAssignedScenesToLatest,
 } from "./frame-scenes";
 import {
@@ -27,7 +26,6 @@ import {
 import {
   declaredSceneGrants,
   grantsWidenedBy,
-  redPermissionsAsked,
   type DeclaredSceneGrants,
 } from "./panel-code-grants";
 import { frameHasOwnScenes, ownScenesDetail, ownScenesRemovedBy } from "./own-scenes";
@@ -80,23 +78,20 @@ function wearingLayout(
 // - no service key is ever granted: a scene installed from the panel is a new
 //   assignment with nothing granted, and the answer's `needs_settings_groups`
 //   says what it asks for (the owner grants it where grants are made). What a
-//   device asks must never widen a grant (docs/cloud-frames.md). An update
-//   that asks for more than the version the frame holds (a permission, a
-//   settings key: panel-code-grants.ts) is the owner's (`needs_owner`), as
-//   is an install whose scenes replace scenes the frame holds under the same
-//   ids and ask for more than they did.
-// - nothing new that asks for a red permission (writing the frame's files,
-//   reading all of them, the frame's settings, its scenes' code, the store
-//   itself: `redScenePermissions`): an install or a preview of such a scene
-//   is the owner's too (`needs_owner`). The store on the frame shows no
-//   tags, and `storeAction` can be called with nobody at the frame; the
-//   workspace is where a red tag is seen and accepted.
+//   device asks must never widen a grant (docs/cloud-frames.md): an update
+//   keeps the grant the scene had;
+// - nothing that runs shell commands;
 // - nothing when the owner turned the settings on the frame's screen off
 //   (`frame_settings_on_screen`): the store page is one of them.
+// What a scene may do on the frame (its files, its settings) is no reason to
+// refuse: whoever is at the frame decides there, and the store on it says
+// what a scene can do (`asks`), as the workspace's red tags do. Until
+// 2026-12-25 such a scene was left to the owner (`needs_owner`), and a person
+// in front of their own frame was sent to a computer for an update.
 //
 // `updates` is what the store lists at its top: every public store scene the
-// frame holds that has a newer version it can run, `owner: true` on one only
-// its owner may update. `updateAll` moves every other one in ONE push.
+// frame holds that has a newer version it can run, with what that version
+// asks for beyond the one held (`asks`). `updateAll` moves them all in ONE push.
 
 type Database = ReturnType<typeof createDb>;
 type FrameRow = typeof frames.$inferSelect;
@@ -110,7 +105,7 @@ export type PanelSceneOutcome = {
 };
 
 /** One store scene on the frame with a newer version (backend panel_scenes.py `scene_updates`). */
-export type PanelSceneUpdate = { from: number; name: string; owner?: true; store: string; to: number };
+export type PanelSceneUpdate = { asks?: string[]; from: number; name: string; store: string; to: number };
 
 // One version's scenes.json as stored, yanked or not (the frame may hold a
 // yanked one); null when it cannot be read.
@@ -141,9 +136,9 @@ function scenesGrants(scenes: unknown[] | null): DeclaredSceneGrants | null {
 }
 
 // What moving store scene `sceneId` from `held` (null: not recorded) to
-// `latest` asks for beyond what the frame's version asked: empty when the
-// frame may do it itself.
-async function updateWidens(db: Database, sceneId: string, held: number | null, latest: number): Promise<string[]> {
+// `latest` asks for beyond what the frame's version asked, for the store on
+// the frame to say.
+async function updateAsks(db: Database, sceneId: string, held: number | null, latest: number): Promise<string[]> {
   const [before, after] = await Promise.all([
     held === null ? Promise.resolve(null) : versionScenes(db, sceneId, held),
     versionScenes(db, sceneId, latest),
@@ -153,11 +148,11 @@ async function updateWidens(db: Database, sceneId: string, held: number | null, 
 
 // Every public store scene the frame holds with a newer version it can run,
 // in the frame's order (the workspace's update_available, GET …/scenes, for
-// public scenes alone), and what each update would ask for beyond it.
+// public scenes alone).
 async function panelSceneUpdates(
   db: Database,
   frame: FrameRow,
-): Promise<(PanelSceneUpdate & { widens: string[] })[]> {
+): Promise<PanelSceneUpdate[]> {
   const rows = await db
     .select({
       name: storeScenes.name,
@@ -170,7 +165,7 @@ async function panelSceneUpdates(
     .innerJoin(storeScenes, eq(storeScenes.id, frameSceneAssignments.sceneId))
     .where(eq(frameSceneAssignments.frameId, frame.id))
     .orderBy(asc(frameSceneAssignments.position));
-  const found: (PanelSceneUpdate & { widens: string[] })[] = [];
+  const found: PanelSceneUpdate[] = [];
   for (const row of rows) {
     if (row.status !== "active" || row.visibility !== "public") {
       continue;
@@ -193,7 +188,6 @@ async function panelSceneUpdates(
       name: row.name,
       store: row.sceneId,
       to: latest.version,
-      widens: await updateWidens(db, row.sceneId, held, latest.version),
     });
   }
   return found;
@@ -271,20 +265,16 @@ export async function runPanelSceneAction(
   if (action === "updates" || action === "updateAll") {
     const found = await panelSceneUpdates(db, frame);
     if (action === "updates") {
-      return {
-        body: {
-          ok: true,
-          updates: found.map(({ widens, ...row }) => ({ ...row, ...(widens.length > 0 ? { owner: true } : {}) })),
-        },
-        status: 200,
-      };
+      const updates: PanelSceneUpdate[] = [];
+      for (const row of found) {
+        const asks = await updateAsks(db, row.store, row.from, row.to);
+        updates.push(asks.length > 0 ? { ...row, asks } : row);
+      }
+      return { body: { ok: true, updates }, status: 200 };
     }
-    // Every update the frame may take, in one push; one that asks for more
-    // stays the owner's.
-    const movable = found.filter((row) => row.widens.length === 0);
-    const kept = found.length - movable.length;
-    if (movable.length === 0) {
-      return { body: { kept, ok: true, status: "up_to_date", updated: 0 }, status: 200 };
+    // Every update, in one push.
+    if (found.length === 0) {
+      return { body: { ok: true, status: "up_to_date", updated: 0 }, status: 200 };
     }
     const outcome = await updateAssignedScenesToLatest(db, {
       accountId,
@@ -292,7 +282,7 @@ export async function runPanelSceneAction(
       actor,
       besideOwnScenes,
       frame,
-      sceneIds: movable.map((row) => row.store),
+      sceneIds: found.map((row) => row.store),
     });
     if (!outcome.ok) {
       return refused(outcome.failure.code, outcome.failure.status, outcome.failure.detail);
@@ -300,7 +290,6 @@ export async function runPanelSceneAction(
     return {
       body: {
         command_id: outcome.result.commandId,
-        kept,
         ok: true,
         status: outcome.result.updated ? "queued" : "up_to_date",
         updated: outcome.result.scenes.filter((scene) => scene.updated).length,
@@ -341,31 +330,9 @@ export async function runPanelSceneAction(
     if ("error" in scene) {
       return refused(scene.error, scene.error === "invalid_scene" ? 404 : 409);
     }
-    // The scenes the frame holds now. One under an id of the new version's
-    // (an older copy from elsewhere: the owner's own, an imported one,
-    // another store scene's) is what the new one takes the place of on the
-    // frame, so, as for an update, the scenes that take its place may ask for
-    // nothing more than the copies they replace (backend panel_scenes.py). A
-    // set that cannot be built is refused by the push below.
-    // A scene that takes no held scene's place is new to the frame: it may
-    // ask for no red permission.
+    // The scenes the frame holds now, for a layout to go around. A set that
+    // cannot be built is refused by the push below.
     const built = await buildScenesPayloadForFrame(db, frame.id);
-    const newIds = new Set(scene.scenes.map((entry) => entry.id));
-    const replaced =
-      "error" in built ? [] : built.scenes.filter((entry) => newIds.has((entry as { id?: unknown } | null)?.id));
-    const heldIds = new Set<unknown>(replaced.map((entry) => (entry as { id?: unknown }).id));
-    const needs = [
-      ...(replaced.length > 0
-        ? grantsWidenedBy(
-            scenesGrants(replaced),
-            scenesGrants(scene.scenes.filter((entry) => heldIds.has(entry.id))) ?? { permissions: [], settings: [] },
-          )
-        : []),
-      ...redPermissionsAsked(scenesGrants(scene.scenes.filter((entry) => !heldIds.has(entry.id)))),
-    ];
-    if (needs.length > 0) {
-      return refused("needs_owner", 403, { needs: [...new Set(needs)] });
-    }
     // A layout is never shown on its own: shown, it goes around every scene,
     // and the frame stays on the scene it shows.
     const layout = versionIsLayout(scene.scenes.slice(0, 1)) ? (scene.scenes[0]?.id as string | undefined) : undefined;
@@ -402,18 +369,9 @@ export async function runPanelSceneAction(
       return refused("scene_not_assigned", 404);
     }
     if (action === "update") {
-      // Public store scenes only, and nothing that asks for more than the
-      // version the frame holds.
+      // Public store scenes only.
       if (!(await isPublicStoreScene(db, assigned.sceneId))) {
         return refused("invalid_scene", 404);
-      }
-      const held = assignedSceneVersion(frame, assigned.sceneId) ?? assigned.sceneVersion;
-      const { latest } = await sceneUpdateTarget(db, frame, assigned.sceneId, held);
-      if (latest && latest.version !== held) {
-        const needs = await updateWidens(db, assigned.sceneId, held, latest.version);
-        if (needs.length > 0) {
-          return refused("needs_owner", 403, { needs });
-        }
       }
       const outcome = await updateAssignedScenesToLatest(db, {
         accountId,
@@ -475,12 +433,6 @@ export async function runPanelSceneAction(
   }
   const held = new Set<unknown>(built.scenes.map((entry) => (entry as { id?: unknown } | null)?.id));
   const previewed = scene.scenes.filter((entry) => !held.has(entry.id));
-  // A preview runs the scene on the frame with what its apps ask for: one
-  // that asks for a red permission is the owner's to put there.
-  const previewNeeds = redPermissionsAsked(scenesGrants(previewed));
-  if (previewNeeds.length > 0) {
-    return refused("needs_owner", 403, { needs: previewNeeds });
-  }
   const shown = previewed[0] ?? scene.scenes[0];
   const shownId = shown?.id as string;
   const scenes = [...built.scenes, ...previewed];

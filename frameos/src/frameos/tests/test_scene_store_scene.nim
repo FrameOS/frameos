@@ -958,7 +958,35 @@ suite "the Scene store scene":
     check "page=2" in fetched[^1]
     check problems.len == 0
 
-  test "the plane's updates: an entry at the top, Update on each, Update all, one only the owner may take":
+  test "a scene's page says what it can do on the frame, and installs it all the same":
+    problems = @[]
+    facts["installed"] = %*[]
+    facts["previewOnly"] = %false
+    for (name, device, size) in [("wide", "framebuffer", (800, 480)), ("tall", "waveshare.EPD_3in97", (480, 800))]:
+      let config = frame(size[0], size[1], device)
+      var detail = listing(sixScenes)["scenes"][1]
+      detail["name"] = %"Mixtape"
+      # A listing that says nothing of what the scene asks for, and one that does.
+      let plain = load(config)
+      plain.state["spot"] = %*{"page": 1, "detail": detail}
+      let without = draw(plain, config, "asks-none-" & name)
+      detail["asks"] = %*["assets-write", "frame", "something-new"]
+      let scene = load(config)
+      scene.state["spot"] = %*{"page": 1, "detail": detail}
+      check draw(scene, config, "asks-" & name).data != without.data
+      var actions: seq[string]
+      for y in countup(BelowHeader, size[1] - 10, 8):
+        for x in countup(20, size[0] - 10, 16):
+          asked = @[]
+          scene.state["spot"] = %*{"page": 1, "detail": detail}
+          scene.tap(x, y)
+          for (_, action, _) in asked:
+            if action notin actions: actions.add action
+      checkpoint name & ": " & $actions
+      check "install" in actions and "preview" in actions
+    check problems.len == 0
+
+  test "the plane's updates: an entry at the top, Update on each, Update all, one that asks for more too":
     problems = @[]
     realStore = true
     defer:
@@ -973,7 +1001,7 @@ suite "the Scene store scene":
     facts["updates"] = %*[
       {"store": "00000001-0000-4000-8000-000000000001", "name": "Rain radar", "from": 2, "to": 4},
       {"store": "00000002-0000-4000-8000-000000000002", "name": "Moon phases", "from": 1, "to": 3},
-      {"store": "00000003-0000-4000-8000-000000000003", "name": "Terminal", "from": 1, "to": 2, "owner": true}]
+      {"store": "00000003-0000-4000-8000-000000000003", "name": "Terminal", "from": 1, "to": 2, "asks": ["frame", "key:openAI"]}]
     for (name, device, size) in [("color", "framebuffer", (800, 480)), ("paper", "waveshare.EPD_7in5_V2", (800, 480)),
         ("square", "framebuffer", (480, 480))]:
       let config = frame(size[0], size[1], device)
@@ -985,7 +1013,7 @@ suite "the Scene store scene":
         scene.tap(120, 120)
       discard draw(scene, config, "updates-" & name)
       check scene.state{"spot"}{"cat"}.getStr() == "updates"
-      # Update all, and Update on each the frame may take (not the owner's).
+      # Update all, and Update on each, the one that asks for more included.
       var actions: seq[string]
       for y in countup(BelowHeader, size[1] - 10, 8):
         for x in countup(size[0] div 2, size[0] - 10, 16):
@@ -998,7 +1026,7 @@ suite "the Scene store scene":
       check "updateAll:" in actions
       check "update:00000001-0000-4000-8000-000000000001" in actions
       check "update:00000002-0000-4000-8000-000000000002" in actions
-      check "update:00000003-0000-4000-8000-000000000003" notin actions
+      check "update:00000003-0000-4000-8000-000000000003" in actions
       facts["busy"] = %"updateAll"
       discard draw(scene, config, "updates-busy-" & name)
       facts["busy"] = %""

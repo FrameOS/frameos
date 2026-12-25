@@ -605,9 +605,8 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   save from `frameos.record(` / `frameos.stopRecord(`, the permission column
   of docs/frameos-api.json, the generator refuses a mismatch). An app
   without it gets `id` 0 and state `error`.
-- **The frame's own store refuses it** like the other red tags
-  (`needs_owner`: a scene that asks for it is installed from a plane by its
-  owner, never by the store on the frame), and `microphone` is a store need
+- **The frame's own store says it** like the other red tags ("This scene can
+  record sound", over its Install), and `microphone` is a store need
   beside `sound` (`utils/sceneNeeds.ts`, both planes' filters: a frame with
   no input is not offered such a scene).
 - **The recording mark**: while anything hears (a recording, the voice chat

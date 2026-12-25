@@ -200,34 +200,6 @@ block the_lock_refuses_the_work_too:
   doAssert waitIdle(){"busy"}.getStr() == "", "no job was started"
   doAssert loadScenePayload().len == 2
 
-block what_asks_for_a_red_permission:
-  # A backend's frame previews by itself (a backend keeps no preview of a
-  # Pi), and its owner is not at the frame: a scene that asks for a red
-  # permission is not put on (`needs_owner`, as its backend answers an
-  # install of one).
-  proc scene(permissions: JsonNode, config = ""): JsonNode =
-    %*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "a"}}],
-       "apps": {"a": {"sources": {"app.tsx": "export function get() {}",
-         "config.json": (if config.len > 0: config else: $(%*{"permissions": permissions}))}}}}
-  doAssert not scenesAskForRed([scene(%*[])])
-  doAssert not scenesAskForRed([scene(%*["assets"])])
-  for permission in ["shell", "files", "assets-write", "frame", "code", "store"]:
-    doAssert scenesAskForRed([scene(%*["assets", permission])]), permission
-  # A list only a lenient reader takes asks for nothing: the runtime gives
-  # such an app nothing either.
-  doAssert not scenesAskForRed([scene(nil, "{\"permissions\": [\"frame\"],}")])
-  # A node's own files, and a built-in app that has a red permission.
-  doAssert scenesAskForRed([%*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "x",
-    "sources": {"config.json": "{\"permissions\": [\"code\"]}"}}}]}])
-  doAssert scenesAskForRed([%*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "data/localImage"}}]}])
-  doAssert scenesAskForRed([%*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "chromiumScreenshot"}}]}])
-  doAssert not scenesAskForRed([%*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "render/text"}}]}])
-
-  # A scene that is one app (docs/scene-apps.md) asks for what its app asks.
-  doAssert not scenesAskForRed([%*{"id": "s", "app": "ui", "apps": {"ui": {"sources": {"app.tsx": "export function get() { return null }"}}}}])
-  doAssert scenesAskForRed([%*{"id": "s", "app": "ui", "apps": {"ui": {"sources": {
-    "app.tsx": "export function get() { return null }", "config.json": $(%*{"permissions": ["frame"]})}}}}])
-
 # This runtime reads a scene that is one app, so it asks the store for it as
 # it is written; the store hands anyone who does not ask the graph. It says
 # its FrameOS too, and gets the newest version that runs there.
