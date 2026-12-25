@@ -1,6 +1,6 @@
 {
   "name": "Room climate",
-  "description": "The temperature and humidity where the frame stands, each with its last 24 hours as a line, the lowest and highest, and the dew point. Made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03); elsewhere it shows a demo.",
+  "description": "The temperature and humidity inside, measured by the frame's own sensor (not a forecast), each with its last 24 hours as a line, the lowest and highest, and the dew point. Made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03); elsewhere it shows a demo.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

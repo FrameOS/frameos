@@ -1095,7 +1095,8 @@
   and `app.frame.climate` (`climateReader` in `app_runtime.nim`, the ESP32's
   `fos_climate_latest`): Celsius and percent, `null` without a reading. What a
   correction does to the humidity is the prelude's rule, never a scene's. A
-  scene shows a demo, and says so, only where `app.frame.climate` is not true.
+  scene shows a demo, and says so, only where `app.frame.climate` is not true,
+  and says which reading is this frame's sensor and which is network weather.
   The store tag is `climate` (`utils/sceneNeeds.ts`): it puts a scene first on
   a frame that has the sensor and leaves it out nowhere.
 

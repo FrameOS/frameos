@@ -1,4 +1,4 @@
-// Room climate: the frame's own temperature and humidity (frameos.climate()),
+// Room climate: what this frame's own sensor reads, inside (frameos.climate()),
 // each with the last 24 hours as a line, its lowest and highest, and the dew
 // point. The day is kept in the scene's state, a reading a quarter of an
 // hour, so it grows only while this scene is the one the frame shows.
@@ -120,21 +120,27 @@ export function get(app: any, context: any) {
     app.state.clock === '12h' ? `${at.getHours() % 12 || 12}${at.getHours() < 12 ? 'am' : 'pm'}` : `${String(at.getHours()).padStart(2, '0')}:00`
   const wide = W >= H
   const w = wide ? W / 2 : W
-  const h = wide ? H : H / 2
+  // Whose numbers these are, over both.
+  const said = sensor ? "Inside, measured by this frame's sensor" : 'A demo: this frame has no climate sensor'
+  const saidSize = Math.max(14, Math.min(Math.min(W, H) * 0.045, (W * 0.94) / (said.length * 0.54)))
+  const head = saidSize * 1.8
+  const h = wide ? H - head : (H - head) / 2
   const look = flat ? { fill: '#ffffff', ink: '#000000', line: '#000000' } : { ink: '#ffffff' }
   const shared = { w, h, now: slot, clock, flat, ...look }
   const rule = Math.max(2, Math.min(W, H) * 0.005)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H}>
-      <Panel fill="#a63d20" line="#ffd9a0" {...shared} x={0} y={0} label={sensor ? `Temperature (°${fahrenheit ? 'F' : 'C'})` : 'No sensor: a demo'} unit="°" digits={1} least={fahrenheit ? 7 : 4}
+      <rect width={W} height={head} fill="#000000" />
+      <text x={W / 2} y={head * 0.68} fontSize={saidSize} textAnchor="middle" fill="#ffffff">{said}</text>
+      <Panel fill="#a63d20" line="#ffd9a0" {...shared} x={0} y={head} label={`Temperature (°${fahrenheit ? 'F' : 'C'})`} unit="°" digits={1} least={fahrenheit ? 7 : 4}
         value={`${degrees(air.temperature).toFixed(1)}°`}
         points={readings.map((r) => [r[0], degrees(r[1])])} />
-      <Panel fill="#00124e" line="#7fd4ff" {...shared} x={wide ? w : 0} y={wide ? 0 : h} label="Humidity" unit="%" digits={0} least={20}
+      <Panel fill="#00124e" line="#7fd4ff" {...shared} x={wide ? w : 0} y={wide ? head : head + h} label="Humidity" unit="%" digits={0} least={20}
         value={`${Math.round(air.humidity)}%`} note={`Dew point ${Math.round(degrees(dewPoint(air.temperature, air.humidity)))}°`}
         points={readings.map((r) => [r[0], r[2]])} />
       {flat && (wide
-        ? <rect x={w - rule / 2} y={0} width={rule} height={H} fill="#000000" />
-        : <rect x={0} y={h - rule / 2} width={W} height={rule} fill="#000000" />)}
+        ? <rect x={w - rule / 2} y={head} width={rule} height={h} fill="#000000" />
+        : <rect x={0} y={head + h - rule / 2} width={W} height={rule} fill="#000000" />)}
     </svg>
   )
 }

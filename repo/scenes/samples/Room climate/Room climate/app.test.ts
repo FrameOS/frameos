@@ -44,7 +44,7 @@ describe('the scene', () => {
   })
   it('keeps no made-up day', () => {
     const app = makeApp({ frame: { ...frame, climate: undefined } })
-    expect(JSON.stringify(get(app, makeContext()))).toContain('No sensor: a demo')
+    expect(JSON.stringify(get(app, makeContext()))).toContain('A demo: this frame has no climate sensor')
     expect(app.state.history).toBe(undefined)
   })
   it('says so when the sensor does not answer', () => {

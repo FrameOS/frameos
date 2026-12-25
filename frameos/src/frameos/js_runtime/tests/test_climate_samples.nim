@@ -4,10 +4,11 @@
 ## ways up, the E1001's and E1002's, a big one and an LCD, with a sensor
 ## stubbed in (`climateReader`), with one that does not answer and without one.
 ## What the apps say is their own app.test.ts's; here they draw.
-import std/[json, math, os, times, unittest]
+import std/[json, math, os, strutils, times, unittest]
 import pixie
 import frameos/js_runtime/app_runtime
 import frameos/types
+import frameos/utils/http_client
 import frameos/values
 import ../../tests/repo_scenes
 
@@ -42,7 +43,7 @@ proc testLogger(config: FrameConfig, errors: ref seq[string]): Logger =
   logger
 
 proc draw(name: string, panel: tuple[name: string, width, height: int, device: string], shot: string,
-    history: JsonNode = nil): tuple[image: Image, nextSleep: float, state: JsonNode] =
+    history: JsonNode = nil, place = ""): tuple[image: Image, nextSleep: float, state: JsonNode] =
   let scene = repoScenes(Samples / name / "scenes.json")[0]
   let keyword = scene["app"].getStr()
   let app = scene["apps"][keyword]
@@ -53,6 +54,8 @@ proc draw(name: string, panel: tuple[name: string, width, height: int, device: s
     state[field["name"].getStr()] = field["value"]
   if history != nil:
     state["history"] = history
+  if place.len > 0:
+    state["location"] = %*place
   let errors = new seq[string]
   let frameScene = FrameScene(id: "climate".SceneId, frameConfig: config, state: state,
     logger: testLogger(config, errors))
@@ -81,7 +84,20 @@ proc colors(image: Image): int =
       if image[x, y] != back:
         inc result
 
+jsHttpRequestHook = proc(url, httpMethod, body: string, headers: seq[SimpleHttpHeader]): tuple[code: int, body: string] =
+  if "geocoding" in url:
+    (200, $(%*{"results": [{"name": (if "Llan" in url: "Llanfairpwllgwyngyll" else: "Brussels"), "latitude": 50.85, "longitude": 4.35}]}))
+  else:
+    (200, """{"current": {"temperature_2m": -3.2, "relative_humidity_2m": 81}}""")
+
 suite "the climate samples":
+  test "Climate clock has the weather outside beside the room's air":
+    sensor = 1
+    for panel in Panels:
+      let alone = draw("Climate clock", panel, "read")
+      check draw("Climate clock", panel, "both", place = "Brussels").image.data != alone.image.data
+      discard draw("Climate clock", panel, "long", place = "Llanfairpwllgwyngyll")
+
   test "draw on every panel, with a reading, without one and without a sensor":
     for name in Names:
       for panel in Panels:

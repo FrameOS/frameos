@@ -11,6 +11,7 @@ describe('the dials', () => {
     expect(text).toContain('21.4°')
     expect(text).toContain('46%')
     expect(text).not.toContain('a demo')
+    expect(text).toContain("Inside, read by this frame's own sensor")
   })
   it('in Fahrenheit on a scale of its own', () => {
     const text = drawn({ temperature: 20, humidity: 40 }, { temperatureUnit: 'fahrenheit' })

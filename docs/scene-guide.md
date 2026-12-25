@@ -1285,7 +1285,8 @@ sensor.
 - Read it once a render. The air changes slowly: a `refreshInterval` of 300 is
   plenty for a scene that is not also a clock.
 - This is the room the frame is in, not the weather: for that, fetch a
-  forecast.
+  forecast. Say on the screen which is which: "Inside, this frame's sensor",
+  and "Outside" with the place for weather from the network.
 - A scene that calls it is tagged "Climate sensor" in the store.
 
 ## Sounds and reminders

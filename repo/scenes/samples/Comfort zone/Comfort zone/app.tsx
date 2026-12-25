@@ -74,6 +74,7 @@ export function get(app: any, context: any) {
       <rect width={W} height={H} fill={back} />
       {lines.map((l, i) => <text x={words.x} y={yHead + i * head * 1.05} fontSize={head} fontWeight="bold" fill={ink}>{l}</text>)}
       {advice.map((l, i) => <text x={words.x} y={yAdvice + i * small * 1.3} fontSize={small} fill={ink}>{l}</text>)}
+      {sensor && <text x={words.x} y={yValue - value * 0.95} fontSize={Math.min(small, words.w / 15.5)} fill={ink}>Inside, this frame's sensor:</text>}
       {air && (
         <text x={words.x} y={yValue} fontSize={value} fontWeight="bold" fill={ink}>
           {`${degrees(air.temperature).toFixed(1)}° ${Math.round(air.humidity)}%`}

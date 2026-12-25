@@ -15,6 +15,14 @@ own `refreshInterval`. A Raspberry Pi, the browser preview and a frame its
 control plane renders have no reading, nor has any plane: the numbers stay on
 the frame, in the scene that asks.
 
+## Inside and outside
+
+A scene says whose a reading is. What the sensor measures is "Inside, this
+frame's sensor"; weather from the network is "Outside", with its place and
+"online". Climate clock shows both once a place is set (its `outside.ts`, from
+Open-Meteo), and asks the network nothing without one: a place nobody chose is
+not what is outside.
+
 ## The frame's own warmth
 
 The sensor sits in the frame's case, so a frame that is awake (on USB, Wi-Fi

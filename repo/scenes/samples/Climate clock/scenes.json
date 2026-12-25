@@ -12,6 +12,15 @@
     },
     "fields": [
       {
+        "name": "location",
+        "label": "Place, for the weather outside",
+        "description": "A place name, or \"latitude, longitude\". Its weather comes from the network (Open-Meteo). Empty: inside only, off the frame's own sensor.",
+        "type": "string",
+        "value": "",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "temperatureUnit",
         "label": "Temperature unit",
         "type": "select",
@@ -63,7 +72,7 @@
         "origin": "climateClock",
         "name": "Climate clock",
         "category": "data",
-        "description": "The time in huge numerals and the date, with the temperature and humidity where the frame stands beneath.",
+        "description": "The time in huge numerals and the date, over the temperature and humidity inside, measured by the frame's own sensor. Set a place and the weather outside, from the network (Open-Meteo), stands beside it.",
         "version": "1.0.0",
         "fields": [],
         "output": [
@@ -75,6 +84,7 @@
         "sources": {
           "config.json": "./Climate clock/config.json",
           "app.tsx": "./Climate clock/app.tsx",
+          "outside.ts": "./Climate clock/outside.ts",
           "app.test.ts": "./Climate clock/app.test.ts"
         }
       }

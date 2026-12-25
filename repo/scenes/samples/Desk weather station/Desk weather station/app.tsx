@@ -100,18 +100,23 @@ export function get(app: any, context: any) {
   const degrees = air && (fahrenheit ? air.temperature * 1.8 + 32 : air.temperature)
   const heat = fahrenheit ? { min: 30, max: 110, step: 10, good: [68, 77] } : { min: 0, max: 40, step: 5, good: [20, 25] }
 
+  // Whose numbers these are, along the bottom.
+  const said = sensor ? "Inside, read by this frame's own sensor" : 'No climate sensor: a demo'
+  const saidSize = Math.max(14, Math.min(W, H) * 0.045)
+  const room = H - saidSize * 2
+
   // [thermometer, clock, hygrometer], each a center and a radius.
   let places: number[][]
   if (W >= H) {
-    const r = Math.min(W * 0.155, H * 0.4)
-    const big = Math.min(W * 0.175, H * 0.45)
+    const r = Math.min(W * 0.155, room * 0.4)
+    const big = Math.min(W * 0.175, room * 0.45)
     const gap = (W - 4 * r - 2 * big) / 4
-    places = [[gap + r, H / 2, r], [W / 2, H / 2, big], [W - gap - r, H / 2, r]]
+    places = [[gap + r, room / 2, r], [W / 2, room / 2, big], [W - gap - r, room / 2, r]]
   } else {
-    const r = Math.min(W * 0.235, H * 0.17)
-    const big = Math.min(W * 0.44, H * 0.29)
-    const gap = (H - 2 * r - 2 * big) / 3
-    places = [[W * 0.255, H - gap - r, r], [W / 2, gap + big, big], [W * 0.745, H - gap - r, r]]
+    const r = Math.min(W * 0.235, room * 0.17)
+    const big = Math.min(W * 0.44, room * 0.29)
+    const gap = (room - 2 * r - 2 * big) / 3
+    places = [[W * 0.255, room - gap - r, r], [W / 2, gap + big, big], [W * 0.745, room - gap - r, r]]
   }
   const [[tx, ty, tr], [cx, cy, cr], [hx, hy, hr]] = places
   return (
@@ -120,7 +125,7 @@ export function get(app: any, context: any) {
       <Gauge cx={tx} cy={ty} r={tr} t={t} {...heat} value={degrees} text={air ? `${degrees.toFixed(1)}°` : '--'} label={fahrenheit ? 'FAHRENHEIT' : 'CELSIUS'} />
       <Clock cx={cx} cy={cy} r={cr} t={t} now={now} />
       <Gauge cx={hx} cy={hy} r={hr} t={t} min={0} max={100} step={10} good={[30, 60]} value={air && air.humidity} text={air ? `${Math.round(air.humidity)}%` : '--'} label="HUMIDITY" />
-      {sensor ? null : <text x={W / 2} y={H - Math.min(W, H) * 0.025} fontSize={Math.min(W, H) * 0.04} textAnchor="middle" fill={t.words}>No climate sensor: a demo</text>}
+      <text x={W / 2} y={H - saidSize * 0.75} fontSize={saidSize} textAnchor="middle" fill={t.words}>{said}</text>
     </svg>
   )
 }

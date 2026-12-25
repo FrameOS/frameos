@@ -1,6 +1,6 @@
 {
   "name": "Climate clock",
-  "description": "The time in huge numerals and the date, with the temperature and humidity where the frame stands beneath. Made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03); elsewhere it shows a demo.",
+  "description": "The time in huge numerals and the date, over the temperature and humidity inside, measured by the frame's own sensor. Set a place and the weather outside, from the network (Open-Meteo), stands beside it. Made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03); elsewhere it shows a demo.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,
