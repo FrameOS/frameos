@@ -56,3 +56,10 @@ static inline __attribute__((always_inline)) void fos_nim_zero_words(void *p, un
         else                                                                  \
             __builtin_memset((p), 0, (size));                                 \
     } while (0)
+
+/*
+ * A string or a seq let go (tools/call_nim_frees.py, fos_nim_free.c): the
+ * test for nil and for a literal, and the free, as one call.
+ */
+void fosNimFree(void *payload);
+void fosNimFreeAligned(void *payload, NI align);

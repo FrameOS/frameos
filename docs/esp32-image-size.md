@@ -3217,9 +3217,62 @@ point.
   (`if (s.p && !(s.p->cap & NIM_STRLIT_FLAG)) dealloc(s.p)`, 12 bytes, about
   3,500 times); as a call it would be 5, ≈ −24 KB. The compiler writes it,
   no source does, so only a pass over the generated C could change it: the
-  kind declined with #1211.
+  kind declined with #1211. (The owner asked for this one on 2026-12-25:
+  "A string or a seq let go is one call" below, −12.3 KB by itself.)
 - The merged C strings (159 KB, 6,203 of them): 62 KB are format strings
   (17 KB of them the JSON of log lines), 47 KB words a person reads on the
   console or in an error. Nothing in it repeats.
 - Nothing over 8 KB hides outside Nim and QuickJS: `client_task` 7.8 KB,
   `http_parser_execute` 7.6 KB, `render_once` 7.6 KB.
+
+## A string or a seq let go is one call: −21,888 with the link order (2026-12-25)
+
+Where a string or a seq of plain values goes out of scope Nim writes
+
+```c
+if (s.p && !(s.p->cap & NIM_STRLIT_FLAG)) {
+ dealloc(s.p);
+}
+```
+
+3,743 times in the firmware. `tools/call_nim_frees.py` (run by
+`build_nim.sh` after `drop_nim_dead_checks.py`) writes each as
+`fosNimFree(s.p);`, and `components/frameos_nim/fos_nim_free.c` makes the
+two tests once; a seq let go with `alignedDealloc` becomes
+`fosNimFreeAligned`. 3,711 are calls now, and 32 stay as Nim wrote them, in
+the modules compiled at -O2 for their loops. A block that does anything
+else (a seq whose elements are destroyed first) is not touched.
+
+This is a pass over the generated C, the kind declined with #1211; the
+owner asked for this one by name. It changes where the tests run, not what
+they decide: a nil or a literal payload costs a call that returns, where it
+cost two branches.
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (after #1526) | 3,431,984 | 95.2 % |
+| the pass (long calls 5,352 → 7,965) | 3,419,664 | 94.9 % |
+| `link_order.txt` written again from that build (long calls → 4,899) | 3,410,096 | 94.6 % |
+
+The first two are local builds, the second the same to the byte in CI; the
+last is CI's, with #1540 in it.
+
+**The estimate was twice the result.** "12 bytes as written, 5 as a call"
+counted a short call. The helper is one function and its 3,711 callers are
+spread over 2 MB of text, so before the link order was written again most of
+them were out of a `CALL8`'s reach and 6 bytes long. The link order's 9.6 KB
+is not all this pass's: the file was behind main (three objects it did not
+know).
+
+Checked: the tool's own cases (`test_esp32_call_nim_frees.py`), the helper
+against Nim's two tests, and eleven of the runtime's Nim tests built from C
+that went through the pass and run under AddressSanitizer on a Mac (the
+interpreter, the JSX tree and events, the event loop, the canvas natives,
+JSON text, the HTML slimmer, asset colors): none reports a wrong free.
+
+On a board (the CrowPanel Advance 7.0", main and this in turn, twice each,
+2026-12-26): no crash, the same free PSRAM, and the fixed benchmark scenes
+0 to 1 % slower: JavaScript 3,793 → 3,817 ms, raster 2,776 → 2,789, the JSX
+UI 192 → 192, a JPEG 2,754 → 2,784. The Kitchen sink 361 → 356.
+
+The image is 166,064 bytes over 90 % of the slot (3,244,032).

@@ -839,7 +839,10 @@
   `frameos/hot_loop.nim`, for every module that has such a loop.
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
-  call or unknown C is never clean) and folds what Nim writes once per C
+  call or unknown C is never clean), writes a string or a seq let go as one
+  call (`call_nim_frees.py`, `fos_nim_free.c`: the owner's ask, 2026-12-25;
+  it keeps the list of -O2 modules the component has, held together by
+  `test_esp32_call_nim_frees.py`) and folds what Nim writes once per C
   file: inline helpers (`fold_nim_inlines.py`) and string literals
   (`fold_nim_strings.py`). The archive's byte-identical functions (hooks of
   same-shaped types, generics per module) fold after it is made
