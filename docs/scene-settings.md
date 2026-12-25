@@ -745,6 +745,9 @@ place. The page above is where it joins.
   network: where the check fails and the frame has an address on a network it
   joined (`keepsNetworkWithoutInternet`, by Wi-Fi or cable), it stays there
   and says "no internet", at boot and after the hotspot's own setup form.
+  With "Wait for network before rendering" off, the check runs for the boot
+  hotspot alone and asks for no internet at all: an address on a network
+  answers it (`NetworkCheck.localOnly`).
 
 **What still waits:** every frame without a touch screen (e-paper, an HDMI
 screen, which may have no input at all, an ESP32 with no touch panel: the 45 s

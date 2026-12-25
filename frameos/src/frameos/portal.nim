@@ -1,4 +1,4 @@
-import os, httpclient, json, strformat, strutils, times, threadpool, locks, tables
+import os, json, strformat, strutils, times, threadpool, locks, tables
 import std/[algorithm, monotimes]
 import frameos/config
 import frameos/hdmi_panels
@@ -16,8 +16,7 @@ import frameos/cloud/enrollment
 import frameos/cloud/link_state
 import frameos/privileged
 import frameos/network_state
-from std/net import destroyContext
-from frameos/utils/tls_client import clientTlsContext
+from frameos/utils/http_client import BoundedHttpResponse, boundedRequest, forgetResolvedHosts
 from frameos/cloud/contract import isIanaZone
 from frameos/setup import setupTimezone
 import drivers/drivers as frameDrivers
@@ -241,17 +240,15 @@ proc isHotspotActive*(frameOS: FrameOS): bool =
 
 proc setLogger*(l: Logger) = logger = l
 
-proc networkCheckGet(url: string): Response =
-  ## The network check's one request, through the frame's TLS client context
-  ## (`tls_client.clientTlsContext`, an Android frame's CA bundle included)
-  ## rather than std/httpclient's own. The body is read before it returns.
-  let ctx = clientTlsContext()
-  let client = newHttpClient(timeout = 5000, sslContext = ctx)
-  try:
-    result = client.get(url)
-  finally:
-    client.close()
-    ctx.destroyContext()
+proc networkCheckGet(url: string): BoundedHttpResponse =
+  ## The network check's one request. std/httpclient's timeout leaves the
+  ## connect out, and a firewall that drops what goes to the internet then
+  ## holds each address of the host for the kernel's own two minutes: a check
+  ## of 20 s took 138 s on a Pi Zero W (#392). This client bounds every phase.
+  ## A lookup that failed before the lease was in is not an answer for the
+  ## next try, so nothing is kept between them.
+  forgetResolvedHosts()
+  boundedRequest(url, timeoutMs = 5000, maxSeconds = 10)
 
 proc pLog(ev: string, extra: JsonNode = %*{}) =
   {.gcsafe.}:
@@ -1888,15 +1885,20 @@ type NetworkCheck* = object
   url*: string
   timeoutSeconds*: float
   country*: string
+  localOnly*: bool
+    ## "Wait for network before rendering" is off and the check runs for the
+    ## boot hotspot alone: being on a network answers it, nothing is fetched.
 
 proc networkCheckOf*(frameConfig: FrameConfig): NetworkCheck =
   NetworkCheck(url: frameConfig.network.networkCheckUrl,
                timeoutSeconds: frameConfig.network.networkCheckTimeoutSeconds,
-               country: effectiveWifiCountry(frameConfig))
+               country: effectiveWifiCountry(frameConfig),
+               localOnly: not frameConfig.network.networkCheck)
 
 proc runNetworkCheck*(handle: RuntimeHandle, check: NetworkCheck): bool =
   ## Probes `check.url` until it answers 200 or `check.timeoutSeconds` run
-  ## out, repairing the station on the way. On the runtime's thread at boot
+  ## out, repairing the station on the way (`localOnly`: until the frame has
+  ## an address on a network). On the runtime's thread at boot
   ## (checkNetwork) or on the boot check's own (startNetworkCheckBehind).
   let frameOS {.cursor.} = frameOSOf(handle)
   let url = check.url
@@ -1914,8 +1916,17 @@ proc runNetworkCheck*(handle: RuntimeHandle, check: NetworkCheck): bool =
   var probeAfterRepair = false
   frameOS.network.status = NetworkStatus.connecting
   noteNetworkCheck(NetworkStatus.connecting)
-  pLog("networkCheck", %*{"url": url})
+  pLog("networkCheck", if check.localOnly: %*{"localOnly": true} else: %*{"url": url})
   while true:
+    if check.localOnly:
+      # Before the deadline is looked at: a repair may have run the clock out.
+      let address = localNetworkAddress(frameOS)
+      if address.len > 0:
+        frameOS.network.status = NetworkStatus.connected
+        # The status screen's "Internet" row: nobody asked.
+        noteNetworkCheck(NetworkStatus.idle)
+        pLog("networkCheck", %*{"attempt": attempt, "status": "on_network", "address": address})
+        return true
     if not networkCheckProgressHook.isNil:
       let elapsedSeconds = int((getMonoTime() - timer).inSeconds)
       let progress = if attempt == 1: "Checking network…"
@@ -1931,39 +1942,40 @@ proc runNetworkCheck*(handle: RuntimeHandle, check: NetworkCheck): bool =
       logNetworkDiagnostics("timeout")
       return false
     probeAfterRepair = false
-    try:
-      let response = networkCheckGet(url)
-      if response.status.startsWith("200"):
-        frameOS.network.status = NetworkStatus.connected
-        noteNetworkCheck(NetworkStatus.connected)
-        pLog("networkCheck", %*{"attempt": attempt, "status": "success"})
-        return true
-      else:
+    if not check.localOnly:
+      try:
+        let response = networkCheckGet(url)
+        if response.status.startsWith("200"):
+          frameOS.network.status = NetworkStatus.connected
+          noteNetworkCheck(NetworkStatus.connected)
+          pLog("networkCheck", %*{"attempt": attempt, "status": "success"})
+          return true
+        else:
+          frameOS.network.status = NetworkStatus.error
+          noteNetworkCheck(NetworkStatus.error, "HTTP " & response.status)
+          pLog("networkCheck", %*{"attempt": attempt, "status": "failed",
+              "response": response.status})
+      except CatchableError as e:
         frameOS.network.status = NetworkStatus.error
-        noteNetworkCheck(NetworkStatus.error, "HTTP " & response.status)
-        pLog("networkCheck", %*{"attempt": attempt, "status": "failed",
-            "response": response.status})
-    except CatchableError as e:
-      frameOS.network.status = NetworkStatus.error
-      noteNetworkCheck(NetworkStatus.error, e.msg)
+        noteNetworkCheck(NetworkStatus.error, e.msg)
 
-      # Error with SSL certificates. Most likely means the clock is wrong after a long downtime
-      # (or a cold boot with no RTC battery). Sync it once and wait for the sync to land; that
-      # wait is the network's proof of life, not its failure, so it does not eat the budget.
-      let certificateProblem = e.msg.contains("certificate verify failed") or e.msg.contains("error:0A000086")
-      if certificateProblem and not clockSyncTried:
-        clockSyncTried = true
-        pLog("networkCheck", %*{"attempt": attempt, "status": "error", "error": e.msg,
-            "action": "syncing clock and trying again"})
-        let syncStarted = getMonoTime()
-        syncClock()
-        timer = timer + (getMonoTime() - syncStarted)
-        waitBetweenNetworkAttempts(1000)
-        continue
-      pLog("networkCheck", %*{"attempt": attempt, "status": "error", "error": e.msg})
-      if not diagnosticsLogged:
-        diagnosticsLogged = true
-        logNetworkDiagnostics("first error: " & e.msg)
+        # Error with SSL certificates. Most likely means the clock is wrong after a long downtime
+        # (or a cold boot with no RTC battery). Sync it once and wait for the sync to land; that
+        # wait is the network's proof of life, not its failure, so it does not eat the budget.
+        let certificateProblem = e.msg.contains("certificate verify failed") or e.msg.contains("error:0A000086")
+        if certificateProblem and not clockSyncTried:
+          clockSyncTried = true
+          pLog("networkCheck", %*{"attempt": attempt, "status": "error", "error": e.msg,
+              "action": "syncing clock and trying again"})
+          let syncStarted = getMonoTime()
+          syncClock()
+          timer = timer + (getMonoTime() - syncStarted)
+          waitBetweenNetworkAttempts(1000)
+          continue
+        pLog("networkCheck", %*{"attempt": attempt, "status": "error", "error": e.msg})
+        if not diagnosticsLogged:
+          diagnosticsLogged = true
+          logNetworkDiagnostics("first error: " & e.msg)
 
     # If no wifi configured (first boot?), bail and show the AP
     if attempt == 1:
@@ -2733,7 +2745,9 @@ proc setupStatusJson*(frameOS: FrameOS, includeError = true): JsonNode =
   result = %*{
     "hotspot": isHotspotActive(frameOS),
     "network": $frameOS.network.status,
-    "internet": check.status == NetworkStatus.connected,
+    # What the page waits for. Not checked, being on the network is enough.
+    "internet": check.status == NetworkStatus.connected or
+      (check.status == NetworkStatus.idle and frameOS.network.status == NetworkStatus.connected),
     "frameUrl": postSetupFrameUrl(frameOS),
   }
   let lastError = getLastError()
