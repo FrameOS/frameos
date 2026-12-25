@@ -21,7 +21,8 @@ vi.mock("../../../../../../frontend/src/models/embeddedUsbLogsModel", async (ori
 
 function renderFlasher(zone: string | undefined) {
   browserZone.value = zone;
-  initKea();
+  // As main.tsx does: the address is the form's, not a router's.
+  initKea({ memoryRouter: true });
   render(<FlasherApp />);
 }
 
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   Reflect.deleteProperty(navigator, "serial");
   vi.unstubAllGlobals();
 });
@@ -297,5 +299,158 @@ describe("the flasher's sets of scenes", () => {
     renderFlasher("Europe/Brussels");
     fireEvent.change(screen.getAllByLabelText("Wi-Fi network")[0]!, { target: { value: "Cafe Wifi " } });
     expect(flasherLogic.values.choices.wifi?.ssid).toBe("Cafe Wifi ");
+  });
+});
+
+describe("the flasher's address", () => {
+  const sample = (name: string, store = false) => ({
+    name,
+    title: name,
+    description: "",
+    category: "Clocks & time",
+    needs: [],
+    bytes: 1024,
+    scenes: 1,
+    file: `${name}.json`,
+    thumb: null,
+    store,
+  });
+  const layout = (name: string, id = name) => ({
+    name,
+    title: name,
+    description: "",
+    id,
+    desktop: false,
+    devices: [],
+    bytes: 1024,
+    file: `${name}.json`,
+    thumb: null,
+    since: null,
+  });
+  const index = {
+    samples: [sample("Scene store", true), sample("Clock"), sample("Weather, painted"), sample("Word clock")],
+    layouts: [layout("Pocket apps", "layout-reterminal-sticky"), layout("Top bar"), layout("Desk")],
+  };
+  const says = (hash: string) => waitFor(() => expect(window.location.hash).toBe(hash));
+  const names = (entries: { name: string }[]) => entries.map((entry) => entry.name);
+
+  async function open(address: string) {
+    window.history.replaceState(null, "", address);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => Response.json(String(url).endsWith("index.json") ? index : {})),
+    );
+    renderFlasher("Europe/Brussels");
+    await waitFor(() => expect(flasherLogic.values.samples).toHaveLength(4));
+  }
+  /** The same address in a new page. */
+  async function reopen() {
+    const address = window.location.href;
+    cleanup();
+    await open(address);
+  }
+
+  it("says a board picked in one field, and nothing when nothing is changed", async () => {
+    await open("/flash");
+    fireEvent.change(screen.getByRole("combobox", { name: /^Board/ }), {
+      target: { value: "seeed_reterminal_e1002" },
+    });
+    await says("#board=seeed_reterminal_e1002");
+    expect(window.location.pathname).toBe("/flash");
+    fireEvent.change(screen.getByRole("combobox", { name: /^Board/ }), { target: { value: "" } });
+    await says("");
+  });
+
+  it("adds a field for each choice changed, and takes it away with the change", async () => {
+    await open("/#board=seeed_reterminal_e1002");
+    const name = screen.getByLabelText(/^Name/);
+    fireEvent.change(name, { target: { value: "Anna & Bo's / 1+1" } });
+    fireEvent.change(screen.getByRole("combobox", { name: /^Time zone/ }), { target: { value: "America/New_York" } });
+    act(() => flasherLogic.actions.applyPreset("everything", true));
+    await says("#board=seeed_reterminal_e1002&name=Anna+%26+Bo%27s+/+1%2B1&timezone=America/New_York&preset=everything");
+    await reopen();
+    expect(flasherLogic.values.choices).toMatchObject({ name: "Anna & Bo's / 1+1", timeZone: "America/New_York" });
+    expect(flasherLogic.values.preset).toBe("everything");
+
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "FrameOS" } });
+    await says("#board=seeed_reterminal_e1002&timezone=America/New_York&preset=everything");
+  });
+
+  it("keeps scenes ticked by hand, in one field", async () => {
+    await open("/#board=seeed_reterminal_e1002");
+    act(() => flasherLogic.actions.setPicks(["Scene store", "Clock"], "starter", []));
+    act(() => flasherLogic.actions.togglePicked("Weather, painted"));
+    await says("#board=seeed_reterminal_e1002&scenes=Clock,Weather%2C+painted");
+    const layouts = names(flasherLogic.values.chosenLayouts);
+    await reopen();
+    expect(flasherLogic.values.preset).toBeNull();
+    expect(names(flasherLogic.values.chosenScenes.samples)).toEqual(["Scene store", "Clock", "Weather, painted"]);
+    expect(names(flasherLogic.values.chosenLayouts)).toEqual(layouts);
+    await says("#board=seeed_reterminal_e1002&scenes=Clock,Weather%2C+painted");
+  });
+
+  it("keeps the layouts ticked and the default among them", async () => {
+    await open("/#board=seeed_reterminal_e1002");
+    expect(names(flasherLogic.values.chosenLayouts)).toEqual(["Pocket apps"]);
+    act(() => flasherLogic.actions.setDefaultLayout(""));
+    await says("#board=seeed_reterminal_e1002&layout=");
+    await reopen();
+    expect(names(flasherLogic.values.chosenLayouts)).toEqual(["Pocket apps"]);
+    expect(flasherLogic.values.defaultLayout).toBeNull();
+
+    act(() => flasherLogic.actions.pickLayouts(["Top bar", "Desk"]));
+    act(() => flasherLogic.actions.setDefaultLayout("Desk"));
+    await says("#board=seeed_reterminal_e1002&layouts=Top+bar,Desk&layout=Desk");
+    await reopen();
+    expect(names(flasherLogic.values.chosenLayouts)).toEqual(["Top bar", "Desk"]);
+    expect(flasherLogic.values.defaultLayout?.name).toBe("Desk");
+  });
+
+  it("keeps the panel and pins of another board", async () => {
+    await open("/#board=custom");
+    act(() => {
+      flasherLogic.actions.setPanel("EPD_7in5_V2");
+      flasherLogic.actions.setPins("rst=5,dc=4");
+    });
+    await says("#board=custom&panel=EPD_7in5_V2&pins=rst%3D5%2Cdc%3D4");
+    await reopen();
+    expect(flasherLogic.values.choices).toMatchObject({ board: "custom", panel: "EPD_7in5_V2", pins: "rst=5,dc=4" });
+  });
+
+  it("never says the Wi-Fi", async () => {
+    await open("/");
+    fireEvent.change(screen.getAllByLabelText("Wi-Fi network")[0]!, { target: { value: "Home" } });
+    fireEvent.change(screen.getByLabelText("Wi-Fi password"), { target: { value: "correct horse" } });
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Kitchen" } });
+    await says("#name=Kitchen");
+  });
+
+  it("goes over a ?board= link, and only where they differ", async () => {
+    await open("/?board=xteink_x4_pro");
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Reader" } });
+    await says("#name=Reader");
+    act(() => flasherLogic.actions.setBoard("seeed_reterminal_e1002"));
+    await says("#board=seeed_reterminal_e1002&name=Reader");
+    expect(window.location.search).toBe("?board=xteink_x4_pro");
+    await reopen();
+    expect(flasherLogic.values.board).toBe("seeed_reterminal_e1002");
+  });
+
+  it("ignores what the page does not offer", async () => {
+    await open("/#board=nope&panel=x&timezone=Mars/Base&preset=best&layouts=Gone&other=1&name=%E0%A4%A");
+    expect(flasherLogic.values.board).toBe("");
+    expect(flasherLogic.values.preset).toBe("starter");
+    expect(flasherLogic.values.choices.timeZone).toBe("Europe/Brussels");
+    expect(flasherLogic.values.chosenLayouts).toEqual([]);
+  });
+
+  it("is read again when another link is pasted over it", async () => {
+    await open("/#board=seeed_reterminal_e1002&name=One");
+    act(() => {
+      window.history.replaceState(null, "", "/#board=xteink_x4_pro");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(flasherLogic.values.choices).toMatchObject({ board: "xteink_x4_pro", name: "FrameOS" });
+    await says("#board=xteink_x4_pro");
   });
 });
