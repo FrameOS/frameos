@@ -725,6 +725,9 @@ class LinuxConsole:
         if data is None:
             return False
         cmd = (f'cat > {INSTALL}/state/uploaded.json.bench && mv {INSTALL}/state/uploaded.json.bench {INSTALL}/state/uploaded.json'
+               # The runtime's own user must be able to write it again: a file of
+               # root's ended it at the next push (Cloud-5, 2026-12-21).
+               f' && U=$(systemctl show -p User --value frameos) && {{ [ -z "$U" ] || chown "$U:" {INSTALL}/state/uploaded.json; }}'
                if data.strip() else f'rm -f {INSTALL}/state/uploaded.json')
         # And what the bench's scenes kept: their state stays on the frame
         # after them (the Word guess's game, Cloud-5, 2026-12-18).
