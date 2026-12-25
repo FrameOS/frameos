@@ -142,6 +142,7 @@ proc newRecordingHost(sceneId: SceneId, logs: ref seq[JsonNode]): RecordingHost 
     # single_scene_host.nim answer the same way): a `run` line is a listener.
     sceneListens: proc (scene: FrameScene, event: string): bool = sceneListensTo(scene, event),
     sceneOrder: proc (): seq[SceneId] = host.order,
+    sceneCategory: proc (sceneId: SceneId, at: int): string = getUploadedInterpretedScenes()[sceneId].category,
     keyboardAt: proc (x, y: int): bool = sceneKeyboardAt(host.current, x, y),
     log: proc (entry: JsonNode) =
       if entry{"event"}.getStr() == "event:refused":

@@ -791,6 +791,10 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
       return loadedSceneOrder
     for entry in sceneCatalog:
       result.add(SceneId(entry.id))
+  host.sceneCategory = proc (sceneId: SceneId, at: int): string =
+    if sceneCatalog.len == 0: loadedSceneCategory(sceneId, at)
+    elif at < sceneCatalog.len: sceneCatalog[at].category
+    else: ""
   host.runtimeCommand = proc (command: RuntimeCommand, payload: JsonNode) =
     let name = $command
     let payloadText = $payload

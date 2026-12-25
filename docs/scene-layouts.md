@@ -532,7 +532,8 @@ owner's own is a heading like the store's. Where no scene has a category (an
 older runtime lists none), the list is as it always was. That is `grouped`, one more function the same text in each of those
 eight layouts. The scene switcher, a JSX app since 2026-12-04, has the same
 function word for word (`system/apps/sceneSwitcher/app.tsx`, docs/scene-switcher.md "What
-it lists"): change it with them.
+it lists"), and so have the chapters of `Table of Contents`: change it with them,
+and the walk of a held arrow (`walkedTo`, `event_loop.nim`).
 **A category is a submenu.** A menu of every scene under headings was a
 screenful and more, so the menus have a row for each category instead, the way
 Windows 98's Start had Programs: the frame's own apps and the desktop's commands
