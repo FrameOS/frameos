@@ -1,4 +1,4 @@
-import std/[json, sequtils, strutils, tables, unittest]
+import std/[json, os, osproc, sequtils, strutils, tables, tempfiles, unittest]
 
 import ../network/backend
 import ../network/supplicant
@@ -294,11 +294,11 @@ network={
     check conf.contains("option router 10.42.0.1")
 
   test "every DHCP client is invoked with its own timeout budget":
-    check dhcpClientCommand("udhcpc", "wlan0") == "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2"
+    check dhcpClientCommand("udhcpc", "wlan0") == "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -O ntpsrv"
     check dhcpClientCommand("udhcpc", "wlan0", stockUdhcpcScriptPath) ==
-          "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -s '/usr/share/udhcpc/default.script'"
+          "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -O ntpsrv -s '/usr/share/udhcpc/default.script'"
     check dhcpClientCommand("udhcpc", "wlan0", udhcpcScriptPath) ==
-          "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -s '/srv/frameos/state/network/udhcpc.script'"
+          "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -O ntpsrv -s '/srv/frameos/state/network/udhcpc.script'"
     check dhcpClientCommand("dhcpcd", "wlan0") == "sudo dhcpcd -w -t 15 'wlan0'"
     check dhcpClientCommand("dhclient", "wlan0") == "sudo dhclient -1 -v 'wlan0'"
     check dhcpClientCommand("nope", "wlan0") == ""
@@ -308,10 +308,10 @@ network={
     # showed up in the router's table as a bare MAC while a Pi 4 (whose lease
     # NetworkManager takes) showed its name.
     check dhcpClientCommand("udhcpc", "wlan0", udhcpcScriptPath, "frame-kitchen") ==
-          "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -s '/srv/frameos/state/network/udhcpc.script'" &
+          "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -O ntpsrv -s '/srv/frameos/state/network/udhcpc.script'" &
           " -x hostname:'frame-kitchen'"
     check dhcpRenewCommand("udhcpc", "wlan0", udhcpcScriptPath, "frame-kitchen") ==
-          "sudo udhcpc -i 'wlan0' -t 5 -T 3 -A 20 -s '/srv/frameos/state/network/udhcpc.script'" &
+          "sudo udhcpc -i 'wlan0' -t 5 -T 3 -A 20 -O ntpsrv -s '/srv/frameos/state/network/udhcpc.script'" &
           " -x hostname:'frame-kitchen'"
     check dhcpClientCommand("dhcpcd", "wlan0", "", "frame-kitchen") == "sudo dhcpcd -w -t 15 'wlan0'"
     check dhcpClientCommand("dhclient", "wlan0", "", "frame-kitchen") == "sudo dhclient -1 -v 'wlan0'"
@@ -319,7 +319,7 @@ network={
     # command line - is dropped rather than quoted.
     for bad in ["", "-frame", "frame-", "frame kitchen", "frame;rm", "frame.local", "a".repeat(64)]:
       check not validDhcpHostname(bad)
-      check dhcpClientCommand("udhcpc", "wlan0", "", bad) == "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2"
+      check dhcpClientCommand("udhcpc", "wlan0", "", bad) == "sudo udhcpc -i 'wlan0' -f -n -q -t 5 -T 3 -A 2 -O ntpsrv"
     check validDhcpHostname("frame-1")
     check validDhcpHostname("a".repeat(63))
 
@@ -327,7 +327,7 @@ network={
     # busybox udhcpc exits once bound (-q), so without this the frame loses
     # its address when the lease expires; dhcpcd/dhclient daemonise already.
     check dhcpRenewCommand("udhcpc", "wlan0", stockUdhcpcScriptPath) ==
-          "sudo udhcpc -i 'wlan0' -t 5 -T 3 -A 20 -s '/usr/share/udhcpc/default.script'"
+          "sudo udhcpc -i 'wlan0' -t 5 -T 3 -A 20 -O ntpsrv -s '/usr/share/udhcpc/default.script'"
     check dhcpRenewCommand("dhcpcd", "wlan0") == ""
     check dhcpRenewCommand("dhclient", "wlan0") == ""
 
@@ -349,6 +349,57 @@ network={
     for action in ["deconfig)", "leasefail|nak)", "renew|bound)"]:
       check udhcpcScript.contains(action)
 
+  test "the lease's time servers reach timesyncd, which restarts only when they change":
+    # The real script, its paths moved into a temp folder and its tools stubs.
+    let dir = createTempDir("frameos-test-", "-udhcpc")
+    defer: removeDir(dir)
+    createDir(dir / "bin")
+    createDir(dir / "run/systemd/system")
+    for tool in ["ip", "resolvectl"]:
+      writeFile(dir / "bin" / tool, "#!/bin/sh\n[ \"$2\" = route ] && exit 1\n[ \"$1 $2\" = 'route del' ] && exit 1\nexit 0\n")
+    writeFile(dir / "bin/systemctl", "#!/bin/sh\necho \"$@\" >> " & quoteShell(dir / "restarts") & "\n")
+    for tool in ["ip", "resolvectl", "systemctl"]:
+      setFilePermissions(dir / "bin" / tool, {fpUserRead, fpUserWrite, fpUserExec})
+    writeFile(dir / "script", udhcpcScript.replace("/run/", dir / "run/").replace(
+      "RESOLV_CONF=\"/etc/resolv.conf\"", "RESOLV_CONF=\"" & dir / "resolv.conf" & "\""))
+    let conf = dir / "run/systemd/timesyncd.conf.d/10-frameos-dhcp.conf"
+    proc lease(action, ntp: string) =
+      let (output, rc) = execCmdEx("PATH=" & quoteShell(dir / "bin") & ":\"$PATH\" interface=wlan0 ip=192.168.1.50 mask=24 " &
+        "router=192.168.1.1 dns=192.168.1.1 ntpsrv=" & quoteShell(ntp) & " sh " & quoteShell(dir / "script") & " " & action)
+      check rc == 0
+      check output == ""
+    proc restarts(): int =
+      if fileExists(dir / "restarts"): readFile(dir / "restarts").strip().splitLines().len else: 0
+
+    lease("bound", "")
+    check not fileExists(conf)
+    check restarts() == 0
+    lease("bound", "192.168.1.1 192.168.1.2")
+    check readFile(conf) == "[Time]\nNTP=192.168.1.1 192.168.1.2 time1.google.com time2.google.com\n"
+    check restarts() == 1
+    lease("deconfig", "")
+    lease("renew", "192.168.1.1 192.168.1.2")
+    check fileExists(conf)
+    check restarts() == 1
+    lease("renew", "bad;name")
+    check not fileExists(conf)
+    check restarts() == 2
+
+  test "an address counts only on a network the frame has joined":
+    proc iface(name, flags, address: string): string =
+      "3: " & name & ": <BROADCAST," & flags & "> mtu 1500 qdisc noqueue state UP\n    inet " & address &
+        "/24 brd 192.168.1.255 scope global " & name & "\n       valid_lft forever preferred_lft forever\n"
+    let loopback = "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536\n    inet 127.0.0.1/8 scope host lo\n"
+    check parseLocalAddress("") == ""
+    check parseLocalAddress(loopback) == ""
+    check parseLocalAddress(loopback & iface("wlan0", "UP,LOWER_UP", "192.168.1.5")) == "192.168.1.5"
+    check parseLocalAddress(loopback & iface("eth0", "UP,LOWER_UP", "10.0.0.5")) == "10.0.0.5"
+    # No carrier, no router's address, this machine's own networks, the hotspot.
+    check parseLocalAddress(iface("wlan0", "UP", "192.168.1.5")) == ""
+    check parseLocalAddress(iface("wlan0", "UP,LOWER_UP", "169.254.3.4")) == ""
+    check parseLocalAddress(iface("docker0", "UP,LOWER_UP", "172.17.0.1")) == ""
+    check parseLocalAddress(iface("wlan0", "UP,LOWER_UP", "10.42.0.1")) == ""
+
   test "parseLeaseInfo reads what the lease handler wrote":
     let info = parseLeaseInfo("""action=bound
 ip=192.168.1.50
@@ -357,12 +408,14 @@ router=192.168.1.1
 dns=192.168.1.1 1.1.1.1
 domain=lan
 resolver=resolved
+ntp=192.168.1.1
 """)
     check info.ip == "192.168.1.50"
     check info.router == "192.168.1.1"
     check info.dns == @["192.168.1.1", "1.1.1.1"]
     check info.domain == "lan"
     check info.resolver == "resolved"
+    check info.ntp == @["192.168.1.1"]
     check leaseInfoJson(info)["dns"].len == 2
     let empty = parseLeaseInfo("")
     check empty.ip == ""

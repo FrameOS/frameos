@@ -114,6 +114,8 @@ type
     ## "resolved" when systemd-resolved accepted the servers, "resolv.conf"
     ## when they went into the file instead.
     resolver*: string
+    ## The time servers the lease named (option 42), handed to timesyncd.
+    ntp*: seq[string]
 
 const
   ## The udhcpc lease handler FrameOS installs at udhcpcScriptPath.
@@ -133,6 +135,13 @@ const
   ## So: hand the DHCP servers to resolvectl when resolved answers, and only
   ## fall back to resolv.conf - through the symlink, creating its parent in
   ## /run if needed - when it does not. POSIX sh, busybox-only tools.
+  ##
+  ## The lease's NTP servers go to systemd-timesyncd, for a network whose
+  ## frames may not reach the internet's: without a clock no certificate
+  ## validates. networkd would tell timesyncd; here nothing else does. They
+  ## come first and Google's (systemd's own fallback, which a configured
+  ## server switches off) after them, so a router that names a dead one costs
+  ## a retry and not the clock.
   udhcpcScript* = """#!/bin/sh
 # FrameOS udhcpc lease handler. Written by frameos at boot
 # (frameos/src/frameos/network/supplicant.nim); edits here are overwritten.
@@ -149,6 +158,8 @@ ACTION="$1"
 RESOLV_CONF="/etc/resolv.conf"
 LEASE_DIR="/run/frameos"
 LEASE_INFO="$LEASE_DIR/udhcpc-$interface.lease"
+TIMESYNC_DIR="/run/systemd/timesyncd.conf.d"
+TIMESYNC_CONF="$TIMESYNC_DIR/10-frameos-dhcp.conf"
 
 # prefer the rfc3397 search list (option 119) over the single domain
 search_list=""
@@ -206,6 +217,32 @@ apply_dns() {
 	fi
 }
 
+apply_ntp() {
+	# only on systemd, and timesyncd is restarted only when the servers
+	# changed: every renewal comes through here
+	[ -d /run/systemd/system ] || return 0
+	servers=""
+	for i in $ntpsrv; do
+		case "$i" in
+			*[!0-9.]*) ;;
+			*) servers="$servers$i " ;;
+		esac
+	done
+	if [ -n "$servers" ]; then
+		wanted="[Time]
+NTP=${servers}time1.google.com time2.google.com"
+		[ "$(cat "$TIMESYNC_CONF" 2>/dev/null)" = "$wanted" ] && return 0
+		mkdir -p "$TIMESYNC_DIR" 2>/dev/null
+		echo "$wanted" > "$TIMESYNC_CONF" 2>/dev/null || return 0
+		chmod 755 "$TIMESYNC_DIR" 2>/dev/null
+		chmod 644 "$TIMESYNC_CONF" 2>/dev/null
+	else
+		[ -e "$TIMESYNC_CONF" ] || return 0
+		rm -f "$TIMESYNC_CONF" 2>/dev/null
+	fi
+	systemctl --no-block try-restart systemd-timesyncd.service >/dev/null 2>&1
+}
+
 write_lease_info() {
 	mkdir -p "$LEASE_DIR" 2>/dev/null
 	{
@@ -216,6 +253,7 @@ write_lease_info() {
 		echo "dns=$dns"
 		echo "domain=$search_list"
 		echo "resolver=$1"
+		echo "ntp=$ntpsrv"
 	} > "$LEASE_INFO" 2>/dev/null
 }
 
@@ -260,6 +298,7 @@ case "$ACTION" in
 
 		resolver=$(apply_dns)
 		write_lease_info "$resolver"
+		apply_ntp
 		;;
 esac
 
@@ -361,6 +400,32 @@ proc parseIpv4Address*(output: string): string =
     let address = rest.split({' ', '\t'})[0]
     if address.len > 0:
       return address.split('/')[0]
+  ""
+
+proc parseLocalAddress*(output: string): string =
+  ## Reads `ip -4 addr show`: the first address that says this frame is on a
+  ## network, whatever that network reaches. "" when there is none. An
+  ## interface with no carrier (a Wi-Fi that did not associate keeps the
+  ## address of its last lease), one that only exists on this machine, an
+  ## address nobody handed out and the setup hotspot's own do not count.
+  var usable = false
+  for rawLine in output.splitLines():
+    if rawLine.len == 0:
+      continue
+    if rawLine[0] in {'0'..'9'}:
+      # `3: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 ...`
+      let parts = rawLine.split(": ", maxsplit = 2)
+      usable = parts.len == 3 and "LOWER_UP" in parts[2]
+      if usable:
+        for prefix in ["lo", "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "tailscale"]:
+          if parts[1].startsWith(prefix):
+            usable = false
+      continue
+    if not usable:
+      continue
+    let address = parseIpv4Address(rawLine)
+    if address.len > 0 and not address.startsWith("169.254.") and address != hotspotAddress:
+      return address
   ""
 
 # ---------------------------------------------------------------------------
@@ -834,7 +899,8 @@ proc udhcpcOptions(scriptPath, hostname: string): string =
   ## this the router's DHCP table shows a bare MAC while Pi 4 frames, whose
   ## lease NetworkManager takes, show up by name. Same reason the hostname
   ## goes on the renew daemon: a renewal without it would drop the name.
-  result = ""
+  ## `-O ntpsrv`: busybox does not ask for the time servers by itself.
+  result = " -O ntpsrv"
   if scriptPath.len > 0:
     result.add(" -s " & shq(scriptPath))
   if validDhcpHostname(hostname):
@@ -886,11 +952,12 @@ proc parseLeaseInfo*(content: string): DhcpLeaseInfo =
     of "dns": result.dns = value.splitWhitespace()
     of "domain": result.domain = value
     of "resolver": result.resolver = value
+    of "ntp": result.ntp = value.splitWhitespace()
     else: discard
 
 proc leaseInfoJson*(info: DhcpLeaseInfo): JsonNode =
   %*{"ip": info.ip, "router": info.router, "dns": info.dns,
-     "domain": info.domain, "resolver": info.resolver}
+     "domain": info.domain, "resolver": info.resolver, "ntp": info.ntp}
 
 # ---------------------------------------------------------------------------
 # Operations (all side effects go through NetworkContext)

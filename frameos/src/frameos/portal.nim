@@ -1774,6 +1774,27 @@ proc syncClock*() =
   except CatchableError:
     echo "⚠️  Time‑sync failed – will retry later"
 
+var portalSyncClockHook*: proc() {.gcsafe, nimcall.} = nil
+  ## A test's stand-in for the setup form's clock sync.
+
+proc localNetworkAddress*(frameOS: FrameOS): string {.gcsafe.} =
+  ## The frame's address on a network it has joined, by Wi-Fi or cable, or "".
+  ## What decides the setup hotspot once the network check has failed: the
+  ## check asks for the internet, and a network that is kept off it (one for
+  ## IoT devices) is still the frame's network. Raising the hotspot there took
+  ## a working Wi-Fi away for five minutes at every start (#392).
+  if hotspotRunning(frameOS):
+    return ""
+  wpa.parseLocalAddress(portalRunHook("ip -4 addr show 2>/dev/null || true")[0])
+
+proc keepsNetworkWithoutInternet*(frameOS: FrameOS): bool {.gcsafe.} =
+  ## After a failed check: whether the frame stays on the network it is on.
+  let address = localNetworkAddress(frameOS)
+  result = address.len > 0
+  if result:
+    pLog("networkCheck", %*{"status": "no_internet", "address": address,
+                            "action": "staying on the local network"})
+
 proc logNetworkDiagnostics*(reason: string) {.gcsafe.} =
   ## Snapshot of resolver + interface state for the log, taken when the
   ## network check fails. "Temporary failure in name resolution" on a frame
@@ -1802,25 +1823,27 @@ proc connectToWifi*(frameOS: FrameOS, options: PortalSetupOptions) {.gcsafe.} =
   frameOS.network.status = NetworkStatus.connecting
   noteNetworkCheck(NetworkStatus.connecting)
 
+  proc finishJoin() =
+    pLog("portal:connect:configPersisted",
+         %*{"serverHost": frameConfig.serverHost, "serverPort": frameConfig.serverPort,
+             "frameHost": frameConfig.frameHost, "device": frameConfig.device})
+    rememberError("")
+    # Any cloud enrollment queued before this point failed with network
+    # errors and sits in backoff; the network is up now.
+    requestEnrollmentNudge()
+    discard runDriverSetupFromSavedConfig(frameOS, options)
+    sendEvent("setCurrentScene", %*{"sceneId": getFirstSceneId()}, eoSystem)
+
   if attemptConnect(frameOS, frameConfig, options.ssid, options.password):
-    var connected = false
-    syncClock()
+    if portalSyncClockHook.isNil: syncClock() else: portalSyncClockHook()
     for attempt in 0..<4:
       try:
         let response = networkCheckGet(frameConfig.network.networkCheckUrl)
         if response.status.startsWith("200"):
           frameOS.network.status = NetworkStatus.connected
           noteNetworkCheck(NetworkStatus.connected)
-          pLog("portal:connect:configPersisted",
-               %*{"serverHost": frameConfig.serverHost, "serverPort": frameConfig.serverPort,
-                   "frameHost": frameConfig.frameHost, "device": frameConfig.device})
           log(%*{"event": "networkCheck", "status": "success"})
-          rememberError("")
-          # Any cloud enrollment queued before this point failed with network
-          # errors and sits in backoff; the network is provably up now.
-          requestEnrollmentNudge()
-          discard runDriverSetupFromSavedConfig(frameOS, options)
-          sendEvent("setCurrentScene", %*{"sceneId": getFirstSceneId()}, eoSystem)
+          finishJoin()
           return
         else:
           log(%*{"event": "networkCheck", "status": "failed", "response": response.status})
@@ -1828,17 +1851,22 @@ proc connectToWifi*(frameOS: FrameOS, options: PortalSetupOptions) {.gcsafe.} =
           noteNetworkCheck(NetworkStatus.error, "HTTP " & response.status)
           rememberError("Network check failed. Please try again." &
                         fmt" (HTTP {response.status})")
-          sleep(3000 * (attempt + 1)) # wait before retrying
+          portalSleepHook(3000 * (attempt + 1)) # wait before retrying
       except CatchableError as e:
         log(%*{"event": "networkCheck", "status": "error", "error": e.msg})
         frameOS.network.status = NetworkStatus.error
         noteNetworkCheck(NetworkStatus.error, e.msg)
         rememberError("Network check failed: " & e.msg)
-        sleep(3000 * (attempt + 1)) # wait before retrying
+        portalSleepHook(3000 * (attempt + 1)) # wait before retrying
 
-    if not connected:
-      log(%*{"event": "portal:connect:netCheckFailed"})
-      logNetworkDiagnostics("portal connect")
+    log(%*{"event": "portal:connect:netCheckFailed"})
+    logNetworkDiagnostics("portal connect")
+    if keepsNetworkWithoutInternet(frameOS):
+      # The join worked, which is what the form asked for. The status screen
+      # keeps saying that there is no internet (noteNetworkCheck, above).
+      frameOS.network.status = NetworkStatus.connected
+      finishJoin()
+    else:
       startAp(frameOS, frameConfig) # fall back to AP
   else:
     log(%*{"event": "portal:connectFailed"})
@@ -2185,6 +2213,9 @@ proc bootCheckBehindLoop(args: BootCheckBehind) {.thread.} =
     if args.check.timeoutSeconds > 0 and runNetworkCheck(args.handle, args.check):
       # The scene drew before the network: once more with it.
       sendEvent("render", newJObject(), eoSystem)
+    elif keepsNetworkWithoutInternet(frameOS):
+      # No internet, but a network a scene may well live on.
+      sendEvent("render", newJObject(), eoSystem)
     elif args.hotspot:
       startAp(frameOS, portalRequestConfig(frameOS))
     startLinkWatchdog(frameOS)
@@ -2226,6 +2257,7 @@ proc resetPortalHooksForTest*() =
   portalWriteFileHook = defaultPortalWriteFileHook
   portalReadFileHook = defaultPortalReadFileHook
   portalPathExistsHook = defaultPortalPathExistsHook
+  portalSyncClockHook = nil
   resetNetworkBackendForTest()
 
 proc htmlEscape(input: string): string =

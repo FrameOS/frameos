@@ -376,16 +376,21 @@ proc start*(self: FrameOS) {.async.} =
     let hotspotBootOnly = networkPlan.hotspot
     if networkPlan.waits:
       let connected = checkNetwork(self)
+      # On a network without the internet the frame stays where it is: the
+      # hotspot is for one that is on no network at all.
+      let joined = connected or netportal.keepsNetworkWithoutInternet(self)
       netportal.networkCheckProgressHook = nil
       netportal.networkCheckTickHook = nil
       if connected:
         self.renderBootScreen("Network connected. Loading scenes…")
+      elif joined:
+        self.renderBootScreen("Connected, no internet. Loading scenes…")
       elif hotspotBootOnly:
         self.renderBootScreen("No network. Starting the setup hotspot…")
       else:
         self.renderBootScreen("No network yet. Loading scenes…")
       if hotspotBootOnly:
-        if connected:
+        if joined:
           netportal.stopAp(self)
         else:
           netportal.startAp(self, self.frameConfig)
