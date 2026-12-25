@@ -687,6 +687,9 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film
   further on (`videoFrame`): made for e-paper.
+- **Webcam (RTSP)**: a still of a camera, a stream or a video file each time
+  the scene renders (`videoFrame` with the settings' `timeout`). It was a
+  graph around the RTSP snapshot app, which cloud-managed frames refuse.
 - **Plex** and **Jellyfin**: a movie or an episode from one's own media
   server, which transcodes it to H.264 at the size it is laid out in, as one
   progressive file (Plex's `start.mkv`, Jellyfin's `stream.mp4`: never HLS,

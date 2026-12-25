@@ -2085,7 +2085,7 @@
   video on a Pi, lists none on an ESP32 and states its needs without it, and
   so do Plex and Jellyfin (their players). The samples are Video player,
   Files (its viewer), Immich videos, Camera wall, Video from URL, Archive
-  films, Slow movie, Plex and Jellyfin, all out of the playground.
+  films, Slow movie, Webcam (RTSP), Plex and Jellyfin, all out of the playground.
 
 ## ESP32 memory: `docs/esp32-memory.md`
 
