@@ -358,9 +358,9 @@ interface FrameOSStore {
   /** The store scene this frame previews, until it is installed or discarded. */
   preview: { store: string; id: string; name: string } | null;
   /** The store scenes on the frame its control plane has a newer version of: the version it has (from) and the
-   * newest (to); owner when the new one asks for more access than the frame may give it (its owner updates it).
+   * newest (to); asks: what the new one may do that this one may not ("frame", "assets-write", ...).
    * Absent with no control plane and while not known yet (FrameOS 2026.11.15+). */
-  updates?: { store: string; name: string; from: number; to: number; owner?: boolean }[];
+  updates?: { store: string; name: string; from: number; to: number; asks?: string[] }[];
   /** A scene not from the store may be removed too (a frame with no control plane). */
   removeAny: boolean;
   /** The browser preview's host: Preview, Show and Discard only, and "preview_only" for install, update and remove. Absent on a frame. */

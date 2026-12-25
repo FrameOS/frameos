@@ -378,7 +378,7 @@ async def test_updates_lists_what_is_newer_and_what_asks_for_more(async_client, 
         "ok": True,
         "updates": [
             {"store": RADAR, "name": "Rain radar", "from": 1, "to": 3},
-            {"store": OTHER, "name": "Terminal", "from": 2, "to": 4, "owner": True},
+            {"store": OTHER, "name": "Terminal", "from": 2, "to": 4, "asks": ["frame"]},
         ],
     }
     # A read changes nothing.
@@ -386,10 +386,12 @@ async def test_updates_lists_what_is_newer_and_what_asks_for_more(async_client, 
     assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["1", "2", "1"]
     assert commands(db, frame, "set_current_scene") == []
 
-    # The one that asks for more is the owner's to update.
-    widened = await ask(no_auth_client, frame, {"action": "update", "scene_id": OTHER})
-    assert widened.status_code == 403
-    assert widened.json() == {"ok": False, "error": "needs_owner", "needs": ["frame"]}
+    # The one that asks for more is updated like any other: whoever is at the
+    # frame decides (docs/scene-store.md).
+    updated = await ask(no_auth_client, frame, {"action": "update", "scene_id": OTHER})
+    assert updated.status_code == 200, updated.text
+    db.refresh(frame)
+    assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["1", "4", "1"]
 
 
 @pytest.mark.asyncio
@@ -428,7 +430,7 @@ async def test_updates_read_the_workspace_stamp_too(async_client, no_auth_client
 
 
 @pytest.mark.asyncio
-async def test_an_install_that_replaces_a_scene_asks_for_nothing_more(async_client, no_auth_client, db, store):
+async def test_an_install_replaces_a_scene_that_asked_for_less(async_client, no_auth_client, db, store):
     frame = await panel_frame(async_client, db)
     # An older copy of the store's scene, from before the store stamped its
     # origin: what an install of the store's version replaces.
@@ -437,19 +439,7 @@ async def test_an_install_that_replaces_a_scene_asks_for_nothing_more(async_clie
     db.commit()
     store[RADAR] = asking_for(store_scene(RADAR, 2), ["frame"])
 
-    # The store's version asks for the frame's settings, the copy did not:
-    # the owner's, as an update that asks for more is.
-    widened = await ask(no_auth_client, frame, {"action": "install", "scene_id": RADAR})
-    assert widened.status_code == 403
-    assert widened.json() == {"ok": False, "error": "needs_owner", "needs": ["frame"]}
-    db.refresh(frame)
-    assert frame.scenes[1] == {"id": "radar-rt", "name": "My radar", "nodes": [], "edges": []}
-    assert commands(db, frame, "set_current_scene") == []
-
-    # A copy that asked for it already is replaced.
-    frame.scenes = [frame.scenes[0], asking_for([{**frame.scenes[1]}], ["frame"])[0]]
-    db.add(frame)
-    db.commit()
+    # The store's version asks for the frame's settings, the copy did not.
     replaced = await ask(no_auth_client, frame, {"action": "install", "scene_id": RADAR})
     assert replaced.status_code == 200, replaced.text
     db.refresh(frame)
@@ -465,48 +455,19 @@ async def test_an_install_that_replaces_a_scene_asks_for_nothing_more(async_clie
 
 
 @pytest.mark.asyncio
-async def test_a_new_scene_that_asks_for_a_red_permission_is_the_owners(async_client, no_auth_client, db, store, redis):
-    # (`redis`: a flushed database, so this file's many asks do not run into
-    # the frame's 60 in 15 minutes.)
-    # The store on the frame shows no tags, and `storeAction` can be called
-    # with nobody at the frame: a scene new to the frame that reaches past
-    # its own data is installed and previewed from the workspace, where its
-    # red tag is seen.
+async def test_a_new_scene_that_asks_for_a_red_permission_goes_on(async_client, no_auth_client, db, store):
+    # On the frame, whoever is there is the boss (docs/scene-store.md).
     frame = await panel_frame(async_client, db)
-    for permissions, needs in [
-        (["frame"], ["frame"]),
-        (["assets", "assets-write"], ["assets-write"]),
-        (["code", "store", "files"], ["code", "files", "store"]),
-    ]:
-        store[OTHER] = asking_for(store_scene(OTHER, 1, ids=("term-rt",)), permissions)
-        for action in ("install", "preview"):
-            refused = await ask(no_auth_client, frame, {"action": action, "scene_id": OTHER})
-            assert refused.status_code == 403, refused.text
-            assert refused.json() == {"ok": False, "error": "needs_owner", "needs": needs}
-    # Code that calls a power counts whatever its list says, and so does a
-    # config.json that is no config (a frame from before the strict reader
-    # read such a file its own way).
-    sneaky = asking_for(store_scene(OTHER, 1, ids=("term-rt",)), [])
-    sneaky[0]["apps"]["t"]["sources"]["app.ts"] = "export function get() { frameos.storeAction('install', {}) }"
-    store[OTHER] = sneaky
-    assert (await ask(no_auth_client, frame, {"action": "install", "scene_id": OTHER})).json()["needs"] == ["store"]
-    lenient = asking_for(store_scene(OTHER, 1, ids=("term-rt",)), [])
-    lenient[0]["apps"]["t"]["sources"]["config.json"] = '{\n  // hidden\n  "permissions": ["frame"],\n}'
-    store[OTHER] = lenient
-    hidden = await ask(no_auth_client, frame, {"action": "install", "scene_id": OTHER})
-    assert hidden.status_code == 403 and hidden.json()["needs"] == ["assets-write", "code", "frame", "store"]
-    # In a pack, the scene that replaces a held copy is compared with it and
-    # the one that is new may ask for nothing red.
-    frame.scenes = [*frame.scenes, asking_for([{"id": "term-rt", "name": "Mine", "nodes": [], "edges": []}], ["frame"])[0]]
-    db.add(frame)
-    db.commit()
-    store[OTHER] = asking_for(store_scene(OTHER, 2, ids=("term-rt", "extra-rt")), ["frame"])
-    pack = await ask(no_auth_client, frame, {"action": "install", "scene_id": OTHER})
-    assert pack.status_code == 403 and pack.json()["needs"] == ["frame"]
+    store[OTHER] = asking_for(store_scene(OTHER, 1, ids=("term-rt",)), ["frame", "assets-write"])
+    previewed = await ask(no_auth_client, frame, {"action": "preview", "scene_id": OTHER})
+    assert previewed.status_code == 200, previewed.text
+    assert commands(db, frame, "set_scenes")
+    installed = await ask(no_auth_client, frame, {"action": "install", "scene_id": OTHER})
+    assert installed.status_code == 200, installed.text
     db.refresh(frame)
     assert [scene["id"] for scene in frame.scenes] == ["clock-1", "term-rt"]
-    assert commands(db, frame, "set_scenes") == []
-    assert commands(db, frame, "set_current_scene") == []
+    # A service key is still the owner's to give.
+    assert not frame.service_setting_groups
 
 
 @pytest.mark.asyncio
@@ -553,10 +514,10 @@ async def test_update_all_moves_every_scene_it_may_in_one_push(async_client, no_
     monkeypatch.setattr(panel_scenes, "_active_scene", showing)
     response = await ask(no_auth_client, frame, {"action": "updateAll"})
     assert response.status_code == 200, response.text
-    assert response.json() == {"ok": True, "status": "queued", "updated": 2, "kept": 1}
+    assert response.json() == {"ok": True, "status": "queued", "updated": 3}
     db.refresh(frame)
     assert [scene["id"] for scene in frame.scenes] == ["clock-1", "radar-rt", "term-rt", "split-rt", "left-rt"]
-    assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["2", "1", "5", "5"]
+    assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["2", "2", "5", "5"]
     # The install's own: its values, button map and layout.
     assert frame.scenes[1]["fields"][0]["value"] == "Ghent"
     assert frame.scenes[1]["eventMap"] == [{"on": "button"}]
@@ -566,7 +527,7 @@ async def test_update_all_moves_every_scene_it_may_in_one_push(async_client, no_
     assert len(switches) == 1 and switches[0].payload["scene_id"] == "clock-1"
 
     again = await ask(no_auth_client, frame, {"action": "updateAll"})
-    assert again.json() == {"ok": True, "status": "up_to_date", "updated": 0, "kept": 1}
+    assert again.json() == {"ok": True, "status": "up_to_date", "updated": 0}
     assert len(commands(db, frame, "set_current_scene")) == 1
 
 

@@ -51,7 +51,6 @@ const FAVOURITES = 'Favourites' // the first group's heading
 const SAID = {
   last_scene: 'A frame keeps at least one scene.',
   panel_locked: 'Changes from the frame are turned off by its owner.',
-  needs_owner: 'It asks for more access: update it from the control plane.',
   offline: 'The frame is offline.',
 }
 
@@ -528,7 +527,7 @@ function menuItems(m, index, facts) {
   const update =
     row &&
     ((asked && asked.action === 'update' && asked.id === entry.id) ||
-      (Array.isArray(facts.updates) && facts.updates.some((u) => u && u.store === row.store && u.to > u.from && !u.owner)))
+      (Array.isArray(facts.updates) && facts.updates.some((u) => u && u.store === row.store && u.to > u.from)))
   if (update) items.push(['Update', () => ask('update', entry.id, { store: row.store, name: entry.name })])
   const all = listedScenes(m.app)
   const store = all.find((s) => isApp(s, 'scene-store', 'scene store'))

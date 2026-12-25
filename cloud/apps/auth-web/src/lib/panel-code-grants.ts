@@ -30,8 +30,7 @@ import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 // the push wrote for such a frame leaves the name out (scene-origin.ts).
 
 /** The permissions that reach past the frame's own data: a new scene saved
- * from the frame may ask for none of them, and a frame installs or previews
- * no store scene that asks for one (panel-scenes.ts). */
+ * from the frame may ask for none of them. */
 export const redScenePermissions: readonly string[] = [
   "shell",
   "files",
@@ -118,14 +117,4 @@ export function grantsWidenedBy(before: DeclaredSceneGrants | null, after: Decla
     : after.permissions.filter((permission) => redScenePermissions.includes(permission));
   const settings = before ? after.settings.filter((key) => !before.settings.includes(key)) : after.settings;
   return [...permissions, ...settings.map((key) => `key:${key}`)];
-}
-
-/**
- * The red permissions `grants` asks for: what a store scene put on a frame
- * from the frame's own screen, in no saved scene's place, may ask for none
- * of (the owner installs such a scene from the workspace, where its tags
- * show). Settings keys are not counted: a panel install grants none.
- */
-export function redPermissionsAsked(grants: DeclaredSceneGrants | null): string[] {
-  return (grants?.permissions ?? []).filter((permission) => redScenePermissions.includes(permission));
 }

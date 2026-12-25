@@ -125,7 +125,22 @@ const WORDS = {
   last_scene: 'A frame keeps at least one scene.',
   no_room: 'Not enough memory on the frame for that.',
   scenes_payload_too_large: 'This scene is too large for the frame.',
-  needs_owner: 'This asks for more access than a frame gives by itself. Install or update it from the control plane.',
+  // Said by planes from before 2026-12-25 alone.
+  needs_owner: 'The control plane is an older version that does not let the frame do this. Update the control plane first.',
+}
+// What a scene may do on this frame past its own data (the store's `asks`),
+// said where it is installed or updated.
+const CAN = {
+  files: 'read any file on the frame',
+  'assets-write': 'change and delete files on the frame',
+  frame: "change the frame's settings",
+  code: "read and change the frame's scenes",
+  store: 'install and remove scenes',
+  microphone: 'record sound',
+}
+function canDo(asks) {
+  const can = (Array.isArray(asks) ? asks : []).map((name) => CAN[name]).filter(Boolean)
+  return can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can[can.length - 1]}` : can[0] || ''
 }
 const BUSY = {
   layout: 'Putting it on',
@@ -575,8 +590,8 @@ const PLAY = 'M8 5v14l11-7Z'
 const planeLists = (facts) => !!facts && !facts.removeAny && !facts.previewOnly
 
 // The store scenes on the frame with a newer version, as the plane listed
-// them ({store, name, from, to, owner}: `owner` when the new version asks for
-// more than the frame may give it); null while not known.
+// them ({store, name, from, to, asks}: `asks` what the new version may do that
+// this one may not); null while not known.
 function updatesOf(facts) {
   if (!planeLists(facts) || !Array.isArray(facts.updates)) return null
   return facts.updates.filter(
@@ -852,7 +867,6 @@ function Updates({ look, spot, facts, rows, save }) {
   if (!rows) {
     return <div className={`flex items-center justify-center flex-1 text-[${px(15)}] ${look.muted}`}>Looking for updates…</div>
   }
-  const movable = rows.filter((row) => !row.owner)
   const count = rows.length === 1 ? 'One scene on this frame has' : `${rows.length} scenes on this frame have`
   return (
     <div className={`flex flex-col gap-[${px(GAP)}] px-[${px(PAD)}] pt-[${px(4)}] pb-[${px(PAD)}]`}>
@@ -860,7 +874,7 @@ function Updates({ look, spot, facts, rows, save }) {
         <span className={`flex-1 min-w-0 text-[${px(15)}] ${look.muted}`}>
           {rows.length ? `${count} a newer version.` : 'Every scene from the store is up to date.'}
         </span>
-        {movable.length > 1 ? (
+        {rows.length > 1 ? (
           <Button look={look} strong disabled={busy} onClick={() => ask('updateAll')}>Update all</Button>
         ) : null}
       </div>
@@ -872,14 +886,10 @@ function Updates({ look, spot, facts, rows, save }) {
           <div className={`flex flex-col flex-1 min-w-0 gap-[${px(2)}]`}>
             <span className={`text-[${px(15)}] font-bold truncate`}>{row.name}</span>
             <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>
-              {row.owner
-                ? `Version ${row.to} asks for more access. Update it from the control plane.`
-                : `Version ${row.from} to ${row.to}`}
+              {`Version ${row.from} to ${row.to}${canDo(row.asks) ? `. It can now ${canDo(row.asks)}` : ''}`}
             </span>
           </div>
-          {row.owner ? null : (
-            <Button look={look} strong={movable.length === 1} disabled={busy} onClick={() => ask('update', row)}>Update</Button>
-          )}
+          <Button look={look} strong={rows.length === 1} disabled={busy} onClick={() => ask('update', row)}>Update</Button>
         </div>
       ))}
     </div>
@@ -906,8 +916,9 @@ function bigCoverWidth(look, room) {
 function Detail({ look, spot, facts, base, hasHost, room, save }) {
   const scene = spot.detail
   const { mine, preview, newer } = standing(scene, facts)
-  // An update only the owner may take (it asks for more access).
-  const owners = newer && (updatesOf(facts) || []).some((row) => row.store === scene.id && row.owner)
+  // Said before it goes on the frame, and before an update that adds to it.
+  const update = newer ? (updatesOf(facts) || []).find((row) => row.store === scene.id) : null
+  const can = canDo(mine ? update && update.asks : scene.asks)
   const isLayout = isLayoutShelf(scene.category, spot)
   const busy = !!(facts && facts.busy)
   const ask = (action, extra) => {
@@ -978,7 +989,7 @@ function Detail({ look, spot, facts, base, hasHost, room, save }) {
     } else if (facts.layout !== mine.id) {
       buttons.push(<Button look={look} strong={!newer} disabled={busy} onClick={() => useLayout(mine.id)}>Use</Button>)
     }
-    if (newer && !owners) buttons.push(<Button look={look} strong disabled={busy} onClick={() => ask('update')}>Update</Button>)
+    if (newer) buttons.push(<Button look={look} strong disabled={busy} onClick={() => ask('update')}>Update</Button>)
     buttons.push(
       confirmDelete === scene.id ? (
         <Button look={look} disabled={busy} onClick={() => { confirmDelete = ''; ask('remove') }}>Tap again to delete</Button>
@@ -1023,10 +1034,11 @@ function Detail({ look, spot, facts, base, hasHost, room, save }) {
       {isLayout ? <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{layoutLine(facts, spot, scene, mine, preview)}</span> : null}
       {mine && newer ? (
         <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>
-          {owners
-            ? `The frame has version ${mine.v}. The new one asks for more access: update it from the control plane.`
-            : `The frame has version ${mine.v}.`}
+          {`The frame has version ${mine.v}.`}
         </span>
+      ) : null}
+      {can ? (
+        <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{mine ? `The new version can also ${can}.` : `This scene can ${can}.`}</span>
       ) : null}
       <div className={`flex flex-wrap items-center gap-[${px(8)}] pt-[${px(4)}]`}>{buttons}</div>
       {status ? <span className={`text-[${px(14)}] ${look.accentText}`}>{status}</span> : null}

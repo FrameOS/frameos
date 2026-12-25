@@ -428,8 +428,7 @@ opens under it, or over it, or beside it, wherever the list has the room:
 - **Open**, as a tap.
 - **Add to favourites** / **Remove from favourites** (below).
 - **Update**, where the frame's control plane lists a newer version of a
-  scene that came from the store (`frameos.store().updates`, a row the frame
-  may take: not one only the owner may): the store's `update`, the same as
+  scene that came from the store (`frameos.store().updates`): the store's `update`, the same as
   the Scene store's Update. The menu stays open and says how it goes
   (Updating…, Updated., the host's refusal in words).
 - **Show in store**, for a scene that came from the store, where the frame

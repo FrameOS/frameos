@@ -585,7 +585,7 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
     expect(await updated.json()).toMatchObject({ ok: true, status: "queued", version: 3 });
   });
 
-  it("lists the updates a frame may take and takes them all in one push", async () => {
+  it("lists a frame's updates, says what one asks for, and takes them all in one push", async () => {
     const frame = await activeFrame();
     const clock = await storeScene(frame.accountId, "Clock", { visibility: "private" });
     const { accountId: publisherId } = await account("Publisher");
@@ -610,22 +610,19 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
       ok: true,
       updates: [
         { from: 1, name: "Rain radar", store: radar.id, to: 3 },
-        { from: 1, name: "Terminal", owner: true, store: terminal.id, to: 2 },
+        { from: 1, asks: ["frame"], name: "Terminal", store: terminal.id, to: 2 },
       ],
     });
     // A read sends nothing.
     expect(await newestPush(frame.frame_id)).toBeUndefined();
 
-    // The one that asks for more is its owner's to update.
-    const widened = await panel(frame.frame_id, frame.access_token, { action: "update", scene_id: terminal.id });
-    expect(widened.status).toBe(403);
-    expect(await widened.json()).toMatchObject({ error: "needs_owner", needs: ["frame"], ok: false });
     expect((await panel(frame.frame_id, frame.access_token, { action: "update", scene_id: clock.id })).status).toBe(404);
 
     const all = await panel(frame.frame_id, frame.access_token, { action: "updateAll" });
     expect(all.status).toBe(200);
-    expect(await all.json()).toMatchObject({ kept: 1, ok: true, status: "queued", updated: 1 });
-    // One push: the radar moved, the rest as the frame holds them.
+    expect(await all.json()).toEqual({ command_id: expect.any(String), ok: true, status: "queued", updated: 2 });
+    // One push: both moved, the one that asks for more too, the rest as the
+    // frame holds them.
     const pushes = await db
       .select({ id: frameCommands.id })
       .from(frameCommands)
@@ -635,18 +632,41 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
     const versionOf = (id: string) =>
       (push?.scenes.find((scene) => scene.id === id)?.origin as { version?: string } | undefined)?.version;
     expect(versionOf("radar-rt")).toBe("3");
-    expect(versionOf("term-rt")).toBe("1");
+    expect(versionOf("term-rt")).toBe("2");
     expect(versionOf(clock.runtimeIds[0]!)).toBe("1");
 
     const again = await panel(frame.frame_id, frame.access_token, { action: "updateAll" });
-    expect(await again.json()).toMatchObject({ kept: 1, ok: true, status: "up_to_date", updated: 0 });
+    expect(await again.json()).toEqual({ ok: true, status: "up_to_date", updated: 0 });
     const after = await panel(frame.frame_id, frame.access_token, { action: "updates" });
-    expect(((await after.json()) as { updates: { store: string }[] }).updates.map((row) => row.store)).toEqual([
-      terminal.id,
-    ]);
+    expect(await after.json()).toEqual({ ok: true, updates: [] });
   });
 
-  it("refuses an install that replaces a scene the frame holds and asks for more than it", async () => {
+  it("updates one scene to a version that asks for more, and grants it no key", async () => {
+    const frame = await activeFrame();
+    const { accountId: publisherId } = await account("Publisher");
+    const terminal = await storeScene(publisherId, "Terminal", { runtimeIds: ["term-rt"] });
+    await assignScenes(frame.frame_id, [terminal.id]);
+    await addVersion(terminal.id, 2, ["term-rt"], "Terminal", [], false, {
+      apps: {
+        t: {
+          sources: {
+            "app.ts": "export function get() {}",
+            "config.json": '{"permissions":["frame","assets-write"],"settings":["openAI"]}',
+          },
+        },
+      },
+    });
+    const updated = await panel(frame.frame_id, frame.access_token, { action: "update", scene_id: terminal.id });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ ok: true, status: "queued", version: 2 });
+    const [row] = await db
+      .select({ granted: frameSceneAssignments.grantedSettingsGroups })
+      .from(frameSceneAssignments)
+      .where(eq(frameSceneAssignments.frameId, frame.frame_id));
+    expect(row?.granted ?? []).toEqual([]);
+  });
+
+  it("installs a scene in the place of one the frame holds that asked for less", async () => {
     const frame = await activeFrame();
     // The frame's own copy of the store's scene (imported from the device,
     // say), under the runtime id the store's version has.
@@ -660,27 +680,16 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
     await addVersion(store.id, 2, ["store-rt"], "Scene store", [], false, asksForFrame);
 
     // The store's version asks for the frame's settings, the copy did not:
-    // the owner's, as an update that asks for more is.
-    const widened = await panel(frame.frame_id, frame.access_token, { action: "install", scene_id: store.id });
-    expect(widened.status).toBe(403);
-    expect(await widened.json()).toEqual({ error: "needs_owner", needs: ["frame"], ok: false });
-    expect((await assignedIds(frame.frame_id)).map((row) => row.sceneId)).toEqual([own.id]);
-    expect(await newestPush(frame.frame_id)).toBeUndefined();
-
-    // A scene the frame does not hold installs when it asks for nothing red.
-    const reader = await storeScene(publisherId, "Reader", { runtimeIds: ["read-rt"] });
-    await addVersion(reader.id, 2, ["read-rt"], "Reader", [], false, {
-      apps: { t: { sources: { "app.ts": "export function get() {}", "config.json": '{"permissions":["assets"]}' } } },
-    });
-    const fresh = await panel(frame.frame_id, frame.access_token, { action: "install", scene_id: reader.id });
-    expect(fresh.status).toBe(200);
-    expect((await assignedIds(frame.frame_id)).map((row) => row.sceneId)).toEqual([own.id, reader.id]);
+    // whoever is at the frame decides (docs/scene-store.md).
+    const taken = await panel(frame.frame_id, frame.access_token, { action: "install", scene_id: store.id });
+    expect(taken.status).toBe(200);
+    expect((await assignedIds(frame.frame_id)).map((row) => row.sceneId)).toContain(store.id);
+    expect(await newestPush(frame.frame_id)).toBeDefined();
   });
 
-  it("leaves a scene new to the frame that asks for a red permission to the owner", async () => {
-    // The store on the frame shows no tags, and `storeAction` can be called
-    // with nobody at the frame: a scene that reaches past its own data is
-    // installed and previewed from the workspace, where its red tag is seen.
+  it("installs and previews a scene that asks for a red permission", async () => {
+    // A Sticky asked for Mixtape, which writes files, and was told to go to
+    // the control plane. On the frame, whoever is there is the boss.
     const frame = await activeFrame();
     const clock = await storeScene(frame.accountId, "Clock", { visibility: "private" });
     await assignScenes(frame.frame_id, [clock.id]);
@@ -689,26 +698,27 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
       apps: { t: { sources: { "app.ts": code, "config.json": config } } },
       nodes: [{ data: { keyword: "t" }, id: "n1", type: "app" }],
     });
-    const cases: [string, Record<string, unknown>, string[]][] = [
-      ["Terminal", asking('{"permissions":["frame"]}'), ["frame"]],
-      ["Sketchbook", asking('{"permissions":["assets","assets-write"]}'), ["assets-write"]],
-      ["Editor", asking('{"permissions":["code","store","files"]}'), ["code", "files", "store"]],
-      // Code that calls a power counts when the app has no list of its own.
-      ["Shop", asking('{"name":"Shop"}', "export function get() { frameos.storeAction('install', {}) }"), ["store"]],
-      // A config.json only a lenient parser reads: everything, never nothing.
-      ["Hidden", asking('{\n  // hidden\n  "permissions": ["frame"],\n}'), ["assets-write", "code", "frame", "store"]],
-    ];
-    for (const [name, extra, needs] of cases) {
-      const scene = await storeScene(publisherId, name, { runtimeIds: [`${name}-rt`] });
-      await addVersion(scene.id, 2, [`${name}-rt`], name, [], false, extra);
-      for (const action of ["install", "preview"]) {
-        const refused = await panel(frame.frame_id, frame.access_token, { action, scene_id: scene.id });
-        expect(refused.status, `${action} ${name}`).toBe(403);
-        expect(await refused.json()).toEqual({ error: "needs_owner", needs, ok: false });
-      }
-    }
-    expect((await assignedIds(frame.frame_id)).map((row) => row.sceneId)).toEqual([clock.id]);
-    expect(await newestPush(frame.frame_id)).toBeUndefined();
+    const terminal = await storeScene(publisherId, "Terminal", { runtimeIds: ["term-rt"] });
+    await addVersion(terminal.id, 2, ["term-rt"], "Terminal", [], false, asking('{"permissions":["frame"]}'));
+    const sketchbook = await storeScene(publisherId, "Sketchbook", { runtimeIds: ["sketch-rt"] });
+    await addVersion(
+      sketchbook.id, 2, ["sketch-rt"], "Sketchbook", [], false,
+      asking('{"permissions":["assets-write"],"settings":["openAI"]}'),
+    );
+    const previewed = await panel(frame.frame_id, frame.access_token, { action: "preview", scene_id: terminal.id });
+    expect(previewed.status).toBe(200);
+    expect((await newestPush(frame.frame_id))?.scenes.map((scene) => scene.id)).toContain("term-rt");
+
+    const installed = await panel(frame.frame_id, frame.access_token, { action: "install", scene_id: sketchbook.id });
+    expect(installed.status).toBe(200);
+    // A service key is still the owner's to give.
+    expect(await installed.json()).toMatchObject({ needs_settings_groups: ["openAI"], ok: true });
+    expect((await assignedIds(frame.frame_id)).map((row) => row.sceneId)).toEqual([clock.id, sketchbook.id]);
+    const [row] = await db
+      .select({ granted: frameSceneAssignments.grantedSettingsGroups })
+      .from(frameSceneAssignments)
+      .where(and(eq(frameSceneAssignments.frameId, frame.frame_id), eq(frameSceneAssignments.sceneId, sketchbook.id)));
+    expect(row?.granted ?? []).toEqual([]);
   });
 
   it("removes one installed scene and pushes the rest", async () => {

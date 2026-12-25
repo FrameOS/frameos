@@ -43,7 +43,7 @@ frame's credential) and two bridge calls.
   busy, error, done,     // the action running, the last one's refusal, the last that worked
   installed: [{ id, store, v }], // every scene on the frame from the store
   preview: { store, id, name } | null,
-  updates?: [{ store, name, from, to, owner? }], // the plane's: below
+  updates?: [{ store, name, from, to, asks? }], // the plane's: below
   removeAny,             // a frame with no plane may delete any scene
   previewOnly? }         // the browser preview's host: Preview, never Install
 ```
@@ -143,13 +143,14 @@ frame cannot run: `fast`, `linux`; below) and `categories=1` for the shelves
 (`{slug, title, layout?}`, `layout: true` on the two layouts' shelves). The
 app before needs asked `prefer=realtime` / `exclude=realtime` of the Real time
 shelf, which was the fast scenes: both still mean `fast`. Each
-scene is `{id, name, category, version, by, about, image, thumb, icon?, needs?}`:
+scene is `{id, name, category, version, by, about, image, thumb, icon?, needs?, asks?}`:
 `about` the description cut to 140 characters, `image` the cover's path on
 that host (`/api/store/scenes/{id}/image?version=N`, a redirect to the CDN for
 a public scene), `thumb` the cover as a JPEG of at most 512 px, a URL on the
 CDN (null without one, and on a store with no CDN), `icon` the scene's own
 icon (docs/scene-icons.md), only when it has one, `needs` what it needs of a
-frame (below), only when it needs something. Public, cached a minute,
+frame (below), only when it needs something, `asks` the red permissions its apps ask
+for (below), only when there are any. Public, cached a minute,
 readable from any page (the browser preview runs the app), limited per
 address. The app draws the icon in a card's placeholder (in the letter's
 place) until the cover is in, and beside the name on a scene's page; it checks
@@ -285,11 +286,11 @@ over goes into a URL path on the ESP32, so it must be a UUID or nothing.
 
 | Action | `scene_id` | What the plane does |
 |---|---|---|
-| `install` | store scene uuid | adds it to the list (the newest version the frame runs) and pushes; shows it unless `show: false` (the store installs with `show: false` and stays on the panel). One already there is shown, or nothing at all with `show: false` (`up_to_date`). One that takes the place of a scene the frame holds under the same id is `needs_owner` when it asks for more than that scene, and one new to the frame when it asks for a red permission (below). A layout shown is put around every scene the frame holds and the frame stays where it is (below) |
-| `preview` | store scene uuid | pushes it beside the list as a preview (source `panel`, `docs/scene-previews.md`), shown now unless `show: false` (a layout tried): Install or Discard ends it. `needs_owner` when it asks for a red permission (below) |
-| `update` | the installed scene's `origin.storeSceneId` | moves it to the newest version the frame runs (`up_to_date` when it is); `needs_owner` when that version asks for more (below) |
-| `updates` | none | reads, changes nothing: `{"ok": true, "updates": [{store, name, from, to, owner?}]}`, each public store scene the frame holds with a newer version it can run, in the frame's order |
-| `updateAll` | none | moves every one of `updates` without `owner` in ONE push (`{"status", "updated", "kept"}`: `kept` the ones left to the owner) |
+| `install` | store scene uuid | adds it to the list (the newest version the frame runs) and pushes; shows it unless `show: false` (the store installs with `show: false` and stays on the panel). One already there is shown, or nothing at all with `show: false` (`up_to_date`). One of the id of a scene the frame holds takes its place. A layout shown is put around every scene the frame holds and the frame stays where it is (below) |
+| `preview` | store scene uuid | pushes it beside the list as a preview (source `panel`, `docs/scene-previews.md`), shown now unless `show: false` (a layout tried): Install or Discard ends it. |
+| `update` | the installed scene's `origin.storeSceneId` | moves it to the newest version the frame runs (`up_to_date` when it is) |
+| `updates` | none | reads, changes nothing: `{"ok": true, "updates": [{store, name, from, to, asks?}]}`, each public store scene the frame holds with a newer version it can run, in the frame's order, `asks` what that version asks for beyond the one held |
+| `updateAll` | none | moves every one of `updates` in ONE push (`{"status", "updated"}`) |
 | `remove` | the same | takes it off the list and pushes the rest |
 | `discard` | the runtime id to go back to | ends the preview and pushes the list, showing that scene (the store) |
 
@@ -310,39 +311,24 @@ What a frame may ask is narrower than what its owner may:
   never widen a grant (`docs/cloud-frames.md`, "Scenes the frame already
   had"); the answer's `needs_settings_groups` says what it asks for, and the
   owner allows it where grants are made.
-- **An update asks for nothing more.** A version whose apps ask for a
-  permission or a settings key the version the frame holds did not (the code
-  editor's rule: backend `panel_code.grants_widened_by`, cloud
-  `panel-code-grants.ts`) is refused (`needs_owner`, with `needs`), listed with
-  `owner: true` and left out of `updateAll`: the owner updates it in the
-  workspace, where access is granted.
-- **So does an install that takes a scene's place.** The store version's
-  scenes may have the ids of scenes the frame holds that did not come from it
-  (an older copy from elsewhere: a sample from before the store stamped its
-  origin, a scene imported from the device, another store scene's). The frame
-  then runs the store's version under that id, so those scenes may ask for
-  nothing more than the copies they take the place of (`needs_owner`, with
-  `needs`, 403: the same check as an update's). A backend compares with the
-  copies in its saved list and replaces them there, keeping their names,
-  values, maps and layouts; the cloud compares with the scenes the frame was
-  last sent (`buildScenesPayloadForFrame`).
-- **Nothing new that asks for a red permission.** A scene of an id the frame
-  does not hold is installed or previewed only when its apps ask for none of
-  `shell`, `files`, `assets-write`, `frame`, `code` and `store` (the SPA's red
-  tags, `sceneAccessFlagIsRisky`; `needs_owner`, with `needs`, 403). The store
-  on a frame shows no tags, and what asks is a scene's code, with or without
-  a person at the frame: a scene that reaches past its own data is put on
-  from the workspace, where its red tag is seen and accepted. An app whose
-  config.json is not strict JSON counts as asking for everything, and code
-  that calls `frameos.storeAction` as asking for `store` whatever its list
-  says. A backend's Pi, which previews by itself, refuses the same on its own
-  (`scenesAskForRed`, `scene_store_linux.nim`); a frame with no control plane
-  has its owner at the frame and installs what its store app asks for.
 - **Nothing that runs shell commands**, on either plane (`scene_not_allowed`):
   the listing for frames leaves such a scene out, and an id asked for anyway
   is refused, an update to such a version too.
 - **Nothing while the settings on the frame's screen are off** (`panel_locked`):
   the planes refuse, and so does the device before it asks them.
+- **What a scene may do on the frame is said, never a reason to refuse.**
+  Whoever is at the frame decides there (the owner's rule, 2026-12-25). A scene
+  whose apps ask for a red permission (`files`, `assets-write`, `frame`,
+  `code`, `store`, `microphone`: the SPA's red tags, `sceneAccessFlagIsRisky`)
+  has them as `asks` in the listing, and its page says so in words over its
+  buttons ("This scene can change and delete files on the frame."); an update
+  that asks for more than the version held has that as `asks` in `updates`, and
+  the store says what the new version can also do. Until then the planes
+  answered `needs_owner` and sent the person at the frame to the control plane.
+  A plane from before still does, and the store says that plane is older. What
+  follows from it: a scene the owner gave the `store` permission can put any
+  public store scene on the frame, whatever that scene asks for, with nobody at
+  the frame. That is what its red tag says ("installs and removes scenes").
 - **A frame keeps one scene** (`last_scene`).
 - **Scenes of the frame's own never stop it.** On a cloud frame that holds
   scenes the cloud does not, each of these goes beside them
@@ -549,9 +535,8 @@ kept.
 - **Updates first.** Where the plane lists updates, an Updates entry with
   their count tops the categories (the side panel of a wide window, the front
   of a narrow one) on both sides. It opens a list: each scene's name and
-  "Version 2 to 4" with Update, Update all where more than one may be taken
-  here, and in place of Update the words for one only the owner may take. A
-  scene's page offers no Update for that one either. With no plane (or in the
+  "Version 2 to 4" (and what the new one can now do, where that is more) with
+  Update, and Update all where there is more than one. With no plane (or in the
   browser preview) there is no entry, and a spot left on it opens the
   categories.
 - **Keys alone** (a frame with buttons and no glass) cannot drive it yet: the

@@ -13,9 +13,7 @@
 ##   keeps. A frame with no plane, and a backend's frame for a preview (a
 ##   backend keeps no preview of a Pi), does it itself: the store's scenes go
 ##   into the frame's own scenes (server/api.nim persistScenesPayload) and
-##   the runtime reloads, as after a save on its admin page. A backend's
-##   frame previews no scene that asks for a red permission (`needs_owner`,
-##   as its backend answers an install of one): its owner is not at the frame.
+##   the runtime reloads, as after a save on its admin page.
 ## - What came from the store is each scene's `origin`, read off the scenes
 ##   on disk (the deployed set and the uploaded one).
 ## - Which of them the store has a newer version of is the plane's to say
@@ -38,9 +36,7 @@ import frameos/cloud/link_state
 import frameos/server/api
 from frameos/scenes import UPLOADED_SCENES_JSON_PATH, shownSceneId
 import frameos/scene_store_hooks
-import frameos/scene_app
 import frameos/utils/http_client
-import frameos/utils/strict_json
 from frameos/upgrade import installedFrameOSVersion
 
 const
@@ -198,41 +194,6 @@ proc storeScenes(store: string): tuple[scenes: seq[JsonNode], error: string] =
   if result.scenes.len == 0:
     result.error = "store_unavailable"
 
-const
-  RedPermissions = ["shell", "files", "assets-write", "frame", "code", "store", "microphone"]
-    ## The permissions that reach past the frame's own data (the SPA's
-    ## sceneAccessFlagIsRisky, the planes' panel routes).
-  RedBuiltInApps = ["chromiumScreenshot", "localImage", "rstpSnapshot"]
-    ## The built-in apps that ask for one (frameos/src/apps: shell, files).
-
-proc asksForRed(sources: JsonNode): bool =
-  if sources.isNil or sources.kind != JObject:
-    return false
-  let config = strictJsonObject(sources{"config.json"}.getStr())
-  if not config.isNil:
-    for permission in config{"permissions"}.getElems():
-      if permission.getStr() in RedPermissions:
-        return true
-
-proc scenesAskForRed*(scenes: openArray[JsonNode]): bool =
-  ## Whether one of the scenes' apps asks for a red permission: a JavaScript
-  ## app's config.json list (all the runtime gives it), or a built-in app
-  ## that has one.
-  for scene in scenes:
-    let apps = scene{"apps"}
-    if not apps.isNil and apps.kind == JObject:
-      for app in apps.fields.values:
-        if asksForRed(app{"sources"}):
-          return true
-    for node in sceneNodes(scene).getElems():
-      if node{"type"}.getStr() != "app":
-        continue
-      if asksForRed(node{"data", "sources"}):
-        return true
-      let keyword = node{"data", "keyword"}.getStr()
-      if keyword.rsplit('/', maxsplit = 1)[^1] in RedBuiltInApps and scene{"apps", keyword}.isNil:
-        return true
-
 proc saveHere*(scenes: JsonNode, show: string) =
   ## The frame's own scenes, as its admin page saves them, and the runtime
   ## reloads them; then `show`. From the runtime itself (`system`), as the
@@ -242,14 +203,10 @@ proc saveHere*(scenes: JsonNode, show: string) =
   if show.len > 0:
     sendEvent(evSetCurrentScene, %*{"sceneId": show}, eoSystem)
 
-proc installHere(store: string, show: bool, ownerElsewhere = false): tuple[error, first: string] =
-  ## `ownerElsewhere`: the frame has a control plane (a backend's frame
-  ## previewing), so what asks for a red permission is its owner's to put on.
+proc installHere(store: string, show: bool): tuple[error, first: string] =
   let (scenes, error) = storeScenes(store)
   if error.len > 0:
     return (error, "")
-  if ownerElsewhere and scenesAskForRed(scenes):
-    return ("needs_owner", "")
   var ids: seq[string]
   for scene in scenes:
     ids.add scene{"id"}.getStr()
@@ -348,8 +305,7 @@ proc work(job: var Job, error, done: var string) =
       of "install", "preview", "update":
         # Shown unless the store asks to stay (`show: false`: an install
         # from the shelf, a layout tried, docs/scene-store.md).
-        (error, previewId) = installHere(job.store, job.show and job.action in ["preview", "install"],
-          ownerElsewhere = job.backendUrl.len > 0)
+        (error, previewId) = installHere(job.store, job.show and job.action in ["preview", "install"])
       of "remove":
         error = removeHere(job.store, job.id, "")
       of "discard":

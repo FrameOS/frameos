@@ -698,10 +698,11 @@
   shelf is its kind, never a stated category (`categories.ts`, doc section "Categories"). A change is asked of the frame's plane (`POST
   /api/frames/{id}/panel/scenes`, cloud `panel-scenes.ts`, backend
   `panel_scenes.py`, which a Pi reaches at `/api/panel/scenes`): public store
-  scenes only, no service key ever granted, nothing new that asks for a red
-  permission (`needs_owner`: the store on a frame shows no tags), refused
+  scenes only, no service key ever granted, refused
   while the settings on the screen are off; `show: false` installs without
-  leaving the store. Only a frame with no plane installs by itself. Keep the
+  leaving the store. **On the frame, whoever is there is the boss** (owner,
+  2026-12-25): what a scene may do there is said (`asks`, on the listing and on
+  `updates`), never a refusal that sends them to the control plane. Only a frame with no plane installs by itself. Keep the
   two routes alike. `frameos.storeAction` is for an app whose config.json
   `permissions` has `"store"` (a red tag, detected on save like `"frame"`
   and `"code"`; `storeGrant` in `app_runtime.nim`, one gate for every host).
