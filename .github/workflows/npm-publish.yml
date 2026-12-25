@@ -67,41 +67,11 @@ jobs:
       - name: Update npm for trusted publishing
         run: npm install -g npm@11.21.3
 
-      # nim-lang.org drops connections and serves 503s often enough to fail
-      # real runs — one observed window outlasted curl's five retries AND a
-      # spaced second attempt. Cache the installed toolchain: on a hit the
-      # host is never contacted at all; the download (with its one retry
-      # below) only runs when this key has never been populated.
       # The toolchain is only needed when this run compiles the runtime
       # itself (no runtime_run_id): a release hands over the bundle it built.
-      - name: Cache Nim toolchain
+      - name: Set up Nim
         if: inputs.runtime_run_id == ''
-        id: cache_nim_toolchain
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.choosenim
-            ~/.nimble/bin
-          key: ${{ runner.os }}-nim-toolchain-2.2.4
-
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        if: inputs.runtime_run_id == '' && steps.cache_nim_toolchain.outputs.cache-hit != 'true'
-        id: setup_nim
-        continue-on-error: true
-        with:
-          nim-version: 2.2.4
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Retry Nim setup once
-        if: inputs.runtime_run_id == '' && steps.cache_nim_toolchain.outputs.cache-hit != 'true' && steps.setup_nim.outcome == 'failure'
-        uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        with:
-          nim-version: 2.2.4
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Add cached Nim to PATH
-        if: inputs.runtime_run_id == '' && steps.cache_nim_toolchain.outputs.cache-hit == 'true'
-        run: echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/setup-nim
 
       - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         if: inputs.runtime_run_id == ''

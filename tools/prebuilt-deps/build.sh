@@ -5,6 +5,9 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUTPUT_BASE="${ROOT_DIR}/build/prebuilt-deps"
 
 NIM_VERSION="${NIM_VERSION:-2.2.4}"
+# nim-lang.org's source tarball, mirrored at
+# archive.frameos.net/source/vendor/nim-<version>.tar.xz.
+NIM_SHA256="${NIM_SHA256:-f82b419750fcce561f3f897a0486b180186845d76fb5d99f248ce166108189c7}"
 # quickts (https://github.com/FrameOS/quickts): QuickJS with TypeScript and
 # JSX parsed natively. The tarball is mirrored at
 # archive.frameos.net/source/vendor/quickjs-<version>.tar.xz.
@@ -143,7 +146,10 @@ for target in "${REQUESTED_TARGETS[@]}"; do
       nim)
         subdir="nim-${NIM_VERSION}"
         component_dockerfile="${ROOT_DIR}/tools/prebuilt-deps/Dockerfile.nim"
-        component_args=("--build-arg" "NIM_VERSION=${NIM_VERSION}")
+        component_args=(
+          "--build-arg" "NIM_VERSION=${NIM_VERSION}"
+          "--build-arg" "NIM_SHA256=${NIM_SHA256}"
+        )
         ;;
       quickjs)
         subdir="quickjs-${QUICKJS_VERSION}"

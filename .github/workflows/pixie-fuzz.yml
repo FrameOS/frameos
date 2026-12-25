@@ -76,8 +76,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Fuzz
         run: |

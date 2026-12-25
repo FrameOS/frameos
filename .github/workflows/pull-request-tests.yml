@@ -114,8 +114,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache QuickJS
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -234,8 +232,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: pixie tests
         run: |
@@ -259,10 +255,8 @@ jobs:
           repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
 
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        with:
-          nim-version: 2.2.4
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Nim
+        uses: ./.github/actions/setup-nim
 
       - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
@@ -347,8 +341,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache QuickJS
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -718,8 +710,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # One database per xdist worker on one server: 64 of them, not
       # Redis's default 16. From the image (pre-pulled on the pool), not apt.
@@ -882,8 +872,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache QuickJS
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1020,8 +1008,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache QuickJS
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1153,7 +1139,6 @@ jobs:
       - name: Set up the Android frame's toolchain
         uses: ./.github/actions/android-frame-toolchain
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           bundletool: 'true'
 
       - name: Build the APK

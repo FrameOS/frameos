@@ -7,10 +7,17 @@
 #   - Dockerfile, stage `nim-toolchain` (docker-publish-multi.yml,
 #     e2e-docker.yml and any local `docker build`)
 #   - .github/workflows/docker-publish-multi.yml, "Install Nim (prebuilt)"
-#   - .github/workflows/frameos-cross.yml, "Install Nim (prebuilt)" (x2)
+#   - .github/actions/setup-nim (every other job that needs Nim)
+#   - tools/gha-runners/bin/gha-image-warm.sh (the self-hosted runners' image)
 # A target with no line here fails the build; do not make that conditional.
 # tools/prebuilt-deps/manifest.json is NOT the pin: r2_sync.py rewrites it
 # from a fixed schema and mirrors it to the same bucket.
+#
+# Nothing here downloads from nim-lang.org, which goes down for hours. For a
+# new Nim, first mirror its nim-<version>.tar.xz and -linux_x64.tar.xz with
+# tools/prebuilt-deps/r2_put_source.py, checked against the .sha256 files
+# beside them there, and pin them in tools/prebuilt-deps/build.sh +
+# Dockerfile.nim and android-frame/Dockerfile.android-runtime.
 #
 # Update recipe (after `tools/prebuilt-deps/r2_sync.py upload` of a new Nim):
 #   1. bump the version in the paths below (sed -i 's/nim-2.2.4/nim-X.Y.Z/')

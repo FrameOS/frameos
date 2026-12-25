@@ -10,7 +10,10 @@ RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
       build-essential ca-certificates curl file git perl python3 unzip xz-utils >/dev/null \
  && rm -rf /var/lib/apt/lists/*
-RUN curl -sSL -o /tmp/nim.tar.xz https://nim-lang.org/download/nim-2.2.4-linux_x64.tar.xz \
+# nim-lang.org's own tarball, mirrored: that site goes down for hours.
+RUN curl -fsSL --retry 5 -o /tmp/nim.tar.xz \
+      https://archive.frameos.net/source/vendor/nim-2.2.4-linux_x64.tar.xz \
+ && echo "791802138aaf19c8579232c50b4998ce2ae2928b791127ce5b4ef3c7af53fb46  /tmp/nim.tar.xz" | sha256sum -c - \
  && tar xf /tmp/nim.tar.xz -C /opt && rm /tmp/nim.tar.xz
 RUN curl -sSL -o /tmp/node.tar.xz https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz \
  && tar xf /tmp/node.tar.xz -C /opt && rm /tmp/node.tar.xz \

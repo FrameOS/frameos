@@ -220,10 +220,10 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Internet radio"])
 
 # What draws the frame's error picture until it is given a key, an album, a
-# server, a folder of photos or a camera, and the two that fetch a
+# server or a folder of photos, and the two that fetch a
 # photo from the network: the same picture both ways, with an error line.
 let needsSomething = toHashSet(["Unsplash image", "OpenAI image", "Haiku of the hour", "MiniGPT", "Google Photos",
-  "Immich", "SD card image", "Ken Burns slideshow", "Webcam RSTP", "Wikimedia Commons",
+  "Immich", "SD card image", "Ken Burns slideshow", "Wikimedia Commons",
   "Split screen"])
 
 proc errors(entries: seq[JsonNode]): seq[string] =
