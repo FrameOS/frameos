@@ -40,6 +40,7 @@
 #include "fos_charger.h"
 #include "fos_codec.h"
 #include "fos_gauge.h"
+#include "fos_climate.h"
 #include "fos_imu.h"
 #include "fos_motion.h"
 #include "fos_rotation.h"
@@ -2465,9 +2466,21 @@ static void print_utc(const char *label, time_t t)
            tm_utc.tm_mday, tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
 }
 
-/* `i2c [sync]`: probe the configured buses again and say what answered,
- * with the clock's and the charger's readings. `sync` writes the system
- * time to the clock first (what an SNTP sync does) and says how it went. */
+/* The climate sensor's reading, in hundredths (docs/climate.md). */
+static int cmd_climate(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    int celsius = 0, humidity = 0;
+    esp_err_t err = fos_climate_read(&celsius, &humidity);
+    if (err != ESP_OK) {
+        printf("climate: %s\n", esp_err_to_name(err));
+        return 1;
+    }
+    printf("climate: %d centi-C %d centi-%%RH\n", celsius, humidity);
+    return 0;
+}
+
 static int cmd_imu(int argc, char **argv)
 {
     (void)argc;
@@ -2500,6 +2513,9 @@ static int cmd_imu(int argc, char **argv)
     return 0;
 }
 
+/* `i2c [sync]`: probe the configured buses again and say what answered,
+ * with the clock's and the charger's readings. `sync` writes the system
+ * time to the clock first (what an SNTP sync does) and says how it went. */
 static int cmd_i2c(int argc, char **argv)
 {
     fos_config_t *config = fos_config();
@@ -2802,6 +2818,7 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "beep", .help = "beep [hz] [ms] — sound the buzzer", .func = cmd_beep},
         {.command = "bt", .help = "bt [pair [seconds]|connect <address>|stop|forget [address]] — Bluetooth keyboards and mice", .func = cmd_bt},
         {.command = "led", .help = "led [on|off|blink] — the status LED", .func = cmd_led},
+        {.command = "climate", .help = "climate — the climate sensor's reading, in hundredths", .func = cmd_climate},
         {.command = "imu", .help = "imu — the accelerometer's reading, in thousandths of g", .func = cmd_imu},
         {.command = "i2c", .help = "i2c [sync] — probe the I2C buses again; the clock, the charger, the gauge; sync writes the clock", .func = cmd_i2c},
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},

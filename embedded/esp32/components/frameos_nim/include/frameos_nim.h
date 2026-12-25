@@ -242,6 +242,11 @@ bool frameos_nim_set_rotation(int rotate);
  * (fos_imu.c), for frameos.accelerometer(): false without an accelerometer.
  * Provided by the firmware, called by the runtime. */
 bool fos_imu_gravity(int *x_mg, int *y_mg, int *z_mg);
+/* The air at the frame in hundredths of a degree Celsius and of a percent of
+ * relative humidity (fos_climate.c), for frameos.climate(): 1 with a reading,
+ * 0 where the board's sensor did not answer, -1 without a sensor. Provided by
+ * the firmware, called by the runtime on the render task. */
+int fos_climate_latest(int *centi_celsius, int *centi_humidity);
 /* frameos.tone() (docs/tones.md): plays `notes`, "hz:ms,..." with 0 Hz a
  * rest, as the runtime writes them (tones.nim normalizeTones), on the buzzer,
  * the codec's speaker or the status LED, replacing whatever sounds; "" plays

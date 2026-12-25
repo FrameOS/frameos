@@ -80,6 +80,7 @@ proc log*(msg: string) =
   espLog(msg.cstring)
 
 when defined(freertos):
+  proc climateLatest(celsius, humidity: ptr cint): cint {.importc: "fos_climate_latest", cdecl.}
   proc imuGravity(x, y, z: ptr cint): bool {.importc: "fos_imu_gravity", cdecl.}
   proc buzzerSceneTone(notes: cstring): bool {.importc: "fos_buzzer_scene_tone", cdecl.}
 
@@ -809,6 +810,12 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
       y = my.float / 1000.0
       z = mz.float / 1000.0
       true
+    # frameos.climate() (docs/climate.md): the board's SHT4x.
+    climateReader = proc (celsius, humidity: var float): int {.nimcall, gcsafe.} =
+      var c, rh: cint
+      result = climateLatest(addr c, addr rh).int
+      celsius = c.float / 100.0
+      humidity = rh.float / 100.0
     # frameos.tone() (docs/tones.md): the buzzer, the codec's speaker or the
     # status LED, whichever the board has (fos_buzzer.c).
     toneSink = proc (notes: string): bool {.nimcall, gcsafe.} =

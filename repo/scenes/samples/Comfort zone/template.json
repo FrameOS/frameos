@@ -1,0 +1,10 @@
+{
+  "name": "Comfort zone",
+  "description": "The room as a dot on a chart of temperature and humidity, the comfortable stretch marked, with a word for how the air is and what would help. Made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03); elsewhere it shows a demo.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.9"
+}

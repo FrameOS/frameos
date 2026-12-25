@@ -39,10 +39,11 @@ export interface StoreFilters {
  * utils/sceneNeeds.ts): every scene, the ones e-paper can show (no fast
  * screen needed), the ones made for a fast screen, the ones used with touch
  * or a mouse, the ones used with a keyboard, the ones moved by tilting or
- * shaking a frame with an accelerometer, or the ones made for round screens
+ * shaking a frame with an accelerometer, the ones that show a climate sensor's
+ * reading, or the ones made for round screens
  * too.
  */
-export type StoreFit = 'any' | 'epaper' | 'fast' | 'touch' | 'keys' | 'accelerometer' | 'round'
+export type StoreFit = 'any' | 'epaper' | 'fast' | 'touch' | 'keys' | 'accelerometer' | 'climate' | 'round'
 
 export const STORE_FIT_OPTIONS: { value: StoreFit; label: string }[] = [
   { value: 'any', label: 'Any screen' },
@@ -51,6 +52,7 @@ export const STORE_FIT_OPTIONS: { value: StoreFit; label: string }[] = [
   { value: 'touch', label: 'Touch & mouse' },
   { value: 'keys', label: 'Keyboard' },
   { value: 'accelerometer', label: 'Accelerometer' },
+  { value: 'climate', label: 'Climate sensor' },
   { value: 'round', label: 'Round screens' },
 ]
 
@@ -60,6 +62,7 @@ export function storeFitOf(value: unknown): StoreFit {
     value === 'touch' ||
     value === 'keys' ||
     value === 'accelerometer' ||
+    value === 'climate' ||
     value === 'round'
     ? value
     : 'any'
@@ -89,6 +92,9 @@ export function templateFitsStoreFit(template: TemplateType, fit: StoreFit): boo
   }
   if (fit === 'accelerometer') {
     return needs.includes('accelerometer')
+  }
+  if (fit === 'climate') {
+    return needs.includes('climate')
   }
   if (fit === 'round') {
     return needs.includes('round')

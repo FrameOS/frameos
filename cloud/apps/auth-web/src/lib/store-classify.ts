@@ -289,6 +289,9 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
   if (needs.includes("accelerometer")) {
     tags.push("accelerometer");
   }
+  if (needs.includes("climate")) {
+    tags.push("climate-sensor");
+  }
   if (needs.includes("video")) {
     tags.push("video");
   }

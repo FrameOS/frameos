@@ -1,0 +1,13 @@
+{
+  "name": "Climate clock",
+  "category": "data",
+  "description": "The time in huge numerals and the date, with the temperature and humidity where the frame stands beneath.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

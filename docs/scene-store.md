@@ -230,7 +230,8 @@ events, text input), `buttons` (the frame's own GPIO buttons),
 `accelerometer` (it is moved by tilting, flicking or shaking the frame:
 `frameos.accelerometer()`, or the `tilt`, `flick`, `shake` and `orientation`
 events; docs/accelerometer.md; `app.frame.accelerometer`, which only asks
-whether there is one, is no need), `linux`
+whether there is one, is no need), `climate` (it shows the frame's own
+temperature and humidity, `frameos.climate()`: docs/climate.md), `linux`
 (Chromium, FFmpeg, a shell command), `video` (it plays video or reads its
 frames, `frameos.video` / `videoFrame` / `videoInfo`: a Pi, cloud-managed or
 not, never an ESP32; docs/video.md), `sound` (it plays sound with no picture,
@@ -241,19 +242,20 @@ permission, so a frame's own store never installs it), and `round`, which is no 
 fit: the scene works on a round screen too (code that asks `context.round`
 or `app.frame.round`, or `settings.round`, which wins either way;
 docs/scene-guide.md "Round panels"). The store front shows them on each tile
-("Fast screen", "Touch & mouse", "Keyboard", "Buttons", "Accelerometer", "Pi only", "Video", "Round
+("Fast screen", "Touch & mouse", "Keyboard", "Buttons", "Accelerometer", "Climate sensor", "Pi only", "Video", "Round
 screen") and filters by them (Any screen, Fits e-paper, Made for fast
-screens, Touch & mouse, Keyboard, Accelerometer, Round screens). A frame's own store leaves
+screens, Touch & mouse, Keyboard, Accelerometer, Climate sensor, Round screens). A frame's own store leaves
 out what it cannot run (`without=fast` on a slow panel, `linux,video,sound,microphone` on an ESP32,
 `microphone` on a Pi that hears nothing)
 and puts what fits first: `prefer=fast` on a fast panel, `round` on a round
 one, `accelerometer` on a frame with one (`app.frame.accelerometer`; the
-Scene store asks `prefer=round,accelerometer,fast` as it applies, the first
+Scene store asks `prefer=round,accelerometer,climate,fast` as it applies, the first
 weighing most). A scene that states `settings.needs` is taken at its word,
 `video` included: Files plays video on a Pi and lists none on an ESP32, so it
 states its needs without it; `linux` comes from the risk flags whatever a scene
-says. Round and accelerometer rule nothing out: a scene that reads
-the accelerometer plays by touch or keys elsewhere. Touch and keys rule nothing out: the frame's buttons and
+says. Round, accelerometer and climate rule nothing out: a scene that reads
+the accelerometer plays by touch or keys elsewhere, one that reads the climate
+sensor shows a demo. Touch and keys rule nothing out: the frame's buttons and
 its pages reach any scene. Versions from before the column are read by
 `pnpm --filter @frameos-cloud/auth-web scene:backfill-needs`.
 

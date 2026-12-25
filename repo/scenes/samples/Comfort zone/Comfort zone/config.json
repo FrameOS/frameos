@@ -1,0 +1,13 @@
+{
+  "name": "Comfort zone",
+  "category": "data",
+  "description": "The room as a dot on a chart of temperature and humidity, the comfortable stretch marked, with a word for how the air is and what would help.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

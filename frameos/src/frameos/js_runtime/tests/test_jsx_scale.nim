@@ -295,6 +295,48 @@ export function get(app, context) {
     check ui.scene.state["g"]["z"].getFloat() == -0.812
     accelerometerReader = nil
 
+  test "frameos.climate() reads the frame's sensor, corrected, and is null without a reading":
+    const source = """
+      export function get(app) {
+        frameos.setState('has', app.frame.climate === true)
+        frameos.setState('air', frameos.climate())
+        frameos.setState('cooler', frameos.climate(-2))
+        return { ok: true }
+      }
+    """
+    let ui = newUi(source, "tests/climate", sourceName = "app.js", outputType = "json")
+    proc run() =
+      let context = ExecutionContext(scene: ui.scene, event: "render", payload: %*{},
+        hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
+      discard ui.runtime.get(ui.owner, %*{}, context)
+
+    climateReader = nil
+    run()
+    check not ui.scene.state["has"].getBool()
+    check ui.scene.state["air"].kind == JNull
+    climateReader = proc (celsius, humidity: var float): int {.nimcall, gcsafe.} = 0
+    run()
+    check ui.scene.state["has"].getBool() # a sensor that did not answer
+    check ui.scene.state["air"].kind == JNull
+    climateReader = proc (celsius, humidity: var float): int {.nimcall, gcsafe.} =
+      celsius = 22.0
+      humidity = 45.67
+      1
+    run()
+    check ui.scene.state["air"]["temperature"].getFloat() == 22.0
+    check ui.scene.state["air"]["humidity"].getFloat() == 45.67
+    # The same water in cooler air is a higher relative humidity.
+    check ui.scene.state["cooler"]["temperature"].getFloat() == 20.0
+    check abs(ui.scene.state["cooler"]["humidity"].getFloat() - 51.6) < 0.1
+    climateReader = proc (celsius, humidity: var float): int {.nimcall, gcsafe.} =
+      celsius = -3.21
+      humidity = 99.0
+      1
+    run()
+    check ui.scene.state["air"]["temperature"].getFloat() == -3.21
+    check ui.scene.state["cooler"]["humidity"].getFloat() == 100.0
+    climateReader = nil
+
   test "frameos.tone() hands the host its notes, and answers false where nothing plays them":
     const source = """
       export function get(app) {

@@ -674,6 +674,7 @@ declare const mock: {
   setNextSleep(impl?: (typeof frameos)["setNextSleep"]): FrameOSMockFn<(typeof frameos)["setNextSleep"]>;
   dispatch(impl?: (typeof frameos)["dispatch"]): FrameOSMockFn<(typeof frameos)["dispatch"]>;
   accelerometer(impl?: (typeof frameos)["accelerometer"]): FrameOSMockFn<(typeof frameos)["accelerometer"]>;
+  climate(impl?: (typeof frameos)["climate"]): FrameOSMockFn<(typeof frameos)["climate"]>;
   tone(impl?: (typeof frameos)["tone"]): FrameOSMockFn<(typeof frameos)["tone"]>;
   frame(impl?: (typeof frameos)["frame"]): FrameOSMockFn<(typeof frameos)["frame"]>;
   code(impl?: (typeof frameos)["code"]): FrameOSMockFn<(typeof frameos)["code"]>;

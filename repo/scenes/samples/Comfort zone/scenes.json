@@ -1,0 +1,65 @@
+[
+  {
+    "id": "comfort-zone",
+    "name": "Comfort zone",
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 300,
+      "backgroundColor": "#0b4a45",
+      "windowSize": "640x400",
+      "icon": "M3,3H5V19H21V21H3ZM8,7H18V16H8ZM13,9.5A2,2 0 1,0 13,13.5A2,2 0 1,0 13,9.5Z"
+    },
+    "fields": [
+      {
+        "name": "temperatureUnit",
+        "label": "Temperature unit",
+        "type": "select",
+        "value": "celsius",
+        "options": [
+          {
+            "value": "celsius",
+            "label": "Celsius"
+          },
+          {
+            "value": "fahrenheit",
+            "label": "Fahrenheit"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "correction",
+        "label": "Temperature correction (°C)",
+        "description": "Added to what the sensor reads: -2 if the frame's own warmth makes it read two degrees high. The humidity follows.",
+        "type": "float",
+        "value": 0,
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "app": "comfortZone",
+    "apps": {
+      "comfortZone": {
+        "origin": "comfortZone",
+        "name": "Comfort zone",
+        "category": "data",
+        "description": "The room as a dot on a chart of temperature and humidity, the comfortable stretch marked, with a word for how the air is and what would help.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Comfort zone/config.json",
+          "app.tsx": "./Comfort zone/app.tsx",
+          "app.test.ts": "./Comfort zone/app.test.ts"
+        }
+      }
+    }
+  }
+]

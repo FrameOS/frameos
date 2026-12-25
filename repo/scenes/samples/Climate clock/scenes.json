@@ -1,0 +1,83 @@
+[
+  {
+    "id": "climate-clock",
+    "name": "Climate clock",
+    "settings": {
+      "category": "Clocks & time",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#00124e",
+      "windowSize": "640x400",
+      "icon": "M12,2A8,8 0 1,0 12,18A8,8 0 1,0 12,2ZM11,5H12.5V9.6L16,11.7L15.2,13L11,10.5V5ZM3,20H21V22H3Z"
+    },
+    "fields": [
+      {
+        "name": "temperatureUnit",
+        "label": "Temperature unit",
+        "type": "select",
+        "value": "celsius",
+        "options": [
+          {
+            "value": "celsius",
+            "label": "Celsius"
+          },
+          {
+            "value": "fahrenheit",
+            "label": "Fahrenheit"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "correction",
+        "label": "Temperature correction (°C)",
+        "description": "Added to what the sensor reads: -2 if the frame's own warmth makes it read two degrees high. The humidity follows.",
+        "type": "float",
+        "value": 0,
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "clock",
+        "label": "Clock",
+        "type": "select",
+        "value": "24h",
+        "options": [
+          {
+            "value": "24h",
+            "label": "24-hour"
+          },
+          {
+            "value": "12h",
+            "label": "12-hour"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "app": "climateClock",
+    "apps": {
+      "climateClock": {
+        "origin": "climateClock",
+        "name": "Climate clock",
+        "category": "data",
+        "description": "The time in huge numerals and the date, with the temperature and humidity where the frame stands beneath.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Climate clock/config.json",
+          "app.tsx": "./Climate clock/app.tsx",
+          "app.test.ts": "./Climate clock/app.test.ts"
+        }
+      }
+    }
+  }
+]

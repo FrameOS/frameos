@@ -40,6 +40,11 @@
  *   rules nothing out (a scene that reads it plays by touch or keys
  *   elsewhere), and such a frame's own store puts it first. `app.frame
  *   .accelerometer` alone only asks whether there is one: no need.
+ * - `climate`: it shows the frame's own temperature and humidity
+ *   (`frameos.climate()`: docs/climate.md), which the reTerminal Sticky and
+ *   E-series and the XIAO EE03 have a sensor for. It rules nothing out (such a
+ *   scene shows a demo elsewhere), and such a frame's own store puts it first.
+ *   `app.frame.climate` alone only asks whether there is one: no need.
  * - `round`: no need but a fit: it works on a round screen too (only the
  *   circle inside the panel shows: docs/scene-guide.md "Round panels"). Read
  *   from code that asks `context.round` or `app.frame.round`, or said by
@@ -69,6 +74,7 @@ export type SceneNeed =
   | 'keys'
   | 'buttons'
   | 'accelerometer'
+  | 'climate'
   | 'linux'
   | 'video'
   | 'sound'
@@ -80,6 +86,7 @@ export const SCENE_NEEDS: readonly SceneNeed[] = [
   'keys',
   'buttons',
   'accelerometer',
+  'climate',
   'linux',
   'video',
   'sound',
@@ -93,6 +100,7 @@ const needLabels: Record<SceneNeed, string> = {
   keys: 'Keyboard',
   buttons: 'Buttons',
   accelerometer: 'Accelerometer',
+  climate: 'Climate sensor',
   linux: 'Pi only',
   video: 'Video',
   sound: 'Sound',
@@ -107,6 +115,8 @@ const needDescriptions: Record<SceneNeed, string> = {
   buttons: "Used with the frame's own buttons.",
   accelerometer:
     'Tilt or shake the frame: made for a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED). Elsewhere it plays by touch or keys where the scene offers that.',
+  climate:
+    "Shows the frame's own temperature and humidity: made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03). Elsewhere it shows a demo.",
   linux:
     'Runs a program on the frame (Chromium, FFmpeg or a shell command): a Raspberry Pi only, not an ESP32 or a cloud-managed frame.',
   video: 'Plays video: a Raspberry Pi frame with FFmpeg (every FrameOS image has it), not an ESP32.',
@@ -170,6 +180,9 @@ const ACCELEROMETER_CALL = /\bframeos\s*\.\s*accelerometer\s*\(/
 // Compared with or switched on, as onEvent does: 'orientation' alone is also a
 // photo's EXIF key.
 const MOTION_NAME = /(?:===?\s*|\bcase\s+)['"`](?:tilt|flick|shake|orientation)['"`]/
+
+/** Code that reads the climate sensor (docs/climate.md). */
+const CLIMATE_CALL = /\bframeos\s*\.\s*climate\s*\(/
 
 /** Code that plays video or reads its frames (docs/video.md). */
 const VIDEO_CALL = /\bframeos\s*\.\s*video(?:Frame|Info)?\s*\(/
@@ -330,6 +343,9 @@ export function sceneNeedsForScene(scene: unknown, riskFlags: readonly string[] 
       code.some((text) => ACCELEROMETER_CALL.test(text) || MOTION_NAME.test(text))
     ) {
       needs.add('accelerometer')
+    }
+    if (code.some((text) => CLIMATE_CALL.test(text))) {
+      needs.add('climate')
     }
   }
   if (riskFlags.includes('shell')) {

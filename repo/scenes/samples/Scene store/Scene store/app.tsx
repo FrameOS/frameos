@@ -228,7 +228,7 @@ function paramsFor(view, look, page, limit, needShelves) {
     // own, and the frame's own apps and the demos are no pick. A panel that
     // animates gets the scenes made for it first on each shelf.
     parts.push('featured=1', 'exclude=' + LAYOUT_SHELVES.concat(FEATURED_LEAVES).join(','))
-    const prefer = [look.round ? 'round' : '', look.accelerometer ? 'accelerometer' : '', look.fast ? 'fast' : ''].filter(Boolean)
+    const prefer = [look.round ? 'round' : '', look.accelerometer ? 'accelerometer' : '', look.climate ? 'climate' : '', look.fast ? 'fast' : ''].filter(Boolean)
     if (prefer.length) parts.push('prefer=' + prefer.join(','))
   }
   // What this frame cannot run is not offered at all: what needs a fast
@@ -443,6 +443,7 @@ function frameOf(app) {
     paper: f.paper, color: f.color, fast: f.fast, embedded: f.embedded, theme: f.theme,
     rotate: f.rotate, width: f.width, height: f.height, scale: f.scale, round: f.round,
     accelerometer: f.accelerometer,
+    climate: f.climate,
     sound: f.sound,
   }
 }
@@ -486,6 +487,8 @@ function lookOf(frame, context) {
     // The frame has an accelerometer (the reTerminal Sticky, the round
     // AMOLED): the scenes moved by tilting it first.
     accelerometer: frame.accelerometer === true,
+    // A temperature and humidity sensor (the reTerminals): the scenes that show it.
+    climate: frame.climate === true,
     // An ESP32 that hears nothing: no microphone (app.frame.sound says the
     // input a recording would use, "" for none, and whether the owner turned
     // the microphone off: one that is only off is offered), or a runtime

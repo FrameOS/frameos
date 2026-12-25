@@ -1,0 +1,13 @@
+{
+  "name": "Room climate",
+  "category": "data",
+  "description": "The temperature and humidity where the frame stands, each with its last 24 hours as a line, the lowest and highest, and the dew point.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

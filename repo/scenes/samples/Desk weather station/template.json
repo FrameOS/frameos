@@ -1,0 +1,10 @@
+{
+  "name": "Desk weather station",
+  "description": "A thermometer, a clock and a hygrometer, three brass dials in one case, reading the air where the frame stands. Made for a frame with a climate sensor (the reTerminal Sticky and E-series, the XIAO EE03); elsewhere it shows a demo.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.9"
+}

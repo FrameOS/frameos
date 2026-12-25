@@ -309,7 +309,10 @@ esp_err_t fos_i2c_command_read(fos_i2c_chip_t chip, uint8_t command, uint32_t wa
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(I2C_LOCK_TIMEOUT_MS)) != pdTRUE) return ESP_ERR_TIMEOUT;
     esp_err_t err = transact_locked(chip, true, &command, 1, NULL, 0);
     if (err == ESP_OK) {
-        vTaskDelay(pdMS_TO_TICKS(wait_ms) > 0 ? pdMS_TO_TICKS(wait_ms) : 1);
+        /* A tick more: a delay of n ticks ends at the nth tick from here, up to
+         * a whole tick early, and a chip read before it is done answers a NACK
+         * (two of three readings of the Sticky's SHT40, 2026-12-25). */
+        vTaskDelay(pdMS_TO_TICKS(wait_ms) + 1);
         err = i2c_master_receive(s_devices[chip], buf, len, I2C_XFER_TIMEOUT_MS);
     }
     xSemaphoreGive(s_lock);

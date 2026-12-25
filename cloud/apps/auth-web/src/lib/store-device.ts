@@ -63,7 +63,7 @@ export type StoreDeviceSceneInfo = StoreDeviceScene & { description: string };
 // grid), a shelf to put first, shelves to leave out, what it cannot do
 // (`without=fast` on e-paper, `linux` on an ESP32: docs/scene-store.md "What a
 // scene needs") and the needs to put first (`prefer=fast` on an LCD,
-// `round` on a round panel, `accelerometer` on a frame with one,
+// `round` on a round panel, `accelerometer` or `climate` on a frame with one,
 // `prefer=fast,round` on both, the first said weighing most). The app before needs asked `prefer=realtime` /
 // `exclude=realtime` of the Real time shelf, which was the fast scenes: both
 // still mean that.
@@ -89,6 +89,7 @@ const preferredNeeds: Record<string, string> = {
   realtime: "fast",
   round: "round",
   accelerometer: "accelerometer",
+  climate: "climate",
 };
 
 export function parseStoreDeviceOptions(params: URLSearchParams): StoreDeviceOptions {

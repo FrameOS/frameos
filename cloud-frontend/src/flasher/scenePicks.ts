@@ -192,6 +192,9 @@ const HANDHELD_PAPER_SCENES = [
 // Played by tipping or shaking the frame.
 const MOTION_SCENES = ['Spirit level', 'Marble maze', 'Sand', 'Oracle ball']
 
+// Showing the frame's own temperature and humidity (docs/climate.md).
+const CLIMATE_SCENES = ['Room climate', 'Climate clock', 'Desk weather station', 'Comfort zone']
+
 export interface BoardPicks {
   /** What the preset calls the board: "Best for Sticky". */
   shortName: string
@@ -201,7 +204,7 @@ export interface BoardPicks {
 
 /** The boards with a preset of their own, by hardware preset. */
 export const BEST_FOR_BOARD: Partial<Record<string, BoardPicks>> = {
-  // The Sticky has an accelerometer, the X4 Pro none.
-  seeed_reterminal_sticky: { shortName: 'Sticky', scenes: [...MOTION_SCENES, ...HANDHELD_PAPER_SCENES] },
+  // The Sticky has an accelerometer and a climate sensor, the X4 Pro neither.
+  seeed_reterminal_sticky: { shortName: 'Sticky', scenes: [...CLIMATE_SCENES, ...MOTION_SCENES, ...HANDHELD_PAPER_SCENES] },
   xteink_x4_pro: { shortName: 'X4 Pro', scenes: HANDHELD_PAPER_SCENES },
 }
