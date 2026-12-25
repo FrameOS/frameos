@@ -38,9 +38,11 @@ import {
 } from '../../../frontend/src/scenes/workspace/releaseFirmware'
 import type { LogType } from '../../../frontend/src/types'
 import { FrameSetupError, parseFrameSetupDocument, type FlasherJob } from '../../../frontend/src/utils/flasherBridge'
+import { subscriptions } from '../../../frontend/src/utils/keaSubscriptions'
 import { DEFAULT_TIMEZONE } from '../../../frontend/src/utils/timezone'
 import { webSerialNeedsFlasher, webSerialSupported } from '../../../frontend/src/utils/webSerial'
 import { browserTimeZone } from '../lib/browser-time-zone'
+import { esp32Panels } from '../lib/generated-devices'
 import { bridgeFirmwareSource, listenForBridgeJob, type BridgeConnection } from './bridgeClient'
 import {
   countFlashRun,
@@ -49,6 +51,7 @@ import {
   type FlashOutcome,
   type FlasherEventProperties,
 } from '../../../frontend/src/utils/flasherEvents'
+import { flasherLinkHash, parseFlasherLink, type FlasherLink } from './flasherLink'
 import { type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import {
   FLASHER_SAMPLES_URL,
@@ -110,6 +113,43 @@ export function publicFirmwareSource(): FirmwareSource {
 /** The store's public listing, which the flasher's host serves (surfaces.ts). */
 const STORE_LISTING_PATH = '/api/store/repository.json'
 
+/** The name a frame gets when none is typed. */
+const DEFAULT_NAME = 'FrameOS'
+
+/** How long the choices are quiet before the address says them: a browser
+ * refuses a page that writes its address at every letter typed. */
+const LINK_WRITE_DELAY_MS = 200
+
+/** Opened by a backend to be handed a frame: nothing is chosen here. */
+function openedAsBridge(): boolean {
+  return new URLSearchParams(window.location.search).get('bridge') === '1'
+}
+
+/** The panels a board can be told to have, as console keys. */
+function boardPanelKeys(board: string): string[] {
+  const preset = standaloneBoard(board)
+  if (preset ? !preset.panelSelectable : board !== CUSTOM_BOARD) {
+    return []
+  }
+  return (preset?.panelChoices.length ? preset.panelChoices : esp32Panels).map((panel) => panel.key)
+}
+
+/** The layouts a link that names none has: those of its set of scenes, or with
+ * scenes ticked by hand those the board starts with. */
+function linkLayoutBase(
+  preset: ScenePresetKey | null,
+  board: string,
+  layouts: FlasherLayout[],
+  release: string | null
+): LayoutPicks {
+  return presetLayoutPicks(preset ?? defaultScenePreset(board), board, layouts, release)
+}
+
+/** The default among layouts named in a link that does not say which. */
+function linkDefaultLayout(base: LayoutPicks, picked: string[]): string {
+  return picked.includes(base.worn) ? base.worn : (picked[0] ?? '')
+}
+
 export type FlasherMode = 'standalone' | 'bridge' | 'file'
 
 export interface FlasherRunResult {
@@ -123,6 +163,7 @@ function errorDetail(error: unknown): string {
 
 interface FlasherCache {
   stopListening?: () => void
+  onHashChange?: () => void
   connection?: BridgeConnection | null
   /** Each picked sample's scenes (and each layout's), fetched once. */
   sampleScenes?: Map<string, Promise<Record<string, unknown>[]>>
@@ -160,6 +201,12 @@ export interface flasherLogicValues {
   layoutPicks: LayoutPicks
   /** Picked in the list: a board picked after it keeps it, if it can wear it. */
   layoutByHand: boolean
+  /** What the address says of the layouts, until their list is in to read it by. */
+  linkLayouts: Pick<FlasherLink, 'layouts' | 'layout'> | null
+  /** The board the page starts with: a `?board=` link's, else "". */
+  startBoard: string
+  /** The choices as the address says them, after its #. */
+  linkHash: string
   storeCovers: Record<string, StoreCover>
   picked: string[]
   preset: ScenePresetKey | null
@@ -231,6 +278,12 @@ export interface flasherLogicActions {
   }
   setLayouts: (layouts: FlasherLayout[]) => { layouts: FlasherLayout[] }
   setLayoutPicks: (picks: LayoutPicks, byHand: boolean) => { picks: LayoutPicks; byHand: boolean }
+  /** Set the form as an address says; what it does not say, as the page starts. */
+  applyLink: (link: FlasherLink) => { link: FlasherLink }
+  setLinkLayouts: (link: Pick<FlasherLink, 'layouts' | 'layout'> | null) => {
+    link: Pick<FlasherLink, 'layouts' | 'layout'> | null
+  }
+  writeLink: () => { value: true }
   pickLayouts: (names: string[]) => { names: string[] }
   setDefaultLayout: (name: string) => { name: string }
   togglePicked: (name: string) => { name: string }
@@ -290,6 +343,9 @@ export const flasherLogic = kea<flasherLogicType>([
     setSamples: (samples: FlasherSample[] | null, error: string | null) => ({ samples, error }),
     setLayouts: (layouts: FlasherLayout[]) => ({ layouts }),
     setLayoutPicks: (picks: LayoutPicks, byHand: boolean) => ({ picks, byHand }),
+    applyLink: (link: FlasherLink) => ({ link }),
+    setLinkLayouts: (link: Pick<FlasherLink, 'layouts' | 'layout'> | null) => ({ link }),
+    writeLink: true,
     pickLayouts: (names: string[]) => ({ names }),
     setDefaultLayout: (name: string) => ({ name }),
     togglePicked: (name: string) => ({ name }),
@@ -323,7 +379,7 @@ export const flasherLogic = kea<flasherLogicType>([
     board: ['', { setBoard: (_, { board }) => board }],
     panel: ['', { setPanel: (_, { panel }) => panel, setBoard: () => '' }],
     pins: ['', { setPins: (_, { pins }) => pins }],
-    name: ['FrameOS', { setName: (_, { name }) => name }],
+    name: [DEFAULT_NAME, { setName: (_, { name }) => name }],
     ssid: ['', { setSsid: (_, { ssid }) => ssid }],
     password: ['', { setPassword: (_, { password }) => password }],
     passwordShown: [false, { togglePasswordShown: (shown) => !shown }],
@@ -334,6 +390,10 @@ export const flasherLogic = kea<flasherLogicType>([
     layouts: [[] as FlasherLayout[], { setLayouts: (_, { layouts }) => layouts }],
     layoutPicks: [{ picked: [], worn: '' } as LayoutPicks, { setLayoutPicks: (_, { picks }) => picks }],
     layoutByHand: [false, { setLayoutPicks: (_, { byHand }) => byHand }],
+    linkLayouts: [
+      null as Pick<FlasherLink, 'layouts' | 'layout'> | null,
+      { setLinkLayouts: (_, { link }) => link },
+    ],
     storeCovers: [{} as Record<string, StoreCover>, { setStoreCovers: (_, { covers }) => covers }],
     picked: [
       [] as string[],
@@ -479,6 +539,75 @@ export const flasherLogic = kea<flasherLogicType>([
       (samples: FlasherSample[] | null, picked: string[], covers: Record<string, StoreCover>, query: string) =>
         flasherSampleGroups(samples, picked, covers, query),
     ],
+    startBoard: [() => [], (): string => boardFromQuery(window.location.search) ?? ''],
+    // Only what was changed, never the Wi-Fi (flasherLink.ts).
+    linkHash: [
+      (s) => [
+        s.startBoard,
+        s.choices,
+        s.preset,
+        s.presetByHand,
+        s.picked,
+        s.samples,
+        s.layouts,
+        s.release,
+        s.chosenLayouts,
+        s.defaultLayout,
+        s.linkLayouts,
+      ],
+      (
+        startBoard: string,
+        { board, panel, pins, name, timeZone }: StandaloneChoices,
+        preset: ScenePresetKey | null,
+        presetByHand: boolean,
+        picked: string[],
+        samples: FlasherSample[] | null,
+        layouts: FlasherLayout[],
+        release: string | null,
+        chosenLayouts: FlasherLayout[],
+        defaultLayout: FlasherLayout | null,
+        linkLayouts: Pick<FlasherLink, 'layouts' | 'layout'> | null
+      ): string => {
+        const link: FlasherLink = {}
+        if (board !== startBoard) {
+          link.board = board
+        }
+        if (panel !== (standaloneBoard(board)?.defaultPanel ?? '') && boardPanelKeys(board).includes(panel)) {
+          link.panel = panel
+        }
+        if (board === CUSTOM_BOARD && pins.trim()) {
+          link.pins = pins
+        }
+        if (name !== DEFAULT_NAME) {
+          link.name = name
+        }
+        if (timeZone && timeZone !== (browserTimeZone() ?? DEFAULT_TIMEZONE)) {
+          link.timeZone = timeZone
+        }
+        if (preset === null) {
+          // In the list's order, once it is in.
+          link.scenes = samples
+            ? samples.filter((sample) => !sample.store && picked.includes(sample.name)).map((sample) => sample.name)
+            : picked
+        } else if (presetByHand && preset !== defaultScenePreset(board)) {
+          link.preset = preset
+        }
+        if (linkLayouts || layouts.length === 0) {
+          return flasherLinkHash({ ...link, ...linkLayouts })
+        }
+        const base = linkLayoutBase(preset, board, layouts, release)
+        const names = chosenLayouts.map((layout) => layout.name)
+        const same = names.length === base.picked.length && names.every((layout) => base.picked.includes(layout))
+        if (!same) {
+          link.layouts = names
+        }
+        const worn = defaultLayout?.name ?? ''
+        if (worn !== (same ? base.worn : linkDefaultLayout(base, names))) {
+          link.layout = worn
+        }
+        return flasherLinkHash(link)
+      },
+    ],
     usbLogs: [
       (s) => [s.usbLogsByFrameId],
       (logs: Record<string, LogType[]>): LogType[] => logs[FLASHER_FRAME_ID] ?? [],
@@ -488,6 +617,9 @@ export const flasherLogic = kea<flasherLogicType>([
       (states: Record<string, EmbeddedUsbLogStreamState>): boolean => states[FLASHER_FRAME_ID]?.status === 'streaming',
     ],
   }),
+  subscriptions(({ actions }) => ({
+    linkHash: () => actions.writeLink(),
+  })),
   listeners(({ actions, values, cache }) => {
     const state = cache as FlasherCache
 
@@ -592,7 +724,59 @@ export const flasherLogic = kea<flasherLogicType>([
       }
     }
 
+    // The layouts the address names, once there is a list to read them by.
+    const applyLinkLayouts = (): void => {
+      const link = values.linkLayouts
+      if (!link || values.layouts.length === 0) {
+        return
+      }
+      const base = linkLayoutBase(values.preset, values.board, values.layouts, values.release)
+      const picked = link.layouts ?? base.picked
+      const worn = link.layout ?? (link.layouts ? linkDefaultLayout(base, picked) : base.worn)
+      actions.setLayoutPicks({ picked, worn }, link.layouts !== undefined || link.layout !== undefined)
+      actions.setLinkLayouts(null)
+    }
+
     return {
+      applyLink: ({ link }) => {
+        const { board, panel, pins, name, timeZone, preset, scenes, layouts, layout } = link
+        actions.setLinkLayouts(null)
+        actions.setLayoutPicks({ picked: [], worn: '' }, false)
+        const known = board !== undefined && (!board || board === CUSTOM_BOARD || standaloneBoard(board) !== null)
+        actions.setBoard(known ? board : values.startBoard)
+        actions.setPanel(panel && boardPanelKeys(values.board).includes(panel) ? panel : '')
+        actions.setPins(pins ?? '')
+        actions.setName(name ?? DEFAULT_NAME)
+        actions.setTimeZone(
+          timeZone && values.timeZones.includes(timeZone) ? timeZone : (browserTimeZone() ?? DEFAULT_TIMEZONE)
+        )
+        if (scenes) {
+          actions.setPicks(scenes, null, [])
+        } else {
+          const picked = values.presets.find((option) => option.key === preset)?.key
+          actions.applyPreset(picked ?? defaultScenePreset(values.board), picked !== undefined)
+        }
+        if (scenes || layouts || layout !== undefined) {
+          actions.setLinkLayouts({
+            ...(layouts ? { layouts } : {}),
+            ...(layout !== undefined ? { layout } : {}),
+          })
+          applyLinkLayouts()
+        }
+      },
+      writeLink: async (_, breakpoint) => {
+        await breakpoint(LINK_WRITE_DELAY_MS)
+        const hash = values.linkHash ? `#${values.linkHash}` : ''
+        if (openedAsBridge() || window.location.hash === hash) {
+          return
+        }
+        // Replaced, not pushed: Back leaves the page, it does not undo a letter.
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${window.location.search}${hash}`
+        )
+      },
       appendUsbLog: ({ log }) => {
         if (state.connection && String(log.frame_id) === FLASHER_FRAME_ID) {
           state.connection.send({ type: 'log', line: log.line })
@@ -660,7 +844,10 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       setSamples: () => {
-        actions.applyPreset(values.preset ?? defaultScenePreset(values.board), values.presetByHand)
+        // Scenes the address names are ticked before the list is in.
+        if (values.preset !== null) {
+          actions.applyPreset(values.preset, values.presetByHand)
+        }
       },
       setBoard: ({ board }) => {
         // Layouts follow the board too: the set's on it (applyPreset), or the
@@ -678,7 +865,9 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       setLayouts: ({ layouts }) => {
-        if (!values.layoutByHand) {
+        if (values.linkLayouts) {
+          applyLinkLayouts()
+        } else if (!values.layoutByHand) {
           actions.setLayoutPicks(presetLayoutPicks(values.preset, values.board, layouts, values.release), false)
         }
       },
@@ -900,21 +1089,24 @@ export const flasherLogic = kea<flasherLogicType>([
   }),
   afterMount(({ actions, values, cache }) => {
     const state = cache as FlasherCache
-    actions.setTimeZone(browserTimeZone() ?? DEFAULT_TIMEZONE)
-    const board = boardFromQuery(window.location.search)
-    if (board) {
-      actions.setBoard(board)
+    const bridge = openedAsBridge()
+    actions.applyLink(bridge ? {} : parseFlasherLink(window.location.hash))
+    if (!bridge) {
+      // Another link pasted over this one: the browser does not load the page again.
+      state.onHashChange = () => actions.applyLink(parseFlasherLink(window.location.hash))
+      window.addEventListener('hashchange', state.onHashChange)
     }
+    const board = values.board
     sendFlasherEvent('flasher opened', {
-      entry: new URLSearchParams(window.location.search).get('bridge') === '1' ? 'bridge' : 'page',
+      entry: bridge ? 'bridge' : 'page',
       usb: values.usbSupported ? 'yes' : values.usbBlockedHere ? 'blocked' : 'no',
-      board: board ?? undefined,
+      board: board || undefined,
       board_from_link: Boolean(board),
     })
     actions.loadSamples()
     actions.loadRelease()
     actions.loadStoreCovers()
-    if (new URLSearchParams(window.location.search).get('bridge') === '1') {
+    if (bridge) {
       actions.setMode('bridge')
       actions.setWaitingForBridge(true)
       state.stopListening = listenForBridgeJob(
@@ -932,6 +1124,9 @@ export const flasherLogic = kea<flasherLogicType>([
   beforeUnmount(({ cache }) => {
     const state = cache as FlasherCache
     state.stopListening?.()
+    if (state.onHashChange) {
+      window.removeEventListener('hashchange', state.onHashChange)
+    }
   }),
 ])
 

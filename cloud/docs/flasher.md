@@ -184,6 +184,39 @@ preset's rotation, `hostname`, `time_zone`, then the Wi-Fi; no `backend`, no
 `cloud_url`. A board with no login set refuses its HTTP API's writes, so none
 is set.
 
+### The choices in the address
+
+The form's choices stand after the address's `#`, written as they are made
+(`flasherLink.ts`, `linkHash` and `writeLink` in `flasherLogic.ts`), so a
+reload keeps them and a link sets the page up for somebody else:
+
+    https://flash.frameos.net/#board=xteink_x4_pro
+    https://flash.frameos.net/#board=custom&panel=EPD_7in5_V2&pins=rst%3D5%2Cdc%3D4&name=Kitchen
+
+**Only what was changed is there**, a field each: a board picked is `board`
+alone, and what follows from the board (its panel, its set of scenes, its
+layouts) is not said.
+
+| Field | What | Left out when |
+| --- | --- | --- |
+| `board` | a hardware preset or `custom` | it is the page's own (none, or the `?board=` link's) |
+| `panel` | the panel's console key | it is the board's own, or the board takes no other |
+| `pins` | the pins of `custom` | empty |
+| `name` | the frame's name | `FrameOS` |
+| `timezone` | the time zone | it is the browser's |
+| `preset` | the set of scenes (`apps`, `everything`, ...) | it is the board's own |
+| `scenes` | the scenes ticked by hand, by sample folder, commas between | a set is picked |
+| `layouts` | the layouts ticked, the same way | they are those of the set |
+| `layout` | the default layout, empty for none | it is the one that would be picked |
+
+The Wi-Fi is never in the address, neither the password nor the network's
+name: a link gets passed on, and browsers keep a history. What is after the `#` is sent to no
+server. A link is anyone's text: a board, panel, zone, set, scene or layout the
+page does not offer is ignored, and nothing is written to a board without a
+click. `?board=` links work as before, and a `#board=` goes over one. A window
+a backend opened (the bridge) neither reads nor writes any of it. A new choice
+on the form gets a field here.
+
 ### The scenes to start with
 
 Every repo sample (`repo/scenes/samples` and `gallery`) that a standalone
@@ -323,7 +356,7 @@ to PostHog with `capturePostHogEvent`, with no person profile
 
 | Event | When | Properties |
 | --- | --- | --- |
-| `flasher opened` | the page loads | `entry` (`page`, `bridge`), `usb` (`yes`, `blocked`, `no`), `board` and `board_from_link` for a `?board=` link |
+| `flasher opened` | the page loads | `entry` (`page`, `bridge`), `usb` (`yes`, `blocked`, `no`), `board` and `board_from_link` when the address names one (`?board=` or `#board=`, a reload of a page with one included) |
 | `flasher flash started` | a flash, update or settings run is clicked, after the form's checks | `kind` (`setup`, `update`, `provision`), `mode` (`standalone`, `bridge`, `file`; on FrameOS Cloud `enroll`, `relink`, `workspace`, below), `board`, `panel`, `platform`, `preset` (`hand` when picked by hand), `scenes`, `scene_bytes` |
 | `flasher flash finished` | that run ends | the same, plus `outcome` (`done`, `written`, `failed`, `cancelled`), `seconds`, and for a setup that is done the detected `platform` and `flash_size` |
 | `flasher tool used` | Connect, Set Wi-Fi or Restart in Board tools | `tool` (`connect`, `wifi`, `restart`), `outcome` |

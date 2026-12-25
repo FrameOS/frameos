@@ -17,7 +17,8 @@ if (typeof window !== 'undefined') {
   }
 }
 
-// A memory router: the page has one address, and must leave it alone.
+// A memory router: the page has one address, and what stands after its # is
+// the form's (flasherLogic.ts writeLink).
 initKea({ memoryRouter: true })
 embeddedUsbLogsModel.mount()
 

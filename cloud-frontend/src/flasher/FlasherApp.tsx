@@ -489,7 +489,8 @@ function StandaloneCard(): JSX.Element {
       <div className={mutedClass}>
         For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick
         below and works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug
-        it in and come back to this page.
+        it in and come back to this page. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark
+        it or send it to someone.
       </div>
       <Field
         label="Board"
