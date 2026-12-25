@@ -201,6 +201,7 @@ type DeviceFlowPoll* = object
   startHub*: bool   # managed enrollment succeeded: the caller starts the hub
 
 proc clearPendingLinkCode*() {.gcsafe.}
+proc loadPendingLinkCode*(): JsonNode {.gcsafe.}
 
 proc pollDeviceFlow*(frameConfig: FrameConfig): DeviceFlowPoll {.gcsafe.} =
   ## One poll of a pending device flow. No-op unless the link is `connecting`.
@@ -298,7 +299,12 @@ proc pollDeviceFlow*(frameConfig: FrameConfig): DeviceFlowPoll {.gcsafe.} =
                "message": "This frame is managed by a self-hosted backend; " &
                           "remove serverHost from frame.json before enrolling with a cloud provider"})
       else:
-        let outcome = enrollManagedFrame(providerUrl, "", syncAccessToken, "", frameConfig)
+        # The setup portal's link (queued with no deadline) is a new frame's;
+        # the frame page's and the admin page's are of a frame in use.
+        let queued = loadPendingLinkCode()
+        let atSetup = queued != nil and queued{"until"}.getFloat(0) <= 0
+        let outcome = enrollManagedFrame(providerUrl, "", syncAccessToken, "", frameConfig,
+          keepLanAccess = not atSetup)
         if outcome.ok:
           result.startHub = true
           # The queued panel code is spent. This thread becomes the hub

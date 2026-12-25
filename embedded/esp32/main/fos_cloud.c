@@ -1270,10 +1270,27 @@ static uint32_t link_poll(const char *base, uint32_t gen)
     return 0;
 }
 
+/* A frame linked on its own page keeps the local network access it had
+ * (docs/lan-access.md "A link made by hand keeps it"; the Pi's
+ * keepLocalNetworkAccess). Before the state is ENROLLED: its scenes reached
+ * the network until now, unless they are still a cloud's from before. */
+static void link_keep_lan_access(void)
+{
+    fos_config_t *config = fos_config();
+    if (config->allow_local_network || fos_scenes_from_cloud()) return;
+    config->allow_local_network = true;
+    if (fos_config_save() != ESP_OK) {
+        config->allow_local_network = false; /* off: the panel's code turns it on */
+        return;
+    }
+    frameos_nim_log_hook("{\"event\":\"lan_access:kept\",\"source\":\"esp32\"}");
+}
+
 static uint32_t link_enroll(const char *base, uint32_t gen)
 {
     bool permanent = false;
     if (enroll_once(base, s_access_token, &permanent) == ESP_OK) {
+        link_keep_lan_access();
         s_state = FOS_CLOUD_ENROLLED;
         link_end(gen, NULL);
         return 0;

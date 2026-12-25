@@ -2,12 +2,14 @@
 ## provider, so the start/poll/tick lifecycle runs for real with no network.
 ## Chdirs into a temp dir so ./state/cloud_link.json stays isolated.
 
-import std/[json, locks, net, os, strutils, tables, times, unittest]
+import std/[json, locks, net, options, os, strutils, tables, times, unittest]
 import mummy
 import mummy/routers
 
 import ../device_flow
 import ../link_state
+import ../../local_access
+import ../../utils/http_client
 import ../../types
 
 const TestPort = 19462
@@ -194,6 +196,58 @@ suite "device flow poll":
     let poll = pollDeviceFlow(standaloneConfig())
     check poll.changed
     check linkStateNow(){"status"}.getStr("") == "disconnected"
+
+suite "local network access when a frame is linked":
+  # docs/lan-access.md "A link made by hand keeps it".
+  setup:
+    clearLinkState()
+    clearPendingLinkCode()
+    removeFile(LocalAccessStatePath)
+    forgetStoredLocalNetworkAccess()
+    setStubResponse("/api/device/start", 200, startResponse())
+    setStubResponse("/api/device/poll", 200, %*{
+      "access_token": "link-token-3", "scope": "frame:link frame:managed"})
+    setStubResponse("/api/backends/inventory", 200, %*{"status": "ok"})
+    setStubResponse("/api/backends/grants", 200, %*{"grants": []})
+    setStubResponse("/api/frames/enroll", 200, %*{"frame_id": "frame-1", "ws_path": "/api/frames/ws"})
+
+  teardown:
+    clearLinkState()
+    clearPendingLinkCode()
+    removeFile(LocalAccessStatePath)
+    forgetStoredLocalNetworkAccess()
+
+  proc link() =
+    check startDeviceFlow(providerUrl, "Test frame", "http://test.local:8787",
+      @["frame:link", "frame:managed"]).ok
+    check pollDeviceFlow(standaloneConfig()).startHub
+
+  test "the frame page's link keeps it":
+    check writePendingLinkCode(providerUrl, epochTime() + PANEL_LINK_SECONDS.float)
+    link()
+    check storedLocalNetworkAccess() == some(true)
+
+  test "the admin page's link keeps it":
+    link()
+    check storedLocalNetworkAccess() == some(true)
+
+  test "the setup portal's link leaves it off":
+    check writePendingLinkCode(providerUrl)
+    link()
+    check storedLocalNetworkAccess().isNone
+
+  test "a frame still running a cloud's scenes had none to keep":
+    setLocalNetworkPolicy(true, @["127.0.0.1:" & $TestPort])
+    link()
+    setLocalNetworkPolicy(false)
+    check storedLocalNetworkAccess().isNone
+
+  test "an enrollment the provider refuses changes nothing":
+    setStubResponse("/api/frames/enroll", 403, %*{"error": "no"})
+    check startDeviceFlow(providerUrl, "Test frame", "http://test.local:8787",
+      @["frame:link", "frame:managed"]).ok
+    check not pollDeviceFlow(standaloneConfig()).startHub
+    check storedLocalNetworkAccess().isNone
 
 suite "queued panel link code":
   test "the tick starts a device flow for a queued link code":

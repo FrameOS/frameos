@@ -1982,7 +1982,8 @@ server is still settling. Two exceptions:
   the local admin linked that endpoint deliberately;
 - the owner can lift the deny per frame by turning on its **local network
   access** (`docs/lan-access.md`), for scenes that legitimately need the LAN
-  (e.g. Home Assistant). Turning it on takes a six-digit code the frame draws
+  (e.g. Home Assistant). A frame linked by hand after it was in use keeps the
+  access it had, so it enrolls with it on. Otherwise turning it on takes a six-digit code the frame draws
   on its panel, typed into the frame settings on the cloud
   (`lan_access_challenge`, then `lan_access_set {enabled, code}`) or on the
   frame's own admin page; turning it off takes nothing. It is not a

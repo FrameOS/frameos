@@ -360,7 +360,7 @@ proc addCloudApiRoutes*(router: var Router) =
         origin = deviceLocalOrigin(frameConfig)
       let outcome = enrollManagedFrame(
         providerUrl, claimToken, "", payload{"name"}.getStr(""), frameConfig,
-        localOrigin = origin)
+        localOrigin = origin, keepLanAccess = true)
       if not outcome.ok:
         let status =
           if outcome.status == 400: Http400
@@ -656,7 +656,8 @@ proc addCloudApiRoutes*(router: var Router) =
         return
 
       # Another provider round trip, so no lock is held across it.
-      let outcome = enrollManagedFrame(providerUrl, "", accessToken, "", frameConfig)
+      let outcome = enrollManagedFrame(providerUrl, "", accessToken, "", frameConfig,
+        keepLanAccess = true)
       if not outcome.ok:
         withLock cloudLinkLock:
           let state = loadCloudLinkState()

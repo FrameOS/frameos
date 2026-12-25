@@ -519,7 +519,8 @@ which has no page, keeps its marker and its start budget.)
   frame"). Approved,
   the frame enrolls with the flow's token and is cloud-managed, with what a
   claim-token frame is granted: the account's service keys, its logs and
-  metrics (`/api/device/start` adds them to a `frame:managed` link). A Pi also
+  metrics (`/api/device/start` adds them to a `frame:managed` link), and it keeps
+  the local network access its scenes had (`docs/lan-access.md`). A Pi also
   draws its code and a QR over any other scene, as it did before.
 - **A backend** (`adopt`): six digits, the local network access ceremony with
   the scope `adopt` (`local_access.nim`, `fos_lan_access.c`: five tries, five

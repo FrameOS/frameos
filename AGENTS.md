@@ -2300,7 +2300,10 @@
   block and no switch: their access is the network's call (the owner's
   decision, 2026-10-18). Never make it a permission apps or scenes declare
   (2026-10-17).
-- Turning it **on** takes the six-digit code the frame draws on its panel
+- A frame linked **by hand** after it was in use (its own page's Link to cloud,
+  a Pi's admin page) keeps the access it had: turned on as it enrolls, never
+  for a link made at setup, nor while it runs scenes a cloud pushed before.
+- Otherwise turning it **on** takes the six-digit code the frame draws on its panel
   (cloud `lan_access_challenge` / `lan_access_set`, or the Pi's
   `/api/network/local-access*` with an admin session). Off is free. The device
   holds the truth (`state/local_access.json`; ESP32 NVS `allow_lan`, off when

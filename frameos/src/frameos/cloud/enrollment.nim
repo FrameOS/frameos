@@ -51,13 +51,14 @@ import httpcore
 import std/atomics
 import std/httpclient
 
+from frameos/channels import log
 import frameos/types
 import frameos/upgrade
 from frameos/config import getConfigFilename
 from frameos/cpu_mode_linux import cpuModeReport
 from frameos/sound import soundReport
 from frameos/epaper_waveforms import normalizeEpaperWaveform
-from frameos/local_access import lanAccessEnabled
+from frameos/local_access import lanAccessEnabled, persistLocalNetworkAccess
 import frameos/utils/http_client
 import ./contract
 import ./identity
@@ -283,14 +284,33 @@ proc deviceLocalOrigin*(frameConfig: FrameConfig): string {.gcsafe.} =
   else:
     scheme & "://" & host & ":" & $port
 
+proc keepLocalNetworkAccess(frameConfig: FrameConfig) {.gcsafe.} =
+  ## A frame linked by hand keeps the local network access it had
+  ## (docs/lan-access.md "A link made by hand keeps it"). Called while the
+  ## frame is not managed yet: its scenes reached the network then, unless
+  ## they are still the ones a cloud pushed before and the block is on for
+  ## them (hub_client.refreshLocalNetworkPolicy).
+  {.gcsafe.}:
+    if localNetworkPolicySnapshot().active or lanAccessEnabled(frameConfig):
+      return
+    try:
+      persistLocalNetworkAccess(true)
+      log(%*{"event": "lan_access:kept"})
+    except CatchableError as error:
+      # Off, then: the owner can turn it on with the code on the panel.
+      log(%*{"event": "lan_access:keepFailed", "error": error.msg})
+
 proc enrollManagedFrame*(providerUrl, claimToken, bearerToken, name: string,
                          frameConfig: FrameConfig,
-                         localOrigin = ""): EnrollOutcome {.gcsafe.} =
+                         localOrigin = "",
+                         keepLanAccess = false): EnrollOutcome {.gcsafe.} =
   ## Enrolls this frame as cloud-managed. Exactly one of claimToken (flow A)
   ## or bearerToken (flow B) must be non-empty. On success the managed link
   ## fields are persisted into cloud_link.json under cloudLinkLock.
   ## `localOrigin` (flow A) is sent as `local_origin` and remembered in the
   ## link state — the redirect target of the cloud sign-in handoff.
+  ## `keepLanAccess`: somebody links a frame already in use, so what its
+  ## scenes could reach stays reachable; never for a link made at setup.
   {.gcsafe.}:
     let normalizedUrl = normalizeProviderUrl(providerUrl)
     if normalizedUrl.len == 0:
@@ -379,6 +399,9 @@ proc enrollManagedFrame*(providerUrl, claimToken, bearerToken, name: string,
           state["scope"] = %unionScopeString(state{"scope"}.getStr(""),
             scopesTakenFromProvider(state, response{"scope"}.getStr("").splitWhitespace(),
                                     managed = true).join(" "))
+      # Before the link is managed, so the deny is never armed in between.
+      if keepLanAccess and not isManagedLink(state):
+        keepLocalNetworkAccess(frameConfig)
       state["mode"] = %"managed"
       if frameId != nil and frameId.kind != JNull:
         state["frame_id"] = frameId

@@ -49,7 +49,9 @@ should never reach belong on a different network or VLAN.
 The block is armed while the frame is cloud-managed, or still runs scenes the
 cloud pushed after losing the link (the device stamps who installed its scenes:
 `"source": "cloud"` in `state/uploaded.json`, a top-level `"source"` in the
-ESP32's `/state/scene-index.json`), and local network access is off. Pi:
+ESP32's `/state/scene-index.json`), and local network access is off. A frame
+linked by hand after it was in use keeps it on ("A link made by hand keeps
+it" below). Pi:
 `refreshLocalNetworkPolicy` in `frameos/cloud/hub_client.nim`, applied before
 the first render. ESP32: `apply_network_policy` in `fos_cloud.c`.
 
@@ -141,8 +143,29 @@ cable is physical presence.
 | ESP32 | NVS `allow_lan` (`fos_config.c`), off when absent | `hardware.lanAccess` in hello and every `state` |
 | FrameOS Cloud | | `frames.hardware.lanAccess`, exposed as `lan_access` on the frame (`null` = firmware too old to report it) |
 
-A cloud frame is off until someone turns it on, new or old: nothing here
-changes what an existing frame does.
+A cloud frame is off until someone turns it on, unless it was linked by hand
+while it was already in use (below).
+
+## A link made by hand keeps it
+
+A standalone frame's scenes reach the local network. When its owner links it
+to the cloud afterwards, local network access is turned on as the frame
+enrolls, so a Home Assistant remote goes on working. The frame logs
+`lan_access:kept`, the cloud shows the switch on, and turning it off there
+works as ever.
+
+| Link | Local network access |
+| --- | --- |
+| The frame page's Link to cloud (Pi, ESP32) | kept |
+| A Pi's admin page: link code, claim token, or letting the cloud manage an existing link | kept |
+| At setup: a claim token from the flasher, an SD card or the setup portal, and the portal's link code | off |
+| Any, while the frame still runs scenes a cloud pushed before | as it was: the block was on, so there is nothing to keep |
+
+The first two are somebody at the frame, or with its admin login, who could
+have run any scene on it with the network open. No provider verb leads here:
+the frame decides, before it is managed, and tells the cloud
+(`keepLocalNetworkAccess` in `cloud/enrollment.nim`, `link_keep_lan_access` in
+`fos_cloud.c`; keep the two alike). If the value cannot be saved it stays off.
 
 ## Routes and verbs
 
