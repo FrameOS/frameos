@@ -744,35 +744,8 @@ jobs:
         with:
           ref: ${{ needs.update-versions.outputs.release_sha }}
 
-      # Same Nim toolchain cache as npm-publish.yml, for the same reason
-      # (nim-lang.org drops connections often enough to fail real runs).
-      - name: Cache Nim toolchain
-        id: cache_nim_toolchain
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.choosenim
-            ~/.nimble/bin
-          key: ${{ runner.os }}-nim-toolchain-2.2.4
-
-      - uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        if: steps.cache_nim_toolchain.outputs.cache-hit != 'true'
-        id: setup_nim
-        continue-on-error: true
-        with:
-          nim-version: 2.2.4
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Retry Nim setup once
-        if: steps.cache_nim_toolchain.outputs.cache-hit != 'true' && steps.setup_nim.outcome == 'failure'
-        uses: jiro4989/setup-nim-action@ffdfa74c59695df1548c2048caf44dc1c60220a3 # v2.5.2
-        with:
-          nim-version: 2.2.4
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Add cached Nim to PATH
-        if: steps.cache_nim_toolchain.outputs.cache-hit == 'true'
-        run: echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+      - name: Set up Nim
+        uses: ./.github/actions/setup-nim
 
       - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
@@ -951,8 +924,6 @@ jobs:
 
       - name: Set up the Android frame's toolchain
         uses: ./.github/actions/android-frame-toolchain
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build the APK
         env:
@@ -1011,7 +982,6 @@ jobs:
       - name: Set up the Android frame's toolchain
         uses: ./.github/actions/android-frame-toolchain
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           runtime: 'false'
           bundletool: 'true'
 

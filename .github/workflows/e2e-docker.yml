@@ -271,8 +271,6 @@ jobs:
 
       - name: Set up Nim
         uses: ./.github/actions/setup-nim
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # The firmware compiles QuickJS from source (for the chip, and a host
       # copy for the prelude bytecode), so not the prebuilt host library

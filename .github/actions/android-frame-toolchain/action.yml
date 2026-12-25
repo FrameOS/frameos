@@ -10,9 +10,6 @@ description: >-
   BUNDLETOOL_JAR. A job that only packs runtimes built elsewhere (the
   release's App Bundle) passes `runtime: 'false'` and skips Nim and Node.
 inputs:
-  github-token:
-    description: For setup-nim's release lookups.
-    required: true
   runtime:
     description: Set up Nim, the nimble packages, Node and pnpm, to build the runtime.
     default: 'true'
@@ -25,8 +22,6 @@ runs:
     - name: Set up Nim
       if: inputs.runtime == 'true'
       uses: ./.github/actions/setup-nim
-      with:
-        github-token: ${{ inputs.github-token }}
 
     - name: Set up Node and pnpm
       if: inputs.runtime == 'true'
