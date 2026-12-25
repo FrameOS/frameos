@@ -202,3 +202,15 @@ foreach(fos_plain_assert ${fos_libc_component} frameos_quickjs)
     idf_component_get_property(fos_plain_assert_lib ${fos_plain_assert} COMPONENT_LIB)
     target_compile_definitions(${fos_plain_assert_lib} PRIVATE FOS_ASSERT_PLAIN)
 endforeach()
+
+# ESP-IDF's SPI master copies from NULL when it finds no memory for a read's
+# DMA buffer (main/fos_spi_null_rx.h). For that one file, and an error where
+# ESP-IDF moved it: a fix that silently stops applying is a crash again.
+idf_component_get_property(fos_spi_dir esp_driver_spi COMPONENT_DIR)
+idf_component_get_property(fos_spi_lib esp_driver_spi COMPONENT_LIB)
+set(fos_spi_master "${fos_spi_dir}/src/gpspi/spi_master.c")
+if(NOT EXISTS "${fos_spi_master}")
+    message(FATAL_ERROR "spi_master.c is not at ${fos_spi_master}: see main/fos_spi_null_rx.h")
+endif()
+set_property(SOURCE "${fos_spi_master}" TARGET_DIRECTORY ${fos_spi_lib} APPEND PROPERTY
+    COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/main/fos_spi_null_rx.h")
