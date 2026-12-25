@@ -1354,7 +1354,12 @@ proc sceneKeyboardAt*(sceneId: SceneId, x, y: int): bool =
   ui_events.keyboardAt(sceneId.string, x.float32, y.float32)
 
 proc takesPresses(scene: InterpretedFrameScene): bool =
-  ## A listener of its own for what a press becomes.
+  ## A listener of its own for what a press becomes: the whole of it is one
+  ## target. Not the frame's own screens: the settings and the scene list hear
+  ## every press only to know somebody is there, and one beside their buttons
+  ## does nothing.
+  if scene.systemApp:
+    return false
   for event in ["pointerDown", "pointerUp", "tap", "doubleTap", "longPress"]:
     if scene.listensFor(event) or scene.appsHear(event):
       return true
@@ -1445,10 +1450,9 @@ proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wea
     pressMapIn(scene.wornLayout, dx, dy, clip, scene, depth + 1, elements, into)
     return
   if scene of InterpretedFrameScene and InterpretedFrameScene(scene).takesPresses():
-    # A press anywhere is the scene's to hear (the settings and the scene
-    # list hear every one, to know somebody is there), and one on an element
-    # of its UI is that element's too: its box first, where the map is for a
-    # panel that lights it.
+    # A press anywhere is the scene's to hear, and one on an element of its
+    # UI is that element's too: its box first, where the map is for a panel
+    # that lights it.
     if elements:
       ownPressBoxes(scene, dx, dy, clip, into)
     into.add PressRect(box: clip, taken: true)

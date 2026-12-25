@@ -636,11 +636,10 @@ check "the_form_picks_the_scene":
     letGo()
 
 check "a_press_on_a_button_is_that_buttons_too":
-  # The settings hear every press, to know somebody is there, so the whole of
-  # them takes one. A board that runs its own scene is still told each
-  # button's own box before that, which it lights under the finger before any
-  # render (the Nim form's map said them, 2026-12-17). The map a plane sends
-  # has no word for an element and stays the one entry.
+  # The settings hear every press, to know somebody is there, but a press
+  # beside a button does nothing, so it is no target: a frame clicks at the
+  # buttons alone. Each button's own box is in the map, which a board that
+  # runs its own scene lights under the finger before any render.
   let scene = opened(frameConfig, %*{
     "from": "scenes/weather",
     "fields": [
@@ -648,14 +647,13 @@ check "a_press_on_a_button_is_that_buttons_too":
       {"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
     "values": {"metric": true, "city": "Oslo"}})
   discard scene.draw()
-  let whole = [0'f32, 0, 480, 480]
   let sent = pressMap(scene, 480, 480)
-  doAssert sent.len == 1 and sent[0].taken and not sent[0].element and sent[0].box == whole, $sent
   let map = pressMap(scene, 480, 480, elements = true)
-  doAssert map.len >= 4, $map # the switch, the field, Cancel and Save at least, then the whole
-  doAssert map[^1].taken and not map[^1].element and map[^1].box == whole, $map[^1]
-  for entry in map[0 ..< map.high]:
+  doAssert map.len >= 4, $map # the switch, the field, Cancel and Save at least
+  doAssert sent == map, $sent # a plane's board clicks where its own would
+  for entry in map:
     doAssert entry.taken and entry.element, $entry
+    doAssert entry.box != [0'f32, 0, 480, 480], "the whole page is a target: " & $entry
   let save = withText("Save")
   var lit = false
   for entry in map:
@@ -665,11 +663,12 @@ check "a_press_on_a_button_is_that_buttons_too":
       lit = entry.element and entry.box[2] - entry.box[0] < 480
       break
   doAssert lit, $map
-  # Cut short, it loses buttons' boxes and never the entry behind them: a
-  # press on one left out is still taken.
-  let cut = panelPressMap(scene, 480, 480, 0, "", 3, elements = true)
-  doAssert cut.len == 3 and cut[0].element and cut[1].element, $cut
-  doAssert cut[2].taken and not cut[2].element and cut[2].x1 - cut[2].x0 == 480 and cut[2].y1 - cut[2].y0 == 480, $cut
+  # Beside every button nothing takes it.
+  var beside = 0
+  for y in countup(0, 479, 4):
+    for x in countup(0, 479, 4):
+      if not pressTakenAt(scene, x, y): inc beside
+  doAssert beside > 0, $map
 
 check "a_secret_field_has_an_eye":
   # A password typed blind on a frame's keyboard: the eye on its line shows

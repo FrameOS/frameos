@@ -316,13 +316,14 @@ bool fos_ui_over_scene(const T *t, int event, float x, float y, fos_int pointer)
     return false;
 }
 
-/* Whether a press on the region lands on something the UI does something
- * with: an element with a handler, a field, a box that scrolls. */
+/* Whether the region is one to press: a field, its label, or an element with
+ * a handler a press on it runs. Not what only scrolls, swipes or hears keys:
+ * a tap there does nothing, and must not click. */
 bool fos_ui_takes(const R *r)
 {
-    if (r->field > 0 || scrolls(r) || r->label_for > 0)
+    if (r->field > 0 || r->label_for > 0)
         return true;
-    for (int i = 0; i < FOS_UE_COUNT; i++)
+    for (int i = CLICK; i <= POINTER_MOVE; i++)
         if (r->handlers[i] > 0)
             return true;
     return false;

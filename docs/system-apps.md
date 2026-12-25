@@ -164,12 +164,13 @@ And from the interpreter, what a built-in scene had:
   would only have replayed the app's last tree runs `get()` again when the
   keyboard came or went (`keysMoved`, app_runtime.nim): the settings lay
   their form out in the room the keyboard leaves.
-- **Its buttons lit at a press**: an app that hears every press (the
-  switcher and the settings do, `pointerDown` in their config.json, to know
-  somebody is there) takes the whole canvas, and a board's press map still
-  says each element's own box before that (`interpreter.pressMap`
-  `elements`), which is what the touch task shades under a finger before
-  any render (docs/realtime-rendering.md "A press shows at once").
+- **Its buttons lit at a press, and heard**: the switcher and the settings
+  hear every press (`pointerDown` in their config.json) only to know
+  somebody is there, so a system app's page is no target of its own
+  (`interpreter.takesPresses`): the press map says its elements' boxes
+  alone, which is what the touch task shades under a finger, or clicks for
+  on e-paper, before any render (docs/realtime-rendering.md "A press shows
+  at once", docs/server-rendering.md "The click").
 - **The Back key**: a frame's Back key with nothing of the keys' to let go
   of (no list open, no keyboard up, no ring) is the frame's `back`, which
   such an app hears as any scene does (`interpreter.runEvent`): the

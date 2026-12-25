@@ -986,14 +986,14 @@ proc uiCursorAt*(sceneId: string; x, y: float32; pointer = 0): int =
 
 proc uiTakesPressAt*(sceneId: string; x, y: float32): bool =
   ## Whether a press at (x, y), in the scene's pixels, lands on something a UI
-  ## of the scene does something with: an element with a handler, a field, a
-  ## box that scrolls. Asked of what the last render drew.
+  ## of the scene has to press: an element with a handler for it, a field. Not
+  ## a box that only scrolls. Asked of what the last render drew.
   eachUi(sceneId, t):
     if fos_ui_takes_press_at(t, x, y):
       return true
 
 proc uiPressRects*(sceneId: string; into: var seq[array[4, float32]]) =
-  ## Where a press lands on something a UI of the scene does something with
+  ## Where a press lands on something a UI of the scene has to press
   ## (uiTakesPressAt's regions), in the scene's pixels: x0, y0, x1, y1. What
   ## a control plane hands a board with its picture (interpreter.pressMap),
   ## so the board can click at the press without asking.
