@@ -3,7 +3,7 @@ import { chooseLayout, hitTest, plRows, toApp, toDesk } from './layout'
 import { DARK } from './skinart'
 import { findEnd, imageSize, isClassicSkin, parsePledit, parseRegion, parseViscolor, readDirectory, readSkin, sheetFiles, zipMembers } from './skin'
 import { MAIN_AT, EQ_BAND_X, EQ_BAND_Y, PL_TOP, PL_ROW } from './sprites'
-import { PRESETS, clock, curve, fromDb, nextIndex, parseM3u, parsePls, presetValues, prevIndex, resolve, shuffleOrder, timeDigits, titleOf, toDb, tracksOf } from './music'
+import { AUDIO_EMBEDDED, PRESETS, folderOfKey, placeOf, clock, curve, fromDb, nextIndex, parseM3u, parsePls, presetValues, prevIndex, resolve, shuffleOrder, timeDigits, titleOf, toDb, tracksOf } from './music'
 import { downloadSkin, md5From, museumQuery, readPage, skinOf } from './museum'
 
 // ------------------------------------------------------------ a tiny .wsz, made here
@@ -350,6 +350,15 @@ describe('playlists and folders', () => {
     expect(tracksOf('', () => [], () => null).error).toContain('Nothing to play')
   })
 
+  it('keeps the storage of a folder and of a playlist on every song, and leaves out what this frame does not decode', () => {
+    expect(tracksOf('internal:music/Mix.m3u', () => [], () => 'a.mp3\nhttps://radio.example/x').tracks.map((t) => t.src)).toEqual(['internal:music/a.mp3', 'https://radio.example/x'])
+    expect(tracksOf('/', () => ['b.wav', 'Jazz/', '._b.wav', 'a.txt'], () => null).tracks).toEqual([{ src: 'b.wav', title: 'b' }])
+    expect(tracksOf('x', () => ['x/a.flac', 'x/b.WAV'], () => null, AUDIO_EMBEDDED).tracks.map((t) => t.src)).toEqual(['x/b.WAV'])
+    expect(titleOf('internal:a_b.wav')).toBe('a b')
+    expect([folderOfKey('a.wav'), folderOfKey('internal:a.wav'), folderOfKey('x/y/a.wav')]).toEqual(['/', 'internal:', 'x/y'])
+    expect(placeOf('assets:/music/')).toEqual({ storage: 'assets', path: 'music' })
+  })
+
   it('names a song by its file and a stream by its address', () => {
     expect(titleOf('music/Some_Band - A  Song.mp3')).toBe('Some Band - A Song')
     expect(titleOf('https://ice.example.org/')).toBe('ice.example.org')
@@ -551,6 +560,113 @@ describe('the controls', () => {
     expect(words).toContain('Mix.m3u')
     expect(words).toContain('01 First')
     expect(words).not.toContain('cover')
+  })
+
+  // A press on the row of the page that says `words`.
+  const tap = (node: any, words: string): boolean => {
+    if (!node || typeof node !== 'object') return false
+    if (Array.isArray(node)) return node.some((n) => tap(n, words))
+    if (typeof node.type === 'function') return tap(node.type(node.props || {}), words)
+    if (tap(node.props?.children, words)) return true
+    if (!node.props?.onClick || !textOf(node).includes(words)) return false
+    node.props.onClick()
+    return true
+  }
+  const files = (app: any) => {
+    onEvent(app, makeContext({ event: 'keyDown', payload: { key: 'l' } }))
+    return get(app, makeContext()) as any
+  }
+
+  it('starts at the top where there is no music folder, and plays a song that lies there and any other folder', () => {
+    assets({ 'song.wav': 'x', 'Recordings/memo.wav': 'x', 'Recordings/more.mp3': 'x' })
+    const calls = stage(playing)
+    const app = makeApp({ state: { player: { ...NEW_PLAYER } } })
+    let page = files(app)
+    expect(textOf(page)).toContain('Recordings')
+    expect(textOf(page)).not.toContain('up a folder')
+    expect(tap(page, 'song')).toBe(true)
+    get(app, makeContext())
+    expect(playerIn(app)).toMatchObject({ source: '/', index: 0, state: 'playing' })
+    expect(calls.audio.pop()![1].src).toBe('song.wav')
+    page = files(app)
+    tap(page, 'Recordings')
+    page = get(app, makeContext())
+    expect(textOf(page)).toContain('memo')
+    tap(page, 'Play all')
+    get(app, makeContext())
+    expect(playerIn(app)).toMatchObject({ source: 'Recordings', state: 'playing' })
+    expect(calls.audio.pop()![1].src).toBe('Recordings/memo.wav')
+  })
+
+  it('starts at the top where the music folder has nothing in it, and offers Play all only where there is something', () => {
+    // A frame lists a folder that is not there as an empty one.
+    mock.listAssets((dir: string) => (!dir || dir === '/' ? ['Empty/', 'song.wav'] : []))
+    stage(playing)
+    const app = makeApp({ state: { player: { ...NEW_PLAYER } } })
+    let page = files(app)
+    expect(textOf(page)).toContain('song')
+    expect(textOf(page)).not.toContain('up a folder')
+    tap(page, 'Empty')
+    page = get(app, makeContext())
+    expect(textOf(page)).toContain('up a folder')
+    expect(textOf(page)).not.toContain('Play all')
+  })
+
+  it('lists the storages where there are two, and plays from the second', () => {
+    mock.listAssets((dir: string, o: any = {}) => (o.storage === 'internal' ? (dir ? null : ['memo.wav']) : dir ? null : ['card.mp3']))
+    const calls = stage(playing)
+    const app = makeApp({ frame: { sound: SOUND, storages: [{ id: 'assets', name: 'TF card' }, { id: 'internal', name: 'Internal storage' }] }, state: { player: { ...NEW_PLAYER } } })
+    let page = files(app)
+    expect(textOf(page)).toContain('TF card')
+    tap(page, 'Internal storage')
+    page = get(app, makeContext())
+    expect(textOf(page)).toContain('up a folder')
+    tap(page, 'memo')
+    get(app, makeContext())
+    expect(calls.audio.pop()![1]).toMatchObject({ src: 'memo.wav', storage: 'internal' })
+  })
+})
+
+describe('a file the Files app hands over', () => {
+  it('plays with the rest of its folder, once', () => {
+    assets({ ...SONGS, 'Memos/b.wav': 'x', 'Memos/a.wav': 'x' })
+    const calls = stage(playing)
+    const app = makeApp({ state: { file: 'assets:Memos/b.wav', player: { ...NEW_PLAYER } } })
+    get(app, makeContext())
+    expect(app.state.file).toBe('')
+    expect(playerIn(app)).toMatchObject({ source: 'Memos', index: 1, state: 'playing' })
+    expect(calls.audio.pop()![1].src).toBe('Memos/b.wav')
+  })
+
+  it('finds a song put in the folder since it was listed', () => {
+    const store = assets({ 'Memos/a.wav': 'x' })
+    const calls = stage(playing)
+    const app = makeApp({ state: { source: 'Memos', player: { ...NEW_PLAYER, source: 'Memos', seen: { source: 'Memos' } } } })
+    get(app, makeContext())
+    store['Memos/0 new.wav'] = store['Memos/a.wav']
+    app.state.file = 'assets:Memos/a.wav'
+    get(app, makeContext())
+    expect(calls.audio.pop()![1].src).toBe('Memos/a.wav')
+    expect(playerIn(app).index).toBe(1)
+  })
+
+  it('plays alone what its folder does not list, and says why it cannot', () => {
+    assets({ 'Memos/a.wav': 'x', 'Memos/b.flac': 'x' })
+    const calls = stage((key, o) => ({ id: 0, state: 'error', error: 'not a sound this frame plays (MP3 or WAV)' }))
+    const app = makeApp({ frame: { embedded: true, sound: SOUND }, state: { file: 'assets:Memos/b.flac', player: { ...NEW_PLAYER } } })
+    get(app, makeContext({ imageWidth: 480, imageHeight: 800 }))
+    expect(calls.audio.pop()![1].src).toBe('Memos/b.flac')
+    expect(calls.text.join(' ')).toContain('MP3 or WAV')
+  })
+
+  it('takes a playlist, and a file at the top of the internal storage', () => {
+    assets({ 'lists/Mix.m3u': '../Jazz/a.mp3' })
+    const calls = stage(playing)
+    get(makeApp({ state: { file: 'assets:lists/Mix.m3u', player: { ...NEW_PLAYER } } }), makeContext())
+    expect(calls.audio.pop()![1].src).toBe('Jazz/a.mp3')
+    mock.listAssets(() => ['memo.wav'])
+    get(makeApp({ state: { file: 'internal:memo.wav', player: { ...NEW_PLAYER } } }), makeContext())
+    expect(calls.audio.pop()![1]).toMatchObject({ src: 'memo.wav', storage: 'internal' })
   })
 })
 

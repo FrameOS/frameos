@@ -38,7 +38,10 @@ export type FileItem = { name: string; path: string; kind: 'folder' | 'audio' | 
 
 export function FilesPage(props: {
   t: Tone
-  dir: string
+  title: string
+  canUp: boolean
+  canPlay: boolean
+  kinds: string
   items: FileItem[]
   error: string
   url: string
@@ -55,10 +58,10 @@ export function FilesPage(props: {
   const { t } = props
   return (
     <div className={`w-full h-full flex flex-col ${ink(t)} ${t.big ? 'text-xl' : 'text-base'}`}>
-      <Header t={t} title={props.dir ? `Music: ${props.dir}` : 'Music'} onBack={props.onBack}
-        right={props.dir ? <div className={btn(t)} onClick={props.onPlayFolder}>Play all</div> : null} />
+      <Header t={t} title={props.title} onBack={props.onBack}
+        right={props.canPlay ? <div className={btn(t)} onClick={props.onPlayFolder}>Play all</div> : null} />
       <div className={`flex-1 min-h-0 ${t.fast ? 'overflow-y-auto' : 'overflow-hidden'}`}>
-        {props.dir ? (
+        {props.canUp ? (
           <div className={`px-4 py-3 ${row(t)}`} onClick={props.onUp}>
             .. (up a folder)
           </div>
@@ -71,7 +74,7 @@ export function FilesPage(props: {
         ))}
         {props.error ? <div className={`px-4 py-3 ${soft(t)}`}>{props.error}</div> : null}
         {!props.items.length && !props.error ? (
-          <div className={`px-4 py-3 ${soft(t)}`}>Nothing here. Put MP3, AAC (m4a), FLAC, OGG or WAV files, or .m3u and .pls playlists, in the frame's assets under music.</div>
+          <div className={`px-4 py-3 ${soft(t)}`}>{`Nothing to play here: no ${props.kinds} files, no .m3u or .pls playlists.`}</div>
         ) : null}
       </div>
       {!t.fast && props.pages > 1 ? (

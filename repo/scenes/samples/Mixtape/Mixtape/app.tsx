@@ -33,7 +33,7 @@ import { chooseLayout, hitTest, plRows, toApp, toDesk } from './layout'
 import type { Layout, Win } from './layout'
 import { begin, drawEq, drawMain, drawPlaylist, playlistRows } from './draw'
 import type { Look } from './draw'
-import { AUDIO, PLAYLIST, clock, isUrl, naturalCompare, nextIndex, presetValues, prevIndex, titleOf, toDb, tracksOf } from './music'
+import { AUDIO, AUDIO_EMBEDDED, PLAYLIST, clock, isUrl, naturalCompare, nextIndex, presetValues, prevIndex, titleOf, toDb, tracksOf, placeOf, keyOf, folderKey, folderOfKey } from './music'
 import type { Track } from './music'
 import { askMuseum, downloadSkin, md5From, nameOf } from './museum'
 import type { MuseumSkin } from './museum'
@@ -110,6 +110,7 @@ export const NEW_PLAYER: Player = {
 
 export type Settings = {
   source: string
+  file: string
   command: string
   skin: string
   skinLink: string
@@ -131,6 +132,7 @@ export function settingsOf(app: any): Settings {
   const vol = Number(s.volume)
   return {
     source: String(s.source ?? 'music').trim(),
+    file: String(s.file || '').trim(),
     command: String(s.command || '').trim().toLowerCase(),
     skin: String(s.skin ?? '').trim(),
     skinLink: String(s.skinLink || '').trim(),
@@ -238,19 +240,62 @@ export function transport(p: Player, what: string, n: number): Player {
 // minutes, so a song put in the folder turns up.
 let listing: { source: string; at: number; tracks: Track[]; error: string } | null = null
 
+// A folder's files, or a file's text, by key ("music", "internal:a.wav"). A
+// folder is all that is in it, but the top of a storage only its own files:
+// everything on the card is no playlist.
+let embedded = false // an ESP32, whose player takes MP3 and WAV (set in get)
+const plays = () => (embedded ? AUDIO_EMBEDDED : AUDIO)
+const inStorage = (storage: string) => (storage === 'assets' ? {} : { storage: storage as 'internal' })
+function filesIn(key: string, shallow = false): string[] | null {
+  const at = placeOf(key)
+  const listed = frameos.listAssets(at.path, { strict: true, ...(shallow || !at.path ? { shallow: true } : {}), ...inStorage(at.storage) })
+  return listed && listed.map((path) => keyOf(at.storage, path))
+}
+function textIn(key: string): string | null {
+  const at = placeOf(key)
+  return frameos.readAsset(at.path, { text: true, ...inStorage(at.storage) })
+}
+
+function listNow(source: string) {
+  const now = Date.now()
+  const got = tracksOf(source, filesIn, textIn, plays())
+  listing = { source, at: now, tracks: got.tracks.slice(0, 5000), error: got.error }
+  frameos.remember('tracks', listing)
+  frameos.remember('tracksAt', now)
+  return listing
+}
+
+// Plays a folder, a playlist, a file or a stream; `start` is the song of the
+// folder to begin with, which plays alone where the folder does not list it.
+function playFrom(p: Player, source: string, start = ''): Player {
+  const was = p.state === 'stopped' ? null : tracksNow(p).tracks[p.index]
+  let index = start ? listNow(source).tracks.findIndex((t) => t.src === start) : 0
+  if (index < 0) {
+    source = start
+    index = 0
+  }
+  const now = listing && listing.source === source && start ? listing : listNow(source)
+  const again = !!was && !!now.tracks[index] && now.tracks[index].src === was.src
+  goTo('player')
+  return { ...p, source, index, at: 0, removed: [], scroll: 0, state: 'playing', selected: start ? index : -1, error: '', seekTo: again ? 0 : null }
+}
+
+// What the Files app hands over, "<storage>:<path>": a song plays with the
+// rest of its folder after it, a playlist or a folder from its start.
+function openFile(p: Player, file: string): Player {
+  frameos.remember('files', null)
+  if (isUrl(file)) return playFrom(p, file)
+  const at = placeOf(file)
+  const key = folderKey(at.storage, at.path)
+  return AUDIO.test(at.path) ? playFrom(p, folderOfKey(key), key) : playFrom(p, key)
+}
+
 function tracksNow(p: Player): { tracks: Track[]; error: string } {
   const now = Date.now()
   const stamp = Number(frameos.recall('tracksAt') || 0)
   if (!listing || listing.at !== stamp) listing = stamp ? (frameos.recall('tracks') as any) : null
   if (!listing || listing.source !== p.source || now - listing.at >= 120000 || now < listing.at) {
-    const got = tracksOf(
-      p.source,
-      (dir) => frameos.listAssets(dir, { strict: true }),
-      (path) => frameos.readAsset(path, { text: true }),
-    )
-    listing = { source: p.source, at: now, tracks: got.tracks.slice(0, 5000), error: got.error }
-    frameos.remember('tracks', listing)
-    frameos.remember('tracksAt', now)
+    listing = listNow(p.source)
   }
   const removed = new Set(p.removed)
   return { tracks: listing.tracks.filter((t) => !removed.has(t.src)), error: listing.error }
@@ -353,6 +398,7 @@ export function get(app: any, context: any) {
   const H = context.imageHeight ?? app.frame.height
   const scale = Number(app.frame.scale) || 1
   const fast = app.frame.fast !== false
+  embedded = app.frame.embedded === true
   const s = settingsOf(app)
   const tone = toneOf(app, s.contrast)
   const pal: Palette = tone.paper ? PAPER : DARK
@@ -377,8 +423,14 @@ export function get(app: any, context: any) {
   if (acts.length) frameos.remember('acts', null)
   const lastMode = String(frameos.recall('mode') || 'all')
   for (const [name, arg] of acts) {
+    const listed = listing
     p = apply(p, name, arg, tracks, lastMode)
-    if (p.source !== (listing && listing.source)) ({ tracks, error: listError } = tracksNow(p))
+    if (listing !== listed || p.source !== (listing && listing.source)) ({ tracks, error: listError } = tracksNow(p))
+  }
+  if (s.file) {
+    frameos.setState('file', '')
+    p = openFile(p, s.file)
+    ;({ tracks, error: listError } = tracksNow(p))
   }
   if (p.index >= tracks.length) p.index = 0
   if (!tracks.length && p.state !== 'stopped') p = { ...p, state: 'stopped', at: 0 }
@@ -389,7 +441,7 @@ export function get(app: any, context: any) {
   if (p.state !== 'stopped' && track) {
     const ask = (t: Track) =>
       frameos.audio('player', {
-        src: t.src,
+        ...(t.stream ? { src: t.src } : { src: placeOf(t.src).path, ...inStorage(placeOf(t.src).storage) }),
         paused: p.state === 'paused',
         start: p.at || 0,
         volume: p.volume / 100,
@@ -664,6 +716,7 @@ function lookOf(p: Player, skin: Skin, ref: any, tracks: Track[], track: Track |
 
 function soundNotice(failed: string, media: string, ref: any, p: Player, n: number, listError: string) {
   if (listError) return listError
+  if (failed && media) return `${failed.replace(/\.$/, '')}.`
   if (failed) return `${failed.replace(/\.$/, '')}. Mixtape plays on a frame with a speaker, HDMI or headphones.`
   if (!media) return 'This frame has no sound output: Mixtape plays on a frame with a speaker, HDMI or headphones.'
   if (ref && ref.audible === false && p.state === 'playing') return 'Playing, but nothing is heard: the frame or this player is muted on the frame page.'
@@ -891,10 +944,11 @@ function linkSkin(p: Player, link: string): Player {
 
 // ------------------------------------------------------------ the pages
 
-type Files = { dir: string; url: string; page: number }
+// dir null: not looked anywhere yet, so the folder of what plays.
+type Files = { dir: string | null; url: string; page: number }
 type Museum = { list: string; query: string; skins: MuseumSkin[]; count: number | null; offset: number; more: boolean; status: string; busy: string; detail: MuseumSkin | null; page: number; want: string; confirm?: string }
 
-const filesNow = (): Files => (frameos.recall('files') as any) || { dir: 'music', url: '', page: 0 }
+const filesNow = (): Files => (frameos.recall('files') as any) || { dir: null, url: '', page: 0 }
 const museumNow = (): Museum =>
   (frameos.recall('museum') as any) || { list: 'popular', query: '', skins: [], count: null, offset: 0, more: false, status: '', busy: '', detail: null, page: 0, want: 'popular' }
 
@@ -927,17 +981,7 @@ function pageAct(p: Player, name: string, arg: any, tracks: Track[]): Player {
       return p
     case 'playSource': {
       const { source, start } = arg as { source: string; start?: string }
-      goTo('player')
-      const next = { ...p, source, index: 0, at: 0, removed: [], scroll: 0, state: 'playing' as Mode, selected: -1, error: '' }
-      if (start) {
-        const got = tracksOf(source, (dir) => frameos.listAssets(dir, { strict: true }), (path) => frameos.readAsset(path, { text: true }))
-        const i = got.tracks.findIndex((t) => t.src === start)
-        if (i >= 0) {
-          next.index = i
-          next.selected = i
-        }
-      }
-      return next
+      return playFrom(p, source, start)
     }
     case 'useSkin':
       goTo('player')
@@ -985,17 +1029,18 @@ function pageAct(p: Player, name: string, arg: any, tracks: Track[]): Player {
 }
 
 function listFolder(dir: string): { items: FileItem[]; error: string } {
-  const listed = frameos.listAssets(dir, { shallow: true, strict: true })
-  if (listed == null) return { items: [], error: dir ? `The folder ${dir} is not there` : 'The assets cannot be read here' }
+  const listed = filesIn(dir, true)
+  const at = placeOf(dir).path
+  if (listed == null) return { items: [], error: at ? `The folder ${at} is not there` : 'The files cannot be read here' }
   const items: FileItem[] = []
   for (const path of listed) {
     const folder = path.endsWith('/')
     const clean = folder ? path.slice(0, -1) : path
-    const name = clean.split('/').pop() || clean
+    const name = placeOf(clean).path.split('/').pop() || clean
     if (name.startsWith('.')) continue
     if (folder) items.push({ name, path: clean, kind: 'folder' })
     else if (PLAYLIST.test(name)) items.push({ name, path: clean, kind: 'playlist' })
-    else if (AUDIO.test(name)) items.push({ name: titleOf(clean), path: clean, kind: 'audio' })
+    else if (plays().test(name)) items.push({ name: titleOf(clean), path: clean, kind: 'audio' })
   }
   const rank = { folder: 0, playlist: 1, audio: 2 }
   items.sort((a, b) => rank[a.kind] - rank[b.kind] || naturalCompare(a.name, b.name))
@@ -1006,17 +1051,28 @@ function page(app: any, screen: string, p: Player, W: number, H: number, t: Retu
   frameos.setNextSleep(3600)
   if (screen === 'files') {
     const f = filesNow()
-    const { items, error } = listFolder(f.dir)
+    // The top is the assets', or where there are two storages a list of them.
+    const storages = (Array.isArray(app.frame.storages) ? app.frame.storages : []).filter((x: any) => x && (x.id === 'assets' || x.id === 'internal'))
+    const top = storages.length > 1 ? '' : '/'
+    const look = (dir: string) =>
+      dir ? listFolder(dir) : { items: storages.map((x: any): FileItem => ({ name: x.name, path: x.id === 'assets' ? '/' : `${x.id}:`, kind: 'folder' })), error: '' }
+    let dir = f.dir == null ? (isUrl(p.source) ? top : AUDIO.test(p.source) || PLAYLIST.test(p.source) ? folderOfKey(p.source) : p.source || top) : f.dir || top
+    let { items, error } = look(dir)
+    // A folder that is not there, or has nothing in it, is no place to start.
+    if (f.dir == null && dir !== top && (error || !items.length)) ({ items, error } = look((dir = top)))
+    const at = placeOf(dir)
+    const store = storages.find((x: any) => x.id === at.storage)
+    const title = dir ? [storages.length > 1 && store ? store.name : '', at.path].filter(Boolean).join(': ') || 'Files' : 'Files'
     const per = Math.max(3, Math.floor((H - 130) / (t.big ? 52 : 44)))
     const pages = Math.max(1, Math.ceil(items.length / per))
     const pageNo = Math.min(f.page, pages - 1)
     const shown = t.fast ? items : items.slice(pageNo * per, (pageNo + 1) * per)
-    const up = f.dir.includes('/') ? f.dir.slice(0, f.dir.lastIndexOf('/')) : ''
+    const up = at.path ? folderOfKey(folderKey(at.storage, at.path)) : top
     return (
-      <FilesPage t={t} dir={f.dir} items={shown} error={error} url={f.url} page={pageNo} pages={pages}
+      <FilesPage t={t} title={title} canUp={dir !== top} canPlay={items.some((i) => i.kind === 'audio' || (!!at.path && i.kind === 'folder'))} kinds={plays() === AUDIO ? 'MP3, AAC (m4a), FLAC, OGG or WAV' : 'MP3 or WAV'} items={shown} error={error} url={f.url} page={pageNo} pages={pages}
         onBack={() => act('back')} onUp={() => act('filesDir', up)} onPage={(d) => act('filesPage', d)}
-        onOpen={(item) => (item.kind === 'folder' ? act('filesDir', item.path) : item.kind === 'playlist' ? act('playSource', { source: item.path }) : act('playSource', { source: f.dir, start: item.path }))}
-        onPlayFolder={() => act('playSource', { source: f.dir })}
+        onOpen={(item) => (item.kind === 'folder' ? act('filesDir', item.path) : item.kind === 'playlist' ? act('playSource', { source: item.path }) : act('playSource', { source: dir, start: item.path }))}
+        onPlayFolder={() => act('playSource', { source: dir })}
         onUrl={(v) => act('filesUrl', v)}
         onPlayUrl={() => (isUrl(f.url) ? act('playSource', { source: f.url.trim() }) : null)} />
     )

@@ -6,10 +6,26 @@
 export type Track = { src: string; title: string; seconds?: number; stream?: boolean }
 
 export const AUDIO = /\.(mp3|m4a|m4b|aac|flac|ogg|oga|opus|wav|wma|mka|webm|aiff?)$/i
+// What an ESP32's player decodes; a Pi's ffmpeg takes all of AUDIO.
+export const AUDIO_EMBEDDED = /\.(mp3|wav)$/i
 export const PLAYLIST = /\.(m3u8?|pls)$/i
 export const isUrl = (s: string) => /^https?:\/\//i.test(String(s || '').trim())
 
 // ------------------------------------------------------------ names and paths
+
+// A file or folder is a path in the frame's assets ("music/a.mp3"), or
+// "internal:<path>" in its other storage. "/" is the top of the assets.
+export function placeOf(key: string): { storage: string; path: string } {
+  const m = /^(assets|internal):(.*)$/.exec(String(key || '').trim())
+  return { storage: m ? m[1] : 'assets', path: (m ? m[2] : String(key || '').trim()).replace(/^\/+|\/+$/g, '') }
+}
+export const keyOf = (storage: string, path: string) => (storage === 'assets' ? path : `${storage}:${path}`)
+export const folderKey = (storage: string, path: string) => keyOf(storage, path) || '/'
+// The folder a file is in, as a key.
+export function folderOfKey(key: string) {
+  const at = placeOf(key)
+  return folderKey(at.storage, folderOf(at.path))
+}
 
 export function titleOf(src: string) {
   if (isUrl(src)) {
@@ -18,7 +34,7 @@ export function titleOf(src: string) {
     const name = last && last !== host ? decodeSafe(last).replace(/\.[a-z0-9]{2,4}$/i, '') : ''
     return name ? `${name} (${host})` : host
   }
-  const file = src.split('/').pop() || src
+  const file = placeOf(src).path.split('/').pop() || src
   return file.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() || file
 }
 
@@ -112,10 +128,13 @@ export function naturalCompare(a: string, b: string) {
 }
 
 // What the source says to play. `source` is a folder, a playlist, a file or a
-// web address; `list` is frameos.listAssets, `read` frameos.readAsset as text.
-export function tracksOf(source: string, list: (dir: string) => string[] | null, read: (path: string) => string | null): { tracks: Track[]; error: string } {
-  const s = String(source || '').trim().replace(/^\/+|\/+$/g, '')
-  if (!s) return { tracks: [], error: 'Nothing to play: set a folder of the assets, a playlist or a stream in the settings' }
+// web address; `list` answers a folder's files and `read` a file's text, both
+// by key; `plays` is what this frame decodes.
+export function tracksOf(source: string, list: (dir: string) => string[] | null, read: (path: string) => string | null, plays = AUDIO): { tracks: Track[]; error: string } {
+  const at = placeOf(source)
+  const s = folderKey(at.storage, at.path)
+  const named = at.path || 'the top folder'
+  if (!String(source || '').trim()) return { tracks: [], error: 'Nothing to play: set a folder of the assets, a playlist or a stream in the settings' }
   if (isUrl(source.trim())) {
     const url = source.trim()
     return { tracks: [{ src: url, title: titleOf(url), stream: true }], error: '' }
@@ -123,17 +142,17 @@ export function tracksOf(source: string, list: (dir: string) => string[] | null,
   if (PLAYLIST.test(s)) {
     const text = read(s)
     if (text == null) return { tracks: [], error: `No playlist at ${s}` }
-    const tracks = /\.pls$/i.test(s) ? parsePls(text, s) : parseM3u(text, s)
+    const tracks = (/\.pls$/i.test(s) ? parsePls(text, at.path) : parseM3u(text, at.path)).map((t) => (t.stream ? t : { ...t, src: keyOf(at.storage, t.src) }))
     return { tracks, error: tracks.length ? '' : `The playlist ${s} lists nothing to play` }
   }
   if (AUDIO.test(s)) return { tracks: [{ src: s, title: titleOf(s) }], error: '' }
   const files = list(s)
-  if (files == null) return { tracks: [], error: `The folder ${s} cannot be read here` }
+  if (files == null) return { tracks: [], error: at.path ? `The folder ${named} cannot be read here` : 'The files cannot be read here' }
   const tracks = files
-    .filter((f) => AUDIO.test(f))
+    .filter((f) => plays.test(f) && !/(^|[/:])\._/.test(f))
     .sort(naturalCompare)
     .map((src) => ({ src, title: titleOf(src) }))
-  return { tracks, error: tracks.length ? '' : `No music in ${s}: MP3, AAC (m4a), FLAC, OGG or WAV files` }
+  return { tracks, error: tracks.length ? '' : `No music in ${named}: ${plays === AUDIO ? 'MP3, AAC (m4a), FLAC, OGG' : 'MP3'} or WAV files` }
 }
 
 // ------------------------------------------------------------ the order
