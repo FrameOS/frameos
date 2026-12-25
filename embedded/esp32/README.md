@@ -63,7 +63,7 @@ main/                     boot orchestration + platform modules
                           report, walked by one loop each (host-tested)
   fos_scenes.c            /state scene store: a whole set as changes, combined payload, per-scene split, OOM-restart mark, wipe
   fos_state_fs.c          the state partition's file system, LittleFS or SPIFFS: mount, room, wipe
-  fos_state_migrate.c     /state from SPIFFS to LittleFS, once, over the spare app slot: the 8 MB S3 image (host-tested)
+  fos_state_migrate.c     /state from SPIFFS to LittleFS, once, where it lies (host-tested)
   fos_spiffs_read.c       a SPIFFS partition's files read with no SPIFFS, for that move (host-tested)
   fos_state_usage.c       what LittleFS has in use without a walk of it, and a file's cost there (host-tested)
   fos_slot_cache.c        the scene files read last, kept in PSRAM so a switch skips the SPIFFS lookup (host-tested)
@@ -2474,9 +2474,8 @@ one is milliseconds.
 a file's cost or a collection, and never calls `esp_spiffs_*` or
 `esp_littlefs_*`. The boot looks for LittleFS's superblock, then tries SPIFFS,
 and a partition with neither (a new board, an erased one) is made LittleFS. A
-frame in the field keeps its SPIFFS and its scenes, but on the 8 MB ESP32-S3
-image, which has no SPIFFS and moves such a partition to LittleFS at the
-mount ("The move from SPIFFS" below).
+frame from before LittleFS has its SPIFFS moved to LittleFS at the mount
+("The move from SPIFFS" below).
 The partition table is the same for both (its subtype still says `spiffs`,
 which neither LittleFS nor an update reads). `status` on the console says
 `state_fs: littlefs` or `spiffs`.
@@ -2497,27 +2496,55 @@ esptool.py --chip esp32s3 erase_region 0x6f0000 0x100000
 
 #### The move from SPIFFS
 
-The 8 MB ESP32-S3 image links no SPIFFS (19 KB of the slot,
-`docs/esp32-image-size.md`). At the mount `fos_state_fs.c` asks, in this
-order: is a copy waiting in the spare app slot, does the partition hold
-LittleFS, does it hold SPIFFS. For a SPIFFS it copies the 1 MB partition
-into the app slot the frame is not running from, reads it back, writes a
-header there last, makes `/state` LittleFS and writes every file to it from
-the copy: the scenes, the index and the scene state first, then the assets,
-a slot under `/state/s` and a folder in place of its `.k` marker. Then the
-header is erased. A power cut at any point leaves the SPIFFS as it was (no
-header: the copy starts again) or a header (LittleFS is made again from the
-copy), and the console says `N files moved, M left behind` when it is done:
-an asset LittleFS had no room for stays behind, since a small file costs it a
-4 KB block.
+A frame flashed before LittleFS has its `/state` moved across at the mount,
+once, where it lies (`main/fos_state_migrate.c`). The two file systems share
+the partition meanwhile: a block some file still to go has a page in is
+*held*, and LittleFS, which asks to erase every block before it writes one, is
+told that a held one is bad flash (`LFS_ERR_CORRUPT`) and takes another. A
+file that is across lets its blocks go, a big one 32 KB at a time, and
+LittleFS grows into them. SPIFFS's pages are read with no SPIFFS
+(`main/fos_spiffs_read.c`).
 
-The spare slot held the image a failed update rolls back to, so the image is
-marked good before the slot is written. The pure halves are
-`fos_state_migrate.c` and `fos_spiffs_read.c` (SPIFFS's pages read with no
-SPIFFS), host-tested against ESP-IDF's SPIFFS and the image's LittleFS with
-the power cut at every write (`tests/test_fos_state_migrate.c`,
-`tests/test_fos_spiffs_read.c`). The 16 and 32 MB layouts' `/state` does not
-fit a spare slot and the 4 MB layout has none: they keep both file systems.
+It needs a little flash outside the partition: a journal block, and the
+partition's first blocks (13 or 15), copied there because LittleFS's
+superblock has to be in blocks 0 and 1. That is the piece no partition covers:
+
+| Layout | Free flash |
+|---|---|
+| 8 MB | `0x7f0000`, 64 KB: the last of the chip |
+| 16 and 32 MB | `0x12000`, 56 KB: before `ota_0` |
+| 4 MB | 8 KB, too little: `/state` stays SPIFFS |
+
+**A power cut at any point loses nothing.** The journal's header is written
+last, after the copies were read back: before it, `/state` is the SPIFFS it
+was. A block is let go in the journal (a bit cleared, which flash does
+without an erase) after what it held is synced to LittleFS and before
+LittleFS may erase it. The boot after a cut asks for the journal before it
+believes a superblock, finds the files still to go in the blocks still held,
+and goes on where each one's length on LittleFS says. The console says `N
+files moved, M left behind` at the end.
+
+Whether it fits is worked out before anything is written: a small file costs
+LittleFS a 4 KB block, so a `/state` full of those can be too full to move.
+Then:
+
+- the 8 MB image, which links no SPIFFS (19 KB of the slot,
+  `docs/esp32-image-size.md`), copies the whole 1 MB partition into the app
+  slot the frame is not running from and moves it from there, the scenes and
+  their state first; an asset there is no room for stays behind;
+- the others keep it SPIFFS, and ask again after a reset (not after a deep
+  sleep: `s_no_fit`).
+
+**An image on trial.** A reset before a new image's first render boots the
+image before it, which knows nothing of the journal and would write over what
+has not gone across. So an image with SPIFFS leaves the move to the boot after
+its trial, and the 8 MB one, which has to read its scenes now, ends the trial
+as the move begins: an image that mounts its storage and then cannot render
+stays. The image before is still in its slot unless `/state` was too full.
+
+Host-tested against ESP-IDF's SPIFFS and the image's LittleFS, every layout,
+with the power cut at every write (`tests/test_fos_state_migrate.c`, which
+also takes a `/state` read off a board; `tests/test_fos_spiffs_read.c`).
 
 **Firmware from before LittleFS formats such a partition** (it mounts SPIFFS
 or makes it), so a board taken back to one loses its scenes.

@@ -5540,53 +5540,25 @@ none, and a frame whose `/state` still holds one has it moved to LittleFS
 at the mount, once (`main/fos_state_migrate.c`, 2,752 bytes with its
 reader):
 
-1. the 1 MB partition is copied into the app slot the frame is not
-   running from, read back, and a header written last says the copy is
-   whole;
-2. `/state` is made LittleFS and every file is written to it from the
-   copy, read with no SPIFFS code (`main/fos_spiffs_read.c`: SPIFFS's
-   pages as ESP-IDF lays them out, checked the way SPIFFS checks them and
-   no more), the scenes and their state first and the assets after, each
-   under the name LittleFS has for it (a slot in `/s`, a folder in place
-   of its `.k` marker);
-3. the header is erased.
+it is moved where it lies, LittleFS told that a block SPIFFS still has a file
+in is bad flash (`embedded/esp32/README.md` "The move from SPIFFS"). A first
+version copied the partition over the spare app slot, which cost every frame
+the image it would roll back to and could not do the bigger layouts; that is
+now the way out for a `/state` too full to move in place, on this image alone.
 
-A power cut leaves no header and the SPIFFS as it was, or a header and a
-`/state` that is made again from the copy: the mount asks for the header
-before it believes a superblock. About half a minute on a board, by the
-flash's erase and write times; nobody has timed it.
+What it costs:
 
-What it costs, and why only this image:
-
-- **The spare slot held the image the frame would roll back to**, and a
-  frame on its first boot of an update is still on trial. The trial ends
-  before the slot is written (`esp_ota_mark_app_valid_cancel_rollback`):
-  an image that mounted its storage and then cannot render stays, where
-  before it went back. One update long, for frames from before LittleFS.
+- **The trial of a new image ends when the move begins**
+  (`esp_ota_mark_app_valid_cancel_rollback`): the image before knows nothing
+  of the move. An image that mounted its storage and then cannot render
+  stays, where before it went back. One update long, for frames from before
+  LittleFS.
 - **Firmware from before LittleFS formats a LittleFS `/state`**, as it did
   already: once moved, going back to one loses the scenes.
-- **A small file costs LittleFS a whole 4 KB block** and SPIFFS 256-byte
-  pages, so a `/state` full of small files does not all fit. The scenes
-  go first; an asset there is no room for stays behind and is counted in
-  the log line (`N files moved, M left behind`).
-- A 16 or 32 MB layout's `/state` (8 and 24 MB) is bigger than a spare
-  slot, and the 4 MB one has no spare slot: those images keep both file
-  systems, and so do the C3, the classic ESP32 and the S31. The rule is in
-  `main/CMakeLists.txt` (`FOS_STATE_LITTLEFS_ONLY`).
-
-Held by `tests/test_fos_spiffs_read.c` (ESP-IDF's SPIFFS writes a
-partition through 3,600 random creates, rewrites, appends, removals and
-collections, then through 300 power cuts: 74,000 files read, each the
-bytes SPIFFS reads, and a file SPIFFS stops at the reader stops at) and
-`tests/test_fos_state_migrate.c` (a frame's `/state` moved onto the
-image's LittleFS with the power cut at each of its 1,600 writes and
-erases in turn and once more after: 4,459 boots, every file there byte
-for byte and nothing else; a set LittleFS has no room for; what is no
-SPIFFS left alone). The reader also reads an image `spiffsgen.py` made.
-The firmware itself does not start under ESP-IDF's QEMU (its flash init
-asserts there, before and after this), so the half that calls the
-partition API and the VFS has run nowhere yet: **run it on a board with a
-SPIFFS `/state`, and cut its power once, before this is released.**
+- The 16 and 32 MB layouts' images move a `/state` too, but have no slot that
+  holds all of one too full for it, so they keep SPIFFS
+  (`FOS_STATE_LITTLEFS_ONLY` in `main/CMakeLists.txt`), and so do the 4 MB
+  one's, which have no flash to spare for the journal.
 
 ## The checks Nim writes, measured again (2026-12-24)
 

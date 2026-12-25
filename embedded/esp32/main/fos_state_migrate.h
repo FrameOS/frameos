@@ -1,22 +1,28 @@
 #pragma once
 
-/* /state from SPIFFS to LittleFS, once, on an image that has no SPIFFS (the
- * 8 MB ESP32-S3's: docs/esp32-image-size.md "The 8 MB image without
- * SPIFFS"). A frame flashed before LittleFS keeps its scenes, their state
- * and its files across the update that brings this:
+/* /state from SPIFFS to LittleFS where it lies, once. A frame flashed before
+ * LittleFS keeps its scenes, their state and its files (README "The move
+ * from SPIFFS").
  *
- *   1. the partition is copied, byte for byte, into the spare app slot and
- *      read back; a header written last, in the slot's first block, says the
- *      copy is whole;
- *   2. /state is made LittleFS and every file is written to it from the
- *      copy (fos_spiffs_read.h): the scenes and what else the frame keeps
- *      first, then its assets, each under the name LittleFS has for it;
- *   3. the header is erased.
+ * The two file systems share the partition while the files go across. A
+ * block some file that is still to go has a page in is *held*: LittleFS is
+ * told it is bad flash when it wants to erase it (fos_state_migrate_holds,
+ * LFS_ERR_CORRUPT) and takes another. A file that is across lets its blocks
+ * go, a big one a piece at a time, and LittleFS grows into them.
  *
- * A power cut at any write leaves one of two things, and the next boot
- * carries on from it: no header, and /state is the SPIFFS it was (1 again),
- * or a header, and /state is whatever 2 got to (2 again, from an empty
- * LittleFS). Nothing is read from a /state that is half made.
+ * It needs a little flash outside the partition, the scratch: a journal
+ * block, then the partition's first blocks, copied there because LittleFS's
+ * superblock has to be in blocks 0 and 1. Every OTA layout has 56 or 64 KB
+ * no partition covers. With a scratch as big as the partition (the spare app
+ * slot) all of it is copied and nothing is held: the way out for a /state too
+ * full to move in place, on an image with no SPIFFS to fall back on.
+ *
+ * Power: nothing of the SPIFFS is written before its first blocks are in the
+ * scratch, read back, and the journal's header, written last, says so. A
+ * block is let go in the journal (a bit cleared, no erase) after what it held
+ * is synced to LittleFS and before LittleFS may erase it. So the boot after a
+ * cut reads the journal, finds the files still to go in the blocks still
+ * held, and goes on where each file's length on LittleFS says.
  *
  * Pure: the flash and the new file system are functions. Host test:
  * tests/test_fos_state_migrate.c, with ESP-IDF's SPIFFS, the image's
@@ -25,33 +31,39 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The copy starts one flash block into the spare slot, after its header. */
-#define FOS_MIGRATE_HEAD 4096u
-#define FOS_MIGRATE_WORK 4096u
+#include "fos_spiffs_read.h"
+
+#define FOS_MIGRATE_BLOCK 4096u
 #define FOS_MIGRATE_PATH 48u
 
-/* Each function: 0 when done. */
+/* Each function: 0 when done, -1 when not, but where it says otherwise. */
 typedef struct {
     void *ctx;
-    uint32_t state_size; /* the partition's, in bytes */
-    uint32_t spare_size;
-    uint8_t *work; /* FOS_MIGRATE_WORK bytes */
+    uint32_t state_size;   /* the partition's, in bytes */
+    uint32_t scratch_size; /* whole blocks of flash no one else uses */
+    uint32_t inline_max;   /* the largest file LittleFS keeps in its folder's block */
     int (*state_read)(void *ctx, uint32_t offset, void *out, uint32_t len);
-    int (*spare_read)(void *ctx, uint32_t offset, void *out, uint32_t len);
-    int (*spare_write)(void *ctx, uint32_t offset, const void *in, uint32_t len);
-    int (*spare_erase)(void *ctx, uint32_t offset, uint32_t len);
-    /* Called once before the spare slot is first written (it held the image
-     * the frame would roll back to), or NULL. */
-    void (*before_copy)(void *ctx);
-    /* /state made an empty LittleFS and mounted. */
-    int (*begin)(void *ctx);
+    int (*scratch_read)(void *ctx, uint32_t offset, void *out, uint32_t len);
+    int (*scratch_write)(void *ctx, uint32_t offset, const void *in, uint32_t len);
+    int (*scratch_erase)(void *ctx, uint32_t offset, uint32_t len);
+    /* Called once before anything is written. */
+    void (*before)(void *ctx);
+    /* LittleFS mounted on /state: made empty (`fresh`), or as it is, never
+     * formatted, and then 1 when there is none that can be read. */
+    int (*begin)(void *ctx, bool fresh);
     /* One folder, its parent there; 0 also when it is there already. */
     int (*mkdir)(void *ctx, const char *path);
-    /* A new file to write, its folder there; 1 when the name is taken. */
+    /* A file's length, or -1 when it is not there. */
+    int32_t (*length)(void *ctx, const char *path);
+    /* A file to write at its end, made when it is not there. */
     int (*open)(void *ctx, const char *path);
     int (*write)(void *ctx, const void *data, uint32_t len);
-    /* The file closed, and removed when it is not to be kept. */
-    int (*close)(void *ctx, bool keep);
+    int (*sync)(void *ctx);
+    int (*close)(void *ctx);
+    /* What there was no room for: LittleFS mounted again (a commit it had no
+     * room to finish leaves its cache dirty, and the next one would write
+     * that), then whatever there is of the file removed. */
+    int (*drop)(void *ctx, const char *path);
 } fos_migrate_io_t;
 
 typedef struct {
@@ -59,13 +71,36 @@ typedef struct {
     int left; /* files that did not go across: no room, or SPIFFS's own pages did not hold together */
 } fos_migrate_result_t;
 
-/* Whether a whole copy waits in the spare slot. */
-bool fos_state_migrate_pending(const fos_migrate_io_t *io);
+typedef struct {
+    const fos_migrate_io_t *io;
+    fos_spiffs_t fs;
+    uint32_t blocks, out;  /* the partition's, and how many of the first are in the scratch */
+    bool copied, unread;   /* those are read there; a flash read failed */
+    uint8_t *lookups;      /* every block's page ids, or NULL */
+    uint8_t *held;         /* the pages in each block still to go */
+    uint8_t *journal;      /* as in the scratch: a bit set is a block not let go */
+    uint8_t *work;
+    struct fos_migrate_file *files;
+    uint32_t count;
+} fos_migrate_t;
 
-/* 0: /state is LittleFS now, mounted, with what the SPIFFS held. 1: there is
- * no SPIFFS on /state and no copy waiting (nothing was written). -1: it
- * stopped (a flash error); the next boot tries again. */
-int fos_state_migrate(const fos_migrate_io_t *io, fos_migrate_result_t *result);
+enum {
+    FOS_MIGRATE_STOPPED = -1, /* a flash error, no memory: the next boot goes on */
+    FOS_MIGRATE_DONE = 0,     /* /state is LittleFS, mounted, with what the SPIFFS held */
+    FOS_MIGRATE_NONE = 1,     /* no SPIFFS on /state and no move under way */
+    FOS_MIGRATE_NO_FIT = 2,   /* not with this scratch; nothing was written */
+};
+
+/* 1 when a move that began in this scratch is not done, -1 when the flash
+ * was not read: that says nothing of what /state is. */
+int fos_state_migrate_pending(const fos_migrate_io_t *io);
+
+/* `m` is the caller's, and is what fos_state_migrate_holds reads while this
+ * runs. */
+int fos_state_migrate(const fos_migrate_io_t *io, fos_migrate_t *m, fos_migrate_result_t *result);
+
+/* Whether LittleFS may not erase this block of /state yet. */
+bool fos_state_migrate_holds(const fos_migrate_t *m, uint32_t block);
 
 /* The name LittleFS has for a SPIFFS file ("/scene-3.json" is
  * "/s/scene-3.json", an asset keeps its path), into `out` of

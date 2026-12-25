@@ -212,9 +212,10 @@ target_add_binary_data(${COMPONENT_LIB} "${FOS_SETUP_PAGE_GZ}" BINARY)
 
 # The 8 MB ESP32-S3 image has no SPIFFS (docs/esp32-image-size.md "The 8 MB
 # image without SPIFFS"): a /state that still holds one is moved to LittleFS
-# at the mount (fos_state_migrate.c, over the spare app slot), read by
-# fos_spiffs_read.c. Every other layout's /state is bigger than a spare slot
-# or has none, and keeps both file systems.
+# at the mount (fos_state_migrate.c), in place or, when it is too full for
+# that, over the spare app slot. The bigger layouts move theirs in place too,
+# but have no spare slot that holds all of it, and the 4 MB one has no flash
+# to spare: those keep SPIFFS for a /state that stays one.
 if(CONFIG_IDF_TARGET_ESP32S3 AND CONFIG_PARTITION_TABLE_CUSTOM_FILENAME STREQUAL "partitions.csv")
     set(FOS_STATE_LITTLEFS_ONLY 1)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE "FOS_STATE_LITTLEFS_ONLY=1")

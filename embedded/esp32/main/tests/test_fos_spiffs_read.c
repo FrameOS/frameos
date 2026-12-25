@@ -33,7 +33,8 @@
 
 static uint8_t flash[SIZE];
 static spiffs fs;
-static uint8_t work[2 * 256], fds[32 * 8 * 8], cache[(256 + 32) * 8 + 64];
+static uint32_t page_size = 256; /* 512 on the 32 MB layout */
+static uint8_t work[2 * 512], fds[32 * 8 * 8], cache[(512 + 32) * 8 + 64];
 static int failures = 0, checks = 0, phase = 0, round_now = 0, whole = 0;
 
 /* Power: after `cut_after` more writes or erases, the next one is left half
@@ -87,7 +88,7 @@ static s32_t mount(void)
     cfg.phys_addr = 0;
     cfg.phys_erase_block = 4096;
     cfg.log_block_size = 4096;
-    cfg.log_page_size = 256;
+    cfg.log_page_size = page_size;
     return SPIFFS_mount(&fs, &cfg, work, fds, sizeof(fds), cache, sizeof(cache), NULL);
 }
 
@@ -99,7 +100,7 @@ static int flash_read(void *ctx, uint32_t offset, void *out, uint32_t len)
     return 0;
 }
 
-static const fos_spiffs_t reader = {flash_read, NULL, SIZE};
+static fos_spiffs_t reader = {flash_read, NULL, SIZE, 256};
 
 static uint64_t seed = 0x2545F4914F6CDD1Dull;
 static uint32_t next(void)
@@ -268,8 +269,12 @@ static void one_op(void)
     }
 }
 
-int main(void)
+static int run(void)
 {
+    reader.page = page_size;
+    phase = 0;
+    cut_after = -1;
+    memset(&fs, 0, sizeof(fs));
     /* What is no SPIFFS. */
     memset(flash, 0xFF, SIZE);
     checks++;
@@ -330,6 +335,14 @@ int main(void)
         same_as_spiffs(0);
     }
 
+    return 0;
+}
+
+int main(void)
+{
+    for (page_size = 256; page_size <= 512; page_size *= 2) {
+        if (run() != 0) return 1;
+    }
     printf("%d checks, %d files read as SPIFFS reads them, %d failures\n", checks, whole, failures);
     return failures == 0 ? 0 : 1;
 }

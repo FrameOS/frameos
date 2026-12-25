@@ -1,6 +1,8 @@
 #include "fos_state_fs.h"
 
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,25 +10,21 @@
 #include <unistd.h>
 
 #include "esp_attr.h"
+#include "esp_flash.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
 #include "esp_partition.h"
 #if !FOS_STATE_LITTLEFS_ONLY
 #include "esp_spiffs.h"
 #endif
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 
 #include "fos_spiffs_footprint.h"
-#if FOS_STATE_LITTLEFS_ONLY
-#include <errno.h>
-#include <fcntl.h>
-#include <stdlib.h>
-
-#include "esp_ota_ops.h"
-#include "esp_timer.h"
-
 #include "fos_state_migrate.h"
-#endif
 #include "fos_state_usage.h"
 
 static const char *TAG = "fos_state_fs";
@@ -46,6 +44,9 @@ static enum { FS_NONE, FS_SPIFFS, FS_LITTLEFS } s_fs = FS_NONE;
  * writes the partition while the chip sleeps, and any other reset clears it. */
 RTC_DATA_ATTR static fos_state_usage_t s_usage;
 
+#define LITTLEFS_CORRUPT (-84) /* LFS_ERR_CORRUPT: lfs.h is the component's own */
+static fos_migrate_t s_move;
+
 /* The component's one door to the flash for an erase (littlefs_esp_part.c,
  * --wrap in main/CMakeLists.txt): each is counted, under the file system's
  * lock. */
@@ -54,6 +55,9 @@ int __real_littlefs_esp_part_erase(const struct lfs_config *c, uint32_t block);
 int __wrap_littlefs_esp_part_erase(const struct lfs_config *c, uint32_t block);
 int __wrap_littlefs_esp_part_erase(const struct lfs_config *c, uint32_t block)
 {
+    /* While the SPIFFS moves out (below), a block it still has a file in is
+     * bad flash to LittleFS, which takes another. */
+    if (fos_state_migrate_holds(&s_move, block)) return LITTLEFS_CORRUPT;
     fos_state_usage_erased(&s_usage);
     return __real_littlefs_esp_part_erase(c, block);
 }
@@ -83,7 +87,6 @@ int __wrap_lfs_mount(lfs_t *lfs, const struct lfs_config *cfg)
 {
     return s_mount_result = __real_lfs_mount(lfs, cfg);
 }
-#define MOUNT_CORRUPT (-84) /* LFS_ERR_CORRUPT: lfs.h is the component's own */
 
 #if !FOS_STATE_LITTLEFS_ONLY
 /* The same of SPIFFS: its own errors are -10000 and below, and a flash read
@@ -144,12 +147,16 @@ static esp_err_t mount_littlefs(bool format)
     return esp_vfs_littlefs_register(&conf);
 }
 
-#if FOS_STATE_LITTLEFS_ONLY
-/* The move from SPIFFS (fos_state_migrate.h) on the chip: the copy lies in
- * the app slot the frame is not running from, and the new file system is
- * written through the VFS like any file. */
+/* The move from SPIFFS (fos_state_migrate.h) on the chip. The scratch is
+ * flash by its address: the piece no partition covers, or the app slot the
+ * frame is not running from. The new file system is written through the VFS
+ * like any file. */
+#define SCRATCH_MAX (64 * 1024)
+#define PARTITIONS_END 0x9000 /* the partition table ends here: nothing before it is ours */
+
 typedef struct {
-    const esp_partition_t *state, *spare;
+    const esp_partition_t *state;
+    uint32_t scratch, scratch_size;
     int fd;
     char path[sizeof(STATE_PATH) + FOS_MIGRATE_PATH];
 } migrate_t;
@@ -159,39 +166,49 @@ static int migrate_state_read(void *ctx, uint32_t offset, void *out, uint32_t le
     return esp_partition_read(((migrate_t *)ctx)->state, offset, out, len) == ESP_OK ? 0 : -1;
 }
 
-static int migrate_spare_read(void *ctx, uint32_t offset, void *out, uint32_t len)
+/* The flash address of `len` bytes of the scratch, or 0 past its end. */
+static uint32_t scratch_at(const migrate_t *m, uint32_t offset, uint32_t len)
 {
-    return esp_partition_read(((migrate_t *)ctx)->spare, offset, out, len) == ESP_OK ? 0 : -1;
+    return offset <= m->scratch_size && len <= m->scratch_size - offset ? m->scratch + offset : 0;
 }
 
-static int migrate_spare_write(void *ctx, uint32_t offset, const void *in, uint32_t len)
+static int migrate_scratch_read(void *ctx, uint32_t offset, void *out, uint32_t len)
 {
-    return esp_partition_write(((migrate_t *)ctx)->spare, offset, in, len) == ESP_OK ? 0 : -1;
+    uint32_t at = scratch_at(ctx, offset, len);
+    return at != 0 && esp_flash_read(NULL, out, at, len) == ESP_OK ? 0 : -1;
 }
 
-static int migrate_spare_erase(void *ctx, uint32_t offset, uint32_t len)
+static int migrate_scratch_write(void *ctx, uint32_t offset, const void *in, uint32_t len)
 {
-    return esp_partition_erase_range(((migrate_t *)ctx)->spare, offset, len) == ESP_OK ? 0 : -1;
+    uint32_t at = scratch_at(ctx, offset, len);
+    return at != 0 && esp_flash_write(NULL, in, at, len) == ESP_OK ? 0 : -1;
 }
 
-/* The spare slot held the image this one would roll back to, and a reset
- * while this one is still on trial would boot it: the trial ends here. An
- * image that got as far as its storage stays. */
-static void migrate_before_copy(void *ctx)
+static int migrate_scratch_erase(void *ctx, uint32_t offset, uint32_t len)
+{
+    uint32_t at = scratch_at(ctx, offset, len);
+    return at != 0 && esp_flash_erase_region(NULL, at, len) == ESP_OK ? 0 : -1;
+}
+
+/* The trial of a new image ends here: a reset during it boots the image
+ * before, which knows nothing of the move and would write over what has not
+ * gone across. (An image with SPIFFS waits for the trial's end instead.) */
+static void migrate_before(void *ctx)
 {
     (void)ctx;
-    ESP_LOGW(TAG, "the state partition holds SPIFFS: moving it to LittleFS");
+    ESP_LOGW(TAG, "the state partition holds SPIFFS: moving it to LittleFS, a minute or more");
     esp_ota_mark_app_valid_cancel_rollback();
 }
 
-static int migrate_begin(void *ctx)
+static int migrate_begin(void *ctx, bool fresh)
 {
     migrate_t *m = ctx;
-    /* No superblock, so the mount below formats: whatever a boot before
-     * this one left there. */
-    if (esp_partition_erase_range(m->state, 0, 2 * FOS_LITTLEFS_BLOCK_BYTES) != ESP_OK) return -1;
     memset(&s_usage, 0, sizeof(s_usage));
-    return mount_littlefs(true) == ESP_OK ? 0 : -1;
+    /* No superblock, so the mount formats: whatever a boot before this one
+     * left there. */
+    if (fresh && esp_partition_erase_range(m->state, 0, 2 * FOS_LITTLEFS_BLOCK_BYTES) != ESP_OK) return -1;
+    if (mount_littlefs(fresh) == ESP_OK) return 0;
+    return !fresh && s_mount_result == LITTLEFS_CORRUPT ? 1 : -1;
 }
 
 static const char *migrate_path(migrate_t *m, const char *path)
@@ -205,11 +222,18 @@ static int migrate_mkdir(void *ctx, const char *path)
     return mkdir(migrate_path(ctx, path), 0775) == 0 || errno == EEXIST ? 0 : -1;
 }
 
+static int32_t migrate_length(void *ctx, const char *path)
+{
+    struct stat info;
+    return stat(migrate_path(ctx, path), &info) == 0 && S_ISREG(info.st_mode) ? (int32_t)info.st_size : -1;
+}
+
 static int migrate_open(void *ctx, const char *path)
 {
     migrate_t *m = ctx;
-    m->fd = open(migrate_path(m, path), O_WRONLY | O_CREAT | O_EXCL, 0664);
-    return m->fd >= 0 ? 0 : errno == EEXIST ? 1 : -1;
+    vTaskDelay(1); /* the idle task's watchdog: a full partition takes minutes */
+    m->fd = open(migrate_path(m, path), O_WRONLY | O_CREAT | O_APPEND, 0664);
+    return m->fd >= 0 ? 0 : -1;
 }
 
 static int migrate_write(void *ctx, const void *data, uint32_t len)
@@ -217,53 +241,143 @@ static int migrate_write(void *ctx, const void *data, uint32_t len)
     return write(((migrate_t *)ctx)->fd, data, len) == (ssize_t)len ? 0 : -1;
 }
 
-static int migrate_close(void *ctx, bool keep)
+static int migrate_sync(void *ctx)
 {
-    migrate_t *m = ctx;
-    int closed = close(m->fd);
-    if (!keep || closed != 0) unlink(m->path);
-    return closed;
+    vTaskDelay(1);
+    return fsync(((migrate_t *)ctx)->fd) == 0 ? 0 : -1;
 }
 
-/* ESP_OK: /state is LittleFS, mounted, with what its SPIFFS held.
- * ESP_ERR_NOT_FOUND: nothing to move. `holds`: the partition has a LittleFS
- * superblock, which is the frame's own unless a move was cut off. */
-static esp_err_t migrate(const esp_partition_t *partition, bool holds)
+static int migrate_close(void *ctx)
 {
-    migrate_t m = {.state = partition, .spare = esp_ota_get_next_update_partition(NULL), .fd = -1};
-    if (m.spare == NULL) return ESP_ERR_NOT_FOUND;
-    fos_migrate_io_t io = {
-        .ctx = &m,
-        .state_size = partition->size,
-        .spare_size = m.spare->size,
+    return close(((migrate_t *)ctx)->fd);
+}
+
+static int migrate_drop(void *ctx, const char *path)
+{
+    if (esp_vfs_littlefs_unregister(STATE_LABEL) != ESP_OK || mount_littlefs(false) != ESP_OK) return -1;
+    unlink(migrate_path(ctx, path));
+    return 0;
+}
+
+/* The first piece of flash of three blocks or more that no partition covers:
+ * 56 KB before ota_0 on the 16 and 32 MB layouts, the last 64 KB on the 8 MB
+ * one, none on the 4 MB one. Size 0 when there is none. */
+static void find_gap(migrate_t *m)
+{
+    uint32_t at = PARTITIONS_END, flash = 0;
+    m->scratch_size = 0;
+    if (esp_flash_get_size(NULL, &flash) != ESP_OK) return;
+    for (;;) {
+        uint32_t next = flash, end = at;
+        esp_partition_iterator_t it =
+            esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
+        for (; it != NULL; it = esp_partition_next(it)) {
+            const esp_partition_t *partition = esp_partition_get(it);
+            if (partition->address + partition->size <= at) continue;
+            if (partition->address >= next) continue;
+            next = partition->address;
+            end = partition->address + partition->size;
+        }
+        if (next > at && next - at >= 3 * FOS_MIGRATE_BLOCK) {
+            m->scratch = at;
+            m->scratch_size = next - at < SCRATCH_MAX ? next - at : SCRATCH_MAX;
+            return;
+        }
+        if (end <= at) return;
+        at = end;
+    }
+}
+
+static fos_migrate_io_t migrate_io(migrate_t *m)
+{
+    return (fos_migrate_io_t){
+        .ctx = m,
+        .state_size = m->state->size,
+        .scratch_size = m->scratch_size,
+        .inline_max = INLINE_MAX,
         .state_read = migrate_state_read,
-        .spare_read = migrate_spare_read,
-        .spare_write = migrate_spare_write,
-        .spare_erase = migrate_spare_erase,
-        .before_copy = migrate_before_copy,
+        .scratch_read = migrate_scratch_read,
+        .scratch_write = migrate_scratch_write,
+        .scratch_erase = migrate_scratch_erase,
+        .before = migrate_before,
         .begin = migrate_begin,
         .mkdir = migrate_mkdir,
+        .length = migrate_length,
         .open = migrate_open,
         .write = migrate_write,
+        .sync = migrate_sync,
         .close = migrate_close,
+        .drop = migrate_drop,
     };
-    if (holds && !fos_state_migrate_pending(&io)) return ESP_ERR_NOT_FOUND;
-    io.work = malloc(FOS_MIGRATE_WORK);
-    if (io.work == NULL) return ESP_ERR_NO_MEM;
+}
+
+/* What a move in this scratch says (FOS_MIGRATE_*), the result logged. */
+static int migrate_run(migrate_t *m)
+{
+    fos_migrate_io_t io = migrate_io(m);
     fos_migrate_result_t result;
     int64_t began = esp_timer_get_time();
-    int said = fos_state_migrate(&io, &result);
-    free(io.work);
-    if (said == 1) return ESP_ERR_NOT_FOUND;
-    if (said != 0) {
-        ESP_LOGE(TAG, "the move to LittleFS stopped: the next boot goes on with it");
-        return ESP_FAIL;
+    int said = fos_state_migrate(&io, &s_move, &result);
+    int ms = (int)((esp_timer_get_time() - began) / 1000);
+    if (said == FOS_MIGRATE_DONE) {
+        ESP_LOGW(TAG, "the state partition is LittleFS now: %d files moved, %d left behind, %d ms", result.moved,
+                 result.left, ms);
+        fos_state_usage_freed(&s_usage);
+    } else if (said == FOS_MIGRATE_STOPPED) {
+        ESP_LOGE(TAG, "the move to LittleFS stopped after %d ms: the next boot goes on with it", ms);
+    } else if (said == FOS_MIGRATE_NO_FIT) {
+        ESP_LOGW(TAG, "the state partition is too full to move to LittleFS in place (%d ms)", ms);
     }
-    ESP_LOGW(TAG, "the state partition is LittleFS now: %d files moved, %d left behind, %d ms", result.moved,
-             result.left, (int)((esp_timer_get_time() - began) / 1000));
-    return ESP_OK;
+    return said;
+}
+
+#if !FOS_STATE_LITTLEFS_ONLY
+/* A /state found too full is asked again after a reset, not at each wake
+ * from a deep sleep: the asking reads every file's index. */
+RTC_DATA_ATTR static bool s_no_fit;
+
+static bool on_trial(void)
+{
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
 }
 #endif
+
+/* ESP_OK: /state is LittleFS, mounted, with what its SPIFFS held.
+ * ESP_ERR_NOT_FOUND: nothing to move, or not now. `holds`: the partition has
+ * a LittleFS superblock, which is the frame's own unless a move was cut off. */
+static esp_err_t migrate(const esp_partition_t *partition, bool holds)
+{
+    migrate_t m = {.state = partition, .fd = -1};
+    find_gap(&m);
+    fos_migrate_io_t io = migrate_io(&m);
+    int pending = fos_state_migrate_pending(&io);
+    if (pending < 0) return ESP_FAIL;
+#if FOS_STATE_LITTLEFS_ONLY
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
+    migrate_t spare = {.state = partition, .fd = -1};
+    int spare_pending = 0;
+    if (slot != NULL) {
+        spare.scratch = slot->address;
+        spare.scratch_size = slot->size;
+        io = migrate_io(&spare);
+        spare_pending = fos_state_migrate_pending(&io);
+        if (spare_pending < 0) return ESP_FAIL;
+    }
+    if (holds && !pending && !spare_pending) return ESP_ERR_NOT_FOUND;
+    int said = spare_pending ? FOS_MIGRATE_NO_FIT : migrate_run(&m);
+    /* This image has no SPIFFS to leave it in: the spare slot takes a copy
+     * of all of it, and the image the frame would go back to is gone. */
+    if (said == FOS_MIGRATE_NO_FIT && slot != NULL) said = migrate_run(&spare);
+#else
+    if (!pending && (holds || s_no_fit || m.scratch_size == 0 || on_trial())) return ESP_ERR_NOT_FOUND;
+    int said = migrate_run(&m);
+    s_no_fit = said == FOS_MIGRATE_NO_FIT;
+    if (s_no_fit) return ESP_ERR_NOT_FOUND;
+#endif
+    return said == FOS_MIGRATE_DONE ? ESP_OK : said == FOS_MIGRATE_NONE ? ESP_ERR_NOT_FOUND : ESP_FAIL;
+}
 
 esp_err_t fos_state_fs_mount(void)
 {
@@ -274,9 +388,8 @@ esp_err_t fos_state_fs_mount(void)
     bool holds = false;
     esp_err_t err = holds_littlefs(partition, &holds);
     if (err != ESP_OK) return err;
-#if FOS_STATE_LITTLEFS_ONLY
-    /* This image has no SPIFFS: what a frame from before LittleFS has there
-     * goes across first, and a move the power cut off goes on. */
+    /* What a frame from before LittleFS has there goes across first, and a
+     * move the power cut off goes on before the superblock is believed. */
     err = migrate(partition, holds);
     if (err != ESP_ERR_NOT_FOUND) {
         if (err != ESP_OK) return err;
@@ -284,7 +397,6 @@ esp_err_t fos_state_fs_mount(void)
         mkdir(FOS_STATE_SLOTS_DIR, 0775);
         return ESP_OK;
     }
-#endif
     if (!holds) {
 #if !FOS_STATE_LITTLEFS_ONLY
         err = mount_spiffs();
@@ -301,7 +413,7 @@ esp_err_t fos_state_fs_mount(void)
         memset(&s_usage, 0, sizeof(s_usage));
     }
     err = mount_littlefs(!holds);
-    if (err != ESP_OK && holds && s_mount_result == MOUNT_CORRUPT) {
+    if (err != ESP_OK && holds && s_mount_result == LITTLEFS_CORRUPT) {
         /* Nothing on it can be read again. Any other failure keeps it. */
         ESP_LOGE(TAG, "the state partition's LittleFS is corrupt: making it again");
         memset(&s_usage, 0, sizeof(s_usage));
