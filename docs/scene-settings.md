@@ -740,7 +740,10 @@ place. The page above is where it joins.
   the check answers, and while this page is offered a failed check raises no
   boot hotspot (`wifiHotspot: bootOnly`). With the page turned off, the hotspot
   is still the way to set the network at the frame, and comes up behind the
-  scene.
+  scene. On every Linux frame the hotspot is for one that is on **no**
+  network: where the check fails and the frame has an address on a network it
+  joined (`keepsNetworkWithoutInternet`, by Wi-Fi or cable), it stays there
+  and says "no internet", at boot and after the hotspot's own setup form.
 
 **What still waits:** every frame without a touch screen (e-paper, an HDMI
 screen, which may have no input at all, an ESP32 with no touch panel: the 45 s

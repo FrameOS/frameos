@@ -465,6 +465,7 @@ type SupplicantMode = enum
   smNoDhcpLease
   smScanEmpty
   smDnsmasqFails
+  smLinkDown
 
 var supMode {.global.}: SupplicantMode
 var supHasWpaPassphrase {.global.}: bool
@@ -523,6 +524,11 @@ proc supRunHook(cmd: string): (string, int) {.gcsafe, nimcall.} =
     if cmd.contains("ip -4 addr show"):
       if supMode == smNoDhcpLease:
         return ("", 0)
+      if cmd.startsWith("ip -4 addr show 2>"):
+        # Every interface: what the setup hotspot is decided by.
+        return ("3: wlan0: <BROADCAST,MULTICAST,UP" & (if supMode == smLinkDown: "" else: ",LOWER_UP") &
+                "> mtu 1500 qdisc fq_codel qlen 1000\n" &
+                "    inet 192.168.1.42/24 brd 192.168.1.255 scope global wlan0\n", 0)
       return ("    inet 192.168.1.42/24 brd 192.168.1.255 scope global wlan0\n", 0)
 
     # Liveness probes must fail unless the hotspot is meant to be up,
@@ -647,6 +653,40 @@ suite "portal supplicant backend":
     supMode = smNoDhcpLease
     check not connectFreshFrame("home-wifi", "pw12345678")
     check getLastError().contains("no DHCP lease")
+
+  test "a failed internet check keeps a frame that is on a network":
+    # A network that is kept off the internet is the frame's network all the
+    # same: the hotspot is for a frame that is on none (#392).
+    let frame = makeFrameOS()
+    check localNetworkAddress(frame) == "192.168.1.42"
+    check keepsNetworkWithoutInternet(frame)
+    supMode = smLinkDown
+    check not keepsNetworkWithoutInternet(frame)
+    supMode = smNoDhcpLease
+    check not keepsNetworkWithoutInternet(frame)
+    supMode = smHotspotUp
+    check not keepsNetworkWithoutInternet(frame)
+
+  test "the setup form's join stands without the internet, and falls back to the hotspot without a network":
+    portalSyncClockHook = proc() {.gcsafe, nimcall.} = discard
+    let joins = makeFrameOS()
+    joins.frameConfig.network.networkCheckUrl = "http://127.0.0.1:1/"
+    connectToWifi(joins, PortalSetupOptions(ssid: "home-wifi", password: "pw12345678"))
+    check joins.network.status == NetworkStatus.connected
+    check joins.network.hotspotStatus == HotspotStatus.disabled
+    check not supRan("hostapd -B")
+    check getLastError() == ""
+    # The status screen still says what is missing.
+    check lastNetworkCheck().status == NetworkStatus.error
+
+    supCommands = @[]
+    supMode = smLinkDown
+    let drops = makeFrameOS()
+    drops.frameConfig.network.networkCheckUrl = "http://127.0.0.1:1/"
+    connectToWifi(drops, PortalSetupOptions(ssid: "home-wifi", password: "pw12345678"))
+    check supRan("hostapd")
+    check drops.network.hotspotStatus == HotspotStatus.enabled
+    resetNetworkCheckForTest()
 
   test "startAp raises hostapd with a static IP and a DHCP server":
     let frame = makeFrameOS(timeoutSeconds = 0.0)

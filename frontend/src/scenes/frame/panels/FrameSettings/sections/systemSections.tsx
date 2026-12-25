@@ -36,6 +36,9 @@ import { FrameSettingsSection, SectionBody, SectionHeading } from './FrameSettin
 
 export function NetworkSection(): JSX.Element {
   const { frameForm, frameFormTouches, isEmbeddedMode, showWifiCredentials, touchFrameFormField } = useFrameSettings()
+  // The boot hotspot runs the check too, to know whether to start (boot_network.nim).
+  const checksNetwork =
+    !!frameForm.network?.networkCheck || (!isEmbeddedMode && frameForm.network?.wifiHotspot === 'bootOnly')
   return (
     <>
       <SectionHeading id="frame-settings-network">Network</SectionHeading>
@@ -70,7 +73,7 @@ export function NetworkSection(): JSX.Element {
           <Field name="networkCheck" label="Wait for network before rendering">
             <Switch name="networkCheck" fullWidth />
           </Field>
-          {frameForm.network?.networkCheck && (
+          {checksNetwork && (
             <>
               <Field name="networkCheckUrl" label="Network check URL">
                 {({ onChange, value }) => (
@@ -101,83 +104,83 @@ export function NetworkSection(): JSX.Element {
                   <Switch name="networkCheckOnTouch" fullWidth />
                 </Field>
               ) : null}
-              {!isEmbeddedMode ? (
-                <>
-                  <Field
-                    name="wifiHotspot"
-                    label="Wifi Hotspot Setup"
-                    tooltip={
-                      <div className="space-y-2">
-                        <p>
-                          When your frame can&apos;t connect to the internet on boot, it can spin up its own wifi access
-                          point that you can connect to. This is useful for setting up a frame in a new location.
-                        </p>
-                        <p>
-                          Connect to the network shown on the frame&apos;s screen, open http://10.42.0.1/ and enter your
-                          wifi credentials. If you leave the hotspot&apos;s name or password blank, the frame makes one
-                          up and shows it on its screen. A frame without a screen uses the password frame1234. The
-                          hotspot is only active for 5 minutes by default.
-                        </p>
-                      </div>
-                    }
-                  >
-                    <Select
-                      options={[
-                        { value: 'disabled', label: 'Disabled' },
-                        { value: 'bootOnly', label: 'Enabled on boot if no network connection' },
-                      ]}
-                    />
-                  </Field>
-                  {frameForm.network?.wifiHotspot === 'bootOnly' && (
-                    <>
-                      <Field name="wifiHotspotSsid" label="Wifi Hotspot SSID">
-                        {({ onChange, value }) => (
-                          <TextInput
-                            name="wifiHotspotSsid"
-                            placeholder="Blank: the frame makes one up"
-                            onChange={onChange}
-                            value={value ?? 'FrameOS-Setup'}
-                          />
-                        )}
-                      </Field>
-                      <Field
-                        name="wifiHotspotPassword"
-                        label="Wifi Hotspot Password"
-                        secret={
-                          !frameFormTouches['network.wifiHotspotPassword'] && !!frameForm.network?.wifiHotspotPassword
-                        }
-                      >
-                        {({ onChange, value }) => (
-                          <TextInput
-                            name="wifiHotspotPassword"
-                            type={frameFormTouches['network.wifiHotspotPassword'] ? 'text' : 'password'}
-                            placeholder="Blank: the frame makes one up"
-                            autoComplete="new-password"
-                            onChange={onChange}
-                            value={value ?? 'frame1234'}
-                          />
-                        )}
-                      </Field>
-                      <Field
-                        name="wifiHotspotTimeoutSeconds"
-                        label="Wifi Hotspot Timeout in seconds"
-                        tooltip="How long to keep the hotspot active after boot. After this timeout it won't turn on again without a reboot."
-                      >
-                        {({ onChange, value }) => (
-                          <NumberTextInput
-                            name="wifiHotspotTimeoutSeconds"
-                            placeholder="300"
-                            onChange={onChange}
-                            value={value ?? 300}
-                          />
-                        )}
-                      </Field>
-                    </>
-                  )}
-                </>
-              ) : null}
             </>
           )}
+          {!isEmbeddedMode ? (
+            <>
+              <Field
+                name="wifiHotspot"
+                label="Wifi Hotspot Setup"
+                tooltip={
+                  <div className="space-y-2">
+                    <p>
+                      When your frame can&apos;t join a network on boot, it can spin up its own wifi access point that
+                      you can connect to. This is useful for setting up a frame in a new location.
+                    </p>
+                    <p>
+                      Connect to the network shown on the frame&apos;s screen, open http://10.42.0.1/ and enter your
+                      wifi credentials. If you leave the hotspot&apos;s name or password blank, the frame makes one up
+                      and shows it on its screen. A frame without a screen uses the password frame1234. The hotspot is
+                      only active for 5 minutes by default.
+                    </p>
+                  </div>
+                }
+              >
+                <Select
+                  options={[
+                    { value: 'disabled', label: 'Disabled' },
+                    { value: 'bootOnly', label: 'Enabled on boot if no network connection' },
+                  ]}
+                />
+              </Field>
+              {frameForm.network?.wifiHotspot === 'bootOnly' && (
+                <>
+                  <Field name="wifiHotspotSsid" label="Wifi Hotspot SSID">
+                    {({ onChange, value }) => (
+                      <TextInput
+                        name="wifiHotspotSsid"
+                        placeholder="Blank: the frame makes one up"
+                        onChange={onChange}
+                        value={value ?? 'FrameOS-Setup'}
+                      />
+                    )}
+                  </Field>
+                  <Field
+                    name="wifiHotspotPassword"
+                    label="Wifi Hotspot Password"
+                    secret={
+                      !frameFormTouches['network.wifiHotspotPassword'] && !!frameForm.network?.wifiHotspotPassword
+                    }
+                  >
+                    {({ onChange, value }) => (
+                      <TextInput
+                        name="wifiHotspotPassword"
+                        type={frameFormTouches['network.wifiHotspotPassword'] ? 'text' : 'password'}
+                        placeholder="Blank: the frame makes one up"
+                        autoComplete="new-password"
+                        onChange={onChange}
+                        value={value ?? 'frame1234'}
+                      />
+                    )}
+                  </Field>
+                  <Field
+                    name="wifiHotspotTimeoutSeconds"
+                    label="Wifi Hotspot Timeout in seconds"
+                    tooltip="How long to keep the hotspot active after boot. After this timeout it won't turn on again without a reboot."
+                  >
+                    {({ onChange, value }) => (
+                      <NumberTextInput
+                        name="wifiHotspotTimeoutSeconds"
+                        placeholder="300"
+                        onChange={onChange}
+                        value={value ?? 300}
+                      />
+                    )}
+                  </Field>
+                </>
+              )}
+            </>
+          ) : null}
         </Group>
       </SectionBody>
     </>
