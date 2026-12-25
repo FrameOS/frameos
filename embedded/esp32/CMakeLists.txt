@@ -180,6 +180,19 @@ if(IDF_VERSION_MAJOR LESS 6)
     idf_build_set_property(COMPILE_DEFINITIONS "CJSON_NESTING_LIMIT=32" APPEND)
 endif()
 
+# The RGB LCD driver's record in internal RAM (main/fos_rgb_panel_internal.h).
+# For that one file, and an error where ESP-IDF moved it.
+if(CONFIG_SOC_LCDCAM_RGB_LCD_SUPPORTED)
+    idf_component_get_property(fos_lcd_dir esp_lcd COMPONENT_DIR)
+    idf_component_get_property(fos_lcd_lib esp_lcd COMPONENT_LIB)
+    set(fos_rgb_panel "${fos_lcd_dir}/rgb/esp_lcd_panel_rgb.c")
+    if(NOT EXISTS "${fos_rgb_panel}")
+        message(FATAL_ERROR "esp_lcd_panel_rgb.c is not at ${fos_rgb_panel}: see main/fos_rgb_panel_internal.h")
+    endif()
+    set_property(SOURCE "${fos_rgb_panel}" TARGET_DIRECTORY ${fos_lcd_lib} APPEND PROPERTY
+        COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/main/fos_rgb_panel_internal.h")
+endif()
+
 # TLS 1.3 brings mbedTLS's PSA crypto into the image: fos_mbedtls_config.h
 # holds it to what a TLS 1.3 client asks of it.
 if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 AND IDF_VERSION_MAJOR LESS 6)
