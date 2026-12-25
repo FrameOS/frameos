@@ -667,6 +667,33 @@ suite "portal supplicant backend":
     supMode = smHotspotUp
     check not keepsNetworkWithoutInternet(frame)
 
+  test "with the wait for network off, being on a network answers the check":
+    # The check then runs for the boot hotspot alone, and used to hold the
+    # first render until the internet answered or the timeout ran out (#392).
+    let frame = makeFrameOS()
+    frame.frameConfig.network.networkCheck = false
+    frame.frameConfig.network.wifiHotspot = "bootOnly"
+    frame.frameConfig.network.networkCheckUrl = "http://127.0.0.1:1/"
+    frame.frameConfig.network.networkCheckTimeoutSeconds = 30
+    check checkNetwork(frame)
+    check frame.network.status == NetworkStatus.connected
+    # Nothing was fetched, so nothing is said about the internet.
+    check lastNetworkCheck().status == NetworkStatus.idle
+    check setupStatusJson(frame)["internet"].getBool()
+
+    # On no network it still fails, which is what raises the hotspot.
+    supMode = smLinkDown
+    check not checkNetwork(frame)
+    check not setupStatusJson(frame)["internet"].getBool()
+
+    # With the wait on, the URL has to answer.
+    supMode = smIdle
+    frame.frameConfig.network.networkCheck = true
+    frame.frameConfig.network.networkCheckTimeoutSeconds = 0.05
+    check not checkNetwork(frame)
+    check lastNetworkCheck().status in {NetworkStatus.error, NetworkStatus.timeout}
+    resetNetworkCheckForTest()
+
   test "the setup form's join stands without the internet, and falls back to the hotspot without a network":
     portalSyncClockHook = proc() {.gcsafe, nimcall.} = discard
     let joins = makeFrameOS()
