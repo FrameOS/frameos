@@ -218,7 +218,7 @@ when defined(release):
 
 template failInvalid(reason = "unable to load") =
   ## Throw exception with a reason.
-  raise newException(PixieError, "Invalid JPEG, " & reason)
+  failPixie("Invalid JPEG, " & reason)
 
 proc orientedDimensions(state: DecoderState): tuple[width, height: int] =
   case state.orientation:
@@ -258,7 +258,7 @@ proc sourceCoords(
 proc newMask(width, height: int): Mask {.raises: [PixieError].} =
   ## Creates a new mask with the parameter dimensions.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Mask width and height must be > 0")
+    failPixie("Mask width and height must be > 0")
 
   result = Mask()
   result.width = width
@@ -2870,7 +2870,7 @@ proc decodeJpegScaledInto*(
 ) {.raises: [PixieError].} =
   ## Decodes the JPEG directly into an existing target-sized Image.
   if target.isNil or target.width <= 0 or target.height <= 0:
-    raise newException(PixieError, "Target image width and height must be > 0")
+    failPixie("Target image width and height must be > 0")
   var state = decodeJpegState(
     data,
     len,
@@ -2904,7 +2904,7 @@ proc decodeJpegScaledInto*(
   ## Decodes the JPEG directly into an existing target-sized Image.
   ## The input string is released before writing the output image.
   if target.isNil or target.width <= 0 or target.height <= 0:
-    raise newException(PixieError, "Target image width and height must be > 0")
+    failPixie("Target image width and height must be > 0")
   var state = decodeJpegState(
     data.cstring,
     data.len,
@@ -2953,7 +2953,7 @@ proc decodeJpegStreamScaledInto*(
   ## needs `rewind`; without one it raises a catchable PixieError (retry
   ## from a buffer).
   if target.isNil or target.width <= 0 or target.height <= 0:
-    raise newException(PixieError, "Target image width and height must be > 0")
+    failPixie("Target image width and height must be > 0")
   var state = decodeJpegStateStream(
     readProc, totalLen, target.width, target.height, fit, rewind, target
   )

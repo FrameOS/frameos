@@ -616,14 +616,14 @@ proc evalScriptBytecode*(ctx: ptr JSContext, bytecode: string): JSValue =
   ## A script's bytecode run in `ctx`: its value. The graph interpreter's files
   ## (js_graph.nim).
   if bytecode.len == 0: # one that did not inflate (imageInflated)
-    raise newException(JSException, "A script of the runtime's did not inflate")
+    failJs("A script of the runtime's did not inflate")
   let compiled = JS_ReadObject(ctx, cast[ptr uint8](unsafeAddr bytecode[0]), bytecode.len.csize_t,
     JS_READ_OBJ_BYTECODE.cint)
   if JS_IsException(compiled) == 0:
     result = JS_EvalFunction(ctx, compiled) # takes `compiled`
     if JS_IsException(result) == 0:
       return
-  raise newException(JSException, "A script of the runtime's did not load: " & jsExceptionDetails(ctx).message)
+  failJs("A script of the runtime's did not load: " & jsExceptionDetails(ctx).message)
 
 when not defined(frameosPreludeBytecode):
   proc scriptBytecode*(ctx: ptr JSContext, source, name: string): string =
@@ -632,12 +632,12 @@ when not defined(frameosPreludeBytecode):
     let compiled = JS_Eval(ctx, source.cstring, source.len.csize_t, name.cstring,
       (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY).cint)
     if JS_IsException(compiled) != 0:
-      raise newException(JSException, name & " did not compile: " & jsExceptionDetails(ctx).message)
+      failJs(name & " did not compile: " & jsExceptionDetails(ctx).message)
     var size: csize_t
     let buf = JS_WriteObject(ctx, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
     JS_FreeValue(ctx, compiled)
     if buf.isNil:
-      raise newException(JSException, name & " did not serialize")
+      failJs(name & " did not serialize")
     result = newString(size.int)
     copyMem(addr result[0], buf, size.int)
     js_free(ctx, buf)

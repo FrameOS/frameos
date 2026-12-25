@@ -1,3 +1,4 @@
+import frameos/utils/failing
 ## A scene of nodes as an app: the graph interpreter's side in Nim
 ## (docs/graph-interpreter.md). Part of app_runtime.nim, which includes it.
 ##
@@ -93,7 +94,7 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
     for value in args: JS_FreeValue(ctx, value)
     JS_FreeValue(ctx, fn)
     if JS_IsException(result) != 0:
-      raise newException(JSException, "The graph interpreter did not start: " & jsExceptionDetails(ctx).message)
+      failJs("The graph interpreter did not start: " & jsExceptionDetails(ctx).message)
   let kit = called(graphFunction(ctx, 0), [nimBoolToJS(ctx, runtime.sourceName.endsWith('x'))])
   # The scene's own apps, each node's a module of its own. One that does not
   # compile fails its node, at every call, not the scene.
@@ -288,7 +289,7 @@ proc graphScene(e: JsAppEvalEnv, ctx: ptr JSContext, id: NodeId, target, box, st
     image = e.appCanvas()
     if not image.isNil and r[2] > 0: image = e.boxView(image, r)
   if image.isNil:
-    raise newException(ValueError, "This render has no canvas to draw into")
+    failValue("This render has no canvas to draw into")
   e.runtime.graph.scenes.add((id, given, ExecutionContext(scene: context.scene, image: image, hasImage: true,
     event: context.event, payload: context.payload, parent: context, loopIndex: index, loopKey: key), image))
   if jsIsObject(target): runGraphScenes(e.owner, context)

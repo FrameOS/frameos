@@ -99,6 +99,7 @@ proc likeOf(context: ExecutionContext): Image =
 # at all. Where promises are pumped the pieces come from the I/O between
 # renders (pumpJsAsync); where nothing pumps, jsFetchStream makes the request
 # and hands them over inside the call.
+import frameos/utils/failing
 import frameos/utils/piece_text
 import frameos/utils/html_slim
 
@@ -322,7 +323,7 @@ when jsAsyncOn:
               targetFor = runtime.keptTargetFor(wait.owner, wait.like, wait.width, wait.height, wait.fit))
           else:
             if answer.code >= 400:
-              raise newException(IOError, "HTTP " & $answer.code)
+              failIo("HTTP " & $answer.code)
             image = decodeFetchedImage(answer.body)
             # Kept at the size it is drawn, as an ESP32 decodes it, when it is
             # many times that: a page of 512 px store thumbnails kept whole is

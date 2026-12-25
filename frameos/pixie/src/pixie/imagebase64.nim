@@ -34,14 +34,14 @@ proc decodeImageData(data: string): Image {.raises: [PixieError].} =
     when not defined(pixieNoPpm):
       if data.len > 9 and data.readStr(0, 2) in ppmSignatures:
         return decodePpm(data)
-    raise newException(PixieError, "Unsupported image file format")
+    failPixie("Unsupported image file format")
 
 proc getPayload(data: string): string {.raises: [PixieError].} =
   ## Gets the base64 payload from plain base64 data or a data URL.
   if data.startsWith("data:"):
     let comma = data.find(',')
     if comma == -1:
-      raise newException(PixieError, "Invalid data URL")
+      failPixie("Invalid data URL")
     if comma + 1 < data.len:
       data[comma + 1 .. ^1]
     else:

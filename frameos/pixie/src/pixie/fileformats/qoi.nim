@@ -83,7 +83,7 @@ proc convertToImage*(qoi: Qoi): Image {.raises: [].} =
 proc decodeQoi*(data: string): Qoi {.raises: [PixieError].} =
   ## Decompress QOI file format data.
   if data.len <= 14 or data[0 .. 3] != qoiSignature:
-    raise newException(PixieError, "Invalid QOI header")
+    failPixie("Invalid QOI header")
 
   let
     width = data.readUint32(4).swap()
@@ -92,22 +92,21 @@ proc decodeQoi*(data: string): Qoi {.raises: [PixieError].} =
     colorspace = data.readUint8(13)
 
   if channels notin {3'u8, 4} or colorspace notin {0'u8, 1}:
-    raise newException(PixieError, "Invalid QOI header")
+    failPixie("Invalid QOI header")
 
   # In int64, and divided rather than multiplied first: two u32s multiply
   # past an int64, and an int is 32 bits on an ESP32.
   if height > 0'u32 and width.int64 > uint32.high.int64 div height.int64:
-    raise newException(PixieError, "QOI is too large to decode")
+    failPixie("QOI is too large to decode")
   let pixels = width.int64 * height.int64
   # One op byte covers 62 pixels at most (a run), so the ops between the
   # header and the 8-byte end marker bound the picture: a header claiming
   # more is refused before the pixels are allocated, not after gigabytes of
   # them (fuzz_qoi, 2026-11-24, one byte of the width changed).
   if pixels > (data.len - 14 - 8).int64 * 62:
-    raise newException(PixieError, "QOI is larger than its data")
+    failPixie("QOI is larger than its data")
   if overDecodeBudget(pixels * 4):
-    raise newException(PixieError,
-      "QOI decode of " & $width & "x" & $height & " needs " &
+    failPixie("QOI decode of " & $width & "x" & $height & " needs " &
       $(pixels * 4 div 1024) & "K, over the " &
       $(decodeBudgetBytes() div 1024) & "K memory budget")
 
@@ -125,7 +124,7 @@ proc decodeQoi*(data: string): Qoi {.raises: [PixieError].} =
     px = rgba(0, 0, 0, 255)
   for dst in result.data.mitems:
     if p > data.len - 8:
-      raise newException(PixieError, "Underrun of QOI decoder")
+      failPixie("Underrun of QOI decoder")
 
     if run > 0:
       dec run
@@ -164,7 +163,7 @@ proc decodeQoi*(data: string): Qoi {.raises: [PixieError].} =
         of opRun:
           run = b0 and 0x3f
         else:
-          raise newException(PixieError, "Unexpected QOI op")
+          failPixie("Unexpected QOI op")
 
       index[hash(px)] = px
 
@@ -177,7 +176,7 @@ proc decodeQoi*(data: string): Qoi {.raises: [PixieError].} =
     of '\1':
       break # ignore trailing data
     else:
-      raise newException(PixieError, "Invalid QOI padding")
+      failPixie("Invalid QOI padding")
     inc(p)
 
 proc decodeQoiDimensions*(
@@ -185,7 +184,7 @@ proc decodeQoiDimensions*(
 ): ImageDimensions {.raises: [PixieError].} =
   ## Decodes the QOI dimensions.
   if len <= 12 or not equalMem(data, qoiSignature.cstring, 4):
-    raise newException(PixieError, "Invalid QOI header")
+    failPixie("Invalid QOI header")
 
   let data = cast[ptr UncheckedArray[uint8]](data)
 
@@ -202,7 +201,7 @@ proc encodeQoi*(qoi: Qoi): string {.raises: [PixieError].} =
   ## Encodes raw QOI pixels to the QOI file format.
 
   if qoi.width.int * qoi.height.int > uint32.high.int64:
-    raise newException(PixieError, "QOI is too large to encode")
+    failPixie("QOI is too large to encode")
 
   # Allocate a buffer 3/4 the size of the pathological encoding
   result = newStringOfCap(14 + 8 + qoi.data.len * 3)

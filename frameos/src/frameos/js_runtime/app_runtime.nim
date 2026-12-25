@@ -1,3 +1,4 @@
+import frameos/utils/failing
 import std/[algorithm, base64, json, monotimes, options, os, sequtils, streams, strformat, strutils, tables, times]
 from std/posix import Stat, stat, errno, ENOENT, ENOTDIR
 import frameos/utils/memory
@@ -1274,7 +1275,7 @@ proc jsFetchText(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
       if jsHttpRequestHook != nil:
         let (code, body) = jsHttpRequestHook(urlStr, "GET", "", @[])
         if code >= 400:
-          raise newException(IOError, "HTTP " & $code)
+          failIo("HTTP " & $code)
         return nimStringToJS(ctx, body)
     return nimStringToJS(ctx, boundedGetContent(urlStr, maxBytes = jsFetchMaxBytes(e)))
   except CatchableError as err:
@@ -1303,7 +1304,7 @@ proc jsFetchJson(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
       if jsHttpRequestHook != nil:
         let (code, body) = jsHttpRequestHook(urlStr, "GET", "", @[])
         if code >= 400:
-          raise newException(IOError, "HTTP " & $code)
+          failIo("HTTP " & $code)
         parse(body.cstring, body.len)
         return parsed
     boundedGetWhole(urlStr, parse, maxBytes = jsFetchMaxBytes(e))
@@ -1403,7 +1404,7 @@ proc jsText(ctx: ptr JSContext, op: JSValue, value: JSValue): JSValue {.nimcall.
         inc i
         bytes.add char(((c and 0x1F) shl 6) or (s[i].uint8 and 0x3F))
       else:
-        raise newException(ValueError, "btoa: a char above 255")
+        failValue("btoa: a char above 255")
       inc i
     return nimStringToJS(ctx, encode(bytes))
   of 1:
@@ -1420,7 +1421,7 @@ proc jsText(ctx: ptr JSContext, op: JSValue, value: JSValue): JSValue {.nimcall.
       of '\t', '\n', '\f', '\r', ' ': discard
       else: bad = true
     if bad or pad > 2 or bytes.len mod 4 == 1 or (pad > 0 and (bytes.len + pad) mod 4 != 0):
-      raise newException(ValueError, "atob: not base64")
+      failValue("atob: not base64")
     s.setLen(0)
     for ch in decode(bytes):
       if ch.uint8 < 0x80:
@@ -1502,7 +1503,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
       let at = if marker.len > 0: body.find(marker) else: -1
       let full = if e != nil: resolveAssetPath(e, bodyAsset{"path"}.getStr()) else: ""
       if at < 0 or full.len == 0 or not fileExists(full) or getFileSize(full) > jsAssetReadMaxBytes(e):
-        raise newException(ValueError, "bodyAsset: no such asset, or no marker in the body")
+        failValue("bodyAsset: no such asset, or no marker in the body")
       body.delete(at ..< at + marker.len)
       body.insert(encode(readFile(full)), at)
     let headers = requestHeaders(options)
@@ -2019,7 +2020,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
               if contextDownloadIntoKept:
                 into = e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit, spare)(0, 0)
                 if into.isNil:
-                  raise newException(PixieError, NoRoomForPicture)
+                  failPixie(NoRoomForPicture)
               downloaded = contextDownloadHook(urlStr, maxBytes, into, fit, keepWidth, keepHeight)
               break sized
           downloaded = downloadImageWithDataSizedBy(urlStr,
@@ -3108,7 +3109,7 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
       if jsHttpRequestHook != nil:
         let (code, text) = jsHttpRequestHook(url, "GET", "", headers)
         if code >= 400:
-          raise newException(IOError, "HTTP " & $code)
+          failIo("HTTP " & $code)
         body = newMemorySpool(text)
     if body.isNil:
       body = boundedGetSpool(url,
@@ -5181,7 +5182,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   ## where that is none of its files (the graph interpreter's).
   let source = jsAppSourceFromSources(sources)
   if source.len == 0:
-    raise newException(ValueError, "Missing JavaScript app source for keyword: " & keyword)
+    failValue("Missing JavaScript app source for keyword: " & keyword)
   let config = if config.isNil: configFromSources(sources) else: config
   let category = config{"category"}.getStr().toLowerAscii()
   let outputType = outputTypeFromConfig(config)
@@ -5815,7 +5816,7 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
     runtime.sources = runtime.reload()
     runtime.source = jsAppSourceFromSources(runtime.sources)
     if runtime.source.len == 0:
-      raise newException(JSException, "The app's files could not be read again: " & runtime.sourceName)
+      failJs("The app's files could not be read again: " & runtime.sourceName)
   defer:
     # Compiled (or not): QuickJS keeps no source, so neither does the app.
     if not runtime.reload.isNil:
@@ -5887,14 +5888,14 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
     if runtime.host.isNil:
       runtime.js.close()
     forgetJsApp(runtime)
-    raise newException(JSException, message)
+    failJs(message)
   let key = JS_NewInt32(ctx, runtime.appKey.int32)
   let added = callGlobalFunction(ctx, "__frameosAddApp", [key, namespace])
   JS_FreeValue(ctx, key)
   JS_FreeValue(ctx, namespace)
   if JS_IsException(added) != 0:
     JS_FreeValue(ctx, added)
-    raise newException(JSException, "Could not install the app module: " & runtime.sourceName)
+    failJs("Could not install the app module: " & runtime.sourceName)
   JS_FreeValue(ctx, added)
   when defined(memProbe): memProbe("      module eval AFTER")
   # A new app object: its app.config, app.state and app.frame are made at
@@ -6694,7 +6695,7 @@ template gotPicture(T: typedesc, image: Image) =
   return (when T is Image: image else: VImage(image))
 
 template gotOther(T: typedesc, value: untyped) =
-  when T is Image: raise newException(ValueError, NoPicture)
+  when T is Image: failValue(NoPicture)
   else: return value
 
 proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JsonNode,
@@ -6720,7 +6721,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
   if expectedType == "image":
     gotPicture(T, imageFromSpec(runtime, owner, context, payload))
   when T is Image:
-    raise newException(ValueError, NoPicture)
+    failValue(NoPicture)
   else:
     if expectedType.len > 0:
       return valueFromJsonByType(payload, expectedType)
@@ -7062,7 +7063,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     return gotten[T](runtime, owner, context, appValueToJson(ctx, payload), expectedType)
 
   when T is Image:
-    raise newException(ValueError, NoPicture)
+    failValue(NoPicture)
   else:
     if expectedType.len > 0:
       if expectedType in ["string", "text"]:

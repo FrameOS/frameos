@@ -18,6 +18,7 @@
 ## never hold more than the window. Consumers that cannot call `materialize` and
 ## behave exactly as they did before.
 
+import frameos/utils/failing
 import std/[os, streams, strutils]
 import frameos/utils/system
 import frameos/utils/temp_dir
@@ -110,7 +111,7 @@ iterator windows*(spool: Spool, windowBytes = DefaultWindowBytes): string =
     of skFile:
       var file: File
       if not file.open(spool.path):
-        raise newException(IOError, "Cannot open spooled body: " & spool.path)
+        failIo("Cannot open spooled body: " & spool.path)
       try:
         var buffer = newString(max(1, windowBytes))
         while true:
@@ -154,7 +155,7 @@ proc newStream*(spool: Spool): Stream =
   if spool.isFileBacked():
     result = newFileStream(spool.path, fmRead)
     if result.isNil:
-      raise newException(IOError, "Cannot open spooled body: " & spool.path)
+      failIo("Cannot open spooled body: " & spool.path)
   else:
     let stream = SpoolMemoryStream(spool: (if spool.isNil: newMemorySpool("") else: spool))
     stream.atEndImpl = memoryAtEnd
@@ -172,8 +173,7 @@ proc materialize*(spool: Spool, maxBytes = 0): string =
   if spool.isNil:
     return ""
   if maxBytes > 0 and spool.len > maxBytes:
-    raise newException(IOError,
-      "Spooled value is " & $(spool.len div 1024) & "K, over the " &
+    failIo("Spooled value is " & $(spool.len div 1024) & "K, over the " &
       $(maxBytes div 1024) & "K limit for materializing it in memory")
   case spool.kind
   of skMemory:
@@ -383,8 +383,7 @@ proc unspill(writer: var SpoolWriter, keepBytes: int) =
     discard
   writer.path = ""
   if recovered.len < keepBytes:
-    raise newException(IOError,
-      "Spool storage failed mid-write and only " & $recovered.len & " of " &
+    failIo("Spool storage failed mid-write and only " & $recovered.len & " of " &
       $keepBytes & " bytes could be recovered")
   recovered.setLen(keepBytes)
   writer.buffer = recovered

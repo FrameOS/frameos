@@ -25,12 +25,12 @@ proc getKerningAdjustment*(
   result = svgFont.kerningPairs.getOrDefault(pair, 0)
 
 template failInvalid() =
-  raise newException(PixieError, "Invalid SVG font data")
+  failPixie("Invalid SVG font data")
 
 proc parseFloat(node: XmlNode, attr: string): float32 =
   let value = node.attr(attr)
   if value.len == 0:
-    raise newException(PixieError, "SVG font missing attr " & attr)
+    failPixie("SVG font missing attr " & attr)
   try:
     result = parseFloat(value)
   except:

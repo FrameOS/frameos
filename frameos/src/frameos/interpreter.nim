@@ -1,3 +1,4 @@
+import frameos/utils/failing
 import frameos/types
 import frameos/values
 import frameos/spool
@@ -133,7 +134,7 @@ proc initInterpretedApp(keyword: string, node: DiagramNode, scene: FrameScene): 
     let reload = proc (): JsonNode = appSourcesFor(scene, node, keyword)
     return initDynamicJsApp(keyword, node, scene, sources, reload)
   # No app is built into the runtime: a scene carries the source of its own.
-  raise newException(ValueError, "App '" & keyword & "' has no source in the scene")
+  failValue("App '" & keyword & "' has no source in the scene")
 
 
 # -------------------------

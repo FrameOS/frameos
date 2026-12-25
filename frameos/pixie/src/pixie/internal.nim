@@ -6,10 +6,7 @@ template currentExceptionAsPixieError*(): untyped =
   newException(PixieError, e.getStackTrace & e.msg, e)
 
 template failUnsupportedBlendMode*(blendMode: BlendMode) =
-  raise newException(
-    PixieError,
-    "Blend mode " & $blendMode & " not supported here"
-  )
+  failPixie("Blend mode " & $blendMode & " not supported here")
 
 when defined(release):
   {.push checks: off.}

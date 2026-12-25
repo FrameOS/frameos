@@ -201,7 +201,7 @@ proc parsePath*(path: string): Path {.raises: [PixieError].} =
       try:
         numbers.add(parseFloat(path[numberStart ..< p]))
       except ValueError:
-        raise newException(PixieError, "Invalid path, parsing parameter failed")
+        failPixie("Invalid path, parsing parameter failed")
     numberStart = 0
     hitDecimal = false
 
@@ -212,14 +212,11 @@ proc parsePath*(path: string): Path {.raises: [PixieError].} =
       let paramCount = parameterCount(kind)
       if paramCount == 0:
         if numbers.len != 0:
-          raise newException(PixieError, "Invalid path, unexpected parameters")
+          failPixie("Invalid path, unexpected parameters")
         result.commands.add(kind.float32)
       else:
         if numbers.len mod paramCount != 0:
-          raise newException(
-            PixieError,
-            "Invalid path, wrong number of parameters"
-          )
+          failPixie("Invalid path, wrong number of parameters")
         for batch in 0 ..< numbers.len div paramCount:
           if batch > 0:
             if kind == Move:
@@ -487,7 +484,7 @@ proc arc*(
   if r == 0: # When radius is zero, do nothing.
     return
   if r < 0: # When radius is negative, error.
-    raise newException(PixieError, "Invalid arc, negative radius: " & $r)
+    failPixie("Invalid arc, negative radius: " & $r)
 
   let
     dx = r * cos(a0)
@@ -529,7 +526,7 @@ proc arcTo*(path: Path, x1, y1, x2, y2, r: float32) {.raises: [PixieError].} =
   ## Adds a circular arc using the given control points and radius.
   ## Commonly used for making rounded corners.
   if r < 0: # When radius is negative, error.
-    raise newException(PixieError, "Invalid arc, negative radius: " & $r)
+    failPixie("Invalid arc, negative radius: " & $r)
 
   let
     x0 = path.at.x
@@ -703,7 +700,7 @@ proc polygon*(
   ## Adds an n-sided regular polygon at (x, y) with the parameter size.
   ## Polygons "face" north.
   if sides <= 2:
-    raise newException(PixieError, "Invalid polygon sides value")
+    failPixie("Invalid polygon sides value")
   path.moveTo(x + size * sin(0.0), y - size * cos(0.0))
   for side in 1 .. sides - 1:
     path.lineTo(
@@ -767,7 +764,7 @@ proc commandsToShapes(
       halfway = compute(at, ctrl1, ctrl2, to, t + step / 2)
     while true:
       if step <= epsilon(float32):
-        raise newException(PixieError, "Unable to discretize cubic")
+        failPixie("Unable to discretize cubic")
       let
         midpoint = (prev + next) / 2
         lineTangent = midpoint - prev
@@ -806,7 +803,7 @@ proc commandsToShapes(
       halfStepping = false
     while true:
       if step <= epsilon(float32):
-        raise newException(PixieError, "Unable to discretize quadratic")
+        failPixie("Unable to discretize quadratic")
       let
         midpoint = (prev + next) / 2
         error = (midpoint - halfway).lengthSq
@@ -925,7 +922,7 @@ proc commandsToShapes(
     let before = shape.len
     while t != 1:
       if step <= epsilon(float32):
-        raise newException(PixieError, "Unable to discretize arc")
+        failPixie("Unable to discretize arc")
       let
         aPrev = arc.theta + arc.delta * t
         a = arc.theta + arc.delta * (t + step)
@@ -2009,7 +2006,7 @@ proc fillShapes(
     return
 
   if pathWidth < 0:
-    raise newException(PixieError, "Path int overflow detected")
+    failPixie("Path int overflow detected")
 
   var
     partitions = partitionSegments(segments, startY, pathHeight - startY)
@@ -2551,7 +2548,7 @@ proc strokeShapes(
     # Make sure gaps and dashes are more then zero, otherwise it will hang.
     for d in dashes:
       if d <= 0.0:
-        raise newException(PixieError, "Invalid line dash value")
+        failPixie("Invalid line dash value")
 
     for i in 1 ..< shape.len:
       let

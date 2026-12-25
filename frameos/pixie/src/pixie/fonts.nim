@@ -1140,7 +1140,7 @@ when pixieOpenType:
           of ".svg":
             parseSvgFont(readFile(filePath))
           else:
-            raise newException(PixieError, "Unsupported font format")
+            failPixie("Unsupported font format")
     except IOError as e:
       raise newException(PixieError, e.msg, e)
 

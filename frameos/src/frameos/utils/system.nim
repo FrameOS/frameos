@@ -1,3 +1,4 @@
+import frameos/utils/failing
 import std/os
 
 when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm):
@@ -78,7 +79,7 @@ when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm
     let fd = posix.open(path.cstring, O_RDONLY or O_NOFOLLOW or O_NONBLOCK or O_CLOEXEC)
     if fd < 0:
       if errno == ELOOP:
-        raise newException(IOError, "refusing to follow the symlink at " & path)
+        failIo("refusing to follow the symlink at " & path)
       raiseOSError(OSErrorCode(errno), path)
     var st: Stat
     if fstat(fd, st) != 0:
@@ -94,7 +95,7 @@ when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm
       problem = "file is larger than " & $maxBytes & " bytes: " & path
     if problem.len > 0:
       discard posix.close(fd)
-      raise newException(IOError, problem)
+      failIo(problem)
     fd
 
   iterator chunksNoFollow(path: string, maxBytes: int): string =
@@ -113,7 +114,7 @@ when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm
         break
       total += got
       if maxBytes >= 0 and total > maxBytes:
-        raise newException(IOError, "file grew past " & $maxBytes & " bytes while reading: " & path)
+        failIo("file grew past " & $maxBytes & " bytes while reading: " & path)
       yield buffer[0 ..< got]
 
 proc readFileNoFollow*(path: string, maxBytes = -1): string =
@@ -128,10 +129,10 @@ proc readFileNoFollow*(path: string, maxBytes = -1): string =
       result.add(chunk)
   else:
     if symlinkExists(path):
-      raise newException(IOError, "refusing to follow the symlink at " & path)
+      failIo("refusing to follow the symlink at " & path)
     result = readFile(path)
     if maxBytes >= 0 and result.len > maxBytes:
-      raise newException(IOError, "file is larger than " & $maxBytes & " bytes: " & path)
+      failIo("file is larger than " & $maxBytes & " bytes: " & path)
 
 proc copyFileNoFollow*(source, destination: string, maxBytes = -1) =
   ## `copyFile` whose source is read like readFileNoFollow (no symlinks, no

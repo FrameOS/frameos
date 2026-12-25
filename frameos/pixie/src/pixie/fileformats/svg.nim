@@ -130,7 +130,7 @@ type
     ## is skipped rather than the SVG failing.
 
 template failInvalid() =
-  raise newException(PixieError, "Invalid SVG data")
+  failPixie("Invalid SVG data")
 
 proc newSvgElement(path: Path, props: SvgProperties): SvgElement =
   # An element is never changed once made, its path neither: shared, so its
@@ -287,9 +287,7 @@ proc parseSvgTransform(transform: string): Mat3 =
   ## A `transform` (or `gradientTransform`) attribute: a list of matrix,
   ## translate, rotate and scale functions, composed left to right.
   template failInvalidTransform(transform: string) =
-    raise newException(
-        PixieError, "Unsupported SVG transform: " & transform
-      )
+    failPixie("Unsupported SVG transform: " & transform)
 
   result = mat3()
   var remaining = transform
@@ -530,9 +528,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
   elif fillRule == "evenodd":
     result.fillRule = EvenOdd
   else:
-    raise newException(
-      PixieError, "Invalid fill-rule value " & fillRule
-    )
+    failPixie("Invalid fill-rule value " & fillRule)
 
   if fill == "" or fill == "currentColor":
     result.fill = inherited.fill
@@ -586,9 +582,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
     of "inherit":
       discard
     else:
-      raise newException(
-        PixieError, "Invalid stroke-linecap value " & strokeLineCap
-      )
+      failPixie("Invalid stroke-linecap value " & strokeLineCap)
 
   if strokeLineJoin == "":
     discard # Inherit
@@ -603,9 +597,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
     of "inherit":
       discard
     else:
-      raise newException(
-        PixieError, "Invalid stroke-linejoin value " & strokeLineJoin
-      )
+      failPixie("Invalid stroke-linejoin value " & strokeLineJoin)
 
   if strokeMiterLimit == "":
     discard
@@ -955,9 +947,7 @@ proc parseSvgGradientStops(node: SvgNode): seq[ColorStop] =
             echo "Invalid style pair: ", pair
 
       if color == "":
-        raise newException(
-          PixieError, "Invalid SVG gradient, missing stop-color"
-        )
+        failPixie("Invalid SVG gradient, missing stop-color")
 
       var stop = ColorStop(
         color: color.parseHtmlColor(),
@@ -967,7 +957,7 @@ proc parseSvgGradientStops(node: SvgNode): seq[ColorStop] =
         stop.color.a *= parseFloat(opacity).clamp(0, 1)
       result.add stop
     else:
-      raise newException(PixieError, "Unexpected SVG tag: " & child.tag)
+      failPixie("Unexpected SVG tag: " & child.tag)
 
 proc parseSvgGradient(node: SvgNode, svg: Svg) =
   ## `<linearGradient>` and `<radialGradient>`, registered by id for fills to
@@ -982,9 +972,7 @@ proc parseSvgGradient(node: SvgNode, svg: Svg) =
     gradientTransform = node.attr("gradientTransform")
 
   if gradientUnits != "userSpaceOnUse":
-    raise newException(
-      PixieError, "Unsupported gradient units: " & gradientUnits
-    )
+    failPixie("Unsupported gradient units: " & gradientUnits)
 
   var gradient: SvgGradient
   gradient.transform =
@@ -1038,7 +1026,7 @@ proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
   ## as pictureBox says.
   let image = node.image
   if image.isNil or image.width <= 0 or image.height <= 0:
-    raise newException(PixieError, "Unsupported SVG tag: image")
+    failPixie("Unsupported SVG tag: image")
   let
     x = parseSvgCoordinate(node.attr("x"))
     y = parseSvgCoordinate(node.attr("y"))
@@ -1077,13 +1065,13 @@ proc parseSvgViewBox(
   if viewBox.len > 0:
     let box = strutils.splitWhitespace(viewBox.replace(",", " "))
     if box.len != 4:
-      raise newException(PixieError, "Invalid SVG viewBox: " & viewBox)
+      failPixie("Invalid SVG viewBox: " & viewBox)
     result = (
       parseFloat(box[0]).float32, parseFloat(box[1]).float32,
       parseFloat(box[2]).float32, parseFloat(box[3]).float32
     )
     if result.width <= 0 or result.height <= 0:
-      raise newException(PixieError, "Invalid SVG viewBox: " & viewBox)
+      failPixie("Invalid SVG viewBox: " & viewBox)
     return
   # A percentage has nothing to be a percentage of without a viewBox.
   let
@@ -1095,7 +1083,7 @@ proc parseSvgViewBox(
     return (0f32, 0f32, w, h)
   if width > 0 and height > 0:
     return (0f32, 0f32, width.float32, height.float32)
-  raise newException(PixieError, "SVG has no viewBox and no width/height")
+  failPixie("SVG has no viewBox and no width/height")
 
 proc intersect(a, b: Rect): Rect =
   ## The part of `a` inside `b`, or an empty box (w = 0) where they miss.
@@ -1453,7 +1441,7 @@ proc parseSvgNode(
     node.parseSvgGradient(svg)
 
   else:
-    raise newException(PixieError, "Unsupported SVG tag: " & node.tag)
+    failPixie("Unsupported SVG tag: " & node.tag)
 
 proc parseSvg*(
   root: SvgNode, width = 0, height = 0, lateData = false, spans = false, previous: Svg = nil
@@ -1974,7 +1962,7 @@ proc raiseXml(r: SvgXmlReader, message: string) {.noreturn.} =
       inc line
       lineStart = i + 1
     inc i
-  raise newException(PixieError, "Invalid SVG at line " & $line & ", column " &
+  failPixie("Invalid SVG at line " & $line & ", column " &
     $(r.pos - lineStart) & ": " & message)
 
 proc readNode(r: var SvgXmlReader): SvgNode =
@@ -2510,7 +2498,7 @@ proc renderSvg(
           if props.fill.startsWith("url("):
             let closingParen = props.fill.find(")", 5)
             if closingParen == -1:
-              raise newException(PixieError, "Malformed fill: " & props.fill)
+              failPixie("Malformed fill: " & props.fill)
             let id = props.fill[5 .. closingParen - 1]
             if id in svg.gradients:
               let
@@ -2534,7 +2522,7 @@ proc renderSvg(
                 ]
               paint.gradientStops = gradient.stops
             else:
-              raise newException(PixieError, "Missing SVG resource " & id)
+              failPixie("Missing SVG resource " & id)
           else:
             paint = (if props.fillSolid: props.fillColor else: parseHtmlColor(props.fill)).rgbx
 

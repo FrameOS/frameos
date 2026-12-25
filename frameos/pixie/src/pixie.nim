@@ -65,7 +65,7 @@ proc decodeImageDimensions*(
         equalMem(data, ppmSignatures[1].cstring, 2)
       ):
         return decodePpmDimensions(data, len)
-    raise newException(PixieError, "Unsupported image file format")
+    failPixie("Unsupported image file format")
 
 proc decodeImageDimensions*(
   data: string
@@ -97,22 +97,22 @@ proc decodeImage*(data: string): Image {.raises: [PixieError].} =
     when not defined(pixieNoPpm):
       if data.len > 9 and data.readStr(0, 2) in ppmSignatures:
         return decodePpm(data)
-    raise newException(PixieError, "Unsupported image file format")
+    failPixie("Unsupported image file format")
 
 proc validateScaledImageTarget(width, height: int) {.raises: [PixieError].} =
   if width <= 0 or width > int32.high.int:
-    raise newException(PixieError, "Invalid target width")
+    failPixie("Invalid target width")
   if height <= 0 or height > int32.high.int:
-    raise newException(PixieError, "Invalid target height")
+    failPixie("Invalid target height")
 
 proc validateScaledImageTarget(target: Image) {.raises: [PixieError].} =
   if target.isNil:
-    raise newException(PixieError, "Invalid target Image")
+    failPixie("Invalid target Image")
   validateScaledImageTarget(target.width, target.height)
 
 proc copyIntoTarget(target, source: Image) {.raises: [PixieError].} =
   if target.width != source.width or target.height != source.height:
-    raise newException(PixieError, "Image dimensions do not match target")
+    failPixie("Image dimensions do not match target")
   # Row at a time: either side may be a view, whose rows are `stride` apart
   # rather than adjacent.
   if target.format != source.format:
@@ -296,23 +296,23 @@ proc encodeImage*(
   of PngFormat:
     image.encodePng()
   of JpegFormat:
-    raise newException(PixieError, "Unsupported file format")
+    failPixie("Unsupported file format")
   of BmpFormat:
     image.encodeBmp()
   of QoiFormat:
     when defined(pixieNoQoi):
-      raise newException(PixieError, "Unsupported file format")
+      failPixie("Unsupported file format")
     else:
       image.encodeQoi()
   of GifFormat:
-    raise newException(PixieError, "Unsupported file format")
+    failPixie("Unsupported file format")
   of PpmFormat:
     when defined(pixieNoPpm):
-      raise newException(PixieError, "Unsupported file format")
+      failPixie("Unsupported file format")
     else:
       image.encodePpm()
   of WebpFormat:
-    raise newException(PixieError, "Unsupported file format")
+    failPixie("Unsupported file format")
 
 proc writeFile*(image: Image, filePath: string) {.raises: [PixieError].} =
   ## Writes an image to a file.
@@ -324,7 +324,7 @@ proc writeFile*(image: Image, filePath: string) {.raises: [PixieError].} =
     of ".ppm": PpmFormat
     of ".webp": WebpFormat
     else:
-      raise newException(PixieError, "Unsupported file extension")
+      failPixie("Unsupported file extension")
 
   try:
     writeFile(filePath, image.encodeImage(fileFormat))

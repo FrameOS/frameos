@@ -525,6 +525,12 @@ jobs:
             embedded/esp32/main/fos_printf.c embedded/esp32/main/tests/test_fos_printf.c \
             /tmp/qjs_dtoa.o /tmp/qjs_cutils.o -lm -o /tmp/test_fos_printf
           /tmp/test_fos_printf
+          # strtod without newlib's (fos_strtod.c, the --wrap): the C
+          # library's value and end, on QuickJS's js_atod.
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main -Iframeos \
+            embedded/esp32/main/fos_strtod.c embedded/esp32/main/tests/test_fos_strtod.c \
+            /tmp/qjs_dtoa.o /tmp/qjs_cutils.o -lm -o /tmp/test_fos_strtod
+          /tmp/test_fos_strtod
           # Upload bounds + usb_api payload timeout math (fos_upload_limits.h).
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
             embedded/esp32/main/tests/test_fos_upload_limits.c \

@@ -11,7 +11,7 @@ type
     width, height, maxVal, dataOffset: int
 
 template failInvalid() =
-  raise newException(PixieError, "Invalid PPM data")
+  failPixie("Invalid PPM data")
 
 proc decodeHeader(
   data: ptr UncheckedArray[uint8], len: int
@@ -22,7 +22,7 @@ proc decodeHeader(
     field: string
   while readFields < 4:
     if i >= len:
-      raise newException(PixieError, "Invalid PPM file header")
+      failPixie("Invalid PPM file header")
     let c = data[i].char
     if c == '#':
       commentMode = true
@@ -165,18 +165,16 @@ proc decodePpmDimensions*(
 
 proc validateScaledPpmTarget(width, height: int) {.raises: [PixieError].} =
   if width <= 0 or width > int32.high.int:
-    raise newException(PixieError, "Invalid PPM target width")
+    failPixie("Invalid PPM target width")
   if height <= 0 or height > int32.high.int:
-    raise newException(PixieError, "Invalid PPM target height")
+    failPixie("Invalid PPM target height")
 
 proc checkDecodeBudget(header: PpmHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    raise newException(PixieError,
-      "PPM decode of " & $header.width & "x" & $header.height &
+    failPixie("PPM decode of " & $header.width & "x" & $header.height &
       " needs " & $(planBytes div 1024) &
       "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+      $(decodeBudgetBytes() div 1024) & "K memory budget")
 
 proc decodePpmStreamScaledInto*(
   source: ImageSourceProc, totalLen: int, target: Image, fit = fitStretch
@@ -189,7 +187,7 @@ proc decodePpmStreamScaledInto*(
   ## whole-file buffering this decoder exists to avoid. Pass the input size
   ## as totalLen for payload size checks, or <= 0 when unknown.
   if target.isNil:
-    raise newException(PixieError, "Invalid PPM target Image")
+    failPixie("Invalid PPM target Image")
   validateScaledPpmTarget(target.width, target.height)
   if source == nil:
     failInvalid()
@@ -204,7 +202,7 @@ proc decodePpmStreamScaledInto*(
   while readFields < 4:
     var c: char
     if source(c.addr, 1) != 1:
-      raise newException(PixieError, "Invalid PPM file header")
+      failPixie("Invalid PPM file header")
     inc header.dataOffset
     if c == '#':
       commentMode = true
@@ -237,9 +235,7 @@ proc decodePpmStreamScaledInto*(
     failInvalid()
 
   if header.version == "P3":
-    raise newException(PixieError,
-      "Streamed PPM decode supports the binary P6 format only"
-    )
+    failPixie("Streamed PPM decode supports the binary P6 format only")
 
   if header.maxVal <= 0 or header.maxVal > 0xFFFF:
     failInvalid()

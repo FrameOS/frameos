@@ -1,3 +1,4 @@
+import frameos/utils/failing
 import pixie
 import pixie/fileformats/svg
 import pixie/fileformats/jpeg as pixie_jpeg
@@ -95,7 +96,7 @@ proc displayDecodeDimensions*(sourceWidth, sourceHeight: int,
     maxEdge = DisplayDecodeMaxEdge,
     maxPixels = DisplayDecodeMaxPixels, plain = false): tuple[width: int, height: int] =
   if sourceWidth <= 0 or sourceHeight <= 0:
-    raise newException(PixieError, "Invalid image dimensions")
+    failPixie("Invalid image dimensions")
 
   var effectiveMaxPixels = maxPixels
   let budgetPixels = decodeOutputMaxPixels(plain)
@@ -521,17 +522,15 @@ when defined(frameosEmbedded):
     let dimensions = decodeImageDimensions(data, len)
     let rgbaBytes = dimensions.width.int64 * dimensions.height.int64 * 4'i64
     if rgbaBytes > EmbeddedMaxDirectRgbaBytes:
-      raise newException(PixieError,
-        &"Direct on-device {format} decode would allocate {rgbaBytes div 1024}K RGBA for {dimensions.width}x{dimensions.height}; using low-memory fallback")
+      failPixie(&"Direct on-device {format} decode would allocate {rgbaBytes div 1024}K RGBA for {dimensions.width}x{dimensions.height}; using low-memory fallback")
 
   proc decodeImageWithFallback*(data: pointer, len: int): Image =
     if data == nil or len <= 0:
-      raise newException(PixieError, "Unsupported image file format: empty response")
+      failPixie("Unsupported image file format: empty response")
     let format = embeddedImageFormat(data, len)
     if len > 8 and equalMem(data, pngSignature[0].unsafeAddr, 8):
       if len > EmbeddedMaxDirectPngBytes:
-        raise newException(PixieError,
-          &"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {len div 1024}K")
+        failPixie(&"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {len div 1024}K")
       guardEmbeddedDirectDecode(data, len, format)
       GC_fullCollect()
       return decodePng(data, len).convertToImage()
@@ -545,20 +544,17 @@ when defined(frameosEmbedded):
       guardEmbeddedDirectDecode(data, len, format)
       if len <= EmbeddedMaxDirectDecodeCopyBytes:
         return decodeImageWithFallback(copyImageBuffer(data, len))
-      raise newException(PixieError,
-        &"Direct on-device {format} decode needs a {len div 1024}K source copy; using low-memory fallback")
+      failPixie(&"Direct on-device {format} decode needs a {len div 1024}K source copy; using low-memory fallback")
     if format == "WEBP":
-      raise newException(PixieError,
-        &"Direct on-device decode for {format} images uses the low-memory media proxy")
+      failPixie(&"Direct on-device decode for {format} images uses the low-memory media proxy")
     if len <= EmbeddedSmallDecodeCopyBytes:
       return decodeImageWithFallback(copyImageBuffer(data, len))
-    raise newException(PixieError,
-      &"Direct on-device decode for {format} images over {EmbeddedSmallDecodeCopyBytes div 1024}K needs a low-memory decoder; fetched {len div 1024}K")
+    failPixie(&"Direct on-device decode for {format} images over {EmbeddedSmallDecodeCopyBytes div 1024}K needs a low-memory decoder; fetched {len div 1024}K")
 
   proc decodeImageWithFallback*(data: pointer, len: int, target: Image,
       fit = fitCover): Image =
     if data == nil or len <= 0:
-      raise newException(PixieError, "Unsupported image file format: empty response")
+      failPixie("Unsupported image file format: empty response")
     let format = embeddedImageFormat(data, len)
     if format == "JPEG" and not target.isNil and target.width > 0 and target.height > 0:
       GC_fullCollect()
@@ -569,12 +565,10 @@ when defined(frameosEmbedded):
         if len <= EmbeddedMaxDirectDecodeCopyBytes:
           target.scaleAndDrawImage(decodeImageWithFallback(copyImageBuffer(data, len)), scaledFitPlacement(fit))
           return target
-        raise newException(PixieError,
-          &"Direct on-device JPEG scaling is not available in this Pixie build; fetched {len div 1024}K")
+        failPixie(&"Direct on-device JPEG scaling is not available in this Pixie build; fetched {len div 1024}K")
     if format == "PNG" and not target.isNil and target.width > 0 and target.height > 0:
       if len > EmbeddedMaxDirectPngBytes:
-        raise newException(PixieError,
-          &"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {len div 1024}K")
+        failPixie(&"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {len div 1024}K")
       GC_fullCollect()
       when compiles(decodePngScaledInto(data, len, target, fit)):
         # Streamed scanline decode: pixie's own decode budget guards the
@@ -591,7 +585,7 @@ when defined(frameosEmbedded):
   proc decodeImageWithFallback*(data: var string, target: Image,
       fit = fitCover): Image =
     if data.len <= 0:
-      raise newException(PixieError, "Unsupported image file format: empty response")
+      failPixie("Unsupported image file format: empty response")
     let format = embeddedImageFormat(data.cstring, data.len)
     if format == "JPEG" and not target.isNil and target.width > 0 and target.height > 0:
       GC_fullCollect()
@@ -602,12 +596,10 @@ when defined(frameosEmbedded):
         if data.len <= EmbeddedMaxDirectDecodeCopyBytes:
           target.scaleAndDrawImage(decodeImageWithFallback(data), scaledFitPlacement(fit))
           return target
-        raise newException(PixieError,
-          &"Direct on-device JPEG scaling is not available in this Pixie build; fetched {data.len div 1024}K")
+        failPixie(&"Direct on-device JPEG scaling is not available in this Pixie build; fetched {data.len div 1024}K")
     if format == "PNG" and not target.isNil and target.width > 0 and target.height > 0:
       if data.len > EmbeddedMaxDirectPngBytes:
-        raise newException(PixieError,
-          &"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {data.len div 1024}K")
+        failPixie(&"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {data.len div 1024}K")
       GC_fullCollect()
       when compiles(decodePngScaledInto(data, target, fit)):
         # Streamed scanline decode; see the pointer variant above
@@ -647,7 +639,7 @@ proc probeImageFileHeader(path: string): string =
   ## Reads just enough of a file to determine its format and dimensions.
   var file: File
   if not file.open(path):
-    raise newException(PixieError, "Cannot open image file: " & path)
+    failPixie("Cannot open image file: " & path)
   defer: file.close()
   let probeLen = min(getFileSize(path), ImageHeaderProbeBytes.int64).int
   result = newString(probeLen)
@@ -749,8 +741,7 @@ proc ensureFileReadBudget(path: string, fileSize: int64) =
   # On an ESP32-class runtime 0 is nothing left under the reserve, not
   # "unknown": a buffer there is an out-of-memory abort.
   if (available > 0 or runsAsEmbedded()) and fileSize > available.int64 div 2:
-    raise newException(PixieError,
-      "Image file " & path & " is " & $(fileSize div 1024) &
+    failPixie("Image file " & path & " is " & $(fileSize div 1024) &
       "K; only " & $(available div 1024) &
       "K of render memory is available")
 
@@ -818,7 +809,7 @@ proc readImageWithDisplayBounds*(path: string,
       let target = displayDecodeDimensions(dimensions, maxEdge, maxPixels)
       var file: File
       if not file.open(path):
-        raise newException(PixieError, "Cannot open image file: " & path)
+        failPixie("Cannot open image file: " & path)
       try:
         return decodeJpegStreamScaled(
           fileJpegSource(file), fileSize.int, target.width, target.height,
@@ -931,7 +922,7 @@ proc decodeIntoTargetWithDegrade*(target: Image, fit: ScaledDecodeFit,
         if not retryRefusal.msg.contains("memory budget"):
           raise
         continue
-    raise newException(PixieError, refusalMsg)
+    failPixie(refusalMsg)
 
 proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
     target: Image, fit: ScaledDecodeFit, rewind: proc(),
@@ -1092,7 +1083,7 @@ proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): boo
 
   var file: File
   if not file.open(path):
-    raise newException(PixieError, "Cannot open image file: " & path)
+    failPixie("Cannot open image file: " & path)
   try:
     # A budget refusal degrades to a reduced-resolution decode inside the
     # ladder; only non-budget errors reach the buffered retry below.
@@ -1113,10 +1104,10 @@ proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): boo
 proc dataUrlBytes*(dataUrl: string): string =
   ## The bytes a `data:` URL carries, base64 or percent-encoded.
   if not dataUrl.startsWith("data:"):
-    raise newException(ValueError, "Invalid data URL.")
+    failValue("Invalid data URL.")
   let commaIndex = dataUrl.find(',')
   if commaIndex == -1:
-    raise newException(ValueError, "Invalid data URL.")
+    failValue("Invalid data URL.")
   let header = dataUrl[5 ..< commaIndex]
   let dataBody = dataUrl[commaIndex + 1 .. ^1]
   let headerParts = if header.len > 0: header.split(';') else: @[""]
@@ -1208,7 +1199,7 @@ proc probeSourceTarget*(head: string, targetFor: DecodeTargetProc): Image =
     discard
   result = targetFor(width, height)
   if result.isNil:
-    raise newException(PixieError, NoRoomForPicture)
+    failPixie(NoRoomForPicture)
 
 proc embeddedSizedRemoteImageUrl*(url: string, width, height: int): string
 
@@ -1297,7 +1288,7 @@ when defined(frameosEmbedded):
     ## file back would recreate the OOM the spill just avoided.
     var file: File
     if not file.open(path):
-      raise newException(PixieError, "Cannot open spilled image file: " & path)
+      failPixie("Cannot open spilled image file: " & path)
     defer: file.close()
     var header = newString(64)
     let got = file.readBuffer(addr header[0], header.len)
@@ -1312,8 +1303,7 @@ when defined(frameosEmbedded):
         proc() = file.setFilePos(0), collectBeforeDecode = true,
         seekable = true):
       return target
-    raise newException(PixieError,
-      &"Spilled {format} download ({totalLen div 1024}K) has no file-backed streaming decoder")
+    failPixie(&"Spilled {format} download ({totalLen div 1024}K) has no file-backed streaming decoder")
 
   proc decodeImageChunks(chunks: seq[HttpBodyChunk], totalLen: int,
       target: Image, fit: ScaledDecodeFit): Image =
@@ -1598,7 +1588,7 @@ when defined(frameosEmbedded):
       # and nothing decoded it from there at a size of its own.
       let sized: DecodeTargetProc = proc(width, height: int): Image =
         if width <= 0 or height <= 0: # the buffered path's to say
-          raise newException(PixieError, "the start of the body does not say the picture's size")
+          failPixie("the start of the body does not say the picture's size")
         let size = budgetedBoundedDims(width, height, boundWidth, boundHeight)
         newImage(size.width, size.height)
       for attempt in 0 .. 1:
@@ -1660,9 +1650,9 @@ when defined(frameosWasm):
       headers = headers)
     try:
       if response.code >= 400:
-        raise newException(IOError, response.status)
+        failIo(response.status)
       if response.body.isNil or response.bodyLen <= 0:
-        raise newException(PixieError, "Unsupported image file format: empty response")
+        failPixie("Unsupported image file format: empty response")
       let data = response.body
       let len = response.bodyLen
       var head = newString(min(len, 5))
@@ -1687,7 +1677,7 @@ proc downloadImage*(url: string, maxBytes = MaxImageDownloadBytes, headers: seq[
   else:
     let response = boundedRequestWithHeaders(url, headers = headers, maxBytes = maxBytes)
     if response.code >= 400:
-      raise newException(IOError, response.status)
+      failIo(response.status)
     var content = response.body
     if looksLikeSvg(content):
       return decodeImageWithFallback(content)
@@ -1710,7 +1700,7 @@ proc downloadImageWithDataBounded*(url: string, boundWidth, boundHeight: int,
   else:
     let response = boundedRequestWithHeaders(url, headers = headers, maxBytes = maxBytes)
     if response.code >= 400:
-      raise newException(IOError, response.status)
+      failIo(response.status)
     let content = response.body
     (decodeImageBounded(content, boundWidth, boundHeight), content)
 
@@ -1736,7 +1726,7 @@ proc downloadImageWithData*(url: string, maxBytes = MaxImageDownloadBytes,
   else:
     let response = boundedRequestWithHeaders(url, headers = headers, maxBytes = maxBytes)
     if response.code >= 400:
-      raise newException(IOError, response.status)
+      failIo(response.status)
     let content = response.body
     if looksLikeSvg(content):
       return (decodeImageWithFallback(content), content)
@@ -1759,7 +1749,7 @@ proc downloadImageInto*(url: string, target: Image, maxBytes = MaxImageDownloadB
         return downloadDecodingIntoTarget(url, maxBytes, target, headers, fit)
     var response = boundedRequestWithHeaders(url, headers = headers, maxBytes = maxBytes)
     if response.code >= 400:
-      raise newException(IOError, response.status)
+      failIo(response.status)
     var content = response.body
     if looksLikeSvg(content):
       return decodeImageWithFallback(content)
@@ -1780,7 +1770,7 @@ proc downloadImageWithDataInto*(url: string, target: Image, maxBytes = MaxImageD
         return (downloadDecodingIntoTarget(url, maxBytes, target, headers, fit), "")
     let response = boundedRequestWithHeaders(url, headers = headers, maxBytes = maxBytes)
     if response.code >= 400:
-      raise newException(IOError, response.status)
+      failIo(response.status)
     let content = response.body
     if looksLikeSvg(content):
       return (decodeImageWithFallback(content), content)
@@ -1805,7 +1795,7 @@ when not defined(frameosEmbedded):
       return decodeImageWithDisplayBounds(content, maxEdge = 0, maxPixels = 0)
     let target = targetFor(dimensions.width, dimensions.height)
     if target.isNil:
-      raise newException(PixieError, NoRoomForPicture)
+      failPixie(NoRoomForPicture)
     decodeImageWithFallback(content, target, fit)
 
 proc downloadImageWithDataSizedBy*(url: string, targetFor: DecodeTargetProc,
@@ -1820,7 +1810,7 @@ proc downloadImageWithDataSizedBy*(url: string, targetFor: DecodeTargetProc,
   proc requested(): Image =
     result = targetFor(0, 0)
     if result.isNil:
-      raise newException(PixieError, NoRoomForPicture)
+      failPixie(NoRoomForPicture)
   when defined(frameosEmbedded):
     if url.startsWith("data:"):
       return (decodeDataUrlInto(url, requested(), fit), "")
@@ -1840,7 +1830,7 @@ proc downloadImageWithDataSizedBy*(url: string, targetFor: DecodeTargetProc,
     # its list scrolled (2026-11-22).
     let response = boundedRequestWithHeaders(url, headers = headers, maxBytes = maxBytes)
     if response.code >= 400:
-      raise newException(IOError, response.status)
+      failIo(response.status)
     var content = response.body
     (decodeSizedBy(content, targetFor, fit), content)
 

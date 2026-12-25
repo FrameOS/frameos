@@ -2018,7 +2018,7 @@ or the benchmark's loops change, then bench the CPU scene against main.
 | Raise sites without proc name, file and line | −12,496 (before relaxation) | `getStackTrace(e)` is empty: the `stacktrace` of the interpreter's and event loop's error lines, and JS's `nimStack`, go |
 | Veneers for the Nim runtime's calls too | ≈ −6,000 (−12,768 measured for every non-hot caller, soft-float helpers included, −7,920 without them; the shell's −6,864 of that is in) | a taken jump per call: bench `asset_colors` (337 soft-float calls), `status_screen`, `ui/events`, `ui/layout`, pixie's `svg` first |
 | The preludes' bytecode deflated | −9,899 | an inflate at each interpreter, program and scene context start (72 / 14 / 13 µs on x86, est. 1.5–2 ms on the S3, not measured); up to 14.6 KB held for it |
-| `strtod` through QuickJS's `js_atod` | −8,688 | not correctly rounded past 38 significant digits (a number written within 1e-38 of a halfway point parses to the other neighbour); "1e", inf/nan and hex need a wrapper. Not recommended |
+| `strtod` through QuickJS's `js_atod` | −8,688 | not correctly rounded past 38 significant digits (a number written within 1e-38 of a halfway point parses to the other neighbour); "1e", inf/nan and hex need a wrapper. Not recommended then; done on 2026-12-24 with the wrapper and a test, at −8,352 ("A failure is one call, and strtod is QuickJS's") |
 | `ESP_SYSTEM_MEMPROT_FEATURE` off | ≈ −7,400 | the S3's IRAM/DRAM permission hardening, an exploit mitigation. Not recommended |
 | Allocation as unable to raise (counted) | ≈ −4,000 | an OverflowDefect from a size computation seen one check later |
 | `MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER`, `CCM_C`, `ECDSA_DETERMINISTIC`, `KEY_EXCHANGE_RSA` off | ≈ −3,200 / −1,700 / −900 / −700 | suites a server might still pick (ARIA-GCM, CCM, static RSA); random-k ECDSA on the HTTPS server |
@@ -3173,3 +3173,53 @@ their loops run for every sample.
 `frameos.climate()` and `app.frame.climate` (docs/climate.md), the console's
 `climate` and the reading kept between them; the SHT4x driver was in the image
 for the e-paper waveforms. `esp32-s3-32mb`: 3,458,464 → 3,459,552.
+
+## A failure is one call, and strtod is QuickJS's: −22,704 (2026-12-24)
+
+Measured on top of that day's two cuts above and the Defect guard of #1525
+(not on main then), together 3,347,680 bytes; local builds of the 8 MB S3
+image:
+
+| | Bytes | |
+|---|---:|---:|
+| Before | 3,347,680 | 92.9 % |
+| pixie's failures through `failPixie` | 3,335,760 | −11,920 |
+| FrameOS's through `failValue`, `failIo`, `failJs` | 3,333,328 | −2,432 |
+| `strtod` on `js_atod` | 3,324,976 | −8,352 |
+
+**A failure is one call.** `raise newException(PixieError, "...")` written
+where it happens is the error object made there: an allocation, its type,
+its name and its message stored, the raise. The generated C had 703 of them,
+439 from pixie, most through a `failInvalid` template that put a copy at
+every use. A proc that is `noinline, noreturn` and raises is a call with the
+message's address, about 30 bytes less a site: `failPixie` (pixie's
+`common.nim`), `failValue` and `failIo` (`frameos/utils/failing.nim`),
+`failJs` (burrito.nim). 264 raises are left, the standard library's and the
+packages' among them (`Option.get`, `seq.delete`, zippy), and those that
+name the error they came from. `test_esp32_fail_calls.py` keeps a new one of
+the four kinds out of the firmware's modules. (#1211 did this to the
+generated C and was declined; this is the source saying it.)
+
+**strtod.** newlib's is 7.8 KB with what stands behind it (`_strtod_l`
+3.3 KB, `__gethex`, the mprec big numbers), for Nim's `parseFloat`, cJSON's
+numbers, the settings and the console. `main/fos_strtod.c` is the `--wrap`
+for it over QuickJS's `js_atod`, which is in the image anyway, as
+`fos_printf.c` prints a double through `js_dtoa`. It reads what the C
+library reads (`tests/test_fos_strtod.c`: 520,000 numbers, the value bit for
+bit and the end at the same character), but for a decimal number written
+with more than 38 significant digits that lies within its 38th of the
+midpoint of two doubles, and a hexadecimal one with no digit before its
+point.
+
+**Looked at, not done:**
+
+- A string or seq let go is written out where it happens too
+  (`if (s.p && !(s.p->cap & NIM_STRLIT_FLAG)) dealloc(s.p)`, 12 bytes, about
+  3,500 times); as a call it would be 5, ≈ −24 KB. The compiler writes it,
+  no source does, so only a pass over the generated C could change it: the
+  kind declined with #1211.
+- The merged C strings (159 KB, 6,203 of them): 62 KB are format strings
+  (17 KB of them the JSON of log lines), 47 KB words a person reads on the
+  console or in an error. Nothing in it repeats.
+- Nothing over 8 KB hides outside Nim and QuickJS: `client_task` 7.8 KB,
+  `http_parser_execute` 7.6 KB, `render_once` 7.6 KB.

@@ -80,6 +80,7 @@
 ## ```
 ##
 
+import frameos/utils/failing
 import std/[tables, macros, json, strutils, os, monotimes, times]
 import frameos/js_runtime/run_budget
 
@@ -668,6 +669,10 @@ var scriptBreathe*: proc() {.nimcall, gcsafe, raises: [].}
   ## taken from pixie, so this module builds without pixie (the backend's JS
   ## validator compiles it alone).
 
+proc failJs*(msg: string) {.noinline, noreturn, raises: [JSException].} =
+  ## One call a failure (frameos/utils/failing.nim).
+  raise newException(JSException, msg)
+
 proc burritoInterruptHandler(rt: ptr JSRuntime, opaque: pointer): cint {.cdecl.} =
   ## Runs on the interpreter's own stack every few thousand bytecode steps.
   ## Must not allocate, raise, or re-enter QuickJS.
@@ -849,7 +854,7 @@ proc raiseIfDeadlineTripped(js: QuickJS) =
     let budget = if wall: max(1, renderDeadlineBudgetMs()) else: js.deadlineBudgetMs()
     js.guard.tripped = false
     js.guard.wallTripped = false
-    raise newException(JSException, deadlineTripMessage(budget, wall))
+    failJs(deadlineTripMessage(budget, wall))
 
 template withDeadline*(js: QuickJS, body: untyped): untyped =
   ## Bound one entry into the interpreter. Re-entrant: nested uses are no-ops.
@@ -884,13 +889,13 @@ proc toNimInt*(ctx: ptr JSContext, val: JSValueConst): int32 =
   var res: int32
   if JS_ToInt32(ctx, addr res, val) != 0: # Check for error
     # Consider getting more specific error info if possible, or a generic conversion error
-    raise newException(JSException, "Failed to convert JSValue to int32")
+    failJs("Failed to convert JSValue to int32")
   result = res
 
 proc toNimFloat*(ctx: ptr JSContext, val: JSValueConst): float64 =
   var res: float64
   if JS_ToFloat64(ctx, addr res, val) != 0: # Check for error
-    raise newException(JSException, "Failed to convert JSValue to float64")
+    failJs("Failed to convert JSValue to float64")
   result = res
 
 proc toNimBool*(ctx: ptr JSContext, val: JSValueConst): bool =
@@ -899,7 +904,7 @@ proc toNimBool*(ctx: ptr JSContext, val: JSValueConst): bool =
 proc toNimInt64Ext*(ctx: ptr JSContext, val: JSValueConst): int64 =
   var res: int64
   if JS_ToInt64Ext(ctx, addr res, val) != 0:
-    raise newException(JSException, "Failed to convert JSValue to int64")
+    failJs("Failed to convert JSValue to int64")
   result = res
 
 # Same as above: assign to `result`, never emit a bare C `return`.
@@ -1564,7 +1569,7 @@ proc newQuickJS*(config: QuickJSConfig = defaultConfig()): QuickJS =
   if rt == nil:
     if account != nil:
       dealloc(account)
-    raise newException(JSException, "Failed to create QuickJS runtime")
+    failJs("Failed to create QuickJS runtime")
   # A function's own source text, kept for toString, which no app reads:
   # about 20 KB of every app interpreter's heap. Line numbers stay (errors
   # name the app's line).
@@ -1582,7 +1587,7 @@ proc newQuickJS*(config: QuickJSConfig = defaultConfig()): QuickJS =
     JS_FreeRuntime(rt)
     if account != nil:
       dealloc(account)
-    raise newException(JSException, "Failed to create QuickJS context")
+    failJs("Failed to create QuickJS context")
 
   let guard = cast[ptr JsExecutionGuard](alloc0(sizeof(JsExecutionGuard)))
   guard.defaultBudgetMs = config.executionTimeoutMs
@@ -1676,7 +1681,7 @@ proc newContextIn*(js: QuickJS): QuickJS =
   ## of a runtime's memory. Closed with `closeContext`, never `close`.
   let ctx = JS_NewContext(js.runtime)
   if ctx == nil:
-    raise newException(JSException, "Failed to create QuickJS context")
+    failJs("Failed to create QuickJS context")
   let contextData = cast[ptr BurritoContextData](alloc0(sizeof(BurritoContextData)))
   contextData.functions = initTable[int32, NimFunctionEntry]()
   contextData.context = ctx
@@ -1805,7 +1810,7 @@ proc eval*(js: QuickJS, code: string, filename: string = "<eval>", flags: cint =
       defer: JS_FreeValue(js.context, exception)
       let errorMsg = toNimString(js.context, exception)
       js.raiseIfDeadlineTripped()
-      raise newException(JSException, "Evaluation failed: " & describeJsError(errorMsg))
+      failJs("Evaluation failed: " & describeJsError(errorMsg))
 
     result = toNimString(js.context, val)
 
@@ -1845,7 +1850,7 @@ proc evalModule*(js: QuickJS, code: string, filename: string = "<module>"): stri
       let errorMsg = toNimString(js.context, exception)
       JS_FreeValue(js.context, val)
       js.raiseIfDeadlineTripped()
-      raise newException(JSException, "Module evaluation failed: " & describeJsError(errorMsg))
+      failJs("Module evaluation failed: " & describeJsError(errorMsg))
 
     # Modules return promises, but we just return a string representation
     # Using js_std_await here causes reference counting issues on cleanup
@@ -1931,7 +1936,7 @@ proc evalModuleNamespace*(js: QuickJS, code: string, filename: string = "<module
     defer: JS_FreeValue(ctx, exception)
     let errorMsg = toNimString(ctx, exception)
     JS_FreeValue(ctx, compiled)
-    raise newException(JSException, describeJsError(errorMsg))
+    failJs(describeJsError(errorMsg))
 
   result = js.namespaceOfModule(compiled, filename)
 
@@ -1943,7 +1948,7 @@ proc namespaceOfModule(js: QuickJS, compiled: JSValue, filename: string): JSValu
   let moduleDef = moduleDefOf(compiled)
   if moduleDef == nil:
     JS_FreeValue(ctx, compiled)
-    raise newException(JSException, "Compiled source is not a module: " & filename)
+    failJs("Compiled source is not a module: " & filename)
 
   # JS_EvalFunction consumes `compiled`, so the module def pointer taken above
   # is what keeps the module reachable afterwards. Module top level is real
@@ -1957,7 +1962,7 @@ proc namespaceOfModule(js: QuickJS, compiled: JSValue, filename: string): JSValu
       let errorMsg = toNimString(ctx, exception)
       JS_FreeValue(ctx, evaluated)
       js.raiseIfDeadlineTripped()
-      raise newException(JSException, describeJsError(errorMsg))
+      failJs(describeJsError(errorMsg))
     JS_FreeValue(ctx, evaluated)
 
   result = JS_GetModuleNamespace(ctx, moduleDef)
@@ -1966,7 +1971,7 @@ proc namespaceOfModule(js: QuickJS, compiled: JSValue, filename: string): JSValu
     defer: JS_FreeValue(ctx, exception)
     let errorMsg = toNimString(ctx, exception)
     JS_FreeValue(ctx, result)
-    raise newException(JSException, describeJsError(errorMsg))
+    failJs(describeJsError(errorMsg))
 
 proc evalModuleNamespaceBytecode*(js: QuickJS, bytecode: openArray[byte], filename: string): JSValue =
   ## `evalModuleNamespace` for a module compiled ahead of time
@@ -1978,7 +1983,7 @@ proc evalModuleNamespaceBytecode*(js: QuickJS, bytecode: openArray[byte], filena
   if JS_IsException(obj) != 0:
     let exception = JS_GetException(ctx)
     defer: JS_FreeValue(ctx, exception)
-    raise newException(JSException, describeJsError(toNimString(ctx, exception)))
+    failJs(describeJsError(toNimString(ctx, exception)))
   var resolved: cint = -1
   {.emit: """
   if (JS_VALUE_GET_TAG(`obj`) == JS_TAG_MODULE) `resolved` = JS_ResolveModule(`ctx`, `obj`);
@@ -1987,7 +1992,7 @@ proc evalModuleNamespaceBytecode*(js: QuickJS, bytecode: openArray[byte], filena
     JS_FreeValue(ctx, obj)
     let exception = JS_GetException(ctx)
     defer: JS_FreeValue(ctx, exception)
-    raise newException(JSException, "Not a module, or its imports did not resolve: " & filename)
+    failJs("Not a module, or its imports did not resolve: " & filename)
   js.namespaceOfModule(obj, filename)
 
 proc compileToBytecode*(js: QuickJS, code: string, filename: string = "<input>", isModule: bool = false): seq[byte] =
@@ -2017,7 +2022,7 @@ proc compileToBytecode*(js: QuickJS, code: string, filename: string = "<input>",
     defer: JS_FreeValue(js.context, exception)
     let errorMsg = toNimString(js.context, exception)
     JS_FreeValue(js.context, compiled)
-    raise newException(JSException, "Compilation failed: " & errorMsg)
+    failJs("Compilation failed: " & errorMsg)
 
   # Serialize to bytecode
   var size: csize_t
@@ -2025,7 +2030,7 @@ proc compileToBytecode*(js: QuickJS, code: string, filename: string = "<input>",
   JS_FreeValue(js.context, compiled)
 
   if buf.isNil:
-    raise newException(JSException, "Failed to serialize bytecode")
+    failJs("Failed to serialize bytecode")
 
   # Copy to Nim seq
   result = newSeq[byte](size)
@@ -2044,7 +2049,7 @@ proc loadBytecodeModule*(js: QuickJS, bytecode: openArray[byte]): ptr JSModuleDe
     defer: JS_FreeValue(js.context, exception)
     let errorMsg = toNimString(js.context, exception)
     JS_FreeValue(js.context, obj)
-    raise newException(JSException, "Failed to load bytecode: " & errorMsg)
+    failJs("Failed to load bytecode: " & errorMsg)
 
   # Extract module definition pointer
   {.emit: """
@@ -2059,7 +2064,7 @@ proc loadBytecodeModule*(js: QuickJS, bytecode: openArray[byte]): ptr JSModuleDe
   """.}
 
   if result.isNil:
-    raise newException(JSException, "Bytecode does not contain a module")
+    failJs("Bytecode does not contain a module")
 
 proc evalBytecode*(js: QuickJS, bytecode: openArray[byte], loadOnly: bool = false): string =
   ## Evaluate JavaScript bytecode - works with any bytecode (qjsc or compileToBytecode)
@@ -2072,7 +2077,7 @@ proc evalBytecode*(js: QuickJS, bytecode: openArray[byte], loadOnly: bool = fals
   ## Works with both std/os libraries (configWithBothLibs) and isolated mode (defaultConfig).
   ## Returns the result as a string, or empty string for void operations.
   if bytecode.len == 0:
-    raise newException(ValueError, "Empty bytecode")
+    failValue("Empty bytecode")
 
   when quickjsLibc:
     # First, check if this is qjsc-compiled bytecode (larger, complex bytecode)
@@ -2093,7 +2098,7 @@ proc evalBytecode*(js: QuickJS, bytecode: openArray[byte], loadOnly: bool = fals
     defer: JS_FreeValue(js.context, exception)
     let errorMsg = toNimString(js.context, exception)
     JS_FreeValue(js.context, obj)
-    raise newException(JSException, "Failed to load bytecode: " & errorMsg)
+    failJs("Failed to load bytecode: " & errorMsg)
 
   # Execute the bytecode object
   var evalResult: JSValue
@@ -2123,7 +2128,7 @@ proc evalBytecode*(js: QuickJS, bytecode: openArray[byte], loadOnly: bool = fals
     let errorMsg = toNimString(js.context, exception)
     JS_FreeValue(js.context, obj)
     JS_FreeValue(js.context, evalResult)
-    raise newException(JSException, "Bytecode execution failed: " & errorMsg)
+    failJs("Bytecode execution failed: " & errorMsg)
 
   let resultStr = toNimString(js.context, evalResult)
   JS_FreeValue(js.context, obj)
