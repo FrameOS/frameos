@@ -212,6 +212,11 @@ was taken back because of what it cost:
 - **Its parts can no longer be swapped.** Another photo app before the same
   caption, another feed before the same agenda is one edge of a diagram.
 
+Webcam (RTSP) is one app again (2026-12-25) for a reason of its own: its
+graph ran `data/rstpSnapshot`, which cloud-managed frames refuse by name as a
+shell command. As an app it calls `frameos.videoFrame`, which they run, and
+each setting of the graph is a field of the scene.
+
 So a conversion must lose no setting: every field of the app is a field of
 the scene, or one nobody sets.
 

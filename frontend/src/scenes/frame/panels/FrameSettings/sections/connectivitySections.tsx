@@ -516,7 +516,7 @@ export function FrameAdminPanelSection(): JSX.Element {
         {isEmbeddedMode ? (
           'Frame setup access'
         ) : (
-          <>
+          <span className="inline-flex items-center gap-1.5">
             Frame admin panel
             <Tooltip
               label="About the frame admin panel"
@@ -541,7 +541,7 @@ export function FrameAdminPanelSection(): JSX.Element {
                 </div>
               }
             />
-          </>
+          </span>
         )}
       </SectionHeading>
       {isEmbeddedMode ? (

@@ -159,7 +159,7 @@ describe("the flasher's index", () => {
     const leftOut = new Map(index.leftOut.map((entry) => [entry.name, entry.why]));
     expect(leftOut.get("Windows 98 layout")).toBe("layout");
     expect(leftOut.get("Video player")).toBe("video");
-    expect(leftOut.get("Webcam RSTP")).toBe("pi");
+    expect(leftOut.get("Webcam RSTP")).toBe("video");
     expect(leftOut.get("OpenAI image")).toBe("key");
     // A set holds 128 scenes on releases before 2026.11.17 (256 from it), and
     // the samples are more than 128: what "Everything" ticks of them is

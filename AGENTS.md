@@ -2085,7 +2085,7 @@
   video on a Pi, lists none on an ESP32 and states its needs without it, and
   so do Plex and Jellyfin (their players). The samples are Video player,
   Files (its viewer), Immich videos, Camera wall, Video from URL, Archive
-  films, Slow movie, Plex and Jellyfin, all out of the playground.
+  films, Slow movie, Webcam (RTSP), Plex and Jellyfin, all out of the playground.
 
 ## ESP32 memory: `docs/esp32-memory.md`
 
@@ -2624,6 +2624,7 @@
 ## End-to-end tooling
 - `e2e/README.md` is the map of every end-to-end suite: the scene-renderer snapshot harness (`e2e/run`, `makescenes.py`, `makesnapshots.py`, baselines in `e2e/snapshots`; `./run dataGradient` renders one scene), the Playwright frontend + cloud-workspace suite (`e2e/frontend-visual`), the opt-in real-SSH deploy test (`e2e/deploy`) and the Docker/ESP32 image jobs. It also carries the local-run recipes (port overrides, `FRONTEND_VISUAL_MAX_DIFF=1`, why a reused server drifts).
 - CI spends no money: the repository is public, so GitHub-hosted runners and GHCR are free, and the compute-heavy jobs run on the self-hosted pool (`tools/gha-runners/README.md`). Container images build with buildx against registry layer caches under `ghcr.io/frameos/frameos-build-cache` (`esp32-ci`, written by `e2e-docker.yml` on pushes to main and read by every other build of that target; `runtime-<arch>`, per release). A new image build in a workflow reads one of those caches or adds a tag there — never a paid builder (Depot was removed 2026-11), and never QEMU for the runtime image: build each platform natively (epyc-8 / `ubuntu-24.04-arm`) and merge by digest, as `build-runtime-image` + `push-multiarch` do.
+- Nothing downloads from nim-lang.org (it was down for hours on 2026-12-25 and failed every PR): CI's Nim is the prebuilt one on archive.frameos.net, through `.github/actions/setup-nim` and pinned in `.github/nim-prebuilt.sha256`, whose header is the recipe for a new version. A job that needs Nim uses that action, never `setup-nim-action` or choosenim.
 - Do not run frontend visual regression tests (`e2e/frontend-visual`, Playwright screenshots, or snapshot updates) during normal iteration. Only run them when the user explicitly asks for visual tests or asks to commit changes.
 - Never commit visual regression snapshot updates produced by a backend/frontend stack running locally. Local macOS font rendering and browser rasterization differ from CI's Linux environment, so CI is the source of truth for both snapshot sets: same-repo pull requests run with `--update-snapshots` and the "Commit Visual Regression Snapshots" / "Commit Frontend Visual Snapshots" jobs push the result to the PR branch as "FrameOS Bot" (so `git pull --rebase` before pushing again). A visual job that fails on CI is therefore never a pixel diff — read the log for the frontend-error assertion or the failing `prepare` step.
 
