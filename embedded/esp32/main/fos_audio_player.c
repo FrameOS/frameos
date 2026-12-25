@@ -226,6 +226,13 @@ static void tell_error(source_t *s, void *arg)
     snprintf(s->error, sizeof(s->error), "%s", (const char *)arg);
 }
 
+/* The reader's sound does not play, and why. */
+static void give_up(reader_t *r, const char *why)
+{
+    r->failed = true;
+    tell(r, tell_error, (void *)why);
+}
+
 typedef struct {
     fos_audio_codec_t codec;
     bool live;
@@ -373,6 +380,21 @@ static bool open_file(reader_t *r, char *error, size_t error_len, facts_t *facts
     return true;
 }
 
+/* The next `skip` bytes of the sound passed over, `len` of them read already:
+ * how many it then has read after them, moved to the front (0: none). */
+static size_t skip_bytes(source_io_t *io, size_t len, uint32_t skip)
+{
+    while (skip >= len) {
+        if (io->r->cancel) return 0;
+        skip -= (uint32_t)len;
+        int got = next_bytes(io);
+        if (got <= 0) return 0;
+        len = (size_t)got;
+    }
+    memmove(io->buf, io->buf + skip, len - skip);
+    return len - skip;
+}
+
 static void reader_task(void *arg)
 {
     reader_t *r = arg;
@@ -393,16 +415,13 @@ static void reader_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(1000u << (r->reconnects < 4 ? r->reconnects : 4)));
                 continue;
             }
-            r->failed = true;
-            tell(r, tell_error, error);
+            give_up(r, error);
             break;
         }
         /* The head of the sound: what it is, past an ID3 tag, a WAV's header. */
         int got = next_bytes(io);
         if (got <= 0) {
-            snprintf(error, sizeof(error), "nothing came");
-            r->failed = true;
-            tell(r, tell_error, error);
+            give_up(r, "nothing came");
             break;
         }
         size_t len = (size_t)got;
@@ -417,19 +436,7 @@ static void reader_task(void *arg)
                     facts.id3 = id3;
                 }
                 if (facts.length > 0) facts.length -= tag;
-                size_t skip = tag;
-                while (skip >= len && !r->cancel) {
-                    skip -= len;
-                    got = next_bytes(io);
-                    if (got <= 0) break;
-                    len = (size_t)got;
-                }
-                if (got > 0 && skip < len) {
-                    memmove(io->buf, io->buf + skip, len - skip);
-                    len -= skip;
-                } else {
-                    len = 0;
-                }
+                len = skip_bytes(io, len, tag);
                 if (facts.codec == FOS_AUDIO_CODEC_UNKNOWN) facts.codec = FOS_AUDIO_CODEC_MP3;
                 tell(r, tell_facts, &facts);
                 facts.id3 = NULL;
@@ -439,16 +446,12 @@ static void reader_task(void *arg)
                 fos_wav_info_t wav;
                 int read = fos_wav_parse(io->buf, len, &wav);
                 if (read != 1 || wav.data_offset > len) {
-                    snprintf(error, sizeof(error), read < 0 ? "a WAV this frame does not play" : "a WAV with a long header");
-                    r->failed = true;
-                    tell(r, tell_error, error);
+                    give_up(r, read < 0 ? "a WAV this frame does not play" : "a WAV with a long header");
                     break;
                 }
                 if (wav.format == FOS_WAV_FORMAT_IMA_ADPCM &&
                     (wav.block_align > MP3_IN_BYTES || wav.samples_per_block * 2 > PCMBUF_SAMPLES)) {
-                    snprintf(error, sizeof(error), "an IMA ADPCM WAV with blocks too big");
-                    r->failed = true;
-                    tell(r, tell_error, error);
+                    give_up(r, "an IMA ADPCM WAV with blocks too big");
                     break;
                 }
                 uint32_t skip = r->wav_skip;
@@ -456,35 +459,18 @@ static void reader_task(void *arg)
                 if (wav.data_len != 0xFFFFFFFFu) wav.data_len -= skip;
                 facts.wav = &wav;
                 if (facts.length > 0) facts.length -= wav.data_offset;
-                memmove(io->buf, io->buf + wav.data_offset, len - wav.data_offset);
-                len -= wav.data_offset;
                 if (skip > 0 && io->file) {
                     fseek(io->file, (long)(wav.data_offset + skip), SEEK_SET);
                     len = 0;
                 } else {
                     /* Over the network: what is skipped is read and dropped. */
-                    while (skip > 0 && !r->cancel) {
-                        if (len > skip) {
-                            memmove(io->buf, io->buf + skip, len - skip);
-                            len -= skip;
-                            skip = 0;
-                            break;
-                        }
-                        skip -= (uint32_t)len;
-                        got = next_bytes(io);
-                        if (got <= 0) break;
-                        len = (size_t)got;
-                    }
-                    if (skip > 0) len = 0;
+                    len = skip_bytes(io, len, wav.data_offset + skip);
                 }
                 tell(r, tell_facts, &facts);
                 facts.wav = NULL;
             } else if (facts.codec != FOS_AUDIO_CODEC_MP3) {
-                snprintf(error, sizeof(error), "%s",
-                         facts.codec == FOS_AUDIO_CODEC_AAC ? "an AAC stream: this frame plays MP3 and WAV"
-                                                            : "not a sound this frame plays (MP3 or WAV)");
-                r->failed = true;
-                tell(r, tell_error, error);
+                give_up(r, facts.codec == FOS_AUDIO_CODEC_AAC ? "an AAC stream: this frame plays MP3 and WAV"
+                                                              : "not a sound this frame plays (MP3 or WAV)");
                 break;
             } else {
                 tell(r, tell_facts, &facts);
@@ -508,16 +494,12 @@ static void reader_task(void *arg)
         /* A radio that dropped: again, from where it is (a file over HTTP
          * from its next byte). */
         if (got < 0 && !facts.live) {
-            snprintf(error, sizeof(error), "the download stopped");
-            r->failed = true;
-            tell(r, tell_error, error);
+            give_up(r, "the download stopped");
             break;
         }
         if (facts.live) {
             if (r->reconnects++ >= RETRIES_MAX) {
-                snprintf(error, sizeof(error), "the stream stopped");
-                r->failed = true;
-                tell(r, tell_error, error);
+                give_up(r, "the stream stopped");
                 break;
             }
             vTaskDelay(pdMS_TO_TICKS(1000u << (r->reconnects < 4 ? r->reconnects : 4)));

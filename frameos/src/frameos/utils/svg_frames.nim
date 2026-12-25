@@ -82,7 +82,9 @@ const
 type
   PixelBox* = tuple[x, y, w, h: int]
 
-  HeldFrame = object
+  HeldFrame {.acyclic.} = ref object
+    ## One record, held in one place at a time (or in none: nil); never changed
+    ## while `heldFrames` has it.
     buffer: pointer
     generation: uint32
     isRegion: bool ## a rectangle of the buffer (a view), not the whole of it
@@ -94,7 +96,7 @@ type
     holes: seq[PixelBox]
       ## A UI's chrome around its holes (renderListAround): where the chrome
       ## did not draw, the scenes' pixels are. None: a whole frame.
-    dirty: seq[tuple[x, y, w, h: int]]
+    dirty: seq[PixelBox]
       ## Boxes that hold neither this frame nor the next: a draw given up
       ## there for a press (DrawDropped), drawn again by the next render.
 
@@ -102,8 +104,8 @@ var
   heldFrames: seq[HeldFrame] ## oldest first
   panelBuffer: pointer
   panelGeneration: uint32
-  panelHeld: Option[HeldFrame]
-  regionHeld: Option[HeldFrame]
+  panelHeld: HeldFrame
+  regionHeld: HeldFrame
   panelBufferGeneration*: proc(buffer: pointer): int64 {.nimcall, raises: [].}
     ## The firmware's write generation of any of the panel's buffers, -1 for
     ## one it does not know (embedded_runtime: fos_display_buffer_generation).
@@ -150,16 +152,22 @@ when defined(testing):
     for frame in heldPixelFrames:
       result += frame.cells.capacity
 
+proc keep(frame: HeldFrame) =
+  ## `frame` on the shelf, the oldest one off it when it is full.
+  if heldFrames.len >= MaxHeldFrames:
+    heldFrames.delete(0)
+  heldFrames.add frame
+
 proc beginPanelFrame*(buffer: pointer, generation: uint32) =
   ## A render into the panel buffer `buffer` begins; `generation` counts the
   ## writes the firmware made into it (anything but a render in place).
   panelBuffer = buffer
   panelGeneration = generation
-  panelHeld = none(HeldFrame)
+  panelHeld = nil
   panelPaint = (0, false, 0, 0, 0, 0)
   for i in 0 ..< heldFrames.len:
     if heldFrames[i].buffer == buffer and not heldFrames[i].isRegion:
-      panelHeld = some(heldFrames[i])
+      panelHeld = heldFrames[i]
       heldFrames.delete(i)
       break
   # Off the list like the SVG above: whatever draws this render, only a pixel
@@ -175,8 +183,8 @@ proc beginPanelFrame*(buffer: pointer, generation: uint32) =
 
 proc endPanelFrame*() =
   panelBuffer = nil
-  panelHeld = none(HeldFrame)
-  regionHeld = none(HeldFrame)
+  panelHeld = nil
+  regionHeld = nil
   panelHasPixelFrame = false
   panelPixelFrame = PixelFrame()
 
@@ -187,14 +195,12 @@ proc panelFrameActive*(): bool =
 proc dropPanelFrame*() =
   ## The render under way draws nothing after all (a press came: app_runtime's
   ## renderDropped): the buffer holds what it held, so its records go back.
-  if panelHeld.isSome:
-    heldFrames.add panelHeld.get()
-    panelHeld = none(HeldFrame)
-  if regionHeld.isSome:
-    heldFrames.add regionHeld.get()
-    regionHeld = none(HeldFrame)
-  while heldFrames.len > MaxHeldFrames:
-    heldFrames.delete(0)
+  if not panelHeld.isNil:
+    keep(panelHeld)
+    panelHeld = nil
+  if not regionHeld.isNil:
+    keep(regionHeld)
+    regionHeld = nil
   if panelHasPixelFrame:
     heldPixelFrames.add move(panelPixelFrame)
     panelHasPixelFrame = false
@@ -202,7 +208,7 @@ proc dropPanelFrame*() =
 proc regionRecord(view: Image): int =
   ## This rectangle's record for the panel's current buffer, -1 for none.
   for i in 0 ..< heldFrames.len:
-    template frame: untyped = heldFrames[i]
+    let frame = heldFrames[i]
     if frame.buffer == panelBuffer and frame.isRegion and frame.origin == view.origin and
         frame.width == view.width and frame.height == view.height:
       return i
@@ -212,12 +218,12 @@ proc takePanelRegion*(view: Image) =
   ## A scene is about to draw into this rectangle, or its pixels are about to
   ## come from another buffer: its record leaves the shelf, and only a render
   ## that draws the rectangle whole puts one back.
-  regionHeld = none(HeldFrame)
+  regionHeld = nil
   if panelBuffer.isNil or view.isNil or view.bufferPointer != panelBuffer or not view.isView:
     return
   let i = view.regionRecord
   if i >= 0:
-    regionHeld = some(heldFrames[i])
+    regionHeld = heldFrames[i]
     heldFrames.delete(i)
 
 proc takePanelPixelFrame*(target: Image, wholeFrame: bool): tuple[panel: bool, frame: PixelFrame] =
@@ -244,7 +250,7 @@ proc keepPanelPixelFrame*(frame: sink PixelFrame) =
   if heldPixelFrames.len > MaxHeldPixelFrames:
     heldPixelFrames.delete(0)
 
-proc area(rects: seq[tuple[x, y, w, h: int]]): int =
+proc area(rects: seq[PixelBox]): int =
   for r in rects:
     result += r.w * r.h
 
@@ -255,34 +261,22 @@ proc takePanelPaint*(): tuple[known: bool, x, y, w, h: int] =
     panelPaint.h)
   panelPaint = (0, false, 0, 0, 0, 0)
 
-proc newestHeldFrame(target: Image): int =
+proc newestHeldFrame(target: Image, chrome = false): HeldFrame =
   ## The newest record of another buffer that still holds its frame (its
-  ## write generation unchanged since), of the target's size; -1 for none.
+  ## write generation unchanged since), of the target's size, nil for none:
+  ## whole frames, or `chrome`, a UI's around its holes (renderListAround).
   if panelBufferGeneration.isNil:
-    return -1
+    return nil
   for i in countdown(heldFrames.high, 0):
-    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
-    if frame.buffer != panelBuffer and frame.width == target.width and frame.holes.len == 0 and
-        frame.dirty.len == 0 and frame.height == target.height and frame.isRegion == target.isView and
+    let frame = heldFrames[i]
+    if frame.buffer != panelBuffer and (frame.holes.len > 0) == chrome and frame.dirty.len == 0 and
+        frame.width == target.width and frame.height == target.height and frame.isRegion == target.isView and
         (not target.isView or frame.origin == target.origin) and
         panelBufferGeneration(frame.buffer) == frame.generation.int64:
-      return i
-  -1
+      return frame
+  nil
 
-proc newestChromeFrame(target: Image): int =
-  ## The newest record of another buffer's chrome around holes (renderListAround)
-  ## that still holds its frame, of the target's size; -1 for none.
-  if panelBufferGeneration.isNil:
-    return -1
-  for i in countdown(heldFrames.high, 0):
-    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
-    if frame.buffer != panelBuffer and frame.holes.len > 0 and not frame.isRegion and
-        frame.dirty.len == 0 and frame.width == target.width and frame.height == target.height and
-        panelBufferGeneration(frame.buffer) == frame.generation.int64:
-      return i
-  -1
-
-proc copyRectInRaw(target: Image, source: pointer, r: tuple[x, y, w, h: int]) =
+proc copyRectInRaw(target: Image, source: pointer, r: PixelBox) =
   if target.format == pfGray4:
     let raw = cast[ptr UncheckedArray[uint8]](source)
     for y in r.y ..< r.y + r.h:
@@ -309,7 +303,7 @@ proc copyRectInRaw(target: Image, source: pointer, r: tuple[x, y, w, h: int]) =
     let offset = target.dataIndex(r.x, y) * bpp
     copyMem(d[offset].addr, s[offset].addr, r.w * bpp)
 
-proc copyRectIn(target: Image, source: pointer, r: tuple[x, y, w, h: int]) =
+proc copyRectIn(target: Image, source: pointer, r: PixelBox) =
   ## What `source` (another of the panel's buffers) holds in the rectangle
   ## `r` of `target`.
   probe(phCopy):
@@ -329,70 +323,29 @@ proc movesExactly(target: Image, dx, dy: int): bool =
   ## pixels share a byte).
   target.format != pfGray4 or (dx == 0 and dy mod 4 == 0)
 
+proc moveRows(target: Image, source: pointer, r: PixelBox, dx, dy: int) =
+  ## The rectangle `r` of `target` from what lay (dx, dy) before it in
+  ## `source`: the target's own buffer (rows taken before they are written
+  ## over: from the far end when moving down), or another of the panel's.
+  if r.w <= 0:
+    return
+  for k in 0 ..< r.h:
+    let
+      y = if dy > 0: r.y + r.h - 1 - k else: r.y + k
+      dst = target.dataIndex(r.x, y)
+      src = target.dataIndex(r.x - dx, y - dy)
+    if target.format == pfGray4:
+      copyGray4Levels(target.data8, dst, cast[ptr UncheckedArray[uint8]](source), src, r.w) # another row: no overlap
+    else:
+      let bpp = target.bytesPerPixel
+      moveMem(target.pixelAddr(dst), cast[ptr UncheckedArray[byte]](source)[src * bpp].addr, r.w * bpp)
+
 proc moveRect(target: Image, s: DlScroll) =
   ## The pixels of the box (s.x, s.y, s.w, s.h) moved by (s.dx, s.dy) inside
   ## it: what was at (x - dx, y - dy) is at (x, y) wherever both are in the
   ## box. What scrolls in keeps what it held, for the repaint.
-  let
-    x0 = s.x + max(s.dx, 0)
-    x1 = s.x + s.w + min(s.dx, 0)
-    y0 = s.y + max(s.dy, 0)
-    y1 = s.y + s.h + min(s.dy, 0)
-    n = x1 - x0
-  if n <= 0 or y1 <= y0:
-    return
-  template row(y: int) =
-    let
-      dst = target.dataIndex(x0, y)
-      src = target.dataIndex(x0 - s.dx, y - s.dy)
-    if target.format == pfGray4:
-      copyGray4Levels(target.data8, dst, target.data8, src, n) # another row: no overlap
-    else:
-      moveMem(target.pixelAddr(dst), target.pixelAddr(src), n * target.bytesPerPixel)
-  # Rows taken before they are written over: from the far end when moving down.
-  if s.dy > 0:
-    for y in countdown(y1 - 1, y0):
-      row(y)
-  else:
-    for y in y0 ..< y1:
-      row(y)
-
-proc moveBlock(target: Image, m: DlMove) =
-  ## The pixels of the box (m.x - m.dx, m.y - m.dy, m.w, m.h) of `target`
-  ## moved to (m.x, m.y): a box that moved (groupMove). Rows taken before they
-  ## are written over.
-  if m.w <= 0 or m.h <= 0:
-    return
-  template row(y: int) =
-    let
-      dst = target.dataIndex(m.x, y)
-      src = target.dataIndex(m.x - m.dx, y - m.dy)
-    if target.format == pfGray4:
-      copyGray4Levels(target.data8, dst, target.data8, src, m.w) # another row: no overlap
-    else:
-      moveMem(target.pixelAddr(dst), target.pixelAddr(src), m.w * target.bytesPerPixel)
-  if m.dy > 0:
-    for y in countdown(m.y + m.h - 1, m.y):
-      row(y)
-  else:
-    for y in m.y ..< m.y + m.h:
-      row(y)
-
-proc copyMovedIn(target: Image, source: pointer, m: DlMove, r: tuple[x, y, w, h: int]) =
-  ## The rectangle `r` of `target` from where the box `m` was in `source`
-  ## (another of the panel's buffers): what it holds there, moved.
-  if r.w <= 0 or r.h <= 0:
-    return
-  let s = cast[ptr UncheckedArray[byte]](source)
-  for y in r.y ..< r.y + r.h:
-    let
-      dst = target.dataIndex(r.x, y)
-      src = target.dataIndex(r.x - m.dx, y - m.dy)
-    if target.format == pfGray4:
-      copyGray4Levels(target.data8, dst, cast[ptr UncheckedArray[uint8]](source), src, r.w)
-    else:
-      let bpp = target.bytesPerPixel
-      copyMem(target.pixelAddr(dst), s[src * bpp].addr, r.w * bpp)
+  target.moveRows(target.bufferPointer, (s.x + max(s.dx, 0), s.y + max(s.dy, 0), s.w - abs(s.dx), s.h - abs(s.dy)),
+    s.dx, s.dy)
 
 proc canvasesShown(svg: Svg): seq[tuple[image: Image, version: int]] =
   for p in svg.pictures:
@@ -433,7 +386,7 @@ proc pictureArea(p: SvgPicture, box: Rect, width, height: int): tuple[x, y, w, h
   (px0, py0, px1 - px0, py1 - py0)
 
 proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], p: SvgPicture, clip: Rect,
-    width, height: int, into: var seq[tuple[x, y, w, h: int]]) =
+    width, height: int, into: var seq[PixelBox]) =
   ## What changed in the canvas picture `p` shows since a frame showed it
   ## (`canvases`), where it is drawn into a `width` x `height` picture, inside
   ## `clip` (w < 0: anywhere). A canvas it did not show is a new element or
@@ -484,7 +437,7 @@ proc pictureOf(item: DlItem, m: Mat3): SvgPicture =
   (item.image, box, (if clips: rect(item.x, item.y, item.w, item.h) else: rect(0, 0, -1, -1)), m)
 
 proc canvasRects(canvases: seq[tuple[image: Image, version: int]], list: DisplayList, placed: Placed,
-    width, height: int): seq[tuple[x, y, w, h: int]] =
+    width, height: int): seq[PixelBox] =
   ## canvasRects for a list: what changed in the canvases it shows since a
   ## frame showed them, where it draws it.
   let drawing = list.drawingOf
@@ -497,41 +450,26 @@ proc canvasRects(canvases: seq[tuple[image: Image, version: int]], list: Display
       continue
     canvasRectsOf(canvases, p.item.pictureOf(p.m), p.clip, width, height, result)
 
+proc asPixels(found: DlDamage, width, height: int): tuple[full: bool, rects: seq[PixelBox]] =
+  ## A compare's boxes as at most MaxRepaints rectangles of the target, the
+  ## whole of it when there was too much to say.
+  if found.full:
+    return (true, @[(0, 0, width, height)])
+  var boxes = found.boxes
+  (false, boxes.pixelBoxes(MaxRepaints, width, height))
+
 proc listDamage(held: HeldFrame, list: DisplayList, placed: Placed,
-    width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+    width, height: int): tuple[full: bool, rects: seq[PixelBox]] =
   ## Where `list` (placed on a `width` x `height` target) differs from what
   ## a kept frame left there: its own items that changed (ui/display_list.nim
   ## diffLists), as at most MaxRepaints boxes. Full for a kept drawing.
   if held.list.isNil:
     return (true, @[(0, 0, width, height)])
   held.list.place(width, height, placedHeld)
-  let found = diffLists(held.list, placedHeld, held.versions, list, placed)
-  if found.full:
-    return (true, @[(0, 0, width, height)])
-  var boxes = found.boxes
-  (false, boxes.pixelBoxes(MaxRepaints, width, height))
-
-proc minusWindow(boxes: seq[Rect], window: Rect): seq[Rect] =
-  ## `boxes` less what of them is in `window`.
-  for b in boxes:
-    if b.x >= window.x + window.w or b.x + b.w <= window.x or b.y >= window.y + window.h or
-        b.y + b.h <= window.y:
-      result.add b
-      continue
-    if b.y < window.y:
-      result.add rect(b.x, b.y, b.w, window.y - b.y)
-    if b.y + b.h > window.y + window.h:
-      result.add rect(b.x, window.y + window.h, b.w, b.y + b.h - window.y - window.h)
-    let
-      top = max(b.y, window.y)
-      bottom = min(b.y + b.h, window.y + window.h)
-    if b.x < window.x:
-      result.add rect(b.x, top, window.x - b.x, bottom - top)
-    if b.x + b.w > window.x + window.w:
-      result.add rect(window.x + window.w, top, b.x + b.w - window.x - window.w, bottom - top)
+  diffLists(held.list, placedHeld, held.versions, list, placed).asPixels(width, height)
 
 proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScroll,
-    rects, still: seq[tuple[x, y, w, h: int]]] =
+    rects, still: seq[PixelBox]] =
   ## A box of `list` that scrolled since `held` (ui/display_list.nim
   ## scrollMove): the move, the boxes to repaint after it, and those without it.
   if held.list.isNil:
@@ -552,13 +490,15 @@ proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScr
   var still = found.boxes
   result.still = still.pixelBoxes(MaxRepaints, width, height)
   let window = rect(result.s.x.float32, result.s.y.float32, result.s.w.float32, result.s.h.float32)
-  var after = found.boxes.minusWindow(window)
+  var after: seq[Rect]
+  for b in found.boxes:
+    after.add b.minusRect(window)
   for r in result.s.rects:
     after.add r
   result.rects = after.pixelBoxes(MaxRepaints, width, height)
 
 proc moveOf(held: HeldFrame, list: DisplayList, target: Image): tuple[m: DlMove,
-    rects: seq[tuple[x, y, w, h: int]]] =
+    rects: seq[PixelBox]] =
   ## A box of `list` that moved since `held` (ui/display_list.nim groupMove):
   ## the move, and the boxes to repaint once its pixels moved.
   if held.list.isNil:
@@ -578,19 +518,15 @@ proc moveOf(held: HeldFrame, list: DisplayList, target: Image): tuple[m: DlMove,
     boxes.add r
   result = (m, boxes.pixelBoxes(MaxRepaints, width, height))
 
-proc heldDamage(a, b: HeldFrame, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+proc heldDamage(a, b: HeldFrame, width, height: int): tuple[full: bool, rects: seq[PixelBox]] =
   ## Where two kept frames of a rectangle differ.
   if not a.list.isNil and not b.list.isNil:
     a.list.place(width, height, placedHeld)
     b.list.place(width, height, placedNow)
-    let found = diffLists(a.list, placedHeld, a.versions, b.list, placedNow, b.versions, kept = true)
-    if found.full:
-      return (true, @[(0, 0, width, height)])
-    var boxes = found.boxes
-    return (false, boxes.pixelBoxes(MaxRepaints, width, height))
+    return diffLists(a.list, placedHeld, a.versions, b.list, placedNow, b.versions, kept = true).asPixels(width, height)
   (true, @[(0, 0, width, height)])
 
-proc heldCanvasRects(held: HeldFrame, other: HeldFrame, width, height: int): seq[tuple[x, y, w, h: int]] =
+proc heldCanvasRects(held: HeldFrame, other: HeldFrame, width, height: int): seq[PixelBox] =
   ## What changed in the canvases `other` shows since `held` showed them.
   if not other.list.isNil:
     other.list.place(width, height, placedNow)
@@ -617,7 +553,7 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
     return false
   var at = -1
   for i in countdown(heldFrames.high, 0):
-    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
+    let frame = heldFrames[i]
     if frame.buffer == source and frame.isRegion and frame.origin == view.origin and
         frame.width == view.width and frame.height == view.height:
       at = i
@@ -645,9 +581,7 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
     # copies may hold it, so the rectangle has no record and the scene's next
     # render here starts from another buffer's frame.
     return true
-  if heldFrames.len >= MaxHeldFrames:
-    heldFrames.delete(0)
-  heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: true,
+  keep(HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: true,
     origin: view.origin, width: view.width, height: view.height, list: theirs.list,
     versions: theirs.versions, canvases: shown))
   true
@@ -950,7 +884,7 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   try:
     # What it shows, compared with what it holds: the rows its items changed.
     let doc = layer.docOf(list, group, vw, total, backdrop, root, behind)
-    var rects: seq[tuple[x, y, w, h: int]]
+    var rects: seq[PixelBox]
     var placed: Placed
     doc.place(vw, total, placed)
     if layer.held.isNil or layer.total != total:
@@ -1068,12 +1002,10 @@ proc keepPanelChrome*(target: Image) =
   ## with three frames of chrome drawn whole (the Advance 7.0", 2026-12-21).
   if panelBuffer.isNil or target.isNil or target.isView or target.bufferPointer != panelBuffer:
     return
-  if panelHeld.isSome and panelHeld.get().holes.len > 0 and panelHeld.get().generation == panelGeneration and
-      panelHeld.get().width == target.width and panelHeld.get().height == target.height:
-    if heldFrames.len >= MaxHeldFrames:
-      heldFrames.delete(0)
-    heldFrames.add panelHeld.get()
-    panelHeld = none(HeldFrame)
+  if not panelHeld.isNil and panelHeld.holes.len > 0 and panelHeld.generation == panelGeneration and
+      panelHeld.width == target.width and panelHeld.height == target.height:
+    keep(panelHeld)
+    panelHeld = nil
 
 proc restorePanelChrome*(target: Image, source: pointer) =
   ## The chrome around a UI's holes came from `source`, another of the panel's
@@ -1083,18 +1015,15 @@ proc restorePanelChrome*(target: Image, source: pointer) =
       source.isNil or source == panelBuffer or panelBufferGeneration.isNil:
     return
   for i in countdown(heldFrames.high, 0):
-    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
+    let frame = heldFrames[i]
     if frame.buffer == source and frame.holes.len > 0 and not frame.isRegion and frame.dirty.len == 0 and
         frame.width == target.width and frame.height == target.height:
       if panelBufferGeneration(source) != frame.generation.int64:
         return
-      var copy = heldFrames[i]
-      copy.buffer = panelBuffer
-      copy.generation = panelGeneration
-      panelHeld = none(HeldFrame)
-      if heldFrames.len >= MaxHeldFrames:
-        heldFrames.delete(0)
-      heldFrames.add copy
+      panelHeld = nil
+      keep(HeldFrame(buffer: panelBuffer, generation: panelGeneration, origin: frame.origin,
+        width: frame.width, height: frame.height, list: frame.list, versions: frame.versions,
+        canvases: frame.canvases, holes: frame.holes))
       return
 
 proc forgetPanelFrames*() =
@@ -1128,7 +1057,7 @@ proc forgetPanelRegions*(wholeFrames = true, keepChrome = false) =
       heldFrames.delete(i)
     else:
       inc i
-  regionHeld = none(HeldFrame)
+  regionHeld = nil
 
 proc aroundHoles*(width, height: int, holes: openArray[PixelBox]): seq[PixelBox] =
   ## A rectangle less `holes`, which do not overlap, as boxes: a band for each
@@ -1187,14 +1116,14 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
   panelPaint.known = false
   let own = not panelBuffer.isNil and not target.isView and target.bufferPointer == panelBuffer
   let held =
-    if own and panelHeld.isSome and panelHeld.get().holes.len > 0 and
-        panelHeld.get().generation == panelGeneration and panelHeld.get().width == target.width and
-        panelHeld.get().height == target.height:
+    if own and not panelHeld.isNil and panelHeld.holes.len > 0 and
+        panelHeld.generation == panelGeneration and panelHeld.width == target.width and
+        panelHeld.height == target.height:
       panelHeld
     else:
-      none(HeldFrame)
+      nil
   if own:
-    panelHeld = none(HeldFrame)
+    panelHeld = nil
   let wasKept = keptParses
   keptParses = keptParses or own
   defer: keptParses = wasKept
@@ -1203,7 +1132,7 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
     list.place(target.width, target.height, placedNow)
     var boxes = @[(x: 0, y: 0, w: target.width, h: target.height)]
     let whole = target.width * target.height
-    if held.isSome:
+    if not held.isNil:
       probe(phDamage):
         # A box that moved (a window dragged with its scene): its chrome's
         # pixels from the newest other buffer, where it was there, the holes
@@ -1213,9 +1142,9 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
         # drawn where it was and where it is at every move, 77 ms of the
         # Advance 7.0"'s 117 ms of raster a frame (2026-12-20).
         var copied = false
-        let other = newestChromeFrame(target)
-        if other >= 0:
-          let theirs = heldFrames[other].moveOf(list, target)
+        let other = newestHeldFrame(target, chrome = true)
+        if not other.isNil:
+          let theirs = other.moveOf(list, target)
           if theirs.m.found and target.movesExactly(theirs.m.dx, theirs.m.dy):
             # This buffer's frame is a few renders behind the other's (an LCD's
             # three): where they differ it takes the other's pixels, but where
@@ -1223,12 +1152,12 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
             # other's frame is drawn (where the box was there, what in it does
             # not move exactly, what else changed). What it uncovered is then
             # one frame's step, not three.
-            let behind = heldDamage(held.get(), heldFrames[other], target.width, target.height)
+            let behind = heldDamage(held, other, target.width, target.height)
             list.place(target.width, target.height, placedNow) # heldDamage placed the other's there
             if not behind.full:
               let
-                source = heldFrames[other].buffer
-                generation = heldFrames[other].generation
+                source = other.buffer
+                generation = other.generation
                 box = (x: theirs.m.x, y: theirs.m.y, w: theirs.m.w, h: theirs.m.h)
               probe(phCopy):
                 for r in behind.rects:
@@ -1236,12 +1165,12 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
                     for p in piece.minus(holes):
                       target.copyRectIn(source, p)
                 for r in box.minus(holes):
-                  target.copyMovedIn(source, theirs.m, r)
+                  target.moveRows(source, r, theirs.m.dx, theirs.m.dy)
               boxes = theirs.rects
-              boxes.add canvasRects(heldFrames[other].canvases, list, placedNow, target.width, target.height)
+              boxes.add canvasRects(other.canvases, list, placedNow, target.width, target.height)
               # Where this buffer's holes were and the catch-up brought nothing:
               # its scenes' pixels, which the chrome draws over now.
-              for h in held.get().holes:
+              for h in held.holes:
                 if h in holes or h.w <= 0 or h.h <= 0:
                   continue
                 for piece in h.minus([box]):
@@ -1259,7 +1188,7 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
               copied = true
               chromeCopied = true
         if not copied:
-          let found = listDamage(held.get(), list, placedNow, target.width, target.height)
+          let found = listDamage(held, list, placedNow, target.width, target.height)
           if not found.full and found.rects.area < whole:
             boxes = found.rects
         if copied:
@@ -1267,9 +1196,9 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
         elif boxes.len == 0 or boxes[0] != (x: 0, y: 0, w: target.width, h: target.height):
           # Where the holes were the chrome never drew: what is there now is
           # its, or a hole's again.
-          for h in held.get().holes:
+          for h in held.holes:
             boxes.add h
-          boxes.add canvasRects(held.get().canvases, list, placedNow, target.width, target.height)
+          boxes.add canvasRects(held.canvases, list, placedNow, target.width, target.height)
     let pay = owed.isSome and not list.coversOpaque(target.width, target.height)
     when defined(testing):
       svgFramePixelsForTest = 0
@@ -1285,9 +1214,7 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
             svgFramePixelsForTest += r.w * r.h
     owed = none(Color)
     if own:
-      if heldFrames.len >= MaxHeldFrames:
-        heldFrames.delete(0)
-      heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, width: target.width,
+      keep(HeldFrame(buffer: panelBuffer, generation: panelGeneration, width: target.width,
         height: target.height, list: list, versions: list.versionsOf,
         canvases: list.canvasesShown(placedNow), holes: @holes))
       if holes.len == 0:
@@ -1299,20 +1226,20 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
 
 # What renderKept asks of a kept frame's list.
 
-proc damageOf(held: HeldFrame, list: DisplayList, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+proc damageOf(held: HeldFrame, list: DisplayList, width, height: int): tuple[full: bool, rects: seq[PixelBox]] =
   listDamage(held, list, placedNow, width, height)
 
 proc rasterWhole(list: DisplayList, target: Image) {.raises: [PixieError].} =
   list.renderInto(target, placedNow)
 
-proc rasterWindow(list: DisplayList, target: Image, r: tuple[x, y, w, h: int]) {.raises: [PixieError].} =
+proc rasterWindow(list: DisplayList, target: Image, r: PixelBox) {.raises: [PixieError].} =
   list.renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y, placedNow, target.width, target.height)
 
 proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], list: DisplayList,
-    width, height: int): seq[tuple[x, y, w, h: int]] =
+    width, height: int): seq[PixelBox] =
   canvasRects(canvases, list, placedNow, width, height)
 
-proc recordOf(list: DisplayList, frame: var HeldFrame) =
+proc recordOf(list: DisplayList, frame: HeldFrame) =
   frame.list = list
   frame.versions = list.versionsOf
   frame.canvases = list.canvasesShown(placedNow)
@@ -1323,11 +1250,11 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
   ## left there, when it covers it opaquely. `owed`: the scene background the
   ## target still owes.
   let held =
-    if not target.isView and (panelHeld.isNone or panelHeld.get().holes.len == 0): panelHeld
-    elif target.isView and regionHeld.isSome and regionHeld.get().origin == target.origin: regionHeld
-    else: none(HeldFrame)
-  panelHeld = none(HeldFrame)
-  regionHeld = none(HeldFrame)
+    if not target.isView and (panelHeld.isNil or panelHeld.holes.len == 0): panelHeld
+    elif target.isView and not regionHeld.isNil and regionHeld.origin == target.origin: regionHeld
+    else: nil
+  panelHeld = nil
+  regionHeld = nil
   if not source.coversOpaque(target.width, target.height):
     # Pixels from before can show through: draw it whole, keep nothing.
     try:
@@ -1343,23 +1270,23 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
   let whole = target.width * target.height
   var
     rects = @[(x: 0, y: 0, w: target.width, h: target.height)]
-    base: Option[HeldFrame] # the frame the buffer holds after any copy
+    base: HeldFrame # the frame the buffer holds after any copy
     copied = false # pixels came in from another buffer
     moved = (x: 0, y: 0, w: 0, h: 0) # the box whose pixels moved (a scroll)
     scrolled = false # a box scrolled: the other buffers hold other steps of it
     leapt = false # by most of it: drawn whole, nothing compared
   probe(phDamage):
-    if held.isSome and held.get().generation == panelGeneration and
-        held.get().width == target.width and held.get().height == target.height:
-      var looked = held.get().dirty.len > 0 # part of it drawn over: no move
+    if not held.isNil and held.generation == panelGeneration and
+        held.width == target.width and held.height == target.height:
+      var looked = held.dirty.len > 0 # part of it drawn over: no move
       # A box that moved (an absolute box: a window dragged, a popup): its
       # pixels moved with it, and only what it uncovered, what in it does not
       # move exactly and what else changed drawn (groupMove).
       if not looked:
-        let mv = held.get().moveOf(source, target)
+        let mv = held.moveOf(source, target)
         if mv.m.found and target.movesExactly(mv.m.dx, mv.m.dy):
           probe(phCopy):
-            target.moveBlock(mv.m)
+            target.moveRows(target.bufferPointer, (mv.m.x, mv.m.y, mv.m.w, mv.m.h), mv.m.dx, mv.m.dy)
           rects = mv.rects
           moved = (mv.m.x, mv.m.y, mv.m.w, mv.m.h)
           looked = true
@@ -1369,7 +1296,7 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       # what the repaint would draw, or not done (scrollMove).
       let (s, after, still) =
         if looked: (DlScroll(), newSeq[tuple[x, y, w, h: int]](), newSeq[tuple[x, y, w, h: int]]())
-        else: held.get().scrollOf(source, target)
+        else: held.scrollOf(source, target)
       scrolled = scrolled or s.found or s.leap
       if s.leap and 2 * s.w * s.h >= whole:
         leapt = true
@@ -1384,11 +1311,11 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
           moved = (s.x, s.y, s.w, s.h)
         else:
           rects = still
-      if not looked or held.get().dirty.len > 0 and moved.w == 0:
-        let found = held.get().damageOf(source, target.width, target.height)
+      if not looked or held.dirty.len > 0 and moved.w == 0:
+        let found = held.damageOf(source, target.width, target.height)
         if not found.full:
           rects = found.rects
-          rects.add held.get().dirty
+          rects.add held.dirty
       # Its own frame is the base only when it saves a repaint. Assigned
       # here unconditionally, the copy below assigned `base` a second time,
       # and Nim 2.2.4 builds that `base = some(...)` into `base` without
@@ -1404,44 +1331,44 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       # newest frame another buffer holds, copied in, unless the damage
       # against that is the whole frame too.
       let other = newestHeldFrame(target)
-      if other >= 0:
-        let found = heldFrames[other].damageOf(source, target.width, target.height)
+      if not other.isNil:
+        let found = other.damageOf(source, target.width, target.height)
         if not found.full and found.rects.area < whole:
-          copyFrameIn(target, heldFrames[other].buffer)
+          copyFrameIn(target, other.buffer)
           copied = true
           # Written while it was copied (the source is usually the buffer on
           # the glass, where the loading mark and a press lit at once are
           # drawn, lcd_press.h): the copy may hold them, so this frame is
           # drawn whole after all.
-          if panelBufferGeneration(heldFrames[other].buffer) == heldFrames[other].generation.int64:
+          if panelBufferGeneration(other.buffer) == other.generation.int64:
             rects = found.rects
-            base = some(heldFrames[other])
-    elif rects.area >= CatchUpArea and base.isSome and not scrolled:
+            base = other
+    elif rects.area >= CatchUpArea and not base.isNil and not scrolled:
       # Most of what this buffer is behind on (it was last drawn two or
       # three renders ago on an LCD's three) the newest frame of another
       # buffer already shows: copied in, and only what is new since that
       # frame drawn. A tap's change was rastered once per buffer before, the
       # Home sample's card 17 ms each time on a SenseCAP Indicator.
       let other = newestHeldFrame(target)
-      if other >= 0:
-        let found = heldFrames[other].damageOf(source, target.width, target.height)
+      if not other.isNil:
+        let found = other.damageOf(source, target.width, target.height)
         if not found.full and found.rects.area < rects.area:
           for r in rects:
-            target.copyRectIn(heldFrames[other].buffer, r)
+            target.copyRectIn(other.buffer, r)
           copied = true
           # The source is usually the buffer on the glass, the only one the
           # firmware's loading mark is drawn into, and drawing it counts a
           # write there: written while it was copied, the copies may hold the
           # mark, and this buffer's own damage is drawn after all.
-          if panelBufferGeneration(heldFrames[other].buffer) == heldFrames[other].generation.int64:
+          if panelBufferGeneration(other.buffer) == other.generation.int64:
             # Outside the copies the pixels are still this buffer's own.
-            let own = canvasRectsOf(base.get().canvases, source, target.width, target.height)
+            let own = canvasRectsOf(base.canvases, source, target.width, target.height)
             rects = found.rects
             rects.add own
-            base = some(heldFrames[other])
-    if base.isSome and rects.area < whole:
+            base = other
+    if not base.isNil and rects.area < whole:
       # Canvases drawn into since: the same picture, drawn into again.
-      rects.add canvasRectsOf(base.get().canvases, source, target.width, target.height)
+      rects.add canvasRectsOf(base.canvases, source, target.width, target.height)
   when defined(testing):
     svgFramePixelsForTest = 0
     svgFrameMovedForTest = moved.w > 0
@@ -1455,20 +1382,17 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
         when defined(testing):
           svgFramePixelsForTest += r.w * r.h
   except CatchableError:
-    if drawDropped and not target.isView and not copied and base.isSome and rects.area < whole:
+    if drawDropped and not target.isView and not copied and not base.isNil and rects.area < whole:
       # Given up for a press (DrawDropped): the buffer holds its last frame
       # but in these boxes and the box that moved, which the next render into
       # it draws again with what changed. Drawn whole after any other give-up.
-      var frame = base.get()
-      frame.dirty.add rects
+      base.dirty.add rects
       if moved.w > 0:
-        frame.dirty.add moved
-      if frame.dirty.len <= 64:
-        heldFrames.add frame
-        while heldFrames.len > MaxHeldFrames:
-          heldFrames.delete(0)
+        base.dirty.add moved
+      if base.dirty.len <= 64:
+        keep(base)
     return false
-  if not target.isView and not copied and base.isSome and rects.area < whole:
+  if not target.isView and not copied and not base.isNil and rects.area < whole:
     # The buffer's own last frame plus these boxes, and the box whose pixels
     # moved: all this render changed.
     var (left, top, right, bottom) = (target.width, target.height, 0, 0)
@@ -1489,12 +1413,10 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
     let stale = target.regionRecord
     if stale >= 0:
       heldFrames.delete(stale)
-  if heldFrames.len >= MaxHeldFrames:
-    heldFrames.delete(0)
-  var frame = HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: target.isView,
+  let frame = HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: target.isView,
     origin: target.origin, width: target.width, height: target.height)
   source.recordOf(frame)
-  heldFrames.add frame
+  keep(frame)
   true
 
 var

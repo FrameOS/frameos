@@ -2706,6 +2706,12 @@ proc clearUnder(n, c: UiNode, flat: ColorRGBA): ColorRGBA =
         return rgba(0, 0, 0, 0)
   rgba(0, 0, 0, 0)
 
+proc addRegion(regions: var seq[UiRegion], x, y, w, h: float32, key: int): ptr UiRegion =
+  ## A region of the box (x, y, w, h), all of it showing, on top of those
+  ## before it: the rest of it is for the caller to set, before the next one.
+  regions.add UiRegion(x: x, y: y, w: w, h: h, visible: [x, y, x + w, y + h], key: key)
+  regions[^1].addr
+
 proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
     regions: var seq[UiRegion]) =
   template b: untyped = n.box
@@ -2850,12 +2856,16 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
   if n.hover or n.active or n.group or n.handlers != default(array[UiEvent, int]) or
       n.field > 0 or scrolls or cursor != 0:
     # In paint order: whatever comes later is on top.
-    regions.add UiRegion(x: x, y: y, w: w, h: h, visible: [x, y, x + w, y + h], key: n.key,
-      handlers: n.handlers, hover: n.hover, active: n.active, group: n.group, field: n.field,
-      scrollX: (if b.overflowX == ovScroll: n.maxX else: 0),
-      scrollY: (if scrollsY: n.maxY else: 0))
-    regions[^1].cursor = cursor
-    regions[^1].cursorBand = b.cursorBand
+    let region = regions.addRegion(x, y, w, h, n.key)
+    region.handlers = n.handlers
+    region.hover = n.hover
+    region.active = n.active
+    region.group = n.group
+    region.field = n.field
+    if b.overflowX == ovScroll: region.scrollX = n.maxX
+    if scrollsY: region.scrollY = n.maxY
+    region.cursor = cursor
+    region.cursorBand = b.cursorBand
   case n.kind
   of ukText:
     n.emitText(cx, cy, cw, op, drawn)
@@ -2880,8 +2890,9 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
         # Where it is in paint order, for the pointer (UiRegion.scene), with
         # the layout's own handlers on it (`<Scene onPointerDown>`), which
         # run when an event reaches the scene there (uiSceneHandler).
-        regions.add UiRegion(x: cx, y: cy, w: cw, h: ch, visible: [cx, cy, cx + cw, cy + ch], key: -1,
-          scene: true, handlers: n.handlers)
+        let region = regions.addRegion(cx, cy, cw, ch, -1)
+        region.scene = true
+        region.handlers = n.handlers
       drawn.add own.take(picture)
   of ukSvg:
     n.emitSvg(cx, cy, cw, ch, op, drawn, own)
@@ -2986,8 +2997,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
         # Where the selection ends, as a region a pixel wide that the boxes
         # around scroll and cut off like any: layoutUi takes them back out.
         for e in 0 .. 1:
-          regions.add UiRegion(x: ends[e][0], y: ends[e][1], w: 1, h: ends[e][3], key: EndsKey + e,
-            visible: [ends[e][0], ends[e][1], ends[e][0] + 1, ends[e][1] + ends[e][3]])
+          discard regions.addRegion(ends[e][0], ends[e][1], 1, ends[e][3], EndsKey + e)
       # What is inside answers the pointer where it shows, scrolled.
       var k = kids
       let pages = scrollsY and n.maxY > 0 and n.field == 0

@@ -103,6 +103,17 @@ proc probeBegin*(): (int, int, int, int) =
   dropsAtStart = waitingTextDrops
   (coverageCacheHits, coverageCacheMisses, glyphCacheHits, glyphCacheMisses)
 
+proc put(o: var string, label: cstring, n: int) =
+  ## `label` and a number: one call a field, where a line put together with
+  ## `&` was a string made and let go for each (1 KB of an ESP32's image).
+  o.add label
+  o.addInt n
+
+proc put(o: var string, label: cstring, ns: int64) =
+  ## The same with a time, in ms.
+  o.add label
+  o.add ms1(ns)
+
 proc probeLine*(cacheAtStart: (int, int, int, int)): string =
   ## The render line's bracket: the phases, then pixie's coverage cache this
   ## render (hits/misses, what it holds) and its glyph cache's, the fills and
@@ -110,32 +121,45 @@ proc probeLine*(cacheAtStart: (int, int, int, int)): string =
   result = probeSummary()
   if not probeOn:
     return
-  result.add " cache " & $(coverageCacheHits - cacheAtStart[0]) & "/" &
-    $(coverageCacheMisses - cacheAtStart[1]) & " " & $(coverageCacheUsedBytes() div 1024) & "K" &
-    " glyphs " & $(glyphCacheHits - cacheAtStart[2]) & "/" & $(glyphCacheMisses - cacheAtStart[3]) &
-    " " & $(glyphCacheUsedBytes() div 1024) & "K |"
+  result.put(" cache ", coverageCacheHits - cacheAtStart[0])
+  result.put("/", coverageCacheMisses - cacheAtStart[1])
+  result.put(" ", coverageCacheUsedBytes() div 1024)
+  result.put("K glyphs ", glyphCacheHits - cacheAtStart[2])
+  result.put("/", glyphCacheMisses - cacheAtStart[3])
+  result.put(" ", glyphCacheUsedBytes() div 1024)
+  result.add "K |"
   if waitingTextDrops != dropsAtStart:
     # The caches above were let go during it (utils/memory.nim): render memory
     # ran short, or a scene went. A render that misses every glyph says why.
-    result.add " released " & $(waitingTextDrops - dropsAtStart) & " |"
-  let pages = fileFontPageReads - cardAtStart[0]
+    result.put(" released ", int(waitingTextDrops - dropsAtStart))
+    result.add " |"
+  let pages = int(fileFontPageReads - cardAtStart[0])
   if pages > 0 or fileFontClears > cardAtStart[3]:
     # Fonts read where they lie on the card (docs/esp32-fonts.md): pages
     # read and what they took, files opened, page caches let go.
-    result.add " card " & $pages & "p" & ms1(fileFontReadNs - cardAtStart[1]) &
-      " " & $(fileFontOpens - cardAtStart[2]) & "o " & $(fileFontClears - cardAtStart[3]) & "c |"
+    result.put(" card ", pages)
+    result.put("p", int64(fileFontReadNs - cardAtStart[1]))
+    result.put(" ", int(fileFontOpens - cardAtStart[2]))
+    result.put("o ", int(fileFontClears - cardAtStart[3]))
+    result.add "c |"
   for kind in PathProbeKind:
     if pathProbeCount[kind] > 0:
-      result.add " " & $kind & " " & $pathProbeCount[kind] & "x" & ms1(pathProbeNs[kind])
+      result.add ' '
+      result.add $kind
+      result.put(" ", pathProbeCount[kind].int)
+      result.put("x", pathProbeNs[kind].int64)
   result.add " | skip"
   for reason in CacheSkip:
     if cacheSkips[reason] > 0:
-      result.add " " & $reason & " " & $cacheSkips[reason]
+      result.add ' '
+      result.add $reason
+      result.put(" ", cacheSkips[reason].int)
   if inputCount > 0:
     # What the events since the last line took to dispatch, handlers
     # included: a tap's pointerDown, pointerUp and its handler come before
     # the render it asks for.
-    result.add " | input " & ms1(inputNs) & "/" & $inputCount
+    result.put(" | input ", inputNs.int64)
+    result.put("/", inputCount.int)
     inputNs = 0
     inputCount = 0
 
