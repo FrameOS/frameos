@@ -111,3 +111,50 @@ suite "file-backed streaming decoders pixie must keep providing":
     check painted > 0
 
 echo "test_image_stream_formats: done"
+
+suite "decodeRestInto: what an ESP32 decodes into a target besides JPEG and PNG":
+  # Its callers read the target and drop the answer (a ZIP member's picture,
+  # a download into the canvas): a BMP that came back as a picture of its own
+  # left the target empty, and a Winamp skin black.
+  const
+    red = rgbx(255, 0, 0, 255)
+    blue = rgbx(0, 0, 255, 255)
+
+  proc le(value, bytes: int): string =
+    for i in 0 ..< bytes:
+      result.add chr((value shr (8 * i)) and 0xFF)
+
+  proc paletteBmp(rle: bool): string =
+    ## 4x2, 8 bits a pixel, red over blue: rows bottom up, as skins have them.
+    let pixels =
+      if rle: "\x04\x01\x00\x00\x04\x00\x00\x01" # 4 of index 1, end of line, 4 of 0, end
+      else: "\x01\x01\x01\x01\x00\x00\x00\x00"
+    let palette = "\x00\x00\xFF\x00" & "\xFF\x00\x00\x00" # BGR0: red, blue
+    "BM" & le(54 + palette.len + pixels.len, 4) & le(0, 4) & le(54 + palette.len, 4) &
+      le(40, 4) & le(4, 4) & le(2, 4) & le(1, 2) & le(8, 2) & le(ord(rle), 4) &
+      le(pixels.len, 4) & le(0, 8) & le(2, 4) & le(0, 4) & palette & pixels
+
+  test "a BMP, plain or run-length encoded, lands in the target":
+    for rle in [false, true]:
+      let data = paletteBmp(rle)
+      let target = newImage(4, 2)
+      let answer = decodeRestInto(data.cstring, data.len, target, fitCover,
+        proc(): Image = (check false; nil)) # never decoded whole
+      check answer == target
+      for x in 0 ..< 4:
+        check target[x, 0] == red
+        check target[x, 1] == blue
+
+  test "any other format is drawn into the target":
+    let target = newImage(4, 2)
+    let answer = decodeRestInto("GIF89a".cstring, 6, target, fitCover, proc(): Image =
+      result = newImage(4, 2)
+      result.fill(blue))
+    check answer == target
+    check target[0, 0] == blue
+    check target[3, 1] == blue
+
+  test "without a target the whole picture is the answer":
+    let data = paletteBmp(false)
+    let whole = newImage(4, 2)
+    check decodeRestInto(data.cstring, data.len, nil, fitCover, proc(): Image = whole) == whole
