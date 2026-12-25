@@ -115,7 +115,7 @@ when defined(release):
   {.push checks: off.}
 
 template fail(msg: string) =
-  raise newException(PixieError, "Invalid TrueType font: " & msg)
+  failPixie("Invalid TrueType font: " & msg)
 
 proc releaseFontFiles*() {.raises: [].} =
   ## Closes the file this thread keeps open for its file fonts: a host calls

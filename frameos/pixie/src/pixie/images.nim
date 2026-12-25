@@ -227,7 +227,7 @@ proc rotate90*(image: Image) {.raises: [PixieError], rarely.} =
   # Rotating swaps the dimensions, which a view cannot express: its rectangle
   # lives inside someone else's buffer and cannot change shape there.
   if image.isView:
-    raise newException(PixieError, "Cannot rotate90 a view, copy it first")
+    failPixie("Cannot rotate90 a view, copy it first")
 
   let rotated = image.newImageLike(image.height, image.width)
   for y in 0 ..< rotated.height:
@@ -240,7 +240,7 @@ proc rotate90*(image: Image) {.raises: [PixieError], rarely.} =
   # is unchanged, so the existing buffer still fits. (A 4-bit image's rows
   # are whole bytes, so an odd width can need more once turned.)
   if rotated.byteSize > image.byteSize:
-    raise newException(PixieError, "Cannot rotate90 this pfGray4 image in place: an odd width needs more bytes")
+    failPixie("Cannot rotate90 this pfGray4 image in place: an odd width needs more bytes")
   let bytes = rotated.byteSize
   swap(image.width, image.height)
   image.stride = rotated.stride
@@ -249,15 +249,9 @@ proc rotate90*(image: Image) {.raises: [PixieError], rarely.} =
 proc subImage*(image: Image, x, y, w, h: int): Image {.raises: [PixieError].} =
   ## Gets a sub image from this image.
   if x < 0 or x + w > image.width:
-    raise newException(
-      PixieError,
-      "Params x: " & $x & " w: " & $w & " invalid, image width is " & $image.width
-    )
+    failPixie("Params x: " & $x & " w: " & $w & " invalid, image width is " & $image.width)
   if y < 0 or y + h > image.height:
-    raise newException(
-      PixieError,
-      "Params y: " & $y & " h: " & $h & " invalid, image height is " & $image.height
-    )
+    failPixie("Params y: " & $y & " h: " & $h & " invalid, image height is " & $image.height)
 
   result = image.newImageLike(w, h)
   if image.format != pfRgbx:
@@ -312,7 +306,7 @@ proc minifyBy2*(
 ): Image {.hasSimd, raises: [PixieError].} =
   ## Scales the image down by an integer scale.
   if power < 0:
-    raise newException(PixieError, "Cannot minifyBy2 with negative power")
+    failPixie("Cannot minifyBy2 with negative power")
   if power == 0:
     return image.copy()
 
@@ -378,7 +372,7 @@ proc magnifyBy2*(
 ): Image {.hasSimd, raises: [PixieError].} =
   ## Scales image up by 2 ^ power.
   if power < 0:
-    raise newException(PixieError, "Cannot magnifyBy2 with negative power")
+    failPixie("Cannot magnifyBy2 with negative power")
 
   let
     scale = 2 ^ power
@@ -472,7 +466,7 @@ proc blur*(
   if radius == 0:
     return
   if radius < 0:
-    raise newException(PixieError, "Cannot apply negative blur")
+    failPixie("Cannot apply negative blur")
 
   if image.format != pfRgbx:
     # Blur at 8 bits in an RGBX copy and quantise the result back in. The

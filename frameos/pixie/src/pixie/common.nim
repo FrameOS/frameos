@@ -208,6 +208,11 @@ type
     ## sequential input bytes, returning how many were written (<= 0 on EOF
     ## or read error — the decode then fails with a catchable PixieError).
 
+proc failPixie*(msg: string) {.noinline, noreturn, raises: [PixieError].} =
+  ## Every failure is one call: a raise written where it happens is the
+  ## error object made and filled in there, 60 bytes and more a site.
+  raise newException(PixieError, msg)
+
 const OneToOneFits* = {fitCenter, fitTopLeft, fitTopCenter, fitTopRight,
   fitCenterLeft, fitCenterRight, fitBottomLeft, fitBottomCenter, fitBottomRight}
   ## The fits that draw the source at scale 1.
@@ -549,7 +554,7 @@ template requireRgbx*(image: Image, what: string) =
   ## image has no alpha to spread, mask, or test, and silently treating it as
   ## opaque would make a mask-based effect produce a rectangle.
   if image.format != pfRgbx:
-    raise newException(PixieError, what & " needs an RGBA image, not a " &
+    failPixie(what & " needs an RGBA image, not a " &
       $image.format & " one")
 
 template isContiguous*(image: Image): bool =
@@ -882,7 +887,7 @@ proc finish*(sampler: var RowBoxSampler, target: Image) =
 proc newImage*(width, height: int): Image {.raises: [PixieError].} =
   ## Creates a new image with the parameter dimensions.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
 
   result = Image()
   result.width = width
@@ -897,7 +902,7 @@ proc newImage565*(width, height: int): Image {.raises: [PixieError].} =
   ## Starts black (which is also what "transparent" packs to). See the notes
   ## on `Image` for what a 565 image can and cannot do.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   result = Image()
   result.width = width
   result.height = height
@@ -911,7 +916,7 @@ proc newImageGray8*(width, height: int): Image {.raises: [PixieError].} =
   ## Creates a new 8-bit luma image, a quarter of the memory of `newImage`.
   ## Starts black. See the notes on `Image` for what it can and cannot do.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   result = Image()
   result.width = width
   result.height = height
@@ -926,9 +931,9 @@ proc newImageGray8Over*(
 ): Image {.raises: [PixieError].} =
   ## `newImage565Over` for a luma buffer of `width * height` bytes.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   if buffer.isNil:
-    raise newException(PixieError, "newImageGray8Over needs a buffer")
+    failPixie("newImageGray8Over needs a buffer")
   result = Image()
   result.width = width
   result.height = height
@@ -942,9 +947,9 @@ proc newImageGray4Over*(
 ): Image {.raises: [PixieError].} =
   ## `newImage565Over` for a 4-bit buffer of `(width + 1) div 2 * height` bytes.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   if buffer.isNil:
-    raise newException(PixieError, "newImageGray4Over needs a buffer")
+    failPixie("newImageGray4Over needs a buffer")
   result = Image()
   result.width = width
   result.height = height
@@ -957,7 +962,7 @@ proc newImageGray4*(width, height: int): Image {.raises: [PixieError].} =
   ## Creates a new sixteen-grey image, half the memory of `newImageGray8`.
   ## Starts black. See the notes on `Image`.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   var storage = newSeq[uint8](((width + 1) div 2) * height)
   result = newImageGray4Over(width, height, storage[0].addr)
   result.storage8 = move storage
@@ -974,9 +979,9 @@ proc newImage565Over*(
   ## contiguous run each time. The image is an owner as far as views are
   ## concerned (it is what `root` points at) but frees nothing.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   if buffer.isNil:
-    raise newException(PixieError, "newImage565Over needs a buffer")
+    failPixie("newImage565Over needs a buffer")
   result = Image()
   result.width = width
   result.height = height
@@ -990,9 +995,9 @@ proc newImageAligned*(format: PixelFormat, width, height, align: int): Image {.r
   ## a multiple of `align` bytes (a power of two, at most 256): what a DMA
   ## asks of a buffer it reads or writes (`blockCopier`).
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   if align <= 0 or align > 256 or (align and (align - 1)) != 0:
-    raise newException(PixieError, "An alignment is a power of two up to 256")
+    failPixie("An alignment is a power of two up to 256")
   result = Image()
   result.width = width
   result.height = height
@@ -1011,16 +1016,16 @@ proc newImageAligned*(format: PixelFormat, width, height, align: int): Image {.r
     let skip = int((uint(align) - (base and uint(align - 1))) and uint(align - 1)) div 4
     result.pixels = cast[ptr UncheckedArray[ColorRGBX]](result.storage[skip].addr)
   else:
-    raise newException(PixieError, "newImageAligned makes RGBX and 565 pictures")
+    failPixie("newImageAligned makes RGBX and 565 pictures")
 
 proc newImageOver*(
   width, height: int, buffer: pointer
 ): Image {.raises: [PixieError].} =
   ## `newImage565Over` for an RGBX buffer of `width * height * 4` bytes.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   if buffer.isNil:
-    raise newException(PixieError, "newImageOver needs a buffer")
+    failPixie("newImageOver needs a buffer")
   result = Image()
   result.width = width
   result.height = height
@@ -1044,9 +1049,9 @@ proc newImageFrom*(
   ## Decoders build their pixels in a seq and hand it over; that move is worth
   ## keeping, so this exists rather than making them copy into a fresh image.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   if data.len < width * height:
-    raise newException(PixieError, "Buffer is too small for " & $width & "x" & $height)
+    failPixie("Buffer is too small for " & $width & "x" & $height)
   result = Image()
   result.width = width
   result.height = height
@@ -1205,9 +1210,9 @@ proc view*(image: Image, x, y, w, h: int): Image {.raises: [PixieError], rarely.
   ## Views of views are flattened onto the original owner, so nesting costs one
   ## object and no extra indirection however deep it goes.
   if w <= 0 or h <= 0:
-    raise newException(PixieError, "View width and height must be > 0")
+    failPixie("View width and height must be > 0")
   if x < 0 or y < 0 or x + w > image.width or y + h > image.height:
-    raise newException(PixieError, "View " & $w & "x" & $h & " at " & $x & "," &
+    failPixie("View " & $w & "x" & $h & " at " & $x & "," &
       $y & " does not fit inside " & $image.width & "x" & $image.height)
   result = Image()
   result.width = w

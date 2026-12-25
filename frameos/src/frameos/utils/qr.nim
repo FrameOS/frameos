@@ -8,6 +8,7 @@
 ## wrote a numeric group with a leading zero in 7 or 4 bits where the
 ## standard has 10, so digit-only text like "007" did not scan; this does.
 
+import frameos/utils/failing
 import pixie
 
 # On the ESP32 the module runs unchecked, which is 40% of its flash: every
@@ -139,7 +140,7 @@ proc qrEncode*(text: string): QrCode =
   while true:
     countBits = (if version <= 9: [10, 9, 8] elif version <= 26: [12, 11, 16] else: [14, 13, 16])[modeIndex]
     if 4 + countBits + payloadBits(mode, text.len) <= dataCodewords(version) * 8: break
-    if version == 40: raise newException(ValueError, "Too much text for a QR code: " & $text.len & " characters")
+    if version == 40: failValue("Too much text for a QR code: " & $text.len & " characters")
     inc version
 
   let capacity = dataCodewords(version)

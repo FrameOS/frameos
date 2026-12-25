@@ -331,7 +331,7 @@ proc minifyBy2Neon*(image: Image, power = 1): Image {.simd.} =
   if image.format != pfRgbx:
     return minifyBy2Neon(image.toRgbxImage(), power)
   if power < 0:
-    raise newException(PixieError, "Cannot minifyBy2 with negative power")
+    failPixie("Cannot minifyBy2 with negative power")
   if power == 0:
     return image.copy()
 
@@ -431,7 +431,7 @@ proc magnifyBy2Neon*(image: Image, power = 1): Image {.simd.} =
   if image.format != pfRgbx:
     return magnifyBy2Neon(image.toRgbxImage(), power)
   if power < 0:
-    raise newException(PixieError, "Cannot magnifyBy2 with negative power")
+    failPixie("Cannot magnifyBy2 with negative power")
 
   let scale = 2 ^ power
   result = newImage(image.width * scale, image.height * scale)

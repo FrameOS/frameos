@@ -18,6 +18,7 @@
 ## runner, the HTTP workers and the hub thread, so it is kept as plain values
 ## under one lock, never as a ref (AGENTS.md, "Refs do not cross threads").
 
+import frameos/utils/failing
 import std/[json, locks, options, os, strutils, times]
 
 import frameos/hal/files
@@ -233,7 +234,7 @@ proc randomDigits(count: int): string =
         offset = 0
       if not opened or available <= 0:
         # No entropy source: refuse rather than mint a guessable code.
-        raise newException(IOError, "Cannot read entropy for the local access code")
+        failIo("Cannot read entropy for the local access code")
     let value = buffer[offset]
     inc offset
     if value >= 250'u8: # 250 = 25 * 10; the tail would bias the digit

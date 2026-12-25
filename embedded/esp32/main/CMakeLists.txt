@@ -122,6 +122,7 @@ idf_component_register(
         "fos_sd_probe.c"
         "fos_sd_diskio.c"
         "fos_sscanf.c"
+        "fos_strtod.c"
         "fos_printf.c"
         "fos_cxx_new.c"
     PRIV_INCLUDE_DIRS
@@ -253,6 +254,11 @@ endif()
 # strtod there and tzset's five TZ formats are read by its integer scanner,
 # so neither of newlib's scanf engines (9.6 + 8.3 KB) is linked.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=sscanf" "-Wl,--wrap=siscanf" "-u __wrap_sscanf")
+
+# strtod goes to fos_strtod.c, which reads a number with QuickJS's js_atod:
+# newlib's own and the big-number arithmetic behind it (7.8 KB) are never
+# linked. Nim's parseFloat, cJSON, the settings and the console are its callers.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=strtod" "-u __wrap_strtod")
 
 # Every TLS client attaches the certificate bundle; the name goes to
 # fos_tls.c, which attaches it and then puts the firmware's rule for

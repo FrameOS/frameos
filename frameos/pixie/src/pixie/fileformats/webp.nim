@@ -167,7 +167,7 @@ when defined(release):
 {.push raises: [PixieError].}
 
 template failInvalid(reason = "unable to load") =
-  raise newException(PixieError, "Invalid WebP, " & reason)
+  failPixie("Invalid WebP, " & reason)
 
 const
   HuffmanCodesPerMetaCode = 5
@@ -2875,11 +2875,9 @@ proc checkWebpDecodeBudget(info: WebpInfo, extraBytes: int64) =
   ## the compressed body, and any full-size RGBA output it is about to build.
   let planBytes = webpDecodePlanBytes(info) + extraBytes
   if overDecodeBudget(planBytes):
-    raise newException(PixieError,
-      "WebP decode of " & $info.width & "x" & $info.height & " needs " &
+    failPixie("WebP decode of " & $info.width & "x" & $info.height & " needs " &
       $(planBytes div 1024) & "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+      $(decodeBudgetBytes() div 1024) & "K memory budget")
 
 proc decodeWebp*(data: string): Image {.raises: [PixieError].} =
   ## Decodes a WebP image.
@@ -2909,7 +2907,7 @@ proc decodeWebp*(data: string): Image {.raises: [PixieError].} =
         rgbaData[i * 4 + 3] = alpha[i]
     newImageFromRgbaBytes(rgbaData, info.width, info.height)
   of UnknownWebpCompression:
-    raise newException(PixieError, "Invalid WebP, animation decoding is not implemented")
+    failPixie("Invalid WebP, animation decoding is not implemented")
 
 template sampleBoxes(
   rects: typed, srcWidth, srcHeight: int, body: untyped
@@ -3020,7 +3018,7 @@ proc decodeWebpScaledInto*(
   ## *will* allocate is checked against the memory budget first, so an image
   ## too big to decode refuses catchably instead of dying in an allocation.
   if target.isNil or target.width <= 0 or target.height <= 0:
-    raise newException(PixieError, "Invalid target image")
+    failPixie("Invalid target image")
   let info = decodeWebpInfo(data)
   case info.compression
   of LosslessWebp:
@@ -3043,7 +3041,7 @@ proc decodeWebpScaledInto*(
       alpha = decodeAlphaData(data, info)
     frameToTargetRect(frame, alpha, target, fit)
   of UnknownWebpCompression:
-    raise newException(PixieError, "Invalid WebP, animation decoding is not implemented")
+    failPixie("Invalid WebP, animation decoding is not implemented")
   target
 
 proc decodeWebpScaled*(
@@ -3051,7 +3049,7 @@ proc decodeWebpScaled*(
 ): Image {.raises: [PixieError].} =
   ## Decodes a WebP scaled to the requested dimensions.
   if width <= 0 or height <= 0:
-    raise newException(PixieError, "Image width and height must be > 0")
+    failPixie("Image width and height must be > 0")
   result = newImage(width, height)
   discard decodeWebpScaledInto(data, result, fit)
 
@@ -3069,10 +3067,8 @@ proc decodeWebpStreamScaledInto*(
   if totalLen <= 0:
     failInvalid("empty WebP stream")
   if overDecodeBudget(totalLen.int64):
-    raise newException(PixieError,
-      "WebP stream of " & $(totalLen div 1024) & "K is over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+    failPixie("WebP stream of " & $(totalLen div 1024) & "K is over the " &
+      $(decodeBudgetBytes() div 1024) & "K memory budget")
   var data = newString(totalLen)
   var pos = 0
   while pos < totalLen:

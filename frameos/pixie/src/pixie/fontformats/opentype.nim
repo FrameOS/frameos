@@ -465,10 +465,10 @@ const maxCompositeGlyphRecursion = 64
 
 template eofCheck(buf: string, readTo: int) =
   if readTo > buf.len:
-    raise newException(PixieError, "Unexpected error reading font data, EOF")
+    failPixie("Unexpected error reading font data, EOF")
 
 template failUnsupported(msg: string) =
-  raise newException(PixieError, "Unsupported font " & msg)
+  failPixie("Unsupported font " & msg)
 
 proc readUint16Seq(buf: string, offset, len: int): seq[uint16] =
   result = newSeq[uint16](len)
@@ -619,7 +619,7 @@ proc parseCmapTable(buf: string, offset: int): CmapTable =
             let glyphId = startGlyphId + (c - startCharCode)
             if glyphId > uint16.high:
               # TODO: currently only 16 bit glyph ids are supported
-              raise newException(PixieError, "Found glyph outside of uint16 range: " & $glyphId)
+              failPixie("Found glyph outside of uint16 range: " & $glyphId)
 
             result.runes.add c.int32
             result.glyphIds.add uint16(glyphId)
@@ -970,7 +970,7 @@ proc parseCFFIndexOffsets(
     buf.eofCheck(start + 3)
     var offsetSize = buf.readUint8(start + 2).int
     if offsetSize < 1 or offsetSize > 4:
-      raise newException(PixieError, "Invalid CFF INDEX offset size")
+      failPixie("Invalid CFF INDEX offset size")
     buf.eofCheck(start + 3 + (count + 1) * offsetSize)
     objectOffset = start + ((count.int + 1) * offsetSize.int) + 2
     var pos = start + 3
@@ -978,7 +978,7 @@ proc parseCFFIndexOffsets(
       let offset = buf.getOffset(pos, offsetSize.int)
       # Offsets count from 1 and never go back.
       if offset < 1 or (i > 0 and offset < offsets[^1]):
-        raise newException(PixieError, "Invalid CFF INDEX offsets")
+        failPixie("Invalid CFF INDEX offsets")
       offsets.add(offset)
 
       pos += offsetSize
@@ -1143,19 +1143,19 @@ proc cffPop(stack: var seq[float32]): float32 =
   ## The last operand: a charstring that asks for one with none there is
   ## broken (the reader runs with the checks off in a release).
   if stack.len == 0:
-    raise newException(PixieError, "Invalid CFF charstring: operand stack is empty")
+    failPixie("Invalid CFF charstring: operand stack is empty")
   stack.pop()
 
 proc cffShift(stack: var seq[float32]): float32 =
   ## The first operand; see `cffPop`.
   if stack.len == 0:
-    raise newException(PixieError, "Invalid CFF charstring: operand stack is empty")
+    failPixie("Invalid CFF charstring: operand stack is empty")
   stack.shift()
 
 template cffNeed(code: string, i, n: int) =
   ## `n` operand bytes at `i`, inside the charstring.
   if i + n > code.len:
-    raise newException(PixieError, "Invalid CFF charstring: operand past its end")
+    failPixie("Invalid CFF charstring: operand past its end")
 
 proc calcCFFSubroutineBias(subrs: seq[string]): int =
   if subrs.len < 1240:
@@ -1182,10 +1182,10 @@ proc parseCFFCharstring(cff: CffTable, code: string, glyphIndex: int): Path =
 
   if cff.isCID:
     if glyphIndex < 0 or glyphIndex >= cff.topDict.fdSelectSeq.len:
-      raise newException(PixieError, "Invalid CFF font: glyph has no FDSelect entry")
+      failPixie("Invalid CFF font: glyph has no FDSelect entry")
     let fdIndex = cff.topDict.fdSelectSeq[glyphIndex]
     if fdIndex < 0 or fdIndex >= cff.topDict.fdArraySeq.len:
-      raise newException(PixieError, "Invalid CFF font: FDSelect names no FD")
+      failPixie("Invalid CFF font: FDSelect names no FD")
     let fdDict = cff.topDict.fdArraySeq[fdIndex]
     subrs = fdDict.subrIndex
     subrsBias = calcCFFSubroutineBias(subrs)
@@ -1214,7 +1214,7 @@ proc parseCFFCharstring(cff: CffTable, code: string, glyphIndex: int): Path =
 
   proc parse(code: string) =
     if depth > CffMaxSubrDepth:
-      raise newException(PixieError, "Invalid CFF charstring: subroutines nested too deep")
+      failPixie("Invalid CFF charstring: subroutines nested too deep")
     inc depth
     defer: dec depth
 
@@ -1224,7 +1224,7 @@ proc parseCFFCharstring(cff: CffTable, code: string, glyphIndex: int): Path =
       inc i
       inc operators
       if operators > CffMaxOperators:
-        raise newException(PixieError, "Invalid CFF charstring: too long")
+        failPixie("Invalid CFF charstring: too long")
       case v:
 
       of 1, 3: # hstem vstem
@@ -1275,7 +1275,7 @@ proc parseCFFCharstring(cff: CffTable, code: string, glyphIndex: int): Path =
       of 10: # callsubr
         let codeIndex = stack.cffPop().int + subrsBias
         if codeIndex < 0 or codeIndex >= subrs.len:
-          raise newException(PixieError, "Invalid CFF charstring: no such subroutine")
+          failPixie("Invalid CFF charstring: no such subroutine")
         let subrCode = subrs[codeIndex]
         if subrCode.len > 0:
           parse(subrCode)
@@ -1378,7 +1378,7 @@ proc parseCFFCharstring(cff: CffTable, code: string, glyphIndex: int): Path =
         let codeIndex =
           stack.cffPop().int + calcCFFSubroutineBias(cff.globalSubrIndex)
         if codeIndex < 0 or codeIndex >= cff.globalSubrIndex.len:
-          raise newException(PixieError, "Invalid CFF charstring: no such subroutine")
+          failPixie("Invalid CFF charstring: no such subroutine")
         let subrCode = cff.globalSubrIndex[codeIndex]
         if subrCode.len > 0:
           parse(subrCode)
@@ -2671,7 +2671,7 @@ proc parseGlyphPath*(
   ## A simple TrueType glyph's outline, its contours starting at `offset`
   ## (past the glyph header), in font units, y up.
   if numberOfContours < 0:
-    raise newException(PixieError, "Glyph numberOfContours must be >= 0")
+    failPixie("Glyph numberOfContours must be >= 0")
 
   result = newPath()
 
@@ -2773,7 +2773,7 @@ proc parseGlyphPath*(
   for endIdx in endPtsOfContours:
     let last = endIdx.int
     if last >= numPoints or last < startIdx - 1:
-      raise newException(PixieError, "Glyph contour end points out of order")
+      failPixie("Glyph contour end points out of order")
     if last >= startIdx:
       contours.add(points[startIdx .. last])
     startIdx = last + 1
@@ -2932,10 +2932,10 @@ proc parseGlyfGlyph(
   opentype: OpenType, glyphId: uint16, recursionDepth: int
 ): Path =
   if recursionDepth > maxCompositeGlyphRecursion:
-    raise newException(PixieError, "Invalid composite glyph recursion")
+    failPixie("Invalid composite glyph recursion")
 
   if glyphId.int >= opentype.glyf.offsets.len:
-    raise newException(PixieError, "Invalid glyph ID " & $glyphId)
+    failPixie("Invalid glyph ID " & $glyphId)
 
   let glyphOffset = opentype.glyf.offsets[glyphId]
 
@@ -2960,10 +2960,10 @@ proc parseGlyfGlyph(
 proc parseCffGlyph(opentype: OpenType, glyphId: uint16): Path =
   let cff = opentype.cff
   if glyphId.int >= cff.charIndex.len:
-    raise newException(PixieError, "Invalid CFF font: no charstring for the glyph")
+    failPixie("Invalid CFF font: no charstring for the glyph")
   let (a, b) = cff.charIndex[glyphId]
   if a < 0 or a > b or b > opentype.buf.len:
-    raise newException(PixieError, "Invalid CFF font: charstring outside the font")
+    failPixie("Invalid CFF font: charstring outside the font")
   let charstring = opentype.buf[a ..< b]
   return cff.parseCFFCharstring(charstring, glyphId.int)
 
@@ -2976,7 +2976,7 @@ proc parseGlyphById(opentype: OpenType, glyphId: uint16): Path =
     # Bitmap-only fonts have no glyph outlines.
     newPath()
   else:
-    raise newException(PixieError, "Invalid glyph storage")
+    failPixie("Invalid glyph storage")
 
 proc parseGlyph(opentype: OpenType, rune: Rune): Path {.inline.} =
   opentype.parseGlyphById(opentype.getGlyphId(rune))
@@ -3355,7 +3355,7 @@ proc parseOpenType*(buf: string, startLoc = 0): OpenType {.raises: [PixieError].
     result.post = parsePostTable(buf, result.tableRecords["post"].offset.int)
     result.keepBuf(buf)
   except KeyError as e:
-    raise newException(PixieError, "Missing required font table: " & e.msg)
+    failPixie("Missing required font table: " & e.msg)
 
 proc parseOpenTypeCollection*(buf: string): seq[OpenType] {.raises: [PixieError].} =
   ## Reads a true/open type collection and returns seq of OpenType files.

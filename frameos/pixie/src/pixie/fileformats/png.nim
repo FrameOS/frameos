@@ -23,10 +23,10 @@ type
     data16*: seq[ColorRGBA16]
 
 template failInvalid() =
-  raise newException(PixieError, "Invalid PNG buffer, unable to load")
+  failPixie("Invalid PNG buffer, unable to load")
 
 template failCRC() =
-  raise newException(PixieError, "CRC check failed")
+  failPixie("CRC check failed")
 
 when defined(release):
   {.push checks: off.}
@@ -42,15 +42,13 @@ proc decodeHeader(data: pointer): PngHeader =
   result.interlaceMethod = data.readUint8(12)
 
   if result.width == 0 or result.width > int32.high.int:
-    raise newException(PixieError, "Invalid PNG width")
+    failPixie("Invalid PNG width")
 
   if result.height == 0 or result.height > int32.high.int:
-    raise newException(PixieError, "Invalid PNG height")
+    failPixie("Invalid PNG height")
 
   template failInvalidCombo() =
-    raise newException(
-      PixieError, "Invalid PNG color type and bit depth combination"
-    )
+    failPixie("Invalid PNG color type and bit depth combination")
 
   case result.colorType:
   of 0:
@@ -72,13 +70,13 @@ proc decodeHeader(data: pointer): PngHeader =
     failInvalidCombo()
 
   if result.compressionMethod != 0:
-    raise newException(PixieError, "Invalid PNG compression method")
+    failPixie("Invalid PNG compression method")
 
   if result.filterMethod != 0:
-    raise newException(PixieError, "Invalid PNG filter method")
+    failPixie("Invalid PNG filter method")
 
   if result.interlaceMethod notin [0.uint8, 1]:
-    raise newException(PixieError, "Invalid PNG interlace method")
+    failPixie("Invalid PNG interlace method")
 
 proc decodePalette(data: pointer, len: int): seq[ColorRGB] =
   if len == 0 or len mod 3 != 0:
@@ -193,7 +191,7 @@ proc unfilter(
         value += paethPredictor(up, left, upLeft).uint8
         result[unfilteredStartIx + x] = value
     else:
-      raise newException(PixieError, "Invalid PNG row filter")
+      failPixie("Invalid PNG row filter")
 
 proc valuesPerPixel(header: PngHeader): int =
   case header.colorType:
@@ -454,7 +452,7 @@ proc unfilterRow*(
         upLeft = if x >= bpp: prev[x - bpp].int else: 0
       cur[x] = cur[x] + paethPredictor(prev[x].int, left, upLeft).uint8
   else:
-    raise newException(PixieError, "Invalid PNG row filter")
+    failPixie("Invalid PNG row filter")
 
 proc idatSlices(
   data: ptr UncheckedArray[uint8], idats: seq[(int, int)]
@@ -533,7 +531,7 @@ proc streamRows(
     var i = 0
     while i < chunk.len:
       if y >= height:
-        raise newException(PixieError, "PNG has too much image data")
+        failPixie("PNG has too much image data")
       if rowFill < 0:
         filterType = chunk[i]
         inc i
@@ -733,13 +731,13 @@ proc convertToImage*(png: Png): Image {.raises: [].} =
 
 proc validateScaledPngTarget(width, height: int) {.raises: [PixieError].} =
   if width <= 0 or width > int32.high.int:
-    raise newException(PixieError, "Invalid PNG target width")
+    failPixie("Invalid PNG target width")
   if height <= 0 or height > int32.high.int:
-    raise newException(PixieError, "Invalid PNG target height")
+    failPixie("Invalid PNG target height")
 
 proc validateScaledPngTarget(target: Image) {.raises: [PixieError].} =
   if target.isNil:
-    raise newException(PixieError, "Invalid PNG target Image")
+    failPixie("Invalid PNG target Image")
   validateScaledPngTarget(target.width, target.height)
 
 proc scaledFitRects(
@@ -823,12 +821,10 @@ proc streamingRowOverheadBytes(header: PngHeader): int64 =
 
 proc checkDecodeBudget(header: PngHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    raise newException(PixieError,
-      "PNG decode of " & $header.width & "x" & $header.height &
+    failPixie("PNG decode of " & $header.width & "x" & $header.height &
       " needs " & $(planBytes div 1024) &
       "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+      $(decodeBudgetBytes() div 1024) & "K memory budget")
 
 proc checkFullDecodeBudget(header: PngHeader) =
   ## Non-interlaced images stream scanlines out of the inflate window, so
@@ -1221,9 +1217,7 @@ proc parsePngStructure(
         failInvalid()
     else:
       if (chunkType[0] and 0b00100000) == 0:
-        raise newException(
-          PixieError, "Unrecognized PNG critical chunk " & chunkTypeStr
-        )
+        failPixie("Unrecognized PNG critical chunk " & chunkTypeStr)
       r.readBytesCrc(nil, chunkLen, crc, true)
 
     if (crc xor 0xffffffff'u32) != r.readU32be():
@@ -1357,9 +1351,7 @@ proc decodePngStreamScaledInto*(
     failCRC()
 
   if not header.canStreamScaled:
-    raise newException(PixieError,
-      "Streamed PNG decode supports non-interlaced images up to 8 bits per channel"
-    )
+    failPixie("Streamed PNG decode supports non-interlaced images up to 8 bits per channel")
 
   var
     counts = ChunkCounts()
@@ -1428,9 +1420,7 @@ proc decodePngStreamScaledInto*(
       failInvalid() # No image data
     else:
       if (chunkType[0] and 0b00100000) == 0:
-        raise newException(
-          PixieError, "Unrecognized PNG critical chunk " & chunkTypeStr
-        )
+        failPixie("Unrecognized PNG critical chunk " & chunkTypeStr)
       # Skip ancillary chunk payloads through the read buffer
       var remaining = chunkLen
       while remaining > 0:
@@ -1507,13 +1497,13 @@ proc encodePng*(
   ## If data points to RGBA data, it is assumed to be straight alpha.
 
   if width <= 0 or width > int32.high.int:
-    raise newException(PixieError, "Invalid PNG width")
+    failPixie("Invalid PNG width")
 
   if height <= 0 or height > int32.high.int:
-    raise newException(PixieError, "Invalid PNG height")
+    failPixie("Invalid PNG height")
 
   if len != width * height * channels:
-    raise newException(PixieError, "Invalid PNG data size")
+    failPixie("Invalid PNG data size")
 
   let colorType = case channels:
     of 1: 0.char
@@ -1521,7 +1511,7 @@ proc encodePng*(
     of 3: 2.char
     of 4: 6.char
     else:
-      raise newException(PixieError, "Invalid PNG number of channels")
+      failPixie("Invalid PNG number of channels")
 
   let data = cast[ptr UncheckedArray[uint8]](data)
 
@@ -1597,11 +1587,9 @@ proc encodePng*(
     try:
       compress(filtered, DefaultCompression, dfZlib)
     except ZippyError:
-      raise newException(
-        PixieError, "Unexpected error compressing PNG image data"
-      )
+      failPixie("Unexpected error compressing PNG image data")
   if compressed.len > int32.high.int:
-    raise newException(PixieError, "Compressed PNG image data too large")
+    failPixie("Compressed PNG image data too large")
 
   result.addUint32(compressed.len.uint32.swap())
   result.add("IDAT")
@@ -1625,15 +1613,12 @@ proc encodePng*(png: Png): string {.raises: [PixieError].} =
       data[i] = color.toRgba()
     encodePng(png.width, png.height, 4, data[0].addr, data.len * 4)
   else:
-    raise newException(PixieError, "PNG has no data")
+    failPixie("PNG has no data")
 
 proc encodePng*(image: Image): string {.raises: [PixieError].} =
   ## Encodes the image data into the PNG file format.
   if image.dataLen == 0:
-    raise newException(
-      PixieError,
-      "Image has no data (are height and width 0?)"
-    )
+    failPixie("Image has no data (are height and width 0?)")
   var copy = image.toContiguousSeq()
   copy.toStraightAlpha()
   encodePng(image.width, image.height, 4, copy[0].addr, copy.len * 4)

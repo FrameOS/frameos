@@ -151,10 +151,10 @@ type
     dictLen: int                    # the bytes before the output's first
 
 template failStream() =
-  raise newException(PixieError, "Invalid buffer, unable to uncompress")
+  failPixie("Invalid buffer, unable to uncompress")
 
 template failStreamEOF() =
-  raise newException(PixieError, "Cannot read further, at end of buffer")
+  failPixie("Cannot read further, at end of buffer")
 
 when defined(release):
   {.push checks: off.}
@@ -250,7 +250,7 @@ proc readBits(
 
 proc readBytes(b: var BitStreamReader, dst: pointer, len: int) =
   if b.bitsBuffered mod 8 != 0:
-    raise newException(PixieError, "Must be at a byte boundary")
+    failPixie("Must be at a byte boundary")
 
   let dst = cast[ptr UncheckedArray[uint8]](dst)
   var i = 0
@@ -435,7 +435,7 @@ proc inflateBlockStream(
         let repeatZeroCount = b.readBits(7).int + 11
         i += repeatZeroCount
       else:
-        raise newException(PixieError, "Invalid symbol")
+        failPixie("Invalid symbol")
 
       if i > hlit + hdist:
         failStream()
@@ -584,7 +584,7 @@ proc inflateStream(
     of 2: # Compressed with dynamic Huffman codes
       inflateBlockStream(s, b, false)
     else:
-      raise newException(PixieError, "Invalid block header")
+      failPixie("Invalid block header")
 
   s.finishStream()
 
@@ -603,16 +603,16 @@ proc uncompressZlibFrom(
     failStreamEOF()
 
   if cm != 8: # DEFLATE
-    raise newException(PixieError, "Unsupported compression method")
+    failPixie("Unsupported compression method")
 
   if cinfo > 7.uint8:
-    raise newException(PixieError, "Invalid compression info")
+    failPixie("Invalid compression info")
 
   if ((cmf.uint16 * 256) + flg.uint16) mod 31 != 0:
-    raise newException(PixieError, "Invalid header")
+    failPixie("Invalid header")
 
   if (flg and 0b00100000) != 0: # FDICT
-    raise newException(PixieError, "Preset dictionary is not yet supported")
+    failPixie("Preset dictionary is not yet supported")
 
   inflateStream(onData, b, bufLen)
 
@@ -682,7 +682,7 @@ proc inflateToString(
     if data.len > 0:
       let at = output.len
       if limit > 0 and data.len > limit - at:
-        raise newException(PixieError, "Compressed data is longer than it says")
+        failPixie("Compressed data is longer than it says")
       output.setLen(at + data.len)
       copyMem(output[at].addr, data[0].unsafeAddr, data.len)
   let bufLen =

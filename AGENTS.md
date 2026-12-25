@@ -867,9 +867,17 @@
   `test_json_text.nim` holds them to what jsony read), and jsony is the Linux
   runtime's reader of `frame.json` alone: nothing the ESP32 links imports it
   (its untyped pieces were 5.7 KB, its typed parse 27).
-- newlib's formatter and scanner are not in the image: the `printf` family
-  is `fos_printf.c` (doubles through QuickJS's `js_dtoa`) and `sscanf` /
-  `siscanf` are `fos_sscanf.c`, both `--wrap`s, both byte for byte newlib's
+- **A failure in the firmware's Nim is one call**, never a
+  `raise newException(...)` written out where it happens (about 30 bytes a
+  site): `failPixie` in pixie, `failValue` / `failIo`
+  (`frameos/utils/failing.nim`), `failJs` (burrito.nim). A new kind raised
+  in many places gets a proc like them (`noinline, noreturn`);
+  `test_esp32_fail_calls.py` reads the firmware's modules for the four.
+- newlib's formatter, scanner and `strtod` are not in the image: the
+  `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
+  `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,
+  `tests/test_fos_strtod.c`) and `sscanf` /
+  `siscanf` are `fos_sscanf.c`, all `--wrap`s, the first and the last byte for byte newlib's
   (`test_fos_printf.c`, `test_fos_sscanf.c`; newlib under QEMU is the
   oracle, doc "Tools for the next pass"). A new conversion goes in them and
   their tests. The shell's C calls ROM and IRAM through flash veneers

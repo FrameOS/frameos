@@ -1,4 +1,5 @@
 # values.nim
+import frameos/utils/failing
 import std/[json]
 import frameos/utils/json_depth
 import strutils
@@ -37,7 +38,7 @@ converter toValue*(s: SceneId): Value = VScene(s)
 # ---------- Accessors (checked) ----------
 template expectKind(v: Value; k: FieldKind) =
   if v.kind != k:
-    raise newException(ValueError, "Value is " & $v.kind & ", expected " & $k)
+    failValue("Value is " & $v.kind & ", expected " & $k)
 
 proc asString*(v: Value): string =
   ## Materializes a spooled value, which is the tier floor: every existing
@@ -46,7 +47,7 @@ proc asString*(v: Value): string =
   if v.kind == fkSpool:
     return v.sp.materialize()
   if v.kind notin {fkString, fkText}:
-    raise newException(ValueError, "Value is " & $v.kind & ", expected fkString or fkText")
+    failValue("Value is " & $v.kind & ", expected fkString or fkText")
   v.s
 
 proc asSpool*(v: Value): Spool =
@@ -57,7 +58,7 @@ proc asSpool*(v: Value): Spool =
   of fkSpool: v.sp
   of fkString, fkText: newMemorySpool(v.s)
   else:
-    raise newException(ValueError, "Value is " & $v.kind & ", expected a string or spool")
+    failValue("Value is " & $v.kind & ", expected a string or spool")
 proc asFloat*(v: Value): float64 {.inline.} =
   case v.kind
   of fkFloat:
@@ -65,7 +66,7 @@ proc asFloat*(v: Value): float64 {.inline.} =
   of fkInteger:
     v.i.float64
   else:
-    raise newException(ValueError, "Value is " & $v.kind & ", expected fkFloat or fkInteger")
+    failValue("Value is " & $v.kind & ", expected fkFloat or fkInteger")
 proc asInt*(v: Value): int64 {.inline.} = v.expectKind fkInteger; v.i
 proc asBool*(v: Value): bool {.inline.} = v.expectKind fkBoolean; v.b
 proc asColor*(v: Value): Color = (doAssert v.kind == fkColor; v.col)

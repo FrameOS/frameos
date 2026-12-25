@@ -24,6 +24,7 @@ const
   DefaultFetchMaxSeconds* = 35.0
   DefaultFetchMaxRedirects* = 5
 
+import frameos/utils/failing
 import std/[monotimes, os, strutils, times]
 import frameos/js_runtime/run_budget
 import frameos/spool
@@ -61,15 +62,15 @@ proc validateHttpHeader*(name, value: string) =
   ## a control character in the value (HTAB is allowed), or a reserved
   ## hop-by-hop / framing name.
   if name.len == 0:
-    raise newException(ValueError, "Invalid HTTP header name: empty")
+    failValue("Invalid HTTP header name: empty")
   for c in name:
     if c notin HttpTokenChars:
-      raise newException(ValueError, "Invalid HTTP header name: " & name.escape())
+      failValue("Invalid HTTP header name: " & name.escape())
   if isReservedHttpHeader(name):
-    raise newException(ValueError, "Reserved HTTP header: " & name)
+    failValue("Reserved HTTP header: " & name)
   for c in value:
     if c != '\t' and (ord(c) < 0x20 or ord(c) == 0x7f):
-      raise newException(ValueError, "Invalid HTTP header value for " & name &
+      failValue("Invalid HTTP header value for " & name &
         ": control character")
 
 proc validateHttpHeaders*(headers: seq[SimpleHttpHeader]) =
@@ -85,14 +86,14 @@ proc validateHttpRequestUrl*(url: string) =
   ## along with any scheme other than http(s). The messages name the URL by
   ## its origin only (redacted_url.nim), like every request error.
   if url.strip().len == 0:
-    raise newException(ValueError, "Invalid HTTP URL: empty")
+    failValue("Invalid HTTP URL: empty")
   for c in url:
     if ord(c) <= 0x20 or ord(c) == 0x7f:
-      raise newException(ValueError, "Invalid HTTP URL: control character or space in a URL for " &
+      failValue("Invalid HTTP URL: control character or space in a URL for " &
         redactedUrl(url))
   let lowered = url.toLowerAscii()
   if not (lowered.startsWith("http://") or lowered.startsWith("https://")):
-    raise newException(ValueError, "Invalid HTTP URL: " & redactedUrl(url))
+    failValue("Invalid HTTP URL: " & redactedUrl(url))
 
 proc httpRequestFailedMessage*(url: string, detail = ""): string =
   ## What a request that got no response at all raises on the embedded and
@@ -220,7 +221,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
 
   proc requireHttpResponseWithinLimit*(content: string, maxBytes: int) =
     if maxBytes > 0 and content.len > maxBytes:
-      raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+      failIo(&"HTTP response exceeded {maxBytes} bytes")
 
   proc freeHttpBufferResponse*(response: var BoundedHttpBufferResponse) =
     when defined(frameosEmbedded):
@@ -344,8 +345,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
       if stream.handle == nil:
         noteHttpWait("a reply from", stream.url, stream.openedAt)
         let detail = $errBuf.cstring
-        raise newException(IOError,
-          if detail.len > 0: detail else: httpRequestFailedMessage(stream.url))
+        failIo(if detail.len > 0: detail else: httpRequestFailedMessage(stream.url))
       stream.code = status.int
       stream.contentLength = contentLength
 
@@ -396,7 +396,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
       ## follow still see the body from byte 0. `bytes` is capped by the
       ## replay buffer.
       if stream.consumed > 0:
-        raise newException(IOError, "cannot peek an HTTP body stream after reading it")
+        failIo("cannot peek an HTTP body stream after reading it")
       while stream.prefix.len < min(bytes, HttpBodyStreamReplayBytes):
         if stream.retainFromSocket(bytes - stream.prefix.len) <= 0:
           break
@@ -495,7 +495,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
     # so a slow upstream costs the render its remaining time, not the whole
     # watchdog window. Refused outright once the deadline has passed.
     if renderDeadlineRemainingMs() == 0:
-      raise newException(IOError, renderDeadlineRefusalMessage(url))
+      failIo(renderDeadlineRefusalMessage(url))
     let effectiveTimeoutMs = capToRenderDeadline(timeoutMs)
     var status: cint = 0
     let bodyPtr = if body.len > 0: unsafeAddr body[0] else: nil
@@ -531,7 +531,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
         if spillPath != nil:
           discard c_remove(spillPath)
           fos_nim_http_free(spillPath)
-        raise newException(IOError, if reason.len > 0: reason else: httpRequestFailedMessage(url))
+        failIo(if reason.len > 0: reason else: httpRequestFailedMessage(url))
       if rawChunks != nil:
         heldBodyChunks.add((cast[pointer](rawChunks), chunkCount))
       result.code = status.int
@@ -573,7 +573,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
             reason = newString(outLen.int)
             copyMem(addr reason[0], buf, outLen.int)
           fos_nim_http_free(buf)
-        raise newException(IOError, if reason.len > 0: reason else: httpRequestFailedMessage(url))
+        failIo(if reason.len > 0: reason else: httpRequestFailedMessage(url))
       result.code = status.int
       result.status = $status
       result.body = buf
@@ -587,8 +587,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
     ## (memory.roomForBlock), so one that would is an error for the caller's
     ## node instead.
     if not makeRoomForBlock(bytes + 1):
-      raise newException(IOError,
-        &"HTTP response ({bytes} bytes) does not fit in the frame's free memory")
+      failIo(&"HTTP response ({bytes} bytes) does not fit in the frame's free memory")
 
   proc boundedRequest*(
       url: string,
@@ -619,8 +618,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
         # The body only exists because it did NOT fit in memory; copying it
         # into a Nim string would recreate the OOM this path avoids. Only
         # buffer-aware consumers (image decode) handle spilled bodies.
-        raise newException(IOError,
-          &"HTTP response ({response.bodyLen} bytes) was spilled to storage; " &
+        failIo(&"HTTP response ({response.bodyLen} bytes) was spilled to storage; " &
           "it is too large to load into memory")
       result.code = response.code
       result.status = response.status
@@ -706,8 +704,7 @@ when defined(frameosEmbedded) or defined(frameosWasm):
     var response = boundedRequestBuffer(url, timeoutMs = timeoutMs, maxBytes = maxBytes)
     try:
       if response.spillPath.len > 0:
-        raise newException(IOError,
-          &"HTTP response ({response.bodyLen} bytes) was spilled to storage; " &
+        failIo(&"HTTP response ({response.bodyLen} bytes) was spilled to storage; " &
           "it is too large to load into memory")
       if response.code >= 400:
         var detail = ""
@@ -997,7 +994,7 @@ else:
           if key notin localNetworkPolicyExempt and isPrivateNetworkAddress(address):
             blocked = true
       if blocked:
-        raise newException(IOError, lanAccessOffMessage(hostname, address))
+        failIo(lanAccessOffMessage(hostname, address))
 
   proc resolveHostBounded(host: string): string {.gcsafe.}
 
@@ -1042,13 +1039,13 @@ else:
     ## socket cannot connect to would only turn a DNS answer into a connect
     ## error.
     if host.len == 0:
-      raise newException(ValueError, "Invalid HTTP URL: empty host")
+      failValue("Invalid HTTP URL: empty host")
     if host.isIpAddress():
       return host
     let cached = cachedAddress(host)
     if cached.hit:
       if cached.address.len == 0:
-        raise newException(IOError, &"Could not resolve {host} (cached failure)")
+        failIo(&"Could not resolve {host} (cached failure)")
       return cached.address
 
     var info: ptr AddrInfo = nil
@@ -1056,7 +1053,7 @@ else:
       info = getAddrInfo(host, Port(0), AF_INET)
     except OSError as err:
       rememberAddress(host, "", DnsFailureTtlSeconds)
-      raise newException(IOError, &"Could not resolve {host}: {err.msg}")
+      failIo(&"Could not resolve {host}: {err.msg}")
     try:
       if info != nil and info.ai_addr != nil:
         result = getAddrString(info.ai_addr)
@@ -1065,7 +1062,7 @@ else:
         freeAddrInfo(info)
     if result.len == 0:
       rememberAddress(host, "", DnsFailureTtlSeconds)
-      raise newException(IOError, &"Could not resolve {host}")
+      failIo(&"Could not resolve {host}")
     rememberAddress(host, result, DnsSuccessTtlSeconds)
 
   proc fetchHeaders(headers: HttpHeaders): HttpHeaders =
@@ -1080,9 +1077,9 @@ else:
       proc(total, progress, speed: BiggestInt) {.closure, gcsafe.} =
     result = proc(total, progress, speed: BiggestInt) {.closure, gcsafe.} =
       if maxBytes > 0 and (total > maxBytes.BiggestInt or progress > maxBytes.BiggestInt):
-        raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+        failIo(&"HTTP response exceeded {maxBytes} bytes")
       if maxSeconds > 0 and epochTime() > startedAt + maxSeconds:
-        raise newException(IOError, &"HTTP response exceeded {maxSeconds} seconds")
+        failIo(&"HTTP response exceeded {maxSeconds} seconds")
 
   # Headers that authenticate the caller to one specific origin. A redirect to
   # a different origin must not carry them: an open redirect (or a compromised
@@ -1115,7 +1112,7 @@ else:
     let parsed = parseUri(url)
     let scheme = parsed.scheme.toLowerAscii()
     if scheme notin ["http", "https"] or parsed.hostname.len == 0:
-      raise newException(ValueError, "Invalid HTTP URL: " & redactedUrl(url))
+      failValue("Invalid HTTP URL: " & redactedUrl(url))
 
   proc validateRequestHeaders(headers: HttpHeaders) =
     if headers == nil:
@@ -1128,7 +1125,7 @@ else:
 
   proc requireHttpResponseWithinLimit*(content: string, maxBytes: int) =
     if maxBytes > 0 and content.len > maxBytes:
-      raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+      failIo(&"HTTP response exceeded {maxBytes} bytes")
 
   proc headerValue*(headers: HttpHeaders, name: string): string =
     seq[string](headers.getOrDefault(name)).join(", ").strip()
@@ -1160,7 +1157,7 @@ else:
       return timeoutMs
     let remaining = int((deadline - epochTime()) * 1000)
     if remaining <= 0:
-      raise newException(IOError, "HTTP request exceeded time limit")
+      failIo("HTTP request exceeded time limit")
     min(timeoutMs, remaining)
 
   type HttpBodySink* = proc(chunk: string) {.closure, gcsafe.}
@@ -1174,7 +1171,7 @@ else:
     proc push(chunk: string) =
       received += chunk.len
       if maxBytes > 0 and received > maxBytes:
-        raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+        failIo(&"HTTP response exceeded {maxBytes} bytes")
       sink(chunk)
     proc recvExactToSink(n: int) =
       var remaining = n
@@ -1182,7 +1179,7 @@ else:
         let chunk = socket.recv(min(remaining, RecvChunkBytes),
                                 timeout = ioTimeoutMs(timeoutMs, deadline))
         if chunk.len == 0:
-          raise newException(IOError, "Connection closed mid HTTP response body")
+          failIo("Connection closed mid HTTP response body")
         remaining -= chunk.len
         push(chunk)
 
@@ -1191,7 +1188,7 @@ else:
       while true:
         let sizeLine = socket.recvLine(timeout = ioTimeoutMs(timeoutMs, deadline))
         if sizeLine.len == 0:
-          raise newException(IOError, "Connection closed mid chunked HTTP response")
+          failIo("Connection closed mid chunked HTTP response")
         if sizeLine == "\r\n":
           continue # the CRLF that terminates the previous chunk
         let chunkSize = parseHexInt(sizeLine.split(';')[0].strip())
@@ -1203,12 +1200,12 @@ else:
               break
           break
         if maxBytes > 0 and received + chunkSize > maxBytes:
-          raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+          failIo(&"HTTP response exceeded {maxBytes} bytes")
         recvExactToSink(chunkSize)
     elif contentLengthValue.len > 0:
       let contentLength = parseInt(contentLengthValue)
       if maxBytes > 0 and contentLength > maxBytes:
-        raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+        failIo(&"HTTP response exceeded {maxBytes} bytes")
       recvExactToSink(contentLength)
     else:
       # No length information: we always send Connection: close, so read to EOF.
@@ -1293,10 +1290,10 @@ else:
       while true:
         let statusLine = socket.recvLine(timeout = ioTimeoutMs(timeoutMs, deadline))
         if statusLine.len == 0:
-          raise newException(IOError, "Connection closed before HTTP status line")
+          failIo("Connection closed before HTTP status line")
         let parts = statusLine.splitWhitespace(maxsplit = 2)
         if parts.len < 2 or not parts[0].startsWith("HTTP/"):
-          raise newException(IOError, "Invalid HTTP status line: " & statusLine)
+          failIo("Invalid HTTP status line: " & statusLine)
         result.code = parseInt(parts[1])
         result.status = (if parts.len > 2: parts[1] & " " & parts[2] else: parts[1])
         result.headers = newHttpHeaders()
@@ -1389,7 +1386,7 @@ else:
       etag: headerValue(response.headers, "etag")
     )
     if maxBytes > 0 and result.contentLength > maxBytes:
-      raise newException(IOError, &"HTTP response exceeded {maxBytes} bytes")
+      failIo(&"HTTP response exceeded {maxBytes} bytes")
 
   proc boundedRequestContent*(
       url: string,

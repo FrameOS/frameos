@@ -178,7 +178,7 @@ proc stroke(ctx: Context, image: Image, path: Path) =
 
 proc newFont(ctx: Context): Font =
   if ctx.font == "":
-    raise newException(PixieError, "No font has been set on this Context")
+    failPixie("No font has been set on this Context")
 
   if ctx.font notin ctx.typefaces:
     when pixieOpenType:

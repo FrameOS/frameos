@@ -95,7 +95,7 @@ proc readFileSlice*(path: string, offset, length: int, inflate: bool, limit: int
   let onData = proc (data: openArray[uint8]) {.gcsafe, raises: [PixieError].} =
     if output.len + data.len > limit:
       over = true
-      raise newException(PixieError, "enough")
+      failPixie("enough")
     let at = output.len
     output.setLen(at + data.len)
     if data.len > 0:
@@ -247,7 +247,7 @@ proc decodeRawPixels*(path: string, offset, length: int, inflate: bool,
     d.colStart[tx] = int32(tx * spec.width div width)
   let onData = proc (data: openArray[uint8]) {.gcsafe, raises: [PixieError].} =
     if d.feed(data):
-      raise newException(PixieError, "enough")
+      failPixie("enough")
   var f: File
   if not f.open(path):
     fail("could not open " & path)

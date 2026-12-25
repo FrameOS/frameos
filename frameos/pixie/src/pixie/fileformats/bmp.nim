@@ -12,7 +12,7 @@ const
   bmpStreamReadBytes = 16384
 
 template failInvalid() =
-  raise newException(PixieError, "Invalid BMP buffer, unable to load")
+  failPixie("Invalid BMP buffer, unable to load")
 
 proc colorMaskShift(color, mask: uint32): uint8 {.inline.} =
   ((color and mask) shr (mask.firstSetBit() - 1)).uint8
@@ -53,10 +53,10 @@ proc parseBmpHeader(
     failInvalid()
 
   if bits notin [1, 4, 8, 24, 32]:
-    raise newException(PixieError, "Unsupported BMP bit count")
+    failPixie("Unsupported BMP bit count")
 
   if compression notin 0 .. 3:
-    raise newException(PixieError, "Unsupported BMP compression format")
+    failPixie("Unsupported BMP compression format")
 
   # BI_RLE8 (1) is for 8 bits a pixel and BI_RLE4 (2) for 4, and both are
   # stored bottom up only: Windows refuses a top-down RLE bitmap, and so
@@ -130,12 +130,10 @@ proc parseBmpHeader(
 
 proc checkDecodeBudget(header: BmpHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    raise newException(PixieError,
-      "BMP decode of " & $header.width & "x" & $header.height &
+    failPixie("BMP decode of " & $header.width & "x" & $header.height &
       " needs " & $(planBytes div 1024) &
       "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+      $(decodeBudgetBytes() div 1024) & "K memory budget")
 
 proc checkFullDecodeBudget(header: BmpHeader) =
   ## A full decode holds the whole pixel seq plus one row of RGBX pixels.
@@ -427,13 +425,13 @@ proc decodeBmpDimensions*(
 
 proc validateScaledBmpTarget(width, height: int) {.raises: [PixieError].} =
   if width <= 0 or width > int32.high.int:
-    raise newException(PixieError, "Invalid BMP target width")
+    failPixie("Invalid BMP target width")
   if height <= 0 or height > int32.high.int:
-    raise newException(PixieError, "Invalid BMP target height")
+    failPixie("Invalid BMP target height")
 
 proc validateScaledBmpTarget(target: Image) {.raises: [PixieError].} =
   if target.isNil:
-    raise newException(PixieError, "Invalid BMP target Image")
+    failPixie("Invalid BMP target Image")
   validateScaledBmpTarget(target.width, target.height)
 
 type BmpRowRead = proc(

@@ -63,7 +63,7 @@ converter parseSomePaint*(paint: SomePaint): Paint {.inline.} =
     try:
       result.color = parseHtmlColor(paint)
     except:
-      raise newException(PixieError, "Unable to parse color " & paint)
+      failPixie("Unable to parse color " & paint)
   elif type(paint) is SomeColor:
     result = newPaint(SolidPaint)
     when type(paint) is Color:
@@ -203,17 +203,17 @@ proc initGradientRows*(
   case paint.kind:
   of LinearGradientPaint:
     if paint.gradientHandlePositions.len != 2:
-      raise newException(PixieError, "Linear gradient requires 2 handles")
+      failPixie("Linear gradient requires 2 handles")
   of RadialGradientPaint:
     if paint.gradientHandlePositions.len != 3:
-      raise newException(PixieError, "Radial gradient requires 3 handles")
+      failPixie("Radial gradient requires 3 handles")
   of AngularGradientPaint:
     if paint.gradientHandlePositions.len != 3:
-      raise newException(PixieError, "Angular gradient requires 2 handles")
+      failPixie("Angular gradient requires 2 handles")
   else:
-    raise newException(PixieError, "Paint must be a gradient")
+    failPixie("Paint must be a gradient")
   if paint.gradientStops.len == 0:
-    raise newException(PixieError, "Gradient must have at least 1 color stop")
+    failPixie("Gradient must have at least 1 color stop")
 
   paint.opacity = clamp(paint.opacity, 0, 1)
   result.paint = paint

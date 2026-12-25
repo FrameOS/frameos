@@ -50,7 +50,7 @@ when defined(release):
   {.push checks: off.}
 
 template fail(msg: string) =
-  raise newException(PixieError, "Invalid indexed font: " & msg)
+  failPixie("Invalid indexed font: " & msg)
 
 proc u8(font: IndexedFont, at: int): int {.inline.} =
   font.data[at].int

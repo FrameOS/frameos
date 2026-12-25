@@ -167,7 +167,7 @@ proc readMember*(f: File, member: ZipMember, offset, maxBytes: int, knownSize = 
         copyMem(addr output[at], unsafeAddr data[from0], take)
     if output.len >= wanted:
       full = true
-      raise newException(PixieError, "enough")
+      failPixie("enough")
   try:
     # One seek, then the member front to back (file_slice.nim).
     streamRange(f, dataStart, member.compressedSize, scDeflate, onData)

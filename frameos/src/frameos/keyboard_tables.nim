@@ -10,6 +10,7 @@
 ## is its parent's. The ESP32 ships `us` alone and reads its own from
 ## `keyboard.json` (embedded/esp32/main/fos_bt.c).
 
+import frameos/utils/failing
 import std/[json, strutils]
 import ./keyboard_gen
 
@@ -130,20 +131,20 @@ proc customKeyboardLayout*(text: string): CustomKeyboardLayout =
     return
   let node = parseJson(text)
   if node.kind != JObject:
-    raise newException(ValueError, "a keyboard layout is a JSON object")
+    failValue("a keyboard layout is a JSON object")
   let keys = if node.hasKey("keys"): node["keys"] else: node
   if keys.kind != JObject:
-    raise newException(ValueError, "`keys` is an object of codes")
+    failValue("`keys` is an object of codes")
   let inherits = node{"inherits"}.getStr(DefaultKeyboardLayout)
   result.parent = layoutIndex(inherits)
   for code, values in keys.pairs:
     if code.len == 0 or code.len > 32 or values.kind != JArray or values.len < 1 or values.len > 3:
-      raise newException(ValueError, "`" & code & "`: [unshifted, shifted, altGr?]")
+      failValue("`" & code & "`: [unshifted, shifted, altGr?]")
     var line = code
     for i in 0 .. 2:
       let value = if i < values.len and values[i].kind == JString: values[i].getStr() else: ""
       if value.len > 16 or '\t' in value or '\n' in value:
-        raise newException(ValueError, "`" & code & "`: a short character per place")
+        failValue("`" & code & "`: a short character per place")
       line.add '\t'
       line.add value
     if result.keys.len > 0:

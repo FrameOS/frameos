@@ -62,7 +62,7 @@ template failInvalid(reason = "") =
       "Invalid TIFF buffer, unable to load: " & reason
     else:
       "Invalid TIFF buffer, unable to load"
-  raise newException(PixieError, msg)
+  failPixie(msg)
 
 proc decodeTiffDimensions*(data: string): ImageDimensions =
   ## Decodes a TIFF's dimensions from memory without decoding the image data.
@@ -119,7 +119,7 @@ proc decodeTiffDimensions*(data: string): ImageDimensions =
       of 4:
         4
       else:
-        raise newException(PixieError, "Unsupported field type " & $fieldType)
+        failPixie("Unsupported field type " & $fieldType)
 
     let valueOffset =
       if numValues * bytesPerValue <= 4:
@@ -142,7 +142,7 @@ proc decodeTiffDimensions*(data: string): ImageDimensions =
           failInvalid()
         data.readUint32(valueOffset).maybeSwap(isBigEndian).int
       else:
-        raise newException(PixieError, "Unsupported field type " & $fieldType)
+        failPixie("Unsupported field type " & $fieldType)
 
     case tag:
     of ImageWidthTag:
@@ -229,7 +229,7 @@ proc decodeTiff*(data: string): Tiff =
       of 4:
         4
       else:
-        raise newException(PixieError, "Unsupported field type " & $fieldType)
+        failPixie("Unsupported field type " & $fieldType)
 
     var valueOffset =
       if numValues * bytesPerValue <= 4:
@@ -252,7 +252,7 @@ proc decodeTiff*(data: string): Tiff =
           failInvalid()
         data.readUint32(offset).maybeSwap(isBigEndian).int
       else:
-        raise newException(PixieError, "Unsupported field type " & $fieldType)
+        failPixie("Unsupported field type " & $fieldType)
 
     case tag:
     of ImageWidthTag:
@@ -344,10 +344,7 @@ proc decodeTiff*(data: string): Tiff =
 
   for bits in bitsPerSample:
     if bits notin {8, 16, 32}:
-      raise newException(
-        PixieError,
-        "TIFF bits per sample of " & $bits & " not supported yet"
-      )
+      failPixie("TIFF bits per sample of " & $bits & " not supported yet")
 
   # Check the bits per sample are all equal.
   for i in 0 ..< bitsPerSample.len:
@@ -403,11 +400,8 @@ proc decodeTiff*(data: string): Tiff =
           0
         )
     except CatchableError as e:
-      raise newException(
-        PixieError,
-        "Invalid TIFF buffer, unable to load: " & e.msg,
-        e
-      )
+      raise newException(PixieError, "Invalid TIFF buffer, unable to load: " & e.msg,
+        e)
 
   proc applyPredictor(buffer: var string, rowWidth, rows: int) =
     if predictor == 1:
@@ -561,17 +555,14 @@ proc decodeTiff*(data: string): Tiff =
     else:
       readStrips()
   of 5: # LZW
-    raise newException(PixieError, "LZW TIFF not supported yet")
+    failPixie("LZW TIFF not supported yet")
   of 8, 32946: # Adobe Deflate / Deflate
     if tileOffsets.len > 0:
       readTiles()
     else:
       readStrips()
   else:
-    raise newException(
-      PixieError,
-      "TIFF compression " & $compression & " not supported yet"
-    )
+    failPixie("TIFF compression " & $compression & " not supported yet")
 
   proc readSample8(offset: int): uint8 =
     decompressed[offset].uint8
@@ -607,17 +598,11 @@ proc decodeTiff*(data: string): Tiff =
         for i in 0 ..< result.dataGrayInt16.len:
           result.dataGrayInt16[i] = cast[int16](readSample16(i * 2))
       else:
-        raise newException(
-          PixieError,
-          "TIFF sample format " & $sampleFormat & " not supported yet"
-        )
+        failPixie("TIFF sample format " & $sampleFormat & " not supported yet")
 
     elif bitsPerSample == @[32]:
       if sampleFormat != 3:
-        raise newException(
-          PixieError,
-          "TIFF sample format " & $sampleFormat & " not supported yet"
-        )
+        failPixie("TIFF sample format " & $sampleFormat & " not supported yet")
       result.dataFormat = tiffFloat32
       result.data.setLen(0)
       result.dataFloat32.setLen(pixelCount)
@@ -626,10 +611,7 @@ proc decodeTiff*(data: string): Tiff =
         result.dataFloat32[i] = cast[float32](bits)
 
     else:
-      raise newException(
-        PixieError,
-        "BlackIsZero TIFF only 8, 16 and 32 bits supported"
-      )
+      failPixie("BlackIsZero TIFF only 8, 16 and 32 bits supported")
 
   of 2: # RGB
     result.dataFormat = tiffRgba
@@ -693,11 +675,8 @@ proc decodeTiff*(data: string): Tiff =
       result.data[i] = colorMap[colorMapIndex]
 
   else:
-    raise newException(
-      PixieError,
-      "TIFF photometric interpretation " & $photometricInterpretation &
-      " not supported yet"
-    )
+    failPixie("TIFF photometric interpretation " & $photometricInterpretation &
+      " not supported yet")
 
 proc convertToImage*(tiff: Tiff, min = 0.0f, max = 1.0f): Image {.raises: [].} =
   ## Converts a TIFF into an Image by moving the data. This is faster but can

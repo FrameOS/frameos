@@ -1,3 +1,4 @@
+import frameos/utils/failing
 import os
 import pixie
 import pixie/fileformats/svg as pixie_svg
@@ -203,7 +204,7 @@ proc getTypeface*(font: string, assetsPath: string,
   else:
     # sanitize input, expect only a legit file name (can't go .. or /etc/passwd)
     if "/" in font or ".." in font or "~" in font:
-      raise newException(ValueError, "Invalid font name")
+      failValue("Invalid font name")
 
     # Missing custom fonts use the default face. Do this before taking the
     # typeface lock because getDefaultTypeface uses the same lock.

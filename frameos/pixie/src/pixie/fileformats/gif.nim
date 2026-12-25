@@ -17,7 +17,7 @@ type
     transparentColorIndex: uint8
 
 template failInvalid() =
-  raise newException(PixieError, "Invalid GIF buffer, unable to load")
+  failPixie("Invalid GIF buffer, unable to load")
 
 when defined(release):
   {.push checks: off.}
@@ -28,7 +28,7 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
     failInvalid()
 
   if data[0 .. 5] notin gifSignatures:
-    raise newException(PixieError, "Invalid GIF file signature")
+    failPixie("Invalid GIF file signature")
 
   result = Gif()
 
@@ -104,7 +104,7 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
       pos += 9
 
       if imageWidth > screenWidth or imageHeight > screenHeight:
-        raise newException(PixieError, "Invalid GIF frame dimensions")
+        failPixie("Invalid GIF frame dimensions")
 
       if hasLocalColorTable and pos + localColorTableSize * 3 > data.len:
         failInvalid()
@@ -372,19 +372,13 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
         skipSubBlocks()
 
       else:
-        raise newException(
-          PixieError,
-          "Unexpected GIF extension type " & toHex(extensionType)
-        )
+        failPixie("Unexpected GIF extension type " & toHex(extensionType))
 
     of 0x3b: # Trailer
       break
 
     else:
-      raise newException(
-        PixieError,
-        "Unexpected GIF block type " & toHex(blockType)
-      )
+      failPixie("Unexpected GIF block type " & toHex(blockType))
 
   for interval in result.intervals:
     result.duration += interval
@@ -403,7 +397,7 @@ proc decodeGifDimensions*(
     equalMem(data, gifSignatures[1].cstring, 6)
 
   if not startsWithSignature:
-    raise newException(PixieError, "Invalid GIF file signature")
+    failPixie("Invalid GIF file signature")
 
   result.width = data.readInt16(6).int
   result.height = data.readInt16(8).int
