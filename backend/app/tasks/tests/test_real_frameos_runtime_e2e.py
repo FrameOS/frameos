@@ -133,6 +133,8 @@ def _frame(db, *, server_port: int, frame_port: int) -> Frame:
         ssh_keys=[],
         server_host="127.0.0.1",
         server_port=server_port,
+        # Stated: a free port that ends in 443 would be taken for https.
+        server_scheme="http",
         server_api_key="runtime-e2e-server-key",
         server_send_logs=True,
         status="uninitialized",
