@@ -473,12 +473,7 @@ export function get(app, context) {
         page: chapter.page,
         open: chapter.key !== FAVOURITES && chapter.pages.some((page) => page.id === app.state.opened),
         icon: icons ? chapterIcon(chapter) : undefined,
-        act: () => {
-          // A chapter of one page is that page, but the favourites are a list.
-          if (chapter.key !== FAVOURITES && chapter.pages.length === 1)
-            return frameos.dispatch('setCurrentScene', { sceneId: chapter.pages[0].id })
-          openChapter(chapter.key)
-        },
+        act: () => openChapter(chapter.key), // one of a single page too
       }))
   const fitUnder = (top, bottom = bar) => Math.max(1, Math.floor((H - top - bottom - inset) / height))
   // Prev and Next in the search only where what was found takes a second leaf.

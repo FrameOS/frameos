@@ -23,7 +23,6 @@ type PreviewCallbacks = {
   onReady?: (info: unknown) => void;
   onFrame?: (frame: { width: number; height: number; renderMs: number }) => void;
   onState?: (state: Record<string, unknown>) => void;
-  onFastRenderRequest?: (intervalMs: number) => void;
   onAssetsChanged?: () => void;
   onMemory?: (usage: PreviewMemoryUsage) => void;
   onOutOfMemory?: (info: PreviewMemoryUsage & { refusedBytes: number }) => void;
@@ -43,7 +42,6 @@ const previews = vi.hoisted(
       setSceneState: ReturnType<typeof vi.fn>;
       sendEvent: ReturnType<typeof vi.fn>;
       selectScene: ReturnType<typeof vi.fn>;
-      setFastMode: ReturnType<typeof vi.fn>;
       setPanelPalette: ReturnType<typeof vi.fn>;
       render: ReturnType<typeof vi.fn>;
       listAssets: ReturnType<typeof vi.fn>;
@@ -70,7 +68,6 @@ vi.mock("frameos-wasm", async (importOriginal) => ({
     setSceneState = vi.fn();
     selectScene = vi.fn();
     attachCanvas = vi.fn();
-    setFastMode = vi.fn();
     setPanelPalette = vi.fn();
     assetsInfo = { mounted: true, persistent: true, root: "/srv/assets", maxBytes: 128 * 1024 * 1024 };
     listAssets = vi.fn(async () => fakeAssets.entries);
@@ -839,6 +836,21 @@ describe("SceneLivePreviewPanel layout", () => {
     expect((last.options as unknown as { windowed?: boolean }).windowed).toBe(true);
     act(() => last.options.onReady!({ currentSceneId: ranScenes(previews.length - 1)[1]!.id, scenes: [] }));
     expect(last.sendEvent.mock.calls).toEqual([["sceneSwitcher", {}]]);
+
+    // The way back there from a scene, and to the settings: a frame's swipes.
+    last.sendEvent.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(last.sendEvent.mock.calls).toEqual([
+      ["sceneSwitcher", { home: true, stay: true }],
+      ["sceneSettings", { page: "frame" }],
+    ]);
+  });
+
+  it("offers no Home for a scene with no layout: one scene runs, and none are listed", async () => {
+    render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[{ fields: [], id: "a", name: "A", nodes: [] }]} />);
+    await waitFor(() => expect(previews.length).toBeGreaterThan(0));
+    expect(screen.queryByRole("button", { name: "Home" })).toBeNull();
   });
 
   it("runs a desktop being edited windowed, around the scenes beside it", async () => {
@@ -1474,44 +1486,10 @@ describe("normalizeHexColor", () => {
 });
 
 describe("SceneLivePreviewPanel render pacing", () => {
-  it("asks before letting a fast scene render faster than 1 fps, and keeps the answer across restarts", async () => {
+  it("runs a scene as often as it asks, and says the rate of one that animates", async () => {
     render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[clockScene]} />);
     await waitFor(() => expect(previews).toHaveLength(1));
-    // Throttled by default: no prompt, no toggle.
-    expect(previews[0]!.options.fastMode).toBe(false);
-    expect(screen.queryByText(/wants to render/)).toBeNull();
-    expect(screen.queryByLabelText(/Real-time rendering/)).toBeNull();
-
-    act(() => previews[0]!.options.onFastRenderRequest!(42));
-    expect(screen.getByText(/every 42 ms \(about 24 times a second\)/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Run at full speed" }));
-    expect(previews[0]!.setFastMode).toHaveBeenCalledWith(true);
-    // The prompt turns into a toggle.
-    expect(screen.queryByRole("button", { name: "Run at full speed" })).toBeNull();
-    const toggle = screen.getByLabelText(/Real-time rendering/) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
-
-    // A restart boots the new runtime unthrottled, and its repeated request
-    // does not bring the prompt back.
-    fireEvent.click(screen.getByRole("button", { name: /Restart/ }));
-    await waitFor(() => expect(previews).toHaveLength(2));
-    expect(previews[1]!.options.fastMode).toBe(true);
-    act(() => previews[1]!.options.onFastRenderRequest!(42));
-    expect(screen.queryByRole("button", { name: "Run at full speed" })).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(previews[1]!.setFastMode).toHaveBeenCalledWith(false);
-    expect((screen.getByLabelText(/Real-time rendering/) as HTMLInputElement).checked).toBe(false);
-    // Off: what the scene asks for, without doubled brackets.
-    expect(screen.getByText(/Real-time rendering \(the scene asks for ~24 fps\)/)).toBeTruthy();
-  });
-
-  it("shows the measured frame rate on the toggle while rendering at full speed", async () => {
-    render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[clockScene]} />);
-    await waitFor(() => expect(previews).toHaveLength(1));
-    act(() => previews[0]!.options.onFastRenderRequest!(42));
-    fireEvent.click(screen.getByRole("button", { name: "Run at full speed" }));
+    expect(previews[0]!.options.fastMode).toBe(true);
     const now = vi.spyOn(performance, "now");
     let clock = 1000;
     now.mockImplementation(() => clock);
@@ -1520,7 +1498,7 @@ describe("SceneLivePreviewPanel render pacing", () => {
       clock += 50; // 20 fps
     }
     // The figure is published with the batched status update.
-    await waitFor(() => expect(screen.getByText(/Real-time rendering · 20 fps/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Rendered 800×480 in 4 ms · 20 fps")).toBeTruthy());
     now.mockRestore();
   });
 
@@ -1530,16 +1508,6 @@ describe("SceneLivePreviewPanel render pacing", () => {
     expect(measureFps([0, 100])).toBe(10);
     expect(measureFps([0, 50, 100, 150, 200, 250])).toBe(20);
     expect(measureFps([5, 5])).toBeNull();
-  });
-
-  it("'Keep 1 fps' dismisses the prompt but leaves the toggle to change one's mind", async () => {
-    render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[clockScene]} />);
-    await waitFor(() => expect(previews).toHaveLength(1));
-    act(() => previews[0]!.options.onFastRenderRequest!(100));
-    fireEvent.click(screen.getByRole("button", { name: "Keep 1 fps" }));
-    expect(previews[0]!.setFastMode).toHaveBeenCalledWith(false);
-    expect(screen.queryByText(/wants to render/)).toBeNull();
-    expect((screen.getByLabelText(/Real-time rendering/) as HTMLInputElement).checked).toBe(false);
   });
 });
 

@@ -1300,7 +1300,10 @@ a small change cost what it should:
   makes the next update hash it all. While somebody taps, the SHA-256 is not
   worked out at all and the hash of the last picture is written to flash when
   the tapping stops, and before a deep sleep (`pay_display_state`): the
-  controller's tiles skip an unchanged picture already. The `it8951:` lines
+  controller's tiles skip an unchanged picture already. Pictures that
+  come quickly with no tap (a clock's seconds, `fos_pictures_fast`) have
+  theirs written once none came for 2.5 s: an NVS commit a second erased a
+  page every 25 s, which wears the flash out and lost bytes on the console. The `it8951:` lines
   go through the log ring (a `printf` waited 10-45 ms behind a render's own
   lines for room on the 115200-baud console), HRDY is spun on for 5 ms before
   a wait sleeps a tick, and a wait for the last waveform sleeps until shortly

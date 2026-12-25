@@ -1193,23 +1193,12 @@ canvas.lightbox__image {
   font-size: 13px;
 }
 
-/* The preview's "this scene wants to go faster" prompt, and the toggle it
-   turns into once answered. */
-.live-preview__fast {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  border-color: color-mix(in srgb, var(--warning), transparent 55%);
-  color: var(--text);
-}
-
-.live-preview__fast-icon {
+.live-preview__notice-icon {
   flex-shrink: 0;
   color: var(--warning);
 }
 
-.live-preview__fast-copy {
+.live-preview__notice-copy {
   flex: 1 1 16em;
   font-size: 13px;
 }
@@ -1222,10 +1211,6 @@ canvas.lightbox__image {
   flex-wrap: wrap;
   gap: 10px;
   color: var(--text);
-}
-
-.live-preview__fast-toggle {
-  font-size: 13px;
 }
 
 /* "Show logs" on the left, the frame's cursor on the right of one row where

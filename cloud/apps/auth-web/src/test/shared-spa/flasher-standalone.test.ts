@@ -35,9 +35,11 @@ import {
   pickedScenes,
   pickedScenesProblem,
   pinSpecProblem,
+  presetLayoutPicks,
   presetPicks,
   samplesForBoard,
   sceneUploadSeconds,
+  standaloneBoard,
   standaloneBoardKind,
   standaloneBoards,
   scenesForRelease,
@@ -50,7 +52,14 @@ import {
   withLayoutsPicked,
   type StandaloneChoices,
 } from "../../../../../../cloud-frontend/src/flasher/standalone";
-import { BEST_FOR_BOARD, REAL_APPS } from "../../../../../../cloud-frontend/src/flasher/scenePicks";
+import {
+  BEST_FOR_BOARD,
+  CONNECTED_APPS,
+  DASHBOARD_SCENES,
+  PRESET_LAYOUTS,
+  REAL_APPS,
+  ROUND_BOARDS,
+} from "../../../../../../cloud-frontend/src/flasher/scenePicks";
 import { storeCoversFromListing } from "../../../../../../cloud-frontend/src/flasher/sampleList";
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from "../../../../../../frontend/src/utils/voiceChat";
 
@@ -475,17 +484,21 @@ describe("the boards' screens", () => {
 
 /** The samples as cloud-frontend/build.mjs reads them. */
 function repoSampleIndex() {
-  const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
+  // Both shelves, as cloud-frontend/build.mjs reads them.
+  const root = fileURLToPath(new URL("../../../../../../repo/scenes/", import.meta.url));
   return flasherSampleIndex(
-    readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => ({
-        name: entry.name,
-        title: entry.name,
-        description: "",
-        hasImage: true,
-        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
-      })),
+    ["samples", "gallery"].flatMap((shelf) =>
+      readdirSync(join(root, shelf), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => ({
+          name: entry.name,
+          title: entry.name,
+          description: "",
+          hasImage: true,
+          frameosVersion: JSON.parse(readFileSync(join(root, shelf, entry.name, "template.json"), "utf8")).frameosVersion,
+          scenes: readRepoScenes(join(root, shelf, entry.name, "scenes.json")),
+        })),
+    ),
   );
 }
 
@@ -557,15 +570,77 @@ describe("the scenes to start with", () => {
     ]);
   });
 
-  it("ticks what is only looked at for e-paper", () => {
+  it("ticks what looks good on a wall for e-paper, every AI gallery among it", () => {
     expect(presetPicks("paper", samples, paper).picked).toEqual([
       "Scene store",
-      "Clock",
       "Weather",
-      "Word clock",
       "Year progress",
-      "Big photo",
+      "Word clock",
     ]);
+    const { samples: offered } = repoSampleIndex();
+    const { picked, noRoom } = presetPicks("paper", offered, paper);
+    expect(picked).toEqual(["Scene store", ...DASHBOARD_SCENES]);
+    expect(noRoom).toEqual([]);
+    const galleries = readdirSync(fileURLToPath(new URL("../../../../../../repo/scenes/gallery/", import.meta.url)), {
+      withFileTypes: true,
+    }).filter((entry) => entry.isDirectory());
+    expect(galleries.length).toBeGreaterThan(0);
+    expect(picked).toEqual(expect.arrayContaining(galleries.map((entry) => entry.name)));
+  });
+
+  it("starts each set on a layout the board can wear", () => {
+    const { layouts } = repoSampleIndex();
+    const titles = (preset: Parameters<typeof presetLayoutPicks>[0], board: string, release: string | null = null) =>
+      presetLayoutPicks(preset, board, layouts, release).picked.map((name) => name.replace(/ layout$/, ""));
+    const sticky = "seeed_reterminal_sticky";
+    expect(titles("best", sticky)).toEqual(["Table of Contents", "Pocket apps"]);
+    expect(titles("apps", sticky)).toEqual(["Pocket apps"]);
+    expect(titles("starter", sticky)).toEqual(["Pocket apps"]);
+    expect(titles("interactive", sticky)).toEqual(["Pocket apps"]);
+    expect(titles("paper", sticky)).toEqual(["Table of Contents"]);
+    expect(titles("store", sticky)).toEqual([]);
+    for (const preset of ["apps", "starter", "interactive", "paper", "store"] as const) {
+      expect(titles(preset, "seeed_reterminal_e1002"), preset).toEqual(["reTerminal"]);
+    }
+    // Pocket apps suits a board no layout is made for too, but not a round glass.
+    for (const board of ["seeed_sensecap_indicator_d1", "elecrow_crowpanel_epd_4in2", CUSTOM_BOARD]) {
+      for (const preset of ["apps", "starter", "interactive"] as const) {
+        expect(titles(preset, board), `${preset} ${board}`).toEqual(["Pocket apps"]);
+      }
+      expect(titles("paper", board), board).toEqual(["Front page"]);
+      expect(titles("store", board), board).toEqual([]);
+      expect(presetLayoutPicks("everything", board, layouts).worn, board).toBe("Pocket apps layout");
+    }
+    for (const board of ROUND_BOARDS) {
+      expect(standaloneBoard(board), board).not.toBeNull();
+      expect(titles("starter", board), board).toEqual([]);
+      expect(presetLayoutPicks("everything", board, layouts).worn, board).toBe("");
+    }
+    // The release written is too old for Table of Contents; and no board picked yet.
+    expect(titles("paper", sticky, "v2026.12.7")).toEqual(["Pocket apps"]);
+    expect(titles("starter", "")).toEqual([]);
+    expect(Object.values(PRESET_LAYOUTS).flat().filter((id) => !layouts.some((entry) => entry.id === id))).toEqual([]);
+  });
+
+  it("fills Everything with the layouts too, on every board", () => {
+    const { samples: offered, layouts } = repoSampleIndex();
+    for (const board of [...standaloneBoards.map(({ key }) => key), CUSTOM_BOARD]) {
+      const kind = standaloneBoardKind(board);
+      for (const most of [STANDALONE_MAX_SCENES_BEFORE, STANDALONE_MAX_SCENES]) {
+        const { picked, worn } = presetLayoutPicks("everything", board, layouts);
+        const chosen = layouts.filter((entry) => picked.includes(entry.name));
+        expect(chosen.length, board).toBeGreaterThan(5);
+        const own = boardLayoutPicks(board, layouts).worn;
+        if (own) {
+          expect(worn, board).toBe(own);
+        }
+        if (kind.flashSize !== "8MB" && board !== CUSTOM_BOARD) {
+          expect(chosen, board).toEqual(boardLayouts(board, layouts));
+        }
+        const scenes = presetPicks("everything", offered, kind, most, board, chosen).picked;
+        expect(pickedScenesProblem(pickedScenes(offered, scenes, chosen), kind, offered, most), board).toBeNull();
+      }
+    }
   });
 
   it("ticks everything on any board: a fast scene runs on e-paper too", () => {
@@ -658,7 +733,11 @@ describe("the scenes to start with", () => {
   it("ticks, for the hand-picked sets, samples the flasher offers, and all of them fit", () => {
     const { samples: offered, layouts } = repoSampleIndex();
     const names = offered.map((entry) => entry.name);
-    expect(REAL_APPS.filter((name) => !names.includes(name))).toEqual([]);
+    const allApps = [...REAL_APPS, ...CONNECTED_APPS];
+    expect(allApps.filter((name) => !names.includes(name))).toEqual([]);
+    expect(new Set(allApps).size).toBe(allApps.length);
+    const touch = presetPicks("apps", offered, standaloneBoardKind("seeed_reterminal_sticky"));
+    expect(touch.picked).toEqual(["Scene store", ...allApps]);
     for (const [board, best] of Object.entries(BEST_FOR_BOARD)) {
       const listed = [...REAL_APPS, ...best!.scenes];
       expect(listed.filter((name) => !names.includes(name)), board).toEqual([]);
@@ -666,8 +745,9 @@ describe("the scenes to start with", () => {
       const kind = standaloneBoardKind(board);
       const { picked, noRoom } = presetPicks("best", offered, kind, undefined, board);
       expect(noRoom, board).toEqual([]);
-      // Every real app the board can run, then the rest.
-      expect(picked).toEqual(expect.arrayContaining(presetPicks("apps", offered, kind).picked));
+      // Every real app the board can run that needs no account, then the rest.
+      const { picked: apps } = presetPicks("apps", offered, kind);
+      expect(picked).toEqual(expect.arrayContaining(apps.filter((name) => !CONNECTED_APPS.includes(name))));
       const worn = layouts.filter((entry) => entry.devices.includes(board));
       expect(worn.map((entry) => entry.title), board).toEqual(["Table of Contents", "Pocket apps"]);
       expect(pickedScenesProblem(pickedScenes(offered, picked, worn), kind, offered), board).toBeNull();

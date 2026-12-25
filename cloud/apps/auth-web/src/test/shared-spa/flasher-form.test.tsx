@@ -140,11 +140,11 @@ describe("the flasher's scenes on a board with no microphone", () => {
 });
 
 describe("the flasher's layouts", () => {
-  const layout = (name: string, devices: string[] = [], since: string | null = null) => ({
+  const layout = (name: string, devices: string[] = [], since: string | null = null, id = name) => ({
     name: `${name} layout`,
     title: name,
     description: "",
-    id: name,
+    id,
     desktop: false,
     devices,
     bytes: 1024,
@@ -187,6 +187,43 @@ describe("the flasher's layouts", () => {
     expect(chosen()).toEqual(["Top bar"]);
   });
 
+  it("follow the set of scenes, until ticked by hand", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    const worn = () => flasherLogic.values.defaultLayout?.title;
+    act(() => {
+      actions.setBoard("seeed_reterminal_sticky");
+      actions.setLayouts([
+        layout("Contents", readers, "2026.12.8", "layout-contents"),
+        layout("Pocket apps", readers, null, "layout-reterminal-sticky"),
+        layout("Top bar", [], null, "layout-top-bar"),
+      ]);
+      actions.setSamples([], null);
+    });
+    expect(chosen()).toEqual(["Contents", "Pocket apps"]);
+    act(() => actions.applyPreset("interactive", true));
+    expect(chosen()).toEqual(["Pocket apps"]);
+    act(() => actions.applyPreset("paper", true));
+    expect(chosen()).toEqual(["Contents"]);
+    // Scenes ticked by hand from there, and the release's listing, change none.
+    act(() => {
+      actions.togglePicked("Clock");
+      actions.setRelease("v2026.12.8");
+    });
+    expect(chosen()).toEqual(["Contents"]);
+    act(() => actions.applyPreset("everything", true));
+    expect(chosen()).toEqual(["Contents", "Pocket apps", "Top bar"]);
+    expect(worn()).toBe("Contents");
+    act(() => actions.applyPreset("best", true));
+    expect(chosen()).toEqual(["Contents", "Pocket apps"]);
+
+    act(() => {
+      actions.pickLayouts(["Top bar layout"]);
+      actions.applyPreset("apps", true);
+    });
+    expect(chosen()).toEqual(["Top bar"]);
+  });
+
   it("wait for a release that runs them", () => {
     renderFlasher("Europe/Brussels");
     const { actions } = flasherLogic;
@@ -225,6 +262,35 @@ describe("the flasher's sets of scenes", () => {
     expect(preset()).toBe("starter");
     actions.setBoard("seeed_reterminal_sticky");
     expect(preset()).toBe("best");
+  });
+
+  it("say on their buttons how many scenes each ticks", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    const sample = (name: string, store = false) => ({
+      name,
+      title: name,
+      description: "",
+      category: "Clocks & time",
+      needs: [],
+      bytes: 1024,
+      scenes: 1,
+      file: `${name}.json`,
+      thumb: null,
+      store,
+    });
+    act(() => {
+      actions.setBoard("seeed_reterminal_e1002");
+      actions.setSamples([sample("Scene store", true), sample("Clock"), sample("Weather"), sample("Other")], null);
+    });
+    const sets = screen.getByRole("group", { name: "Pick a set of scenes" });
+    for (const button of within(sets).getAllByRole("button")) {
+      const said = Number(/\d+$/.exec(button.textContent ?? "")?.[0]);
+      fireEvent.click(button);
+      expect(flasherLogic.values.chosenScenes.scenes, button.textContent ?? "").toBe(said);
+    }
+    expect(within(sets).getByRole("button", { name: "Everything 4" })).toBeTruthy();
+    expect(within(sets).getByRole("button", { name: "Only the Scene store 1" })).toBeTruthy();
   });
 
   it("send a network's name as it is typed, spaces and all", () => {

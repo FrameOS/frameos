@@ -3107,6 +3107,47 @@ with and without it: 3,466,288 → 3,470,368. The sample timer is set on its
 registers: ESP-IDF's gptimer driver alone was 2.7 KB more, on the bench build
 before it.
 
+## Back at 97 % after 2026.12.8: the cuts that change nothing (2026-12-24)
+
+The generic S3 image by release: 2026.12.6 3,242,160 (89.9 %), 2026.12.7
+3,422,496, 2026.12.8 **3,487,136 (96.7 % of the 3520 KB slot)**, 243,104 over
+the 90 % line (3,244,032). Most of the +245 KB: Nim +127.5 KB
+(`display_list.nim` 39.9, `svg_frames` 17.1, `layout` 11.1, the system apps'
+bytecode 9.2, `ink_light` 9.1), the C shell +57 KB (sound and the EMDX most of
+it), LittleFS 19.7, minimp3 15.8, the string pool 10, display drivers 6.7.
+
+On a local build of 2026.12.8 (3,489,616):
+
+| Cut | Saved |
+|---|---:|
+| `link_order.txt` written again (`link_order.py optimize`): long calls 6,831 → 5,335 | 4,800 in the image |
+| what no pixel loop waits on in the -O2 modules marked `{.rarely.}` (GCC's `cold`, compiled for size: `common.nim` `rarelyDecl`): the seven slow blend modes, strokes, rounded rectangles, turning a picture, a gradient's setup | 9,252 in the objects |
+| settings with nothing behind them (below) | 6.6 KB by archive |
+
+**3,489,616 → 3,469,904 (−19,712), 96.3 %.** The blend modes run slower for it
+(hue, saturation, color, luminosity, soft light, burn, dodge): not benched on
+a board.
+
+### Settings with nothing behind them
+
+Each is a feature no path of the firmware reaches (`sdkconfig.defaults` says
+why, by name): `select()` on a UART (2.8 KB: the VFS, the UART's and the USB
+console's), reads and writes of an encrypted partition (0.7 KB), AES-GCM's
+fallback for other ciphers and writing PEM (2.8 KB), and five of NimBLE's
+(0.2 KB).
+
+Looked at and left on, because something could notice:
+
+- `MBEDTLS_ECDSA_DETERMINISTIC`: without it the frame's own HTTPS signs with a
+  random nonce, and a weak one gives the key away.
+- `BT_NIMBLE_HS_PVCY`: keyboards with a private address pair through it.
+  `EXTRA_ADV_FIELDS`: a device that advertises one of those fields would no
+  longer read as before.
+- `LOG_DYNAMIC_LEVEL_CONTROL`: the cloud link silences ESP-IDF's websocket
+  lines with it.
+- ESP-IDF's logs at ERROR, the flash driver in ROM, no CCM / RSA key exchange /
+  P-521: each loses something (a log line, newer flash chips, a server).
+
 ## The new code of 2026.12.7 and .8, written shorter: −13,648 (2026-12-24)
 
 The same pictures, sounds and answers, less code. On a local build of

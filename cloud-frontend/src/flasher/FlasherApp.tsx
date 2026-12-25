@@ -372,6 +372,7 @@ function ScenePicker(): JSX.Element {
     samplesError,
     preset,
     presets,
+    presetCounts,
     noRoom,
     query,
     sampleGroups,
@@ -403,7 +404,7 @@ function ScenePicker(): JSX.Element {
                 )}
                 onClick={() => applyPreset(option.key, true)}
               >
-                {option.label}
+                {option.label} <span className="font-normal tabular-nums opacity-70">{presetCounts[option.key]}</span>
               </button>
             ))}
           </div>

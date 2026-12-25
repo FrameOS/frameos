@@ -123,7 +123,7 @@ suite "the Table of Contents layout":
   teardown:
     chooseLayout("")
 
-  test "a chapter opens on its scenes, and one of a single page is that page":
+  test "a chapter opens on its scenes, one of a single page too":
     wear("layout-contents")
     show("cards")
     check shown.wornLayout.slots.len == 1 and shown.wornLayout.slots[0].visible[3] < H
@@ -132,9 +132,15 @@ suite "the Table of Contents layout":
     press("next")
     press("next")
     press("primary")
+    pass()
+    check layoutState(){"chapter"}.getStr() == "Calendars & agendas"
+    check went().scene == ""
+    touch(100, 150)
     check went().scene == "plans"
-    press("next")
-    press("next")
+    home("layout-contents")
+    send("back", %*{"home": true})
+    pass()
+    for _ in 0 ..< 4: press("next")
     press("primary")
     pass()
     check layoutState(){"chapter"}.getStr() == "Games"
@@ -286,7 +292,6 @@ suite "the Table of Contents layout":
       wear("layout-contents")
       saveLayoutState("layout-contents", %*{"chapter": "Games"})
       home("layout-contents")
-      # A chapter of one page has its page of contents here too.
       # The contents go on to the first chapter, one with nothing in it too.
       for chapter in ["Games", "Notes & tools", "Photos", "Weather", "", "*favourites", "Calendars & agendas"]:
         check layoutState(){"chapter"}.getStr() == chapter
@@ -430,7 +435,7 @@ suite "the Table of Contents layout":
     defer: discard favouriteScenes("[]")
     check back("Games", 1, "cards") == ("Games", 1)
     check back("*favourites", 0, "morning") == ("*favourites", 0)
-    check back("", 1, "plans") == ("", 1) # a chapter of one page, from the contents
+    check back("", 1, "plans") == ("", 1) # picked in the search, or anywhere else
     # Another scene than one of that chapter: the contents, from the top.
     check back("Games", 1, "tick") == ("", 0)
     check back("*favourites", 0, "tick") == ("", 0)

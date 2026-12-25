@@ -316,3 +316,26 @@ CONFIG_BT_NIMBLE_CRYPTO_STACK_MBEDTLS=y
 # CONFIG_BT_NIMBLE_PRINT_ERR_NAME is not set
 # CONFIG_BT_CTRL_BLE_ADV is not set
 # CONFIG_BT_CTRL_DTM_ENABLE is not set
+
+# Code no path of the firmware reaches (docs/esp32-image-size.md, "Settings
+# with nothing behind them"). Each names a feature FrameOS does not use, so
+# nothing it does changes:
+# - select() on a UART or a USB console: every select() is on sockets (httpd,
+#   the EMDX client), which lwIP answers itself.
+# - reads and writes of an encrypted flash partition: no board has flash
+#   encryption, and a partition marked encrypted would need it on.
+# - GCM for ciphers other than AES: none is compiled in.
+# - writing PEM: certificates and keys are only read.
+# CONFIG_VFS_SUPPORT_SELECT is not set
+# CONFIG_SPI_FLASH_ENABLE_ENCRYPTED_READ_WRITE is not set
+# CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER is not set
+# CONFIG_MBEDTLS_PEM_WRITE_C is not set
+# NimBLE's: the direct test mode's host side (the controller's is off above),
+# changing an L2CAP channel's MTU (no such channels), signed writes' counters,
+# the presentation and aggregate format descriptors of a GATT server (there is
+# none), and the helper calls nothing here makes.
+# CONFIG_BT_NIMBLE_DTM_MODE_TEST is not set
+# CONFIG_BT_NIMBLE_RECONFIG_MTU is not set
+# CONFIG_BT_NIMBLE_SM_SIGN_CNT is not set
+# CONFIG_BT_NIMBLE_CPFD_CAFD is not set
+# CONFIG_BT_NIMBLE_UTIL_API is not set
