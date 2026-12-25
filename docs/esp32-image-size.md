@@ -3167,3 +3167,9 @@ The flag is a file's own: measured one at a time, most of `main` is smaller
 without it (−564 for all of them together, −2,929 for the best of each).
 `fos_mix.c` and `fos_piezo.c` would win 510 more and were left alone, because
 their loops run for every sample.
+
+## The climate sensor for scenes: +1,088 (2026-12-25)
+
+`frameos.climate()` and `app.frame.climate` (docs/climate.md), the console's
+`climate` and the reading kept between them; the SHT4x driver was in the image
+for the e-paper waveforms. `esp32-s3-32mb`: 3,458,464 → 3,459,552.

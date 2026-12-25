@@ -1,0 +1,13 @@
+{
+  "name": "Climate clock",
+  "category": "data",
+  "description": "The time in huge numerals and the date, over the temperature and humidity inside, measured by the frame's own sensor. Set a place and the weather outside, from the network (Open-Meteo), stands beside it.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

@@ -98,6 +98,9 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
     /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" and 2.06" AMOLEDs): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;
+    /** True on a frame with a temperature and humidity sensor (the reTerminal Sticky and E-series, the XIAO EE03):
+     * frameos.climate() reads it. Undefined elsewhere (FrameOS 2026.12.9+). */
+    climate?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
      * status LED that lights with the notes (the reTerminal E-series and Sticky, the Waveshare PhotoPainter), the
      * browser preview, a frame its control plane renders for (which plays it if it has a buzzer), and a Raspberry Pi
@@ -196,6 +199,13 @@ export const frameosDeclarations = `declare const frameos: {
    * gesture rather than a reading, listen for tilt, flick, shake and orientation (docs/accelerometer.md;
    * FrameOS 2026.11.17+). */
   accelerometer(): { x: number; y: number; z: number } | null;
+  /** The air at the frame, off its own sensor: temperature in degrees Celsius and relative humidity in percent, measured
+   * again every five seconds at most. The sensor sits in the frame's case, which its electronics warm: correction is
+   * added to the temperature (-2 for a frame that reads two degrees high) and the humidity follows from it. null where
+   * the frame has no such sensor (only the reTerminal Sticky and E-series and the XIAO EE03 have one; the browser
+   * preview, a Raspberry Pi and a frame rendered on its control plane do not) and where it did not answer, which
+   * app.frame.climate tells apart (docs/climate.md; FrameOS 2026.12.9+). */
+  climate(correction?: number): { temperature: number; humidity: number } | null;
   /** Sounds the frame's buzzer, or the speaker that stands in for one, for a reminder or an alarm: with no arguments
    * the frame's chime (two rising arpeggios, 1.6 s), tone(880, 300) one note of 880 Hz for 300 ms (200 ms when the
    * length is left out), tone([[2093, 120], [0, 60], [3136, 240]]) up to 16 notes in a row, 0 Hz a rest. Pitches

@@ -279,6 +279,17 @@
       ]
     },
     {
+      "name": "climate",
+      "hosts": ["esp32"],
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True on a frame with a temperature and humidity sensor (the reTerminal Sticky and E-series, the XIAO EE03):",
+        "frameos.climate() reads it. Undefined elsewhere (FrameOS 2026.12.9+)."
+      ]
+    },
+    {
       "name": "tone",
       "hosts": ["linux", "esp32", "wasm"],
       "kind": "boolean",
@@ -563,6 +574,24 @@
           ],
           "args": [],
           "returns": {"kind": "object", "ts": "{ x: number; y: number; z: number } | null"}
+        }
+      ]
+    },
+    {
+      "name": "climate",
+      "hosts": ["esp32"],
+      "signatures": [
+        {
+          "doc": [
+            "The air at the frame, off its own sensor: temperature in degrees Celsius and relative humidity in percent, measured",
+            "again every five seconds at most. The sensor sits in the frame's case, which its electronics warm: correction is",
+            "added to the temperature (-2 for a frame that reads two degrees high) and the humidity follows from it. null where",
+            "the frame has no such sensor (only the reTerminal Sticky and E-series and the XIAO EE03 have one; the browser",
+            "preview, a Raspberry Pi and a frame rendered on its control plane do not) and where it did not answer, which",
+            "app.frame.climate tells apart (docs/climate.md; FrameOS 2026.12.9+)."
+          ],
+          "args": [{"name": "correction", "kind": "number", "optional": true, "ts": "number"}],
+          "returns": {"kind": "object", "ts": "{ temperature: number; humidity: number } | null"}
         }
       ]
     },

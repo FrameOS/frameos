@@ -28,6 +28,7 @@ bool fos_climate_decode(const uint8_t raw[6], int *centi_celsius, int *centi_hum
 }
 
 #ifdef ESP_PLATFORM
+#include "esp_timer.h"
 #include "fos_i2c.h"
 
 esp_err_t fos_climate_read(int *centi_celsius, int *centi_humidity)
@@ -37,5 +38,17 @@ esp_err_t fos_climate_read(int *centi_celsius, int *centi_humidity)
                                          raw, sizeof(raw));
     if (err != ESP_OK) return err;
     return fos_climate_decode(raw, centi_celsius, centi_humidity) ? ESP_OK : ESP_ERR_INVALID_CRC;
+}
+
+int fos_climate_latest(int *centi_celsius, int *centi_humidity)
+{
+    static int s_celsius, s_humidity;
+    static int64_t s_read_us = INT64_MIN / 2;
+    if (!fos_i2c_present(FOS_I2C_SHT4X)) return -1;
+    int64_t now = esp_timer_get_time();
+    if (now - s_read_us > 5 * 1000000LL && fos_climate_read(&s_celsius, &s_humidity) == ESP_OK) s_read_us = now;
+    *centi_celsius = s_celsius;
+    *centi_humidity = s_humidity;
+    return now - s_read_us <= 60 * 1000000LL;
 }
 #endif /* ESP_PLATFORM */

@@ -1,0 +1,91 @@
+[
+  {
+    "id": "room-climate",
+    "name": "Room climate",
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 300,
+      "backgroundColor": "#00124e",
+      "windowSize": "640x400",
+      "icon": "M4,20V4H6V18H20V20H4M7.5,15.5L6.5,14.1L10.5,9.6L13.5,12.6L18.5,6.5L20,7.8L13.6,15.4L10.6,12.4L7.5,15.5Z"
+    },
+    "fields": [
+      {
+        "name": "temperatureUnit",
+        "label": "Temperature unit",
+        "type": "select",
+        "value": "celsius",
+        "options": [
+          {
+            "value": "celsius",
+            "label": "Celsius"
+          },
+          {
+            "value": "fahrenheit",
+            "label": "Fahrenheit"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "correction",
+        "label": "Temperature correction (°C)",
+        "description": "Added to what the sensor reads: -2 if the frame's own warmth makes it read two degrees high. The humidity follows.",
+        "type": "float",
+        "value": 0,
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "clock",
+        "label": "Clock",
+        "type": "select",
+        "value": "24h",
+        "options": [
+          {
+            "value": "24h",
+            "label": "24-hour"
+          },
+          {
+            "value": "12h",
+            "label": "12-hour"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "history",
+        "label": "The last 24 hours",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "app": "roomClimate",
+    "apps": {
+      "roomClimate": {
+        "origin": "roomClimate",
+        "name": "Room climate",
+        "category": "data",
+        "description": "The temperature and humidity inside, measured by the frame's own sensor (not a forecast), each with its last 24 hours as a line, the lowest and highest, and the dew point.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Room climate/config.json",
+          "app.tsx": "./Room climate/app.tsx",
+          "app.test.ts": "./Room climate/app.test.ts"
+        }
+      }
+    }
+  }
+]

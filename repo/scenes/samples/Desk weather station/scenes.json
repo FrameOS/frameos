@@ -1,0 +1,65 @@
+[
+  {
+    "id": "desk-weather-station",
+    "name": "Desk weather station",
+    "settings": {
+      "category": "Clocks & time",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#4a2413",
+      "windowSize": "640x400",
+      "icon": "M12,5A7,7 0 1,0 12,19A7,7 0 1,0 12,5ZM11.3,8H12.7V11.6L15.4,13.2L14.7,14.4L11.3,12.4ZM1,9H4V15H1ZM20,9H23V15H20Z"
+    },
+    "fields": [
+      {
+        "name": "temperatureUnit",
+        "label": "Temperature unit",
+        "type": "select",
+        "value": "celsius",
+        "options": [
+          {
+            "value": "celsius",
+            "label": "Celsius"
+          },
+          {
+            "value": "fahrenheit",
+            "label": "Fahrenheit"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "correction",
+        "label": "Temperature correction (°C)",
+        "description": "Added to what the sensor reads: -2 if the frame's own warmth makes it read two degrees high. The humidity follows.",
+        "type": "float",
+        "value": 0,
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "app": "deskWeatherStation",
+    "apps": {
+      "deskWeatherStation": {
+        "origin": "deskWeatherStation",
+        "name": "Desk weather station",
+        "category": "data",
+        "description": "A thermometer, a clock and a hygrometer, three brass dials reading the air inside, off the frame's own sensor (not a forecast).",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Desk weather station/config.json",
+          "app.tsx": "./Desk weather station/app.tsx",
+          "app.test.ts": "./Desk weather station/app.test.ts"
+        }
+      }
+    }
+  }
+]

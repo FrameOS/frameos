@@ -83,6 +83,13 @@ describe("scene needs", () => {
     expect(sceneFitsFrame(["microphone"], {})).toBe(true);
   });
 
+  it("reads a climate sensor from the call that reads it, never from asking whether there is one", () => {
+    const app = (source: string) => [{ apps: { a: { sources: { "app.tsx": source } } } }];
+    expect(sceneNeeds(app("const air = frameos.climate(-2)"))).toEqual(["climate"]);
+    expect(sceneNeeds(app("if (app.frame.climate) hint()"))).toEqual([]);
+    expect(sceneFitsFrame(["climate"], { fast: false, linux: false, video: false })).toBe(true);
+  });
+
   it("reads an accelerometer from the call that reads it or the motion events, never from asking whether there is one", () => {
     const reads = { apps: { a: { sources: { "app.tsx": "const g = frameos.accelerometer()" } } } };
     expect(sceneNeeds([reads])).toEqual(["accelerometer"]);

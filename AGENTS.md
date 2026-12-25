@@ -1089,6 +1089,17 @@
   frame that has one and leaves it out nowhere, so every such scene plays by
   touch, keys or buttons too.
 
+## The climate sensor: `docs/climate.md`
+
+- The SHT40 of the reTerminals and the XIAO EE03 is `frameos.climate(correction)`
+  and `app.frame.climate` (`climateReader` in `app_runtime.nim`, the ESP32's
+  `fos_climate_latest`): Celsius and percent, `null` without a reading. What a
+  correction does to the humidity is the prelude's rule, never a scene's. A
+  scene shows a demo, and says so, only where `app.frame.climate` is not true,
+  and says which reading is this frame's sensor and which is network weather.
+  The store tag is `climate` (`utils/sceneNeeds.ts`): it puts a scene first on
+  a frame that has the sensor and leaves it out nowhere.
+
 ## A scene's tones: `docs/tones.md`
 
 - `frameos.tone()` (the chime), `tone(hz, ms)`, `tone([[hz, ms], ...])`

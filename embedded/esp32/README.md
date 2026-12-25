@@ -397,8 +397,9 @@ for the two Spectra boards most of the bench work runs on:
   SY6974B charger (`fos_charger.c`: whether USB is in and the cell charging,
   which the power decision takes over the divider's cell test — a frame on
   its desk with USB in no longer deep-sleeps "on battery" — and the metrics
-  carry as `usbPower` / `charging`) and the SHT40 climate sensor (reported
-  as present; read only for the E1003's IT8951, below). A board provisioned
+  carry as `usbPower` / `charging`) and the SHT40 climate sensor (read
+  for scenes, docs/climate.md, and for the panels whose waveform goes by
+  temperature, below). A board provisioned
   before these keys existed gets all of them on its first boot of this
   firmware, as `set hardware` would give them.
   **GPIO19/20 are the S3's native USB pads**, and the ROM leaves the

@@ -358,6 +358,11 @@ var accelerometerReader*: proc (x, y, z: var float): bool {.nimcall, gcsafe.}
   ## (embedded_runtime.nim), a test's stub. nil, or false, where there is none;
   ## a panel driver that reads one outside the runtime (the Android app,
   ## panel_gravity.nim) is the fallback.
+var climateReader*: proc (celsius, humidity: var float): int {.nimcall, gcsafe.}
+  ## The air at the frame, in degrees Celsius and percent of relative humidity
+  ## (docs/climate.md): 1 with a reading, 0 where the sensor there is did not
+  ## answer, -1 without one. The ESP32's `fos_climate_latest`
+  ## (embedded_runtime.nim), a test's stub, nil everywhere else.
 var boardRotation* = -1
   ## The board's rotation where the runtime draws for one that turns the
   ## picture itself (the wasm runtime's `set_frame`), else -1: what
@@ -972,6 +977,21 @@ proc jsAccelerometer(ctx: ptr JSContext): JSValue {.nimcall.} =
   for i, v in [x, y, z]:
     if i > 0: answer.add ' '
     answer.addInt int(v * 1000.0)
+  nimStringToJS(ctx, answer)
+
+proc readClimate(celsius, humidity: var float): int =
+  let reader = climateReader
+  if reader.isNil: -1 else: reader(celsius, humidity)
+
+proc jsClimate(ctx: ptr JSContext): JSValue {.nimcall.} =
+  ## `frameos.climate()` (docs/climate.md): "temperature humidity" in
+  ## hundredths, or "" (null in JS) without a reading.
+  var celsius, humidity: float
+  var answer = ""
+  if readClimate(celsius, humidity) > 0:
+    answer.addInt int(round(celsius * 100.0))
+    answer.add ' '
+    answer.addInt int(round(humidity * 100.0))
   nimStringToJS(ctx, answer)
 
 proc jsTone(ctx: ptr JSContext, notes: JSValue): JSValue {.nimcall.} =
@@ -3399,6 +3419,14 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         result = nimBoolToJS(ctx, true)
       else:
         undef = true
+    of "climate":
+      # The frame has a climate sensor (docs/climate.md), whether or not it
+      # answers now. Undefined where it has none.
+      var celsius, humidity: float
+      if readClimate(celsius, humidity) >= 0:
+        result = nimBoolToJS(ctx, true)
+      else:
+        undef = true
     of "wifiRssi":
       # The signal in dBm, null on a frame with Wi-Fi that is on no network
       # (the firmware's 1), undefined where the frame cannot tell.
@@ -3591,11 +3619,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "cornerRadius sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi " &
-    "dimmed accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
+    "dimmed accelerometer climate tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 37
+  FrameKeyCount = 38
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3619,7 +3647,7 @@ const
     slot("round"), slot("color"), slot("systemScene"), slot("typing"), slot("fullScreen"), slot("wentBack"),
     slot("tone"), slot("video"), slot("scenes")]
     ## Each flag's place in FrameKeys (fvListing: `scenes`).
-  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi dimmed accelerometer theme eventMap " &
+  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi dimmed accelerometer climate theme eventMap " &
     "arrowless inWindow framePage")
     ## Read when read (jsGetAppView; `framePage` is the host's every fact,
     ## asked for one yes), and so are `scenes` and `keptOpen` where the frame
@@ -5320,6 +5348,12 @@ const appJsPrelude* = compactJs("""
       var v = r.split(" ");
       return { x: v[0] / 1000, y: v[1] / 1000, z: v[2] / 1000 };
     },
+    climate: (add) => {
+      var r = jsClimate();
+      if (!r) return null;
+      var v = r.split(" "), t = v[0] / 100, c = t + (Number(add) || 0), e = (x) => Math.exp(17.62 * x / (243.12 + x));
+      return { temperature: c, humidity: Math.min(100, v[1] / 100 * e(t) / e(c)) };
+    },
     tone: (notes, ms) => jsTone(notes == null ? "" : Array.isArray(notes)
       ? notes.map((n) => (Array.isArray(n) ? n[0] + ":" + n[1] : "")).join(",")
       : notes + ":" + (ms ?? 200)),
@@ -5725,6 +5759,7 @@ proc registerAppNatives(js: var QuickJS) =
     js.registerFunction(name, fn)
   js.registerFunction("jsStore", jsStore)
   js.registerFunction("jsAccelerometer", jsAccelerometer)
+  js.registerFunction("jsClimate", jsClimate)
   js.registerFunction("jsAsyncMode", jsAsyncMode)
   js.registerFunction("jsAssets", jsAssets)
   js.registerFunction("jsAsyncStart", jsAsyncStart)

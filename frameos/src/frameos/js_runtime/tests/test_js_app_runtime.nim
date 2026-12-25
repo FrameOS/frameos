@@ -689,7 +689,7 @@ suite "js app runtime":
     check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
       "fast,paper,color,round,cornerRadius,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent," &
       "batteryCharging,wifiRssi,dimmed," &
-      "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId,sound,video"
+      "accelerometer,climate,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId,sound,video"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
     check payload["word"].getStr() == "a"

@@ -49,7 +49,7 @@ Legend: **S** = simple (one HTTP source + layout), **M** = medium (auth / multip
 ## Smart home & homelab
 
 - [ ] **Home Assistant dashboard** — grid of chosen HA entities (temps, doors, lights, media) via the HA REST API; the HA add-on already ships FrameOS so demand is proven. **M**
-- [ ] **Indoor climate** — temperature / humidity / CO₂ per room from MQTT or HA, with 24 h sparklines. Refresh every few minutes. **M**
+- [ ] **Indoor climate** — temperature / humidity / CO₂ per room from MQTT or HA, with 24 h sparklines (the frame's own room is the Room climate sample). Refresh every few minutes. **M**
 - [ ] **Solar & battery** — PV production today, battery %, grid import/export as a flow diagram (HA / SolarEdge / Fronius APIs). Refresh every 5–15 min. **M**
 - [ ] **Electricity price today** — hourly dynamic-tariff prices (Nordpool / aWATTar / Tibber) as a bar strip, cheapest hours highlighted — "run the dryer at 14:00". Huge in Europe. Refresh daily + hourly marker. **M**
 - [ ] **Network status** — WAN up/down, ping/jitter, last speedtest, Pi-hole blocked-today. Refresh every 5 min. **M**

@@ -1,0 +1,13 @@
+{
+  "name": "Desk weather station",
+  "category": "data",
+  "description": "A thermometer, a clock and a hygrometer, three brass dials reading the air inside, off the frame's own sensor (not a forecast).",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}
