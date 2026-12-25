@@ -34,9 +34,10 @@ import std/monotimes
 # compiled (and unit-tested) everywhere even though only embedded targets act
 # on its answer.
 import pixie/fileformats/png
+# bmp too: decodeRestInto is compiled, and tested, everywhere.
+import pixie/fileformats/bmp
 when defined(frameosEmbedded):
   import pixie/blends
-  import pixie/fileformats/bmp
   import pixie/fileformats/jpeg
   when not defined(pixieNoPpm):
     # The ESP32 build drops the codec (embedded/esp32/build_nim.sh); importing
@@ -493,6 +494,23 @@ proc decodeImageWithDisplayBounds*(data: var string,
   result = decodeImageWithFallback(data)
   data = ""
 
+proc decodeRestInto*(data: pointer, len: int, target: Image, fit: ScaledDecodeFit,
+    whole: proc(): Image): Image =
+  ## The end of the ESP32's decodes into a target, for what is neither a JPEG
+  ## nor a PNG: a BMP goes straight in, a row at a time, and any other format
+  ## is decoded by `whole` and drawn in. The answer is the target, always:
+  ## callers drop it and read the target, and a picture handed back in its
+  ## place left them an empty one, black on a canvas without alpha (every BMP
+  ## of a Winamp skin in the Mixtape sample). Not behind frameosEmbedded, so
+  ## that a host's tests run it.
+  if target.isNil or target.width <= 0 or target.height <= 0:
+    return whole()
+  if len > 14 and equalMem(data, bmpSignature.cstring, 2):
+    decodeBmpScaledInto(data, len, target, fit)
+  else:
+    target.scaleAndDrawImage(whole(), scaledFitPlacement(fit))
+  target
+
 when defined(frameosEmbedded):
   proc copyImageBuffer(data: pointer, len: int): string =
     result = newString(len)
@@ -580,7 +598,8 @@ when defined(frameosEmbedded):
         guardEmbeddedDirectDecode(data, len, format)
         target.scaleAndDrawImage(decodeImageWithFallback(data, len), scaledFitPlacement(fit))
         return target
-    decodeImageWithFallback(data, len)
+    decodeRestInto(data, len, target, fit, proc(): Image =
+      decodeImageWithFallback(data, len))
 
   proc decodeImageWithFallback*(data: var string, target: Image,
       fit = fitCover): Image =
@@ -609,7 +628,9 @@ when defined(frameosEmbedded):
         guardEmbeddedDirectDecode(data.cstring, data.len, format)
         target.scaleAndDrawImage(decodeImageWithFallback(data), scaledFitPlacement(fit))
         return target
-    decodeImageWithFallback(data)
+    let source = data.addr # a var parameter cannot be captured
+    decodeRestInto(data.cstring, data.len, target, fit, proc(): Image =
+      decodeImageWithFallback(source[]))
 
   proc httpErrorDetail(response: BoundedHttpBufferResponse): string =
     if response.chunks.len == 0 or response.bodyLen <= 0:
