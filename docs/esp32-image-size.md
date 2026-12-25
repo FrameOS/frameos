@@ -5531,7 +5531,8 @@ Looked at and left:
 
 *Local build of the 8 MB ESP32-S3 image on the tree above with the Defect
 guard of #1525 (not on main then): 3,324,976 → 3,305,744 bytes, 92.2 % →
-91.7 % of the slot. Host tests only: no board has run the move yet.*
+91.7 % of the slot, with the first version of the move (2,752 bytes). With
+the move in place, on the main of 2026-12-26: 3,396,736, 94.2 %.*
 
 `/state` is LittleFS on a board flashed new and SPIFFS on the ones from
 before it, so the image carried both. SPIFFS with what is ours around it
@@ -5539,6 +5540,7 @@ before it, so the image carried both. SPIFFS with what is ours around it
 none, and a frame whose `/state` still holds one has it moved to LittleFS
 at the mount, once (`main/fos_state_migrate.c`, 2,752 bytes with its
 reader):
+at the mount, once (`main/fos_state_migrate.c` and its reader, 5.0 KB).
 
 it is moved where it lies, LittleFS told that a block SPIFFS still has a file
 in is bad flash (`embedded/esp32/README.md` "The move from SPIFFS"). A first
