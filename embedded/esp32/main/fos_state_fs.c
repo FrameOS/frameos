@@ -46,6 +46,21 @@ int __wrap_littlefs_esp_part_erase(const struct lfs_config *c, uint32_t block)
     return __real_littlefs_esp_part_erase(c, block);
 }
 
+/* newlib makes a file's buffer as long as the block fstat gives (128 bytes
+ * where it gives none, as SPIFFS does): 4 KB of internal RAM for every file
+ * open on LittleFS, all that an RGB LCD board had left. 512 is what LittleFS
+ * itself reads ahead. */
+#define FILE_BUFFER 512
+struct _reent;
+int __real__fstat_r(struct _reent *r, int fd, struct stat *st);
+int __wrap__fstat_r(struct _reent *r, int fd, struct stat *st);
+int __wrap__fstat_r(struct _reent *r, int fd, struct stat *st)
+{
+    int result = __real__fstat_r(r, fd, st);
+    if (result == 0 && st->st_blksize > FILE_BUFFER) st->st_blksize = FILE_BUFFER;
+    return result;
+}
+
 /* What LittleFS said of the last mount: the component turns every error into
  * ESP_FAIL, a passing one (no memory, a flash read) included. */
 typedef struct lfs lfs_t;
