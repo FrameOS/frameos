@@ -283,6 +283,17 @@ block the_frame_page_is_withheld_from_a_run_on_the_access_keys_event:
     host.loop.enqueue(origin, "button", %*{"label": "REFRESH", "action": "press"})
     discard host.loop.drain()
   doAssert offered == @[false, true, true, false], $offered
+  # Nor on input a scene made up, for whichever scene shows by then: what it
+  # presses is not somebody at the frame.
+  offered.setLen(0)
+  for (origin, event, payload) in [
+      (eoScene, "button", %*{"label": "REFRESH", "action": "press"}),
+      (eoScene, "uiAction", %*{"target": "2:1", "do": "tap"}),
+      (eoScene, "setSceneState", %*{"state": {}}),
+      (eoHttpAdmin, "uiAction", %*{"target": "2:1", "do": "tap"})]:
+    host.loop.enqueue(origin, event, payload)
+    discard host.loop.drain()
+  doAssert offered == @[false, false, true, true], $offered
   # Back as they were once the run is over...
   doAssert not framePageWithheld
   doAssert not frameSettingsRead.isNil and not frameSettingsApply.isNil and not frameSettingsAction.isNil

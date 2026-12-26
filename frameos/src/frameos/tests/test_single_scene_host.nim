@@ -15,7 +15,7 @@ import ../scene_listing
 import ../frame_settings_hooks
 from ../frame_page import heldLayout
 from ../layout_choice import layoutListing
-from ../ui/events import uiTarget
+from ../ui/events import uiTarget, uiScreen
 from ../ui/layout import ueChange, ueClick
 
 # The ESP32 and the wasm preview hold one scene, built on first use. A battery
@@ -1082,6 +1082,59 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   doAssert uiTarget(SceneSettingsId, mapSourceNodeId("app").int).regions.len > 0, "the page was drawn in its window"
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo", "the frame's layout, not none"
   doAssert layoutSettings(), "and its settings"
+  # No press a scene made up is somebody at the frame: a scene may open the
+  # page, and nothing it sends presses anything there, from beside it (the
+  # target names the page's UI, the pointer goes to its window) or with the
+  # page in front. The same from the panel, or an admin, does.
+  proc backButton(): (string, float32, float32) =
+    ## The page's Back, by its key and by its place in the frame: in its window
+    ## on the right, or in front, the layout's <yield />, on the left.
+    var said = ""
+    var keyboard = false
+    uiScreen([SceneSettingsId], said, keyboard)
+    for element in parseJson("[" & said.strip(chars = {','}) & "]"):
+      if element{"text"}.getStr() == "Back":
+        result[0] = element{"id"}.getStr()
+    for r in uiTarget(SceneSettingsId, mapSourceNodeId("app").int, create = false).regions:
+      if ":" & $r.key in result[0]:
+        result[1] = (if w.scene == page: 0'f32 else: 200'f32) + (r.visible[0] + r.visible[2]) / 2
+        result[2] = (r.visible[1] + r.visible[3]) / 2
+  proc press(origin: EventOrigin, how: string) =
+    let (id, x, y) = backButton()
+    doAssert id.len > 0 and x > 0, "no Back on the page"
+    case how
+    of "uiAction":
+      discard w.send(origin, "uiAction", %*{"target":
+        (if id.count(':') > 1: id else: id & ":" & SceneSettingsId), "do": "tap"})
+    of "pointer":
+      # As a driver reports it: 0 to PointerWireMax over the panel.
+      let at = %*{"x": int(x / 400 * PointerWireMax), "y": int(y / 240 * PointerWireMax)}
+      discard w.send(origin, "pointerDown", copy(at))
+      discard w.send(origin, "pointerUp", at)
+    else:
+      for key in ["Tab", "Enter"]:
+        discard w.send(origin, "keyDown", %*{"key": key})
+        discard w.send(origin, "keyUp", %*{"key": key})
+  proc section(): JsonNode = page.state{"section"}
+  proc onLayoutSection() =
+    page.state["section"] = %3
+    render()
+  for inFront in [false, true]:
+    if inFront:
+      doAssert w.send(eoScene, "sceneSettings", %*{"page": "frame"}), "a scene may open it"
+      doAssert w.ensureScene() and w.scene == page
+      render()
+    for how in ["uiAction", "pointer", "keys"]:
+      if how == "keys" and not inFront:
+        continue # the keys are the scene's in front
+      onLayoutSection()
+      press(eoScene, how)
+      doAssert section() == %3, how & " from a scene, in front: " & $inFront & ": " & $section()
+      press(if how == "uiAction": eoHttpAdmin else: eoDriver, how)
+      doAssert section() != %3, how & " from the panel, in front: " & $inFront
+  onLayoutSection()
+  doAssert w.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": welcome.string})
+  doAssert w.ensureScene() and w.scene.id == welcome
   # And back: the same.
   doAssert w.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": SceneSettingsId})
   doAssert w.ensureScene() and w.scene == page

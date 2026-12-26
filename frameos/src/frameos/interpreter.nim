@@ -1583,10 +1583,10 @@ proc ensureCanvas(self: FrameScene, context: ExecutionContext) =
 
 proc pageWithheld(self: FrameScene): bool =
   ## Input that came through the HTTP write door (the frame access key,
-  ## frame_settings_hooks.nim) on the scene settings: that page is the
-  ## frame's own, and a key handed out to pick scenes presses nothing on it.
-  ## The host's own events (the switch, open, close, the render) are never
-  ## sent under that flag.
+  ## frame_settings_hooks.nim) or that a scene made up, on the scene
+  ## settings: that page is the frame's own, and neither presses anything on
+  ## it. The host's own events (the switch, open, close, the render) are
+  ## never sent under that flag.
   framePageWithheld and self.systemApp and isSceneSettings(self.id.string)
 
 proc runEventInner(self: FrameScene, context: ExecutionContext) =
@@ -1632,7 +1632,10 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
   of "uiAction":
     # An element pressed, typed into or scrolled by its key (voice, the
     # preview, the API): no position to route, the target names its UI.
-    if dispatchUiEvent(self.id.string, context.event, context.payload):
+    # On the settings' UI while the page is withheld: nobody (`pageWithheld`,
+    # for a scene that names it from outside).
+    if not (framePageWithheld and SceneSettingsId in context.payload{"target"}.getStr()) and
+        dispatchUiEvent(self.id.string, context.event, context.payload):
       rhythmMarkDue(self)
       sendEvent("render", %*{}, eoScene)
   else:
@@ -1847,6 +1850,8 @@ proc keysTake(self, layout: FrameScene, context: ExecutionContext): bool =
     onBar = k.grip > 0 and y < k.y + k.grip and onKeys(x, y)
   if (if follows: keysPointer != pid else: not onKeys(x, y)):
     return false
+  if pageWithheld(owner):
+    return true # the settings' keyboard, and nobody at it
   if event == "pointerDown":
     keysPointer = pid
     if onBar:
