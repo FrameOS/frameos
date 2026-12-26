@@ -202,6 +202,78 @@ async def test_token_cannot_change_the_cloud_link_or_how_the_owner_signs_in(asyn
     assert (await async_client.get("/api/cloud/backup-key")).status_code == 409
 
 
+APPROVAL_FIELDS = ("user_code", "verification_uri", "verification_uri_complete")
+
+
+@pytest.mark.asyncio
+async def test_token_reads_the_cloud_status_without_the_code_that_approves_a_link(async_client, db: Session):
+    """The code a pending link shows is the whole approval: whoever enters it
+    on the provider decides which cloud account the install answers to. A
+    token starts no link, and reads none to finish either."""
+    from app.models.cloud import CloudBackendLink
+
+    full = (await mint(async_client, name="script")).json()["token"]
+    read_only = (await mint(async_client, access="read_only")).json()["token"]
+    provider = "https://cloud.frameos.net"
+    pending = {
+        "device_code": "device-code-1",
+        "user_code": "ABCD-1234",
+        "verification_uri": f"{provider}/device",
+        "verification_uri_complete": f"{provider}/device?code=ABCD-1234",
+        "expires_at": datetime.datetime.utcnow() + datetime.timedelta(minutes=10),
+    }
+    link = CloudBackendLink(provider_url=provider, status="connecting", **pending)
+    db.add(link)
+    db.commit()
+
+    async def status(token: str | None = None) -> dict:
+        response = await async_client.get("/api/cloud/status", headers=bearer(token) if token else None)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def without_codes(payload: dict, key: str) -> dict:
+        return {**payload, key: {**payload[key], **{field: None for field in APPROVAL_FIELDS}}}
+
+    # A link waiting for its approval.
+    session = await status()
+    assert session["status"] == "connecting"
+    assert session["connection"]["user_code"] == "ABCD-1234"
+    assert session["connection"]["verification_uri_complete"].endswith("ABCD-1234")
+    for token in (full, read_only):
+        seen = await status(token)
+        assert "ABCD-1234" not in str(seen)
+        # Everything else is what the session reads: that a link is waiting, and until when.
+        assert seen == without_codes(session, "connection")
+        assert seen["connection"]["expires_at"] == session["connection"]["expires_at"]
+
+    # A connected link with a feature change waiting for its approval.
+    link.status = "connected"
+    link.scope = "backend:link backend:read"
+    link.linked_client_id = "lc-1"
+    link.cloud_account_email = "owner@example.com"
+    db.commit()
+    session = await status()
+    assert session["status"] == "connected"
+    assert session["upgrade"]["user_code"] == "ABCD-1234"
+    for token in (full, read_only):
+        seen = await status(token)
+        assert "ABCD-1234" not in str(seen)
+        assert seen == without_codes(session, "upgrade")
+        assert seen["link"]["account_email"] == "owner@example.com"
+
+    # Nothing waiting: a token reads what the session reads.
+    link.device_code = None
+    link.user_code = None
+    link.verification_uri = None
+    link.verification_uri_complete = None
+    link.expires_at = None
+    db.commit()
+    session = await status()
+    assert "upgrade" not in session
+    assert await status(full) == session
+    assert await status(read_only) == session
+
+
 @pytest.mark.asyncio
 async def test_read_only_token_reads_no_credentials(async_client, db: Session, redis):
     read_only = (await mint(async_client, access="read_only")).json()["token"]
