@@ -287,6 +287,53 @@ async def test_the_real_runtime_stops_a_scene_at_the_ceiling(monkeypatch):
     assert refused.out_of_memory is not None
 
 
+@pytest.mark.asyncio
+@pytest.mark.skipif(not _renderer_has_a_memory_ceiling(), reason="no wasm bundle with frameos_wasm_set_memory_limit")
+async def test_the_real_runtime_holds_what_a_scene_saves_to_a_total(tmp_path):
+    """Files a scene saves live in the renderer's memory, outside the ceiling
+    on the runtime's own: 128 MB a render, then a write fails as on a full
+    disk, and the render goes on. An ordinary save is written back."""
+    from types import SimpleNamespace
+    from typing import Any
+
+    from app.utils import embedded_render
+
+    source = """
+export function get(app) {
+  const chunk = 'A'.repeat(4 * 1024 * 1024) // base64: 3 MB of file
+  frameos.writeAsset('small.txt', 'kept', { text: true })
+  let kept = 0
+  try { while (kept < 400 && frameos.appendAsset('f' + Math.floor(kept / 21) + '.bin', chunk)) kept += 3 } catch (e) {}
+  frameos.setState('kept', kept)
+  return <div>ok</div>
+}
+"""
+    config = {"name": "saver", "category": "data", "fields": [], "output": [{"name": "image", "type": "image"}],
+              "permissions": ["assets", "assets-write"]}
+    scene = {
+        "id": "saver", "name": "Saver", "default": True, "settings": {"execution": "interpreted"},
+        "fields": [{"name": "kept", "label": "Kept", "type": "integer", "value": "0", "access": "public"}],
+        "apps": {"saver": {"sources": {"app.tsx": source, "config.json": json.dumps(config)}}},
+        "nodes": [
+            {"id": "1", "type": "event", "data": {"keyword": "render"}},
+            {"id": "2", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+            {"id": "3", "type": "app", "data": {"keyword": "saver", "config": {}}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "1", "sourceHandle": "next", "target": "2", "targetHandle": "prev"},
+            {"id": "e2", "source": "3", "sourceHandle": "fieldOutput", "target": "2",
+             "targetHandle": "fieldInput/image"},
+        ],
+    }
+    frame: Any = SimpleNamespace(id=1, name="f", timezone="UTC", network={}, scenes=[scene])
+    result = await embedded_render.render_scene(
+        frame, 100, 100, assets_dir=str(tmp_path), assets_write_budget=1024 * 1024)
+    assert result.rgba is not None, result.error
+    assert result.state is not None
+    assert 64 < int(result.state["state"]["kept"]) <= 128
+    assert (tmp_path / "small.txt").read_text() == "kept"
+
+
 # The renderer's HTTP child checks the address its socket connects to (its
 # own lookup), not a lookup made before the request: a name checked once and
 # resolved again by fetch could answer the second query with a private

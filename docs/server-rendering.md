@@ -38,7 +38,10 @@ inflates; and a render with no board to stand in for (a virtual frame, a
 preview) still has a ceiling on what its scene may allocate: 256 MiB, or
 eight times the canvas where that is more, up to 1 GiB. A board's render
 has the board's own ceiling ("Renders run in the frame's memory",
-`docs/ai-chat.md`).
+`docs/ai-chat.md`). The files a scene saves sit in the renderer's memory
+outside that ceiling, so they have a total of their own (128 MB a render
+beside the frame's assets, 64 MB on the cloud, `limitFileStorage` in both
+renderers): a write past it fails as on a full disk.
 
 This is the thin-client mode a PSRAM-less board (an ESP32-C3, a classic
 ESP32) has always run in, offered as a choice to a board that has its own

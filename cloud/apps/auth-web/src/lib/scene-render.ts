@@ -252,6 +252,9 @@ export const defaultRenderTimeoutMs = 30_000;
 // nothing else. A 4096 x 4096 canvas is 64 MiB; a 24-megapixel photo decoded
 // whole is 96 MiB.
 export const maxRenderMemoryBytes = 512 * 1024 * 1024;
+// What the files a scene saves may come to in one render (they are gone with
+// it): they sit in the worker's memory, outside both ceilings above.
+export const maxRenderFileBytes = 64 * 1024 * 1024;
 export const maxRenderPixels = 8 * 1024 * 1024;
 export const maxRenderDimension = 4096;
 export const minRenderDimension = 16;
@@ -497,6 +500,7 @@ function runWorker(options: SceneRenderOptions): Promise<SceneRenderResult> {
         deviceInputJson: options.deviceInput ? JSON.stringify(options.deviceInput) : "",
         deviceLimits: options.deviceLimits ?? null,
         eventsJson: JSON.stringify(options.events ?? []),
+        fileBytes: maxRenderFileBytes,
         frameJson: JSON.stringify(options.frame ?? {}),
         height: options.height,
         hostMemoryBytes: Math.min(
@@ -898,6 +902,45 @@ if (typeof workerData.nowMs === "number") {
   Date.now = () => realNow() + offset;
 }
 
+// What a scene saves goes into the runtime's file system, which lives in this
+// process's memory: outside the ceiling on the runtime's own allocations and
+// the bound on the JavaScript heap. So the files have a total of their own,
+// counted as their storage grows; a write past it fails as on a full disk
+// (ENOSPC). What is given back is only what can be told to be gone.
+function limitFileStorage(FS, maxBytes) {
+  const MEMFS = FS.filesystems.MEMFS;
+  const files = MEMFS.ops_table.file;
+  const dirs = MEMFS.ops_table.dir.node;
+  let used = 0;
+  const held = (node) => (node.contents ? node.contents.length : 0);
+  const grow = (node, size, change) => {
+    const before = held(node);
+    if (size > before && used + size - before > maxBytes) {
+      throw new FS.ErrnoError(51);
+    }
+    try {
+      return change();
+    } finally {
+      used = Math.max(0, used + held(node) - before);
+    }
+  };
+  const write = files.stream.write;
+  files.stream.write = MEMFS.stream_ops.write = (stream, buffer, offset, length, position, canOwn) =>
+    grow(stream.node, position + length, () => write(stream, buffer, offset, length, position, canOwn));
+  const setattr = files.node.setattr;
+  files.node.setattr = (node, attr) =>
+    grow(node, attr.size === undefined ? 0 : attr.size, () => setattr(node, attr));
+  const unlink = dirs.unlink;
+  dirs.unlink = (parent, name) => {
+    const node = parent.contents[name];
+    unlink(parent, name);
+    // One still open keeps its bytes until it is closed, which nothing tells.
+    if (node && FS.isFile(node.mode) && !FS.streams.some((stream) => stream && stream.node === node)) {
+      used = Math.max(0, used - held(node));
+    }
+  };
+}
+
 async function main() {
   const wasmBinary = readFileSync(join(workerData.assetsDir, "frameos.wasm"));
   const { default: createFrameOS } = await import(
@@ -909,6 +952,7 @@ async function main() {
     printErr: pushLog,
     onFrameosLog: pushLog,
   });
+  limitFileStorage(Module.FS, workerData.fileBytes);
   const call = (name, ret, argTypes, args) => Module.ccall(name, ret, argTypes, args);
   const lastError = () => {
     try {
