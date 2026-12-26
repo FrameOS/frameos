@@ -151,6 +151,147 @@ proc copyFileNoFollow*(source, destination: string, maxBytes = -1) =
   else:
     writeFile(destination, readFileNoFollow(source, maxBytes))
 
+when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm):
+  # std/posix has neither the *at() family nor fdopendir; all POSIX.1-2008.
+  proc c_openat(dirfd: cint, path: cstring, flags: cint): cint {.importc: "openat", header: "<fcntl.h>", varargs.}
+  proc c_fdopendir(fd: cint): ptr DIR {.importc: "fdopendir", header: "<dirent.h>".}
+  proc c_fstatat(dirfd: cint, path: cstring, st: var Stat, flags: cint): cint {.
+    importc: "fstatat", header: "<sys/stat.h>".}
+  proc c_unlinkat(dirfd: cint, path: cstring, flags: cint): cint {.importc: "unlinkat", header: "<unistd.h>".}
+  var AT_SYMLINK_NOFOLLOW {.importc: "AT_SYMLINK_NOFOLLOW", header: "<fcntl.h>".}: cint
+  var AT_REMOVEDIR {.importc: "AT_REMOVEDIR", header: "<fcntl.h>".}: cint
+
+  const
+    MaxRemoveTreeDepth* = 128
+      ## Directories below one another that removeDirNoFollow enters: one open
+      ## descriptor a level, far under a process's limit, and far above any
+      ## release (a Python driver's site-packages is about fifteen deep).
+    RemoveTreePasses = 4
+      ## A directory that still has entries after its pass (something was
+      ## added meanwhile, or the file system's readdir skipped past a removal)
+      ## gets this many passes before the delete gives up.
+
+  when defined(testing):
+    var removeTreeEntryHookForTest*: proc(display: string) = nil
+      ## Called for every entry between the look at it and the open or unlink
+      ## of it: where a test swaps a directory for a link, as an unprivileged
+      ## process racing a root delete would.
+
+  proc removeEntryAt(parentFd: cint, name, display: string, dev: Dev, depth: int)
+
+  proc emptyDirAt(parentFd: cint, name, display: string, dev: Dev, depth: int) =
+    ## One pass over the directory `name` of `parentFd`, opened without
+    ## following and read through its own descriptor.
+    let fd = c_openat(parentFd, name.cstring, O_RDONLY or O_DIRECTORY or O_NOFOLLOW or O_CLOEXEC)
+    if fd < 0:
+      if errno == ENOENT:
+        return
+      # ELOOP or ENOTDIR: it is no longer the directory that was looked at.
+      raiseOSError(OSErrorCode(errno), display)
+    var st: Stat
+    if fstat(fd, st) != 0:
+      let err = errno
+      discard posix.close(fd)
+      raiseOSError(OSErrorCode(err), display)
+    if st.st_dev != dev:
+      discard posix.close(fd)
+      failIo("refusing to delete into another file system at " & display)
+    let dir = c_fdopendir(fd)   # owns fd from here on
+    if dir == nil:
+      let err = errno
+      discard posix.close(fd)
+      raiseOSError(OSErrorCode(err), display)
+    defer: discard closedir(dir)
+    while true:
+      let entry = readdir(dir)
+      if entry == nil:
+        break
+      let child = $cast[cstring](addr entry.d_name[0])
+      if child == "." or child == "..":
+        continue
+      removeEntryAt(fd, child, display / child, dev, depth + 1)
+
+  proc removeEntryAt(parentFd: cint, name, display: string, dev: Dev, depth: int) =
+    ## Removes the entry `name` of the directory `parentFd` is open on, and
+    ## everything in it when it is a directory. Looked at without following,
+    ## entered only through `openat(O_NOFOLLOW)`: an entry swapped between the
+    ## two fails the open or the unlink, and nothing else is touched.
+    var st: Stat
+    if c_fstatat(parentFd, name.cstring, st, AT_SYMLINK_NOFOLLOW) != 0:
+      if errno == ENOENT:
+        return
+      raiseOSError(OSErrorCode(errno), display)
+    when defined(testing):
+      {.cast(gcsafe).}:
+        if removeTreeEntryHookForTest != nil:
+          removeTreeEntryHookForTest(display)
+    if not S_ISDIR(st.st_mode):
+      # A file, a FIFO, or a symlink: the name goes, never what it points at.
+      if c_unlinkat(parentFd, name.cstring, 0) != 0 and errno != ENOENT:
+        raiseOSError(OSErrorCode(errno), display)
+      return
+    if depth > MaxRemoveTreeDepth:
+      failIo("refusing to delete a tree more than " & $MaxRemoveTreeDepth & " directories deep: " & display)
+    for pass in 1 .. RemoveTreePasses:
+      emptyDirAt(parentFd, name, display, dev, depth)
+      if c_unlinkat(parentFd, name.cstring, AT_REMOVEDIR) == 0 or errno == ENOENT:
+        return
+      if (errno != ENOTEMPTY and errno != EEXIST) or pass == RemoveTreePasses:
+        raiseOSError(OSErrorCode(errno), display)
+
+proc removeDirNoFollow*(path: string) =
+  ## `removeDir` for a tree an untrusted user can rearrange while it is being
+  ## deleted: a root helper removing something the unprivileged runtime owns,
+  ## or a directory the runtime can add entries to. std/os's removeDir walks
+  ## by path, so a sub-directory swapped for a symlink between its listing and
+  ## its walk has the link's target emptied instead, with the caller's rights.
+  ##
+  ## Here only the PARENT of `path` is opened by path: the caller vouches that
+  ## nobody untrusted can replace it (or anything above it). The directory
+  ## itself and everything below are reached through `openat(O_NOFOLLOW)` on
+  ## descriptors and removed with `unlinkat`, so the walk never leaves the
+  ## tree it opened: a symlink is unlinked, never followed, wherever it is,
+  ## and nothing on another file system is entered.
+  ##
+  ## A `path` that does not exist is no error. One that is not a directory (a
+  ## symlink to one included) is refused with IOError and left alone. Raises
+  ## OSError when an entry cannot be removed, IOError for a tree deeper than
+  ## `MaxRemoveTreeDepth` or one that reaches another file system; what was
+  ## removed before the failure stays removed.
+  when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm):
+    var normalized = path
+    while normalized.len > 1 and normalized[^1] == '/':
+      normalized.setLen(normalized.len - 1)
+    # Split as text: std/os's parentDir tidies `a/b/..` into `a`, which is
+    # not where the kernel goes when `b` is a link.
+    var cut = normalized.high
+    while cut >= 0 and normalized[cut] != '/':
+      dec cut
+    let name = normalized[cut + 1 .. ^1]
+    if name.len == 0 or name == "." or name == "..":
+      failIo("refusing to delete " & path & ": not a directory inside another")
+    let parent = if cut < 0: "." elif cut == 0: "/" else: normalized[0 ..< cut]
+    let parentFd = posix.open(parent.cstring, O_RDONLY or O_DIRECTORY or O_CLOEXEC)
+    if parentFd < 0:
+      if errno == ENOENT:
+        return
+      raiseOSError(OSErrorCode(errno), parent)
+    defer: discard posix.close(parentFd)
+    var st: Stat
+    if c_fstatat(parentFd, name.cstring, st, AT_SYMLINK_NOFOLLOW) != 0:
+      if errno == ENOENT:
+        return
+      raiseOSError(OSErrorCode(errno), path)
+    if not S_ISDIR(st.st_mode):
+      failIo("refusing to delete " & path & ": " &
+        (if S_ISLNK(st.st_mode): "a symlink" else: "not a directory"))
+    removeEntryAt(parentFd, name, normalized, st.st_dev, 0)
+  else:
+    # Embedded/WASM and Windows do not run the root door.
+    if symlinkExists(path):
+      failIo("refusing to delete " & path & ": a symlink")
+    removeDir(path)
+
 proc blocksToBytes*(blocks, blockSize: int64): int64 =
   ## Block counts times a block size, in 64-bit arithmetic, always.
   ##

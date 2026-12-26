@@ -1246,21 +1246,46 @@ proc releaseInfoForVersion(version: string): FrameOSReleaseInfo =
   result.target = detectUpgradeTarget()
   result.assetName = "frameos-" & result.version & "-" & result.target & ".tar.gz"
 
-proc stagedArchiveInsideStagingDir(archivePath: string): bool =
-  ## The worker only accepts a regular file directly inside a staging
-  ## sub-directory the unprivileged upgrade created; symlinks anywhere on
-  ## the path are refused so the runtime cannot point root at another file.
+proc stagedArchiveDir*(archivePath: string): string =
+  ## The directory a staged archive is in when the path is exactly
+  ## `<staging>/<one name>/<file>`, as the unprivileged upgrade lays it out;
+  ## "" for any other path. Read off the text alone, nothing normalized: the
+  ## path root opens is the path that was checked.
   let stagingDir = privilegedStagingDir(frameosInstallDir())
   if not archivePath.startsWith(stagingDir & "/"):
+    return ""
+  let parts = archivePath[stagingDir.len + 1 .. ^1].split('/')
+  if parts.len != 2:
+    return ""
+  for part in parts:
+    if part.len == 0 or part == "." or part == "..":
+      return ""
+  stagingDir / parts[0]
+
+proc stagedArchiveInsideStagingDir*(archivePath: string): bool =
+  ## The worker only accepts a regular file directly inside a sub-directory
+  ## of the staging directory; a symlink at either is refused so the runtime
+  ## cannot point root at another file. Exactly one level, because root
+  ## removes that sub-directory afterwards (removeStagedArchiveDir) and has
+  ## to reach it from a directory the runtime cannot replace: `staging` is
+  ## one, a directory of the runtime's own under it is not.
+  let dir = stagedArchiveDir(archivePath)
+  if dir.len == 0:
     return false
-  if symlinkExists(archivePath) or not fileExists(archivePath):
+  if symlinkExists(dir) or symlinkExists(archivePath) or not fileExists(archivePath):
     return false
-  var dir = parentDir(archivePath)
-  while dir.len > stagingDir.len:
-    if symlinkExists(dir):
-      return false
-    dir = parentDir(dir)
   true
+
+proc removeStagedArchiveDir*(archivePath: string) =
+  ## Root's tidy-up of the directory the unprivileged upgrade staged its
+  ## archive in (that process is usually restarted before it can do it
+  ## itself). The directory is the runtime's, and may have become something
+  ## else since it was checked: removeDirNoFollow enters it from `staging`
+  ## and follows no link, so nothing outside it is deleted. A path that is
+  ## not `<staging>/<name>/<file>` removes nothing.
+  let dir = stagedArchiveDir(archivePath)
+  if dir.len > 0:
+    removeDirNoFollow(dir)
 
 proc installStagedReleaseArchive*(archivePath, minisig, version: string): JsonNode =
   ## Root side of the privileged door's `install-release` verb: the second
@@ -1318,7 +1343,7 @@ proc installStagedReleaseArchive*(archivePath, minisig, version: string): JsonNo
       if dirExists(workDir):
         removeDir(workDir)
       try:
-        removeDir(parentDir(archivePath))
+        removeStagedArchiveDir(archivePath)
       except CatchableError:
         discard
 

@@ -298,7 +298,7 @@ path outside `/srv/frameos/staging`:
 | --- | --- | --- |
 | `reboot` | `delaySeconds` 0–300 | `systemctl reboot` after the delay |
 | `apply-driver-setup` | `rebootIfRequired` | `setupFrameOSDrivers` in-process as root (fixed driver setup from root-owned libraries) |
-| `install-release` | `archive` (under `/srv/frameos/staging`, no symlinks), `signature` (minisig text), `version` | requires a strictly newer three-part version, copies the archive to a root-owned dir, **re-verifies the minisign signature against the key in this binary**, requires its sole top-level directory to match that version and this device target, then unpacks, activates, runs setup, and restarts or reboots |
+| `install-release` | `archive` (a file in a directory of `/srv/frameos/staging`, `staging/<name>/<file>` exactly, no symlinks), `signature` (minisig text), `version` | requires a strictly newer three-part version, copies the archive to a root-owned dir, **re-verifies the minisign signature against the key in this binary**, requires its sole top-level directory to match that version and this device target, then unpacks, activates, runs setup, and restarts or reboots |
 | `set-hostname` | `hostname` (sanitized again on the root side) | `/etc/hostname`, `/boot/frameos-hostname`, `hostname` |
 | `set-timezone` | `zone` (IANA name shape, validated on both sides) | `setupTimezone` as root — `timedatectl set-timezone`, else `/etc/timezone` + the `/etc/localtime` link under the writable mount; reports failure unless the system zone reads back as requested |
 | `sync-clock` | — | `systemctl restart systemd-timesyncd` / `ntpd -gq` / `sntp` |
@@ -374,6 +374,25 @@ its root-side signature check, and the frame.json, scene payloads and session
 salt an upgrade carries into the new release. A `*.json` queue entry that is
 not a regular file (a symlink, a directory) would keep `PathExistsGlob` true
 and restart the worker every few seconds; the worker deletes it.
+
+**Nor does root delete through them.** Three of root's deletes are of trees
+the runtime owns or can add to: the directory an upgrade staged its archive
+in (`install-release` removes it, because the runtime that made it is
+restarted first), an old release root (`pruneReleases`, from `frameos setup`
+and from an install short of space; the release root is sticky and
+group-writable), and a directory planted in the queue under a `*.json` name.
+A delete that walks by path, as `removeDir` of std/os does, empties whatever
+a directory swapped for a symlink points at. All three go through
+`removeDirNoFollow` (`utils/system.nim`): only the parent is opened by path,
+and each of the three parents is one the runtime cannot replace (`staging`,
+`releases`, `privileged/queue`); the tree itself is entered with
+`openat(O_NOFOLLOW)`, read through its descriptors and removed with
+`unlinkat`, so a symlink anywhere in it is removed as a name, an entry that
+changed kind between the look and the open fails the delete, and nothing on
+another file system is entered. That is why a staged archive is exactly one
+directory below `staging`: deeper, and the directory root removes would hang
+off one of the runtime's own. `test_no_follow_delete_stays_in_its_tree`
+swaps directories for links mid-walk through a test hook.
 
 ### OTA and migration
 
