@@ -100,24 +100,28 @@ def _copy_touched(frame_dict: dict) -> dict:
     return result
 
 
-def redact_scene_secrets(payload: dict, scenes: Any) -> dict:
+def redact_scene_secrets(payload: dict, scenes: Any, scene_id: str | None = None) -> dict:
     """An event's payload as the frame log may hold it: the `state` values of
     the fields a scene marks ``secret`` redacted, as a device's dispatcher
-    does (frameos/src/frameos/event_log.nim). `payload` is left as it is."""
+    does (frameos/src/frameos/event_log.nim). For a `scene_id` that is not one
+    of `scenes`, nobody can say which fields are secret: every value is
+    redacted. `payload` is left as it is."""
     state = payload.get("state")
     if not isinstance(state, dict):
         return payload
+    held = [scene for scene in (scenes if isinstance(scenes, list) else []) if isinstance(scene, dict)]
+    unknown = bool(scene_id) and not any(scene.get("id") == scene_id for scene in held)
     names = {
-        field.get("name")
-        for scene in (scenes if isinstance(scenes, list) else [])
-        if isinstance(scene, dict)
+        str(field.get("name"))
+        for scene in held
         for field in (scene.get("fields") or [])
         if isinstance(field, dict) and field.get("secret") is True
     }
     return {
         **payload,
         "state": {
-            key: "[redacted]" if key in names and value not in (None, "") else value for key, value in state.items()
+            key: "[redacted]" if (unknown or key in names) and value not in (None, "") else value
+            for key, value in state.items()
         },
     }
 

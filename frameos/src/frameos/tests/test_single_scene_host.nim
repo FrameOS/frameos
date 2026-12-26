@@ -91,6 +91,40 @@ doAssert fresh.send(eoCloud, "setCurrentScene", %*{"sceneId": "fixtures/dispatch
 doAssert fresh.scene.isNil, "the scene being left was not built for the switch"
 doAssert freshSelected == @["fixtures/dispatcher/switchTo"], "selected " & $freshSelected
 
+# A switch to a scene still on flash (an ESP32 holds the one that shows): its
+# secret fields are not known yet, so the log says none of the values.
+block:
+  proc keyed(id: string): string =
+    $(%*[{"id": id, "name": id, "settings": {"execution": "interpreted"}, "nodes": [], "edges": [], "apps": {},
+      "fields": [{"name": "city", "type": "string", "access": "public", "value": ""},
+        {"name": "apiKey", "type": "string", "access": "public", "secret": true, "value": ""}]}])
+  replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs(keyed("tests/held"))))
+  var said: seq[JsonNode]
+  let flashHost = SingleSceneHost(frameConfig: config, logger: logger)
+  flashHost.requestSelect = proc (sceneId: string): bool = true
+  flashHost.logEntry = proc (entry: JsonNode) = said.add(entry)
+  flashHost.start()
+  flashHost.makeCurrent("tests/held".SceneId)
+  proc stateSaid(event: string, payload: JsonNode): JsonNode =
+    said.setLen(0)
+    discard flashHost.send(eoCloud, event, payload)
+    for entry in said:
+      if entry{"event"}.getStr() == "event:" & event:
+        return entry["payload"]["state"]
+  let state = %*{"city": "Oslo", "apiKey": "k-123"}
+  let known = %*{"city": "Oslo", "apiKey": "[redacted]"}
+  let unknown = %*{"city": "[redacted]", "apiKey": "[redacted]"}
+  doAssert stateSaid("setCurrentScene", %*{"sceneId": "tests/held", "state": state}) == known
+  doAssert stateSaid("setSceneState", %*{"state": state}) == known
+  doAssert stateSaid("setCurrentScene", %*{"sceneId": "tests/onFlash", "state": state}) == unknown
+  doAssert stateSaid("setCurrentScene", %*{"direction": "next", "state": state}) == unknown
+  # Picked, and not read off flash yet: the scene that shows is not held.
+  flashHost.makeCurrent("tests/onFlash".SceneId, drop = false)
+  doAssert stateSaid("setSceneState", %*{"state": state}) == unknown
+  flashHost.dropScene()
+  replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
+  echo "secrets of a scene on flash ok"
+
 # ------------------------------------------- after an out-of-memory abort
 #
 # When PSRAM runs out, the ESP32's allocator longjmps out of whatever it was

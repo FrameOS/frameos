@@ -6,6 +6,8 @@ import strformat, strutils
 import frameos/types
 import frameos/channels
 import frameos/events
+import frameos/event_log
+from frameos/scenes import knowsSceneFields, secretStateFieldNames
 import frameos/utils/local_time
 import sequtils
 import os
@@ -190,7 +192,8 @@ proc handleSchedule*(self: Scheduler, dt: DateTime) =
       "action": ev.event,
       "localTime": dt.format("yyyy-MM-dd HH:mm"),
       "timeZone": self.frameConfig.timeZone,
-      "payload": ev.payload,
+      "payload": loggedPayload(ev.payload, secretStateFieldNames(),
+        unknownScene = not knowsSceneFields(ev.payload{"sceneId"}.getStr())),
     })
     if eventPolicy(ev.event).endsRuntime:
       {.gcsafe.}:
