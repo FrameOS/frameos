@@ -58,6 +58,8 @@ GROUP_RULES: list[tuple[str, Any]] = [
     ("Display drivers (C)", lambda a, p: a == "libframeos_display.a"),
     ("fos_* firmware shell (C)", lambda a, p: a == "libmain.a"),
     ("String pool (attributed to efuse)", lambda a, p: a == "libefuse.a"),
+    # ESP-IDF 6's link meets the merged strings in esp_stdio's object first.
+    ("String pool (attributed to esp_stdio)", lambda a, p: a == "libesp_stdio.a"),
     ("Crypto (monocypher)", lambda a, p: a == "libmonocypher.a"),
     (
         "Wi-Fi stack",
@@ -80,7 +82,9 @@ GROUP_RULES: list[tuple[str, Any]] = [
     ),
     (
         "mbedTLS + certificates",
-        lambda a, p: a.startswith("libmbed") or a in {"libesp-tls.a", "libesp_https_ota.a", "libesp_https_server.a"},
+        # libtfpsacrypto.a: Mbed TLS 4's crypto, a library of its own (ESP-IDF 6).
+        lambda a, p: a.startswith("libmbed")
+        or a in {"libtfpsacrypto.a", "libesp-tls.a", "libesp_https_ota.a", "libesp_https_server.a"},
     ),
     (
         "lwIP / HTTP / WebSocket",
@@ -188,8 +192,23 @@ def _normalize_nim_path(path: str) -> str:
     return path
 
 
-def _group_for(archive: str, name: str) -> str:
+# The archives the link's merged strings are attributed to, the newest
+# ESP-IDF's first. One of them holds the pool: where esp_stdio's does,
+# libefuse.a is efuse's own 1.4 KB.
+POOL_ARCHIVES = ("libesp_stdio.a", "libefuse.a")
+POOL_LABEL = "String pool"
+
+
+def _pool_archive(keys: Any) -> str | None:
+    """Which archive of this image holds the string pool, from its files' keys."""
+    archives = {str(key).split(":", 1)[0] for key in keys}
+    return next((archive for archive in POOL_ARCHIVES if archive in archives), None)
+
+
+def _group_for(archive: str, name: str, pool: str | None = None) -> str:
     for label, rule in GROUP_RULES:
+        if pool and label.startswith(POOL_LABEL) and archive != pool:
+            continue
         if rule(archive, name):
             return label
     return OTHER_GROUP
@@ -260,10 +279,85 @@ def _details(entries: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return trimmed
 
 
+# esp_idf_size's `json2` names the memory each section is in. These take no
+# room in the image: zeroed at boot, or left as they were.
+_JSON2_NOT_IN_IMAGE = (".bss", "noinit", "_reserved", "_noload")
+
+
+def _json2_sections(entry: dict[str, Any]) -> dict[str, int]:
+    """One `json2` archive or object as the first format had it: the bytes of
+    each section it has any of, and `flash_total`, what of it the image holds."""
+    flat: dict[str, int] = {}
+    for memory in (entry.get("memory_types") or {}).values():
+        for name, section in (memory.get("sections") or {}).items():
+            size = int(section.get("size", 0) or 0)
+            if size:
+                flat[name] = flat.get(name, 0) + size
+    flat["flash_total"] = sum(size for name, size in flat.items() if not name.endswith(_JSON2_NOT_IN_IMAGE))
+    return flat
+
+
+def _entries_from_json2(doc: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """`--archives` or `--files` of `json2`, keyed as the first format keyed
+    them: `libmain.a`, `libmain.a:fos_client.c.obj`. `json2` keys by the
+    archive's path and gives the object's name beside it, so no name is cut at
+    a `.a` here; two archives of one name (Mbed TLS's and the component's
+    `libmbedtls.a`) add up, as they did."""
+    out: dict[str, dict[str, int]] = {}
+    for path, entry in doc.items():
+        name = str(entry.get("abbrev_name") or "")
+        if name and path.endswith(":" + name):
+            key = f"{os.path.basename(path[: -len(name) - 1])}:{name}"
+        else:
+            key = os.path.basename(path)
+        merged = out.setdefault(key, {})
+        for section, size in _json2_sections(entry).items():
+            merged[section] = merged.get(section, 0) + size
+    return out
+
+
+def _summary_from_json2(doc: dict[str, Any]) -> dict[str, Any]:
+    """The totals of `json2` under the first format's names."""
+    summary: dict[str, Any] = {
+        "total_size": doc.get("total_size"),
+        "used_iram": 0,
+        "iram_total": 0,
+        "used_diram": 0,
+        "diram_total": 0,
+        "used_dram": 0,
+        "dram_total": 0,
+    }
+    for memory in doc.get("layout") or []:
+        kind = str(memory.get("name") or "")
+        parts = {name: int(part.get("size", 0) or 0) for name, part in (memory.get("parts") or {}).items()}
+        if kind == "Flash":
+            summary["flash_code"] = parts.get(".text", 0)
+            summary["flash_rodata"] = parts.get(".rodata", 0)
+            summary["flash_other"] = sum(parts.values()) - parts.get(".text", 0) - parts.get(".rodata", 0)
+            summary["used_flash_non_ram"] = memory.get("used")
+        elif kind in ("IRAM", "DIRAM", "DRAM"):
+            summary[f"used_{kind.lower()}"] = memory.get("used")
+            summary[f"{kind.lower()}_total"] = memory.get("total")
+    return summary
+
+
 def _run_esp_idf_size(map_file: Path, *flags: str) -> dict[str, Any]:
-    cmd = [sys.executable, "-m", "esp_idf_size", "--format", "json", *flags, str(map_file)]
-    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
-    return json.loads(out)
+    """What esp_idf_size says of a map, in the shape of its first format.
+
+    ESP-IDF 5 ships esp-idf-size 1.x, whose `--format json` is flat: named
+    totals, and per archive or object the bytes of each section and
+    `flash_total`. ESP-IDF 6 ships 2.x, which has `json2` alone (by memory
+    type, then section): read into the same shape, so the document `measure`
+    writes is one for every target."""
+    base = [sys.executable, "-m", "esp_idf_size"]
+    first = subprocess.run([*base, "--format", "json", *flags, str(map_file)], capture_output=True, text=True)
+    if first.returncode == 0:
+        return json.loads(first.stdout)
+    out = subprocess.run(
+        [*base, "--format", "json2", *flags, str(map_file)], check=True, capture_output=True, text=True
+    ).stdout
+    doc = json.loads(out)
+    return _entries_from_json2(doc) if flags else _summary_from_json2(doc)
 
 
 def _file_size(path: Path) -> int | None:
@@ -322,12 +416,13 @@ def measure(args: argparse.Namespace) -> int:
             }
             groups: dict[str, dict[str, int]] = {}
             files: list[dict[str, Any]] = []
+            pool = _pool_archive(per_file)
             for key, sections in per_file.items():
                 flash = int(sections.get("flash_total", 0) or 0)
                 if flash <= 0:
                     continue
                 archive, name = _decode_name(key)
-                group = _group_for(archive, name)
+                group = _group_for(archive, name, pool)
                 bucket = groups.setdefault(group, {"flash": 0, "text": 0, "rodata": 0})
                 bucket["flash"] += flash
                 bucket["text"] += int(sections.get(".flash.text", 0) or 0)
@@ -561,6 +656,41 @@ def _movers(doc: dict[str, Any], base: dict[str, Any] | None, limit: int = 15) -
     return lines
 
 
+# What a PR comment may hold is 65,536 characters; the intro and the footer
+# are the workflow's.
+COMMENT_ROOM = 60_000
+
+
+def _chip(doc: dict[str, Any]) -> str:
+    """The platform without its flash layout: esp32-s3-32mb is the S3."""
+    return re.sub(r"-\d+mb$", "", str(doc.get("platform", "?")))
+
+
+def _breakdown(doc: dict[str, Any], base: dict[str, Any] | None, label: str, detail_top: int, top: int) -> list[str]:
+    """One image's subsystems, what is inside each, what moved, and its
+    `top` largest objects (none for 0)."""
+    out = [f"### Breakdown by subsystem — `{doc.get('platform')}`", ""]
+    if not (base and base.get("groups")):
+        out.append(
+            f"_{label} has no comparable per-subsystem data — it predates this report, "
+            "or its Nim buckets were mis-attributed; totals only above._"
+        )
+        out.append("")
+    out += _groups_table(doc, base, label)
+    out.append("")
+    out += _details_section(doc, base, label, detail_top)
+    movers = _movers(doc, base)
+    if movers:
+        out += ["<details>", "<summary>Biggest movers (per object)</summary>", ""]
+        out += movers
+        out += ["", "</details>", ""]
+    if top:
+        out += ["<details>", f"<summary>Largest {min(len(doc.get('files') or []), top)} objects</summary>", ""]
+        out += _files_table(doc, base, label, top)
+        out += ["", "</details>", ""]
+    return out
+
+
 def render(args: argparse.Namespace) -> int:
     current_docs = [_load(path) for path in args.current]
     baselines: dict[str, dict[str, Any]] = {}
@@ -578,32 +708,34 @@ def render(args: argparse.Namespace) -> int:
     out.append("")
 
     if primary.get("groups"):
-        out.append(f"### Breakdown by subsystem — `{primary.get('platform')}`")
-        out.append("")
-        if not (primary_base and primary_base.get("groups")):
-            out.append(
-                f"_{label} has no comparable per-subsystem data — it predates this report, "
-                "or its Nim buckets were mis-attributed; totals only above._"
-            )
-            out.append("")
-        out += _groups_table(primary, primary_base, label)
-        out.append("")
-        out += _details_section(primary, primary_base, label, args.detail_top)
-        movers = _movers(primary, primary_base)
-        if movers:
-            out += ["<details>", "<summary>Biggest movers (per object)</summary>", ""]
-            out += movers
-            out += ["", "</details>", ""]
-        out += ["<details>", f"<summary>Largest {min(len(primary.get('files') or []), args.top)} objects</summary>", ""]
-        out += _files_table(primary, primary_base, label, args.top)
-        out += ["", "</details>", ""]
-        out += [
+        out += _breakdown(primary, primary_base, label, args.detail_top, args.top)
+        # One breakdown a chip: the same code in another flash layout (the
+        # S3's 32 MB image) has the tables of the one already shown, and the
+        # ESP32-S31's are its own (RISC-V, another ESP-IDF).
+        shown = {_chip(primary)}
+        others: list[list[str]] = []
+        for doc in current_docs[1:]:
+            if not doc.get("groups") or _chip(doc) in shown:
+                continue
+            shown.add(_chip(doc))
+            others.append(_breakdown(doc, baselines.get(doc.get("platform", "?")), label, args.detail_top, 0))
+        note = [
             "<sub>Flash = `.text` + `.rodata` from the linker map via `esp_idf_size`; "
             "\"Inside each subsystem\" splits every bucket one level down (the Nim core by directory, "
             "apps by app, packages by package, ESP-IDF by archive) over all objects, not just the largest. "
-            '"String pool (attributed to efuse)" is the linker\'s merged string-literal pool for the whole image, '
-            "not efuse code — see `docs/esp32-image-size.md`.</sub>",
+            '"String pool (attributed to ...)" is the linker\'s merged string-literal pool for the whole image, '
+            "not that archive's code — see `docs/esp32-image-size.md`.</sub>",
         ]
+        # A comment holds 65,536 characters: the other chips' tables go
+        # before the first one's would.
+        def length(lines: list[str]) -> int:
+            return sum(len(line) + 1 for line in lines)
+
+        while others and length(out) + sum(length(other) for other in others) + length(note) > COMMENT_ROOM:
+            others.pop()
+        for other in others:
+            out += other
+        out += note
     else:
         out.append("_No linker-map breakdown was produced for this build._")
 

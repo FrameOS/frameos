@@ -110,7 +110,7 @@ export function LoginForm({
       if (payload?.error === "email_unverified") {
         setError(
           payload.verification_sent
-            ? "Your email address is not verified yet. We just sent a fresh verification link to your inbox. Click it, then sign in again."
+            ? "Your email address is not verified yet. We just sent a fresh verification link to your inbox. Open it and enter your password to confirm your email and sign in."
             : "Your email address is not verified yet. No new link was sent this time, so use the newest verification email in your inbox, or sign in again later for a fresh one.",
         );
       } else if (response.status === 401) {

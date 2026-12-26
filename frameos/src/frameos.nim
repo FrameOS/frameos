@@ -14,6 +14,7 @@ from ./frameos/upgrade import frameOSUpdateCheck, runFrameOSUpgrade, parseFrameO
 from ./frameos/privileged_worker import runPrivilegedWorker
 from ./frameos/display_patch import runSetDisplay
 from ./frameos/version import compiledFrameOSVersion
+from ./frameos/net_guard import NetGuardCommand, runNetGuard
 
 proc printHelp() =
   echo "FrameOS version: " & compiledFrameOSVersion()
@@ -39,6 +40,9 @@ proc printHelp() =
   echo "  privileged-worker"
   echo "          Root side of the privileged door on Buildroot frames: drain"
   echo "          /srv/frameos/privileged/queue and exit (started by frameos-privileged.path)"
+  echo "  net-guard"
+  echo "          Run a program held to the frame's local network access (the runtime"
+  echo "          starts ffmpeg through it): [--reach ADDRESS:PORT]... -- COMMAND [ARGS]"
   echo "  help    Show this help"
 
 when isMainModule:
@@ -58,6 +62,10 @@ when isMainModule:
       # the start branch below (every unrecognised `--flag` does) and boot a
       # second runtime alongside the running service.
       echo compiledFrameOSVersion()
+    elif args.len > 0 and args[0] == NetGuardCommand:
+      # The runtime starts every ffmpeg it has to hold through this, and it
+      # becomes that program (docs/lan-access.md "A child process").
+      quit(runNetGuard(args[1 .. ^1]))
     elif args.len > 0 and args[0] == "check":
       echo "FrameOS check: passed 🎉"
     elif args.len > 0 and args[0] in ["help", "--help", "-h"]:

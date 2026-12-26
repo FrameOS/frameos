@@ -1185,8 +1185,10 @@ whose local network access is off the runtime checks the address and pins
 it, and the app connects to that address alone, saying the name in `Host`
 and in TLS and checking the certificate against it (`StreamSource.java`, the
 app's own small HTTP client, `host` in the play). A redirect to another
-host is then refused: the runtime checked one address. Elsewhere the app
-follows up to five redirects. No proxy, ever. The same client reads a
+host is then refused: the runtime checked one address. A URL written with
+an address has no name to pin, so the runtime says the address as the name
+and its redirects are held the same way. Elsewhere the app follows up to
+five redirects. No proxy, ever. The same client reads a
 radio's ICY metadata (`Icy-MetaData: 1`): the song (`StreamTitle`) comes out
 of the stream before the decoder sees it, with the station's `icy-name`,
 genre and bitrate. A file's tags are Android's (`MediaMetadataRetriever`).

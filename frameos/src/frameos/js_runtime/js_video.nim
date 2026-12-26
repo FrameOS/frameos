@@ -120,6 +120,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
       result.input = target.pinnedUrl
       result.scheme = target.scheme
       result.denyActive = target.denyActive
+      result.reach = target.reach
       if target.address.len > 0 and target.scheme in ["http", "https"]:
         result.hostHeader = target.hostname
       result.headers = videoHeaders(arg)
@@ -490,12 +491,21 @@ when not defined(frameosEmbedded):
         sourceKind = sourceAudio)
     elif defined(android):
       # The app plays (drivers/androidFrame/sound_link.nim): the pinned
-      # address and the name to say there, or the file's path.
+      # address and the name to say there, or the file's path. The app
+      # follows a redirect to another host unless it was told a name
+      # (StreamSource.java), so a URL the deny held that is written with an
+      # address says that address as its name, as the app itself would: the
+      # one host the runtime checked is then the one it stays on.
+      var said = sound.source.hostHeader
+      if said.len == 0 and sound.source.denyActive and sound.source.reach.len > 0:
+        let checked = sound.source.reach[0] # "<host>:<port>", an IPv6 host in brackets as java.net.URI has it
+        said = checked[0 ..< checked.rfind(':')]
       sound.player = startRemoteSound(sound.source.input, sound.startAt, sound.loopFile, sound.share,
         paused = sound.paused or (sound.away and not sound.background), error, source = sound.mixKey,
-        sourceKind = sourceAudio, host = sound.source.hostHeader)
+        sourceKind = sourceAudio, host = said)
     else:
-      sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
+      let child = sound.source.held(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile))
+      sound.player = startSound(child.command, child.args,
         skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
         source = sound.mixKey, sourceKind = sourceAudio)
     sound.error = error

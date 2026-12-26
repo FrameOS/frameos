@@ -31,21 +31,38 @@ template failCRC() =
 when defined(release):
   {.push checks: off.}
 
+const
+  maxPngWidth = (int32.high.int - 7) div 64
+    ## The widest image there is a decode for: a row of it at 64 bits a pixel
+    ## is counted in an int that is 32 bits on a board and in wasm
+    ## (`scanlineBytes`), and so are the row buffers of four and eight bytes a
+    ## pixel. 33 million pixels across.
+  maxPngPixelBytes = int32.high.int64
+    ## The most a whole decode's pixels may take, eight bytes each at 16 bits
+    ## a channel: past it `width * height` is no number an int holds there.
+
 proc decodeHeader(data: pointer): PngHeader =
-  let data = cast[ptr UncheckedArray[uint8]](data)
-  result.width = data.readUint32(0).swap().int
-  result.height = data.readUint32(4).swap().int
+  let
+    data = cast[ptr UncheckedArray[uint8]](data)
+    # Compared as the unsigned numbers they are: turned into an int first, one
+    # with its top bit set was a negative width where an int is 32 bits, which
+    # no check after this one refused (a decode that never ended).
+    width = data.readUint32(0).swap()
+    height = data.readUint32(4).swap()
   result.bitDepth = data.readUint8(8)
   result.colorType = data.readUint8(9)
   result.compressionMethod = data.readUint8(10)
   result.filterMethod = data.readUint8(11)
   result.interlaceMethod = data.readUint8(12)
 
-  if result.width == 0 or result.width > int32.high.int:
+  if width == 0 or width > maxPngWidth.uint32:
     failPixie("Invalid PNG width")
 
-  if result.height == 0 or result.height > int32.high.int:
+  if height == 0 or height > int32.high.uint32:
     failPixie("Invalid PNG height")
+
+  result.width = width.int
+  result.height = height.int
 
   template failInvalidCombo() =
     failPixie("Invalid PNG color type and bit depth combination")
@@ -821,10 +838,7 @@ proc streamingRowOverheadBytes(header: PngHeader): int64 =
 
 proc checkDecodeBudget(header: PngHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    failPixie("PNG decode of " & $header.width & "x" & $header.height &
-      " needs " & $(planBytes div 1024) &
-      "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget")
+    failOverDecodeBudget("PNG", header.width, header.height, planBytes)
 
 proc checkFullDecodeBudget(header: PngHeader) =
   ## Non-interlaced images stream scanlines out of the inflate window, so
@@ -833,6 +847,14 @@ proc checkFullDecodeBudget(header: PngHeader) =
   let
     pixels = header.width.int64 * header.height.int64
     pixelBytes = pixels * (if header.bitDepth == 16: 8 else: 4)
+  # Asked before the budget, and where there is none: the pixel seq is made
+  # for `width * height` as an int, which is 32 bits on a board and in wasm.
+  # (Two sizes of 31 bits each and eight bytes a pixel were also more than
+  # an int64 holds: the plan came out negative, under any budget, and the
+  # rows were written past a seq of 2 pixels.)
+  if pixelBytes > maxPngPixelBytes:
+    failPixie("PNG is too large to decode whole, over any memory budget")
+  let
     planBytes =
       if header.interlaceMethod == 0:
         pixelBytes + header.streamingRowOverheadBytes

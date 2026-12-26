@@ -18,15 +18,9 @@ import {
   rateLimitResponse,
 } from "../../../../src/lib/rate-limit";
 import {
-  sessionCookieName,
-  sessionCookieOptions,
-} from "../../../../src/lib/session";
-import { completeFirstFactor } from "../../../../src/lib/sign-in";
-import { defaultSignInRedirect } from "../../../../src/lib/sign-in-redirect";
-import {
-  pendingSignInCookieName,
-  pendingSignInCookieOptions,
-} from "../../../../src/lib/two-factor";
+  completeFirstFactor,
+  firstFactorResponse,
+} from "../../../../src/lib/sign-in";
 
 export async function POST(request: NextRequest) {
   const csrf = csrfResponse(request);
@@ -127,28 +121,6 @@ export async function POST(request: NextRequest) {
     returnTo,
   });
 
-  // Password correct but a second factor is enrolled: no session yet. The
-  // pending token rides an httpOnly cookie to /login/verify, which finishes
-  // the sign-in once a passkey, authenticator code or recovery code checks
-  // out.
-  if (outcome.kind === "second_factor") {
-    const response = NextResponse.json({
-      ok: true,
-      redirect: "/login/verify",
-      second_factor_required: true,
-    });
-    response.cookies.set(
-      pendingSignInCookieName,
-      outcome.pendingToken,
-      pendingSignInCookieOptions(),
-    );
-    return response;
-  }
-
-  const response = NextResponse.json({
-    ok: true,
-    redirect: returnTo ?? defaultSignInRedirect,
-  });
-  response.cookies.set(sessionCookieName, outcome.token, sessionCookieOptions());
-  return response;
+  // The session, or with a second factor enrolled the way to /login/verify.
+  return firstFactorResponse(outcome, returnTo);
 }

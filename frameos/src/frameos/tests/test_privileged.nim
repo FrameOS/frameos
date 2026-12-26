@@ -422,6 +422,115 @@ block test_no_follow_read_refuses_links:
     finally:
       removeDir(root)
 
+block test_no_follow_delete_stays_in_its_tree:
+  # What root deletes for the runtime (its staged archive's directory, an old
+  # release it could add entries to, a directory it planted in the queue) is a
+  # tree the runtime can rearrange meanwhile. std/os's removeDir walks by
+  # path and empties whatever a swapped-in link points at. Every path below
+  # is inside this test's own temporary directory.
+  when defined(posix):
+    let root = tempRoot("nofollow-delete")
+    proc victim(name: string): string =
+      ## A second tree nothing may touch.
+      result = root / name
+      createDir(result / "inner")
+      writeFile(result / "keep", "kept")
+      writeFile(result / "inner" / "keep", "kept")
+    proc intact(dir: string): bool =
+      fileExists(dir / "keep") and readFile(dir / "keep") == "kept" and
+        fileExists(dir / "inner" / "keep")
+    try:
+      # An ordinary tree goes whole: files, directories, and the links in it
+      # as names, never what they point at.
+      let outside = victim("outside")
+      let tree = root / "tree"
+      createDir(tree / "a" / "b" / "c")
+      writeFile(tree / "file", "x")
+      writeFile(tree / "a" / "b" / "c" / "deep", "x")
+      createSymlink(outside, tree / "to-dir")
+      createSymlink(outside / "keep", tree / "a" / "to-file")
+      createSymlink(root / "nowhere", tree / "a" / "b" / "dangling")
+      removeDirNoFollow(tree)
+      doAssert not dirExists(tree) and not symlinkExists(tree)
+      doAssert intact(outside), "a link inside the tree was followed"
+
+      # Nothing there, or a trailing slash: no error.
+      removeDirNoFollow(root / "missing")
+      removeDirNoFollow(root / "missing-parent" / "missing")
+      createDir(root / "slash" / "x")
+      removeDirNoFollow(root / "slash" & "/")
+      doAssert not dirExists(root / "slash")
+
+      # The path itself a link to a directory, or a file: refused, left alone.
+      createSymlink(outside, root / "top-link")
+      doAssert raisesIOOrOS(removeDirNoFollow(root / "top-link"))
+      doAssert symlinkExists(root / "top-link") and intact(outside)
+      writeFile(root / "top-file", "x")
+      doAssert raisesIOOrOS(removeDirNoFollow(root / "top-file"))
+      doAssert fileExists(root / "top-file")
+      # A name that is no entry of its directory is refused before anything
+      # is opened.
+      let confined = victim("confined")
+      # (As text: `/` would tidy the name away before the delete saw it.)
+      for name in [".", ".."]:
+        doAssert raisesIOOrOS(removeDirNoFollow(confined & "/inner/" & name)), name
+      doAssert intact(confined)
+
+      # The race itself, staged: a directory is looked at, and before it is
+      # opened it becomes a link to a tree that must survive.
+      let raced = root / "raced"
+      createDir(raced / "sub" / "inner")
+      writeFile(raced / "sub" / "own", "x")
+      var swapped = false
+      removeTreeEntryHookForTest = proc(display: string) =
+        if display == raced / "sub" and not swapped:
+          swapped = true
+          moveDir(raced / "sub", root / "raced-sub-aside")
+          createSymlink(outside, raced / "sub")
+      let refused = raisesIOOrOS(removeDirNoFollow(raced))
+      removeTreeEntryHookForTest = nil
+      doAssert swapped and refused, "the swapped entry fails the delete"
+      doAssert intact(outside), "the delete went through the link swapped in mid-walk"
+      doAssert symlinkExists(raced / "sub"), "the link itself is the runtime's to clean up"
+      # ... and the top directory swapped the same way.
+      let racedTop = root / "raced-top"
+      createDir(racedTop / "inner")
+      swapped = false
+      removeTreeEntryHookForTest = proc(display: string) =
+        if display == racedTop and not swapped:
+          swapped = true
+          moveDir(racedTop, root / "raced-top-aside")
+          createSymlink(outside, racedTop)
+      let refusedTop = raisesIOOrOS(removeDirNoFollow(racedTop))
+      removeTreeEntryHookForTest = nil
+      doAssert swapped and refusedTop and symlinkExists(racedTop)
+      doAssert intact(outside), "the delete went through a top directory swapped for a link"
+      # A file that became a directory is not walked either.
+      let racedFile = root / "raced-file"
+      createDir(racedFile)
+      writeFile(racedFile / "entry", "x")
+      swapped = false
+      removeTreeEntryHookForTest = proc(display: string) =
+        if display == racedFile / "entry" and not swapped:
+          swapped = true
+          moveFile(racedFile / "entry", root / "raced-file-aside")
+          createDir(racedFile / "entry" / "inner")
+          writeFile(racedFile / "entry" / "inner" / "keep", "kept")
+      doAssert raisesIOOrOS(removeDirNoFollow(racedFile))
+      removeTreeEntryHookForTest = nil
+      doAssert fileExists(racedFile / "entry" / "inner" / "keep")
+
+      # A tree built to exhaust the walk is refused, not followed to the end.
+      var deep = root / "deep"
+      for _ in 0 .. MaxRemoveTreeDepth + 8:
+        deep = deep / "d"
+      createDir(deep)
+      doAssert raisesIOOrOS(removeDirNoFollow(root / "deep"))
+      doAssert dirExists(root / "deep")
+    finally:
+      removeTreeEntryHookForTest = nil
+      removeDir(root)
+
 block test_worker_removes_planted_queue_entries:
   # A symlink or directory named *.json keeps PathExistsGlob true forever and
   # would restart the root worker every few seconds; the worker deletes them.
@@ -436,12 +545,31 @@ block test_worker_removes_planted_queue_entries:
     createSymlink("/etc/hostname", queueDir / "sym.json")
     createDir(queueDir / "dir.json")
     writeFile(queueDir / "dir.json" / "inner", "x")
+    # A planted directory may hold links: deleted as names, never followed.
+    createDir(root / "elsewhere")
+    writeFile(root / "elsewhere" / "keep", "kept")
+    createSymlink(root / "elsewhere", queueDir / "dir.json" / "out")
     writeFile(queueDir / ".keep.json", "temp")
     doAssert pendingPrivilegedRequestFiles(queueDir).len == 0
     doAssert symlinkExists(queueDir / "sym.json") and dirExists(queueDir / "dir.json"), "the listing alone deletes nothing"
     doAssert drainPrivilegedQueue(queueDir, resultsDir) == 0
     doAssert not symlinkExists(queueDir / "sym.json") and not dirExists(queueDir / "dir.json")
+    doAssert readFile(root / "elsewhere" / "keep") == "kept"
     doAssert fileExists(queueDir / ".keep.json"), "temp files are still the writer's"
+    when defined(posix):
+      # A planted directory swapped for a link while the worker deletes it:
+      # the worker goes on, and what the link points at is not touched.
+      createDir(queueDir / "raced.json" / "sub")
+      var swapped = false
+      removeTreeEntryHookForTest = proc(display: string) =
+        if display == queueDir / "raced.json" / "sub" and not swapped:
+          swapped = true
+          moveDir(queueDir / "raced.json" / "sub", root / "raced-aside")
+          createSymlink(root / "elsewhere", queueDir / "raced.json" / "sub")
+      doAssert drainPrivilegedQueue(queueDir, resultsDir) == 0
+      removeTreeEntryHookForTest = nil
+      doAssert swapped and readFile(root / "elsewhere" / "keep") == "kept"
+      removeDirNoFollow(queueDir / "raced.json")   # the link by its name, then the directory
     # And a request that turned into a symlink between listing and reading is
     # refused rather than read through.
     createSymlink("/etc/hostname", queueDir / "late.json")

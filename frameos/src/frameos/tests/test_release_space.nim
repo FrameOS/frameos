@@ -88,6 +88,32 @@ suite "pruneReleases on disk":
     check lines.anyIt(it.contains("removed 4 old release"))
     removeDir(root)
 
+  test "a link in an old release is deleted as a name, never followed":
+    # Root prunes release roots a Buildroot runtime can add entries to.
+    let root = getTempDir() / ("frameos-release-space-links-" & $getCurrentProcessId())
+    removeDir(root)
+    defer: removeDir(root)
+    let install = root / "frameos"
+    createDir(root / "outside" / "inner")
+    writeFile(root / "outside" / "keep", "kept")
+    for i in 1 .. 12:
+      let dir = install / "releases" / ("release_" & $i)
+      createDir(dir)
+      writeFile(dir / "frameos", "binary " & $i)
+      setLastModificationTime(dir / "frameos", fromUnix(1_700_000_000 + i * 60))
+    let oldest = install / "releases" / "release_1"
+    createDir(oldest / "planted" / "deeper")
+    createSymlink(root / "outside", oldest / "planted" / "deeper" / "out")
+    createSymlink(root / "outside", oldest / "out")
+    createSymlink(root / "outside" / "keep", oldest / "file-out")
+    createSymlink(install / "releases" / "release_12", install / "current")
+
+    let removed = pruneReleases(install, neededBytes = 0)
+    check removed.sorted() == @["release_1", "release_2"]
+    check not dirExists(oldest)
+    check readFile(root / "outside" / "keep") == "kept"
+    check dirExists(root / "outside" / "inner")
+
   test "an install without a current release is left alone":
     let root = getTempDir() / ("frameos-release-space-nocurrent-" & $getCurrentProcessId())
     createDir(root / "releases" / "release_1")

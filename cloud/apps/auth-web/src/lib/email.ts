@@ -131,7 +131,7 @@ export async function sendEmailVerificationEmail(
     htmlBody: [
       "<p>Welcome to FrameOS Cloud! Confirm that this email address is yours.</p>",
       `<p><a href="${verifyUrl}">Verify email address</a></p>`,
-      "<p>The link is valid for 24 hours. If you did not create this account, you can ignore this email.</p>",
+      "<p>The page asks for the password you chose when you created the account. The link is valid for 24 hours. If you did not create this account, you can ignore this email.</p>",
     ].join("\n"),
     subject: "Verify your FrameOS Cloud email",
     textBody: [
@@ -139,7 +139,7 @@ export async function sendEmailVerificationEmail(
       "",
       `Verify email address: ${verifyUrl}`,
       "",
-      "The link is valid for 24 hours. If you did not create this account, you can ignore this email.",
+      "The page asks for the password you chose when you created the account. The link is valid for 24 hours. If you did not create this account, you can ignore this email.",
     ].join("\n"),
     to,
   });

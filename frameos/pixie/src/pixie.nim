@@ -85,7 +85,7 @@ proc decodeImage*(data: string): Image {.raises: [PixieError].} =
     (data.readStr(0, 5) == xmlSignature or data.readStr(0, 4) == svgSignature):
     newImage(parseSvg(data))
   elif data.len > 6 and data.readStr(0, 6) in gifSignatures:
-    newImage(decodeGif(data))
+    decodeGifImage(data)
   elif data.len > 12 and data.readStr(0, 4) == WebpRiffSignature and
       data.readStr(8, 4) == WebpSignature:
     decodeWebp(data)

@@ -833,7 +833,8 @@
   `quickjs_hot.c`). A module that becomes hot goes on that list, and the PR
   says what it cost. The others, and `main`, are built without five -Os
   passes that cost bytes there (`FOS_COLD_OPTIONS`, the project's
-  CMakeLists.txt): a new FrameOS component of C that no loop waits on takes
+  CMakeLists.txt; the ESP32-S31's set is the three of them that cost RISC-V
+  bytes): a new FrameOS component of C that no loop waits on takes
   them too. A command line's `-fno-` holds inside GCC's `optimize("O2")`, so
   a proc marked `{.hotLoop.}` names the five again: one constant,
   `frameos/hot_loop.nim`, for every module that has such a loop.
@@ -878,6 +879,15 @@
   (`frameos/utils/failing.nim`), `failJs` (burrito.nim). A new kind raised
   in many places gets a proc like them (`noinline, noreturn`);
   `test_esp32_fail_calls.py` reads the firmware's modules for the four.
+- **A JSON field in the firmware's Nim is one call, and a proc that holds
+  strings, seqs or refs has one way out** (docs/esp32-image-size.md
+  "app_runtime, written shorter"): `frameos/utils/json_fields.nim` reads a
+  field (`strAt`, `intAt`, `flagAt`, `numAt`; `node{"k"}.getStr()` written
+  out is 60 to 80 bytes) and writes one (`put`, and `objectOf({...})` for
+  `%*{...}`, about 55 bytes a field). A `return` is every such local let go
+  again where it stands, so a native sets `result` in its branches. A
+  native's env (`JsAppEvalEnv`) is a pointer that `currentEnv` keeps alive:
+  never keep one past the call.
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,
@@ -890,6 +900,16 @@
   (`test_esp32_veneers.py`). ESP-IDF's archives and libm call ROM and IRAM through
   veneer island d (`tools/veneer_calls.py --idf`), but for every object the
   build's own `sections.ld` puts any code of outside flash.
+- **Two sets of libraries reach the S3's link built elsewhere with DWARF 5
+  debug info** (the toolchain's newlib, ESP-IDF's Wi-Fi libraries), which
+  marks their code as not to be moved: the linker left every call it made
+  short six bytes long. The link takes copies `tools/relax_prebuilt.py`
+  unmarked (`fos_relaxed/`, newlib's beside libm's veneered copy), an object
+  only where a compiler wrote it, it has no exception tables and every
+  instruction that holds a distance has a relocation. Its lines in the build
+  log say how many objects it changed and why it left the others: read them
+  after a new toolchain or ESP-IDF. Our own C is compiled with ESP-IDF's
+  `-gdwarf-4`, which leaves no such mark: never plain `-g` on Xtensa.
 
 ## What a waiting ESP32 draws: `docs/idle-power.md`
 
@@ -2104,7 +2124,14 @@
   answer "cannot play it" (`id` 0, `state` `error`) and draw nothing: keep the
   stub that small. A URL goes through `spawn_guard.nim` (pinned, protocol and
   playlist whitelists): a video is no shell command, and a cloud-managed Pi
-  plays it. A new source of frames goes through the same guard.
+  plays it. A new source of frames goes through the same guard. ffmpeg
+  follows a redirect wherever it leads and has no option against it, so every
+  child that is given a source is started through `held` (`player.nim`):
+  while the deny holds the URL, under the runtime's net guard
+  (`frameos/net_guard.nim`, the `net-guard` command; docs/lan-access.md "A
+  child process"), which puts each connect of the child to the HTTP client's
+  rule. A new child given a scene's URL is started the same way:
+  `test_video_guard.nim` reads the two modules for one that is not.
 - Scenes that call these need `video` (`utils/sceneNeeds.ts` `VIDEO_CALL`,
   the backend's `_scenes_use_ffmpeg` installs `ffmpeg` on Raspberry Pi OS, an
   ESP32's store asks `without=video`; `frameos.audio` the same with
@@ -2333,7 +2360,10 @@
 - A check must pin the connect to the address it checked: the Pi connects by
   address, the ESP32 through `fos_netguard_pin_t` and lwIP's resolve hook.
   Checking a name and letting the client resolve it again is a DNS-rebinding
-  hole.
+  hole. A child process (ffmpeg) has no connect of the runtime's and is never
+  held by its arguments alone: it is started under the net guard
+  (`net_guard.nim` `guardedCommand`), and where the kernel cannot hold it, it
+  is not started.
 - The blocked-request text starts with `Local network access is off for this
   frame`. The SPA's logs panel matches that prefix, so keep it on both
   runtimes.
@@ -2621,6 +2651,7 @@
 - **pixie is in the tree** (`frameos/pixie`, a squashed subtree of the FrameOS fork since 2026-11-07; `config.nims` puts its `src/` on the path, `FRAMEOS_PIXIE_PATH` points at another checkout). A change to the rasterizer, the SVG reader or the codecs is an ordinary change here: run `make test-pixie` (its own image tests) next to the FrameOS tests. A change to a decoder, a font reader or the inflater also gets `make fuzz-pixie` (every fuzzer in `pixie/tests` with the checks a release turns off left on, under AddressSanitizer; the **pixie fuzzers** workflow runs it on such a change and nightly): a fuzzer's open finding is fenced off in the open (`tools/run_pixie_fuzzers.sh`), and the fix takes the fence away. Interactive render performance is `docs/perf-todo.md`; the device's `set debug 1` puts a per-phase split on every render line (`frameos/render_probe.nim`).
 - Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
 - **`frameos setup` installs only the packages FrameOS's own app catalog names** (`appAptPackagesFromScenes` in `setup.nim`: the `apt` list of a built-in app's config.json under `frameos/src/apps`, for a keyword a scene's node runs; Raspberry Pi OS only). A config.json a scene carries never names one: a scene comes from a store, a zip or an AI, and the install runs as root. A package a new feature needs is the catalog's or the backend's deploy plan's (`_scenes_use_ffmpeg`), never a scene's.
+- Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `net-guard` runs a program held to the frame's Local network access (the runtime starts ffmpeg through itself with it, `frameos/net_guard.nim`); `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
 - JavaScript repo apps under `repo/apps/<image|text|json|logic>/<app>` are catalog templates for custom code apps; a scene copies one into its own `apps` map, with `origin` naming the template (until 2026.10.13 they all sat under `repo/apps/code`, and readers match an old origin by the app's name). Do not generate or commit Nim wrappers inside `repo/apps`.
 - **A repo scene's apps are files: `repo/README.md`.** Under `repo/scenes` (and the playground's `playground-scenes`) a template's `scenes.json` names each file of an app by its path (`"app.ts": "./iCal to Events JSON/app.ts"`, a folder per app named as the editor shows it), never its text: edit the file, and add a line for a new one. A frame, both planes and the store only ever see the packed scene, so whatever reads a repo `scenes.json` goes through the packer of its language (`frameos/tools/repo_scenes.py`, `frontend/scripts/repoScenes.mjs`, the tests' `repo_scenes.nim`), never its own parse. A scene from an editor or a zip goes in with `repo_scenes.py unpack`, one to upload by hand comes out with `pack`. Packing is exact to the byte because a bundled scene's version is a hash of it: a packer that writes it another way offers everybody an update of nothing.
 - `frameos/Makefile` is the build entry: `make build` (driver sources → shared driver libraries → assets → `nim c src/frameos.nim` into `build/frameos`), `make run`, `make test` (`nimble test`), `make test-shard SHARD=n` (what CI's "FrameOS Nim Tests" shards run, via `tools/run_test_shard.sh`), `make release-<target>` / `make release-all` (`backend/bin/cross release`, the Docker cross-toolchain builds of the release; there is no per-frame build any more). `frameos.nimble` holds the dependencies and the `build_quickjs` task; `nimble build` itself can crash the compiler on macOS, so prefer `make build` / `nim c` directly. `nimble.lock` is the truth for package versions (bump a pin in `frameos.nimble` with it); the gitignored `nimble.paths` is `nimble setup`'s copy of it, `config.nims` refuses one older than the lock, and `python3 tools/nimble_paths.py` refreshes it (the Makefile, `build_wasm.sh` and the ESP32's `build_nim.sh` run it first).

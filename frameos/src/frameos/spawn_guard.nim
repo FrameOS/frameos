@@ -26,9 +26,13 @@
 ## — Chromium gets a host-resolver rule, ffmpeg the literal in the URL):
 ## letting Chromium or ffmpeg resolve the name again is a DNS-rebinding
 ## bypass, since a second lookup can answer with the router address the
-## first lookup did not. The apps also hold the child to the checked host
-## for everything after the first request (redirects, sub-resources), see
-## each app for how.
+## first lookup did not.
+##
+## What the child opens AFTER its first request (a redirect, a name it
+## resolves itself) no argument holds: ffmpeg follows an HTTP or an RTSP
+## redirect wherever it leads and has no option against it. So a child
+## started for a target the deny held is started through net_guard.nim with
+## the target's `reach`, which puts each of its connects to the same policy.
 
 import std/[strutils, uri]
 
@@ -101,6 +105,15 @@ proc spawnTarget*(url: string, allowedSchemes: openArray[string]): SpawnTarget =
       var pinned = parsed
       pinned.hostname = if pin.address.contains(':'): "[" & pin.address & "]" else: pin.address
       result.pinnedUrl = $pinned
+
+proc reach*(target: SpawnTarget): seq[string] =
+  ## What a child started for `target` may always reach, for net_guard.nim's
+  ## `guardedCommand`: the one address the check was made against, on the
+  ## URL's port (the policy may have exempted a private one: the provider's
+  ## own endpoint). Empty while the deny is off: the child is not held.
+  if target.denyActive:
+    let address = if target.address.len > 0: target.address else: target.hostname
+    result.add((if address.contains(':'): "[" & address & "]" else: address) & ":" & $target.port)
 
 proc spawnTargetRefusal*(url: string, allowedSchemes: openArray[string]): string =
   ## "" when `url` may be handed to a child process, otherwise the reason not.
