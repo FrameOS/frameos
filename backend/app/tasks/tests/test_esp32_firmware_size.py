@@ -117,6 +117,8 @@ JSON2_FILES = {
     "esp-idf/esp_stdio/libesp_stdio.a:stdio_vfs.c.obj": _json2_entry(
         "stdio_vfs.c.obj", flash__text=844, flash__rodata=173415, flash__init_array=8
     ),
+    # efuse's own code: on ESP-IDF 5 its archive is where the string pool is.
+    "esp-idf/efuse/libefuse.a:esp_efuse_api.c.obj": _json2_entry("esp_efuse_api.c.obj", flash__text=1402),
     "/opt/esp/idf/components/esp_wifi/lib/esp32s31/libpp.a:pp.o": _json2_entry(
         "pp.o", flash__text=42000, flash__rodata_noload=1885, iram0__text=14000, dram0__bss=1234
     ),
@@ -141,6 +143,7 @@ def test_json2_is_read_into_the_first_formats_shape(firmware_size) -> None:
         f"libframeos_nim.a:{NIM_OBJECT}",
         "libmain.a:fos_client.c.obj",
         "libesp_stdio.a:stdio_vfs.c.obj",
+        "libefuse.a:esp_efuse_api.c.obj",
         "libpp.a:pp.o",
         "libtfpsacrypto.a:psa_crypto.c.obj",
     }
@@ -235,6 +238,9 @@ def test_measure_writes_the_tables_from_json2(firmware_size, tmp_path: Path, mon
     assert doc["groups"]["fos_* firmware shell (C)"]["flash"] == 1034
     # ESP-IDF 6's names: the string pool's archive, and Mbed TLS 4's crypto.
     assert doc["groups"]["String pool (attributed to esp_stdio)"]["flash"] == 844 + 173415 + 8
+    # One archive holds the pool: efuse's is ESP-IDF's own code here.
+    assert "String pool (attributed to efuse)" not in doc["groups"]
+    assert doc["groups"]["ESP-IDF misc"]["flash"] == 1402
     assert doc["groups"]["mbedTLS + certificates"]["flash"] == 5000
     assert doc["groups"]["Wi-Fi stack"]["flash"] == 56000
     assert doc["archives"] == {"libframeos_nim.a": 1394455, "libmbedtls.a": 42320}
@@ -246,6 +252,18 @@ def test_measure_writes_the_tables_from_json2(firmware_size, tmp_path: Path, mon
     }
     # The first format is asked for first, and `json2` only where it is refused.
     assert [cmd[cmd.index("--format") + 1] for cmd in asked] == ["json", "json2"] * 3
+
+
+def test_one_archive_of_an_image_holds_the_string_pool(firmware_size) -> None:
+    # ESP-IDF 5 (the S3): the pool is attributed to efuse's archive.
+    idf5 = firmware_size._pool_archive(["libefuse.a:esp_efuse_api.c.obj", "libmain.a:fos_client.c.obj"])
+    assert firmware_size._group_for("libefuse.a", "esp_efuse_api.c.obj", idf5) == "String pool (attributed to efuse)"
+    # ESP-IDF 6 (the S31): to esp_stdio's, and efuse's archive is efuse.
+    idf6 = firmware_size._pool_archive(["libefuse.a:esp_efuse_api.c.obj", "libesp_stdio.a:stdio_vfs.c.obj"])
+    assert firmware_size._group_for("libesp_stdio.a", "stdio_vfs.c.obj", idf6) == "String pool (attributed to esp_stdio)"
+    assert firmware_size._group_for("libefuse.a", "esp_efuse_api.c.obj", idf6) == "ESP-IDF misc"
+    # Nothing else's group depends on it.
+    assert firmware_size._group_for("libmain.a", "fos_client.c.obj", idf6) == "fos_* firmware shell (C)"
 
 
 def test_the_first_format_is_still_read_as_it_is(firmware_size, tmp_path: Path, monkeypatch) -> None:

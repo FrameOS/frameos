@@ -192,8 +192,23 @@ def _normalize_nim_path(path: str) -> str:
     return path
 
 
-def _group_for(archive: str, name: str) -> str:
+# The archives the link's merged strings are attributed to, the newest
+# ESP-IDF's first. One of them holds the pool: where esp_stdio's does,
+# libefuse.a is efuse's own 1.4 KB.
+POOL_ARCHIVES = ("libesp_stdio.a", "libefuse.a")
+POOL_LABEL = "String pool"
+
+
+def _pool_archive(keys: Any) -> str | None:
+    """Which archive of this image holds the string pool, from its files' keys."""
+    archives = {str(key).split(":", 1)[0] for key in keys}
+    return next((archive for archive in POOL_ARCHIVES if archive in archives), None)
+
+
+def _group_for(archive: str, name: str, pool: str | None = None) -> str:
     for label, rule in GROUP_RULES:
+        if pool and label.startswith(POOL_LABEL) and archive != pool:
+            continue
         if rule(archive, name):
             return label
     return OTHER_GROUP
@@ -401,12 +416,13 @@ def measure(args: argparse.Namespace) -> int:
             }
             groups: dict[str, dict[str, int]] = {}
             files: list[dict[str, Any]] = []
+            pool = _pool_archive(per_file)
             for key, sections in per_file.items():
                 flash = int(sections.get("flash_total", 0) or 0)
                 if flash <= 0:
                     continue
                 archive, name = _decode_name(key)
-                group = _group_for(archive, name)
+                group = _group_for(archive, name, pool)
                 bucket = groups.setdefault(group, {"flash": 0, "text": 0, "rodata": 0})
                 bucket["flash"] += flash
                 bucket["text"] += int(sections.get(".flash.text", 0) or 0)
