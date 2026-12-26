@@ -11,6 +11,8 @@
 ## application calls `setDecodeBudgetBytes` with a live value derived from
 ## available memory.
 
+import common
+
 when defined(frameosEmbedded):
   const defaultDecodeBudgetBytes = 10 * 1024 * 1024
 else:
@@ -36,6 +38,16 @@ proc overDecodeBudget*(bytes: int64): bool {.inline, raises: [].} =
   ## True when an allocation plan of `bytes` exceeds the current budget.
   let budget = decodeBudgetBytes()
   budget > 0 and bytes > budget.int64
+
+proc failOverDecodeBudget*(
+  what: string, width, height: int, planBytes: int64
+) {.noinline, noreturn, raises: [PixieError].} =
+  ## The refusal of a decode whose plan is over the budget: the same words
+  ## from every decoder, so they are put together here once and a decoder's
+  ## refusal is one call (as `failPixie` is for every other failure).
+  failPixie(what & " decode of " & $width & "x" & $height & " needs " &
+    $(planBytes div 1024) & "K of decode buffers, over the " &
+    $(decodeBudgetBytes() div 1024) & "K memory budget")
 
 ## A second, independent limit: the largest SINGLE buffer a decode may
 ## allocate. The plan budget above answers "can these buffers coexist" —

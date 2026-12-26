@@ -171,10 +171,7 @@ proc validateScaledPpmTarget(width, height: int) {.raises: [PixieError].} =
 
 proc checkDecodeBudget(header: PpmHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    failPixie("PPM decode of " & $header.width & "x" & $header.height &
-      " needs " & $(planBytes div 1024) &
-      "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget")
+    failOverDecodeBudget("PPM", header.width, header.height, planBytes)
 
 proc decodePpmStreamScaledInto*(
   source: ImageSourceProc, totalLen: int, target: Image, fit = fitStretch
