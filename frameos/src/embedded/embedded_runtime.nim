@@ -79,6 +79,16 @@ proc cFree(p: pointer) {.importc: "free", header: "<stdlib.h>", cdecl.}
 proc log*(msg: string) =
   espLog(msg.cstring)
 
+proc failed*(what: string): bool {.discardable.} =
+  ## The line for what a C boundary caught, called inside its `except
+  ## Exception`: "<what> failed: <message>", or "<what> failed (defect):
+  ## <message>" for a Defect, and whether it was one. One handler and this
+  ## call where a boundary had a handler each for the two, alike but for
+  ## that word.
+  let e = getCurrentException()
+  result = e of Defect
+  log(what & (if result: " failed (defect): " else: " failed: ") & e.msg)
+
 when defined(freertos):
   proc climateLatest(celsius, humidity: ptr cint): cint {.importc: "fos_climate_latest", cdecl.}
   proc imuGravity(x, y, z: ptr cint): bool {.importc: "fos_imu_gravity", cdecl.}
@@ -133,6 +143,10 @@ proc currentSceneId*(): string =
   ## `currentSceneId`, without the list around it.
   if host.sceneId.isSome: host.sceneId.get().string else: ""
 
+proc addScene(items: JsonNode, id, name: string, refreshInterval: float) =
+  ## One scene of sceneInfoJson's list, named by its id where it has no name.
+  items.add(%*{"id": id, "name": if name.len > 0: name else: id, "refreshInterval": refreshInterval})
+
 proc sceneInfoJson*(): string =
   ## The scene list as the console, the USB API and the cloud see it.
   ##
@@ -145,21 +159,13 @@ proc sceneInfoJson*(): string =
   var sceneItems = newJArray()
   var available = 0
   if sceneCatalog.len > 0:
-    for i, entry in sceneCatalog:
-      sceneItems.add(%*{
-        "id": entry.id,
-        "name": if entry.name.len > 0: entry.name else: entry.id,
-        "refreshInterval": catalogRefresh[i],
-      })
+    for i in 0 ..< sceneCatalog.len:
+      sceneItems.addScene(sceneCatalog[i].id, sceneCatalog[i].name, catalogRefresh[i])
     available = sceneCatalog.len
   else:
     let scenes = getInterpretedScenes()
     for sceneId, exported in scenes:
-      sceneItems.add(%*{
-        "id": sceneId.string,
-        "name": if exported.name.len > 0: exported.name else: sceneId.string,
-        "refreshInterval": exported.refreshInterval,
-      })
+      sceneItems.addScene(sceneId.string, exported.name, exported.refreshInterval)
     available = scenes.len
   let payload = %*{
     "loaded": scenesLoadedCount,
@@ -638,10 +644,8 @@ proc fos_nim_load_tz_data_impl(sliceJson: cstring, timeZone: cstring): cstring {
         log("tz: loaded " & zone & " -> " & tzRuleBuffer)
       else:
         log("tz: slice loaded but zone '" & zone & "' not in it")
-  except Defect as e:
-    log("tz: load failed (defect): " & e.msg)
-  except CatchableError as e:
-    log("tz: load failed: " & e.msg)
+  except Exception:
+    failed("tz: load")
   tzRuleBuffer.cstring
 
 var quietRenders* = false
@@ -938,6 +942,18 @@ proc textAt(node: JsonNode, key: string): string =
   ## `node{key}` as text, "" where it is none: one call per read of the index.
   node{key}.getStr()
 
+proc readIndex(indexJson: string): JsonNode =
+  ## The scene index as an object, nil (and the line that says why) for
+  ## anything else.
+  try:
+    result = parseJsonBounded(indexJson)
+  except CatchableError as e:
+    log("setSceneCatalog: unparseable index: " & e.msg)
+    return nil
+  if result.isNil or result.kind != JObject:
+    log("setSceneCatalog: index is not an object")
+    result = nil
+
 proc setSceneCatalog*(indexJson: string): int =
   ## Install the list of scenes available on flash, WITHOUT parsing any of
   ## them. `indexJson` is /state/scenes/index.json:
@@ -952,14 +968,8 @@ proc setSceneCatalog*(indexJson: string): int =
   host.dropWindows()
   dropParkedLayout()
   inc catalogGeneration
-  var parsed: JsonNode
-  try:
-    parsed = parseJsonBounded(indexJson)
-  except CatchableError as e:
-    log("setSceneCatalog: unparseable index: " & e.msg)
-    return 0
-  if parsed.isNil or parsed.kind != JObject:
-    log("setSceneCatalog: index is not an object")
+  let parsed = readIndex(indexJson)
+  if parsed.isNil:
     return 0
   var entries: seq[SwitcherEntry]
   var intervals: seq[float]
@@ -968,23 +978,21 @@ proc setSceneCatalog*(indexJson: string): int =
   let scenesNode = parsed{"scenes"}
   if not scenesNode.isNil and scenesNode.kind == JArray:
     for item in scenesNode.items:
-      if item.kind != JObject:
-        continue
-      let id = item.textAt("id")
-      if id.len > 0 and item{"isLayout"}.getBool(false):
+      let id = if item.kind == JObject: item.textAt("id") else: ""
+      if id.len == 0:
+        discard
+      elif item{"isLayout"}.getBool(false):
         # Read off flash by id when a scene names it, and in no list but the
         # frame page's.
         layouts.add LayoutEntry(id: id, name: item.textAt("name"), desktop: item{"desktop"}.getBool(false),
           category: item.textAt("category"))
         slots[id] = item{"slot"}.getInt(-1)
-        continue
-      if id.len == 0:
-        continue
-      entries.add SwitcherEntry(id: id, name: item.textAt("name"), windowSize: item.textAt("windowSize"),
-        # The store only checked its length; what is not an icon is none.
-        icon: sceneIconPath(item.textAt("icon")), category: item.textAt("category"),
-        opens: item.textAt("opens"))
-      intervals.add item{"refreshInterval"}.getFloat(0.0)
+      else:
+        entries.add SwitcherEntry(id: id, name: item.textAt("name"), windowSize: item.textAt("windowSize"),
+          # The store only checked its length; what is not an icon is none.
+          icon: sceneIconPath(item.textAt("icon")), category: item.textAt("category"),
+          opens: item.textAt("opens"))
+        intervals.add item{"refreshInterval"}.getFloat(0.0)
   sceneCatalog = move(entries)
   catalogRefresh = move(intervals)
   layoutCatalog = layouts
@@ -995,18 +1003,52 @@ proc setSceneCatalog*(indexJson: string): int =
   forgetMissingLayouts() # a layout missing before may be on flash now
   if sceneCatalog.len == 0:
     log("setSceneCatalog: no scenes in index")
-    return 0
-  # The default is what boots when nothing was selected before; fall back to
-  # the first entry so an index without one still starts something.
-  let defaultId = parsed.textAt("default")
-  defaultSceneId = some(SceneId(
-    if defaultId.len > 0: defaultId else: sceneCatalog[0].id))
-  # A previously selected scene that is no longer on flash must not stick
-  # around as the target of the next render.
-  if host.sceneId.isSome and not catalogHas(host.sceneId.get().string):
-    host.sceneId = none(SceneId)
-  log(&"setSceneCatalog: {sceneCatalog.len} scene(s) available, default \"{defaultSceneId.get().string}\"")
+  else:
+    # The default is what boots when nothing was selected before; fall back to
+    # the first entry so an index without one still starts something.
+    let defaultId = parsed.textAt("default")
+    defaultSceneId = some(SceneId(
+      if defaultId.len > 0: defaultId else: sceneCatalog[0].id))
+    # A previously selected scene that is no longer on flash must not stick
+    # around as the target of the next render.
+    if host.sceneId.isSome and not catalogHas(host.sceneId.get().string):
+      host.sceneId = none(SceneId)
+    log(&"setSceneCatalog: {sceneCatalog.len} scene(s) available, default \"{defaultSceneId.get().string}\"")
   sceneCatalog.len
+
+proc loadBesideWindows(input: FrameSceneInput) =
+  ## A scene read off flash on a desktop (docs/scene-layouts.md "Windows"):
+  ## the scene in front stays running in its window, and this one starts
+  ## beside it. What no window runs leaves the cache, as a switch's
+  ## whole-cache replacement would.
+  ##
+  ## A definition cached under an earlier set is not this one: the set's
+  ## catalog dropped the windows but not the scene in front, and its new
+  ## text arriving from flash was ignored, so it kept running its old
+  ## version, layout and all (`layout:missing` for the set before's layout
+  ## after every desktop push, the SenseCAP Indicator and the reTerminal
+  ## E1004, the hardware bench, 2026-11-16).
+  let sceneId = input.id
+  if not loadedScene(sceneId).isNil and
+      cachedInCatalog.getOrDefault(sceneId, -1) != catalogGeneration:
+    if not host.scene.isNil and host.scene.id == sceneId:
+      host.dropScene()
+    removeInterpretedSceneFromCache(sceneId)
+  if loadedScene(sceneId).isNil:
+    addInterpretedSceneToCache(input)
+    cachedInCatalog[sceneId] = catalogGeneration
+  host.switchLoaded(sceneId)
+  var gone: seq[SceneId]
+  for cached in getInterpretedScenes().keys:
+    if cached != sceneId and not host.windows.hasKey(cached):
+      gone.add cached
+  for cached in gone:
+    removeInterpretedSceneFromCache(cached)
+    cachedInCatalog.del(cached)
+  scenesLoadedCount = 1 + host.windows.len
+  if defaultSceneId.isNone:
+    defaultSceneId = some(sceneId)
+  log(&"loadScene: \"{sceneId.string}\" in front, {host.windows.len} more in windows")
 
 proc loadScene*(payload: string, alongside = false): bool =
   when defined(memProbe): memProbe("  >>> loadScene payload=" & $payload.len & "B")
@@ -1037,37 +1079,7 @@ proc loadScene*(payload: string, alongside = false): bool =
     return true
   let sceneId = inputs[0].id
   if desktopKeepsScenes():
-    # A desktop (docs/scene-layouts.md "Windows"): the scene in front stays
-    # running in its window, and the one read off flash starts beside it.
-    # What no window runs leaves the cache, as a switch's whole-cache
-    # replacement below would.
-    #
-    # A definition cached under an earlier set is not this one: the set's
-    # catalog dropped the windows but not the scene in front, and its new
-    # text arriving from flash was ignored, so it kept running its old
-    # version, layout and all (`layout:missing` for the set before's layout
-    # after every desktop push, the SenseCAP Indicator and the reTerminal
-    # E1004, the hardware bench, 2026-11-16).
-    if getInterpretedScenes().hasKey(sceneId) and
-        cachedInCatalog.getOrDefault(sceneId, -1) != catalogGeneration:
-      if not host.scene.isNil and host.scene.id == sceneId:
-        host.dropScene()
-      removeInterpretedSceneFromCache(sceneId)
-    if not getInterpretedScenes().hasKey(sceneId):
-      addInterpretedSceneToCache(inputs[0])
-      cachedInCatalog[sceneId] = catalogGeneration
-    host.switchLoaded(sceneId)
-    var gone: seq[SceneId]
-    for cached in getInterpretedScenes().keys:
-      if cached != sceneId and not host.windows.hasKey(cached):
-        gone.add cached
-    for cached in gone:
-      removeInterpretedSceneFromCache(cached)
-      cachedInCatalog.del(cached)
-    scenesLoadedCount = 1 + host.windows.len
-    if defaultSceneId.isNone:
-      defaultSceneId = some(sceneId)
-    log(&"loadScene: \"{sceneId.string}\" in front, {host.windows.len} more in windows")
+    loadBesideWindows(inputs[0])
     return true
   makeRoomForScenes(whole = false) # normally done already, before the copy
   let newScenes = buildInterpretedScenes(inputs)
@@ -1266,24 +1278,17 @@ proc selectScene*(sceneIdText: string): bool =
     if host.sceneId != some(sceneId):
       host.makeCurrent(sceneId)
     return true
-  let scenes = getInterpretedScenes()
+  let held = not loadedScene(sceneId).isNil
   # On the lazy path the scene is on flash, not in the cache: record the
   # choice and let the firmware feed the payload through loadScene. Returning
   # true here means "known scene", not "already loaded".
-  if sceneCatalog.len > 0 and not scenes.hasKey(sceneId):
-    if not catalogHas(sceneIdText):
-      log("selectScene: scene not found: " & sceneIdText)
-      return false
-    # The old instance stays until loadScene replaces it.
-    host.makeCurrent(sceneId, drop = false)
-    log("selectScene: " & sceneIdText & " (pending load from flash)")
-    return true
-  if not scenes.hasKey(sceneId):
+  let onFlash = not held and sceneCatalog.len > 0 and catalogHas(sceneIdText)
+  if not held and not onFlash:
     log("selectScene: scene not found: " & sceneIdText)
     return false
-
-  host.makeCurrent(sceneId)
-  log("selectScene: " & sceneIdText)
+  # A scene on flash: the old instance stays until loadScene replaces it.
+  host.makeCurrent(sceneId, drop = held)
+  log("selectScene: " & sceneIdText & (if held: "" else: " (pending load from flash)"))
   true
 
 proc openHome*(): bool =

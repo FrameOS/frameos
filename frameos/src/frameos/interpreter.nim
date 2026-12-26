@@ -2728,3 +2728,10 @@ proc getInterpretedScenes*(): Table[SceneId, ExportedInterpretedScene] =
   replaceInterpretedScenesCache(scenes)
 
   return loadedScenes
+
+proc loadedScene*(sceneId: SceneId): ExportedInterpretedScene =
+  ## One of the scenes `getInterpretedScenes()` holds, nil for none, asked of
+  ## the table where it is: that call hands out a copy of the whole table,
+  ## which a host made to ask it for one scene.
+  if allScenesLoaded: loadedScenes.getOrDefault(sceneId, nil)
+  else: getInterpretedScenes().getOrDefault(sceneId, nil)
