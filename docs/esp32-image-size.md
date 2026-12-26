@@ -2722,6 +2722,33 @@ One build; what each part saved is read off the two linker maps.
 
 ---
 
+# An int's `clamp` where the compiler sees it: −480 (2026-12-26)
+
+Nim's `clamp` is generic and not inline: one proc for the whole program
+(`clamp__pureZstreams_u845`, 15 bytes), and every use a call with three
+arguments. The image had 170 of them for an int, pixie's paths (31) and
+images (10) and the display list (12) among them. pixie's `common.nim` now
+has an inline `clamp(x, a, b: int)` with system's own statements, which
+every module that imports pixie takes before the generic one: 158 uses are
+written out where they stand (a MIN and a MAX where the bounds are numbers,
+two branches where they are not), and 16 in modules without pixie stay
+calls.
+
+| | Image | |
+|---|---:|---:|
+| Before (main `04a716636`) | 3,411,808 | |
+| `clamp` of an int inline | 3,411,328 | −480 |
+
+Three bytes a use: a call with two constants was not much longer than the
+two instructions. What it buys beside the bytes is the call itself, in loops
+that ran it per segment and per pixel; no board was timed.
+
+Held to system's on five million random triples and the edges (`a > b`
+included): the same. The float ones (`vmath`'s, 34 uses, and a double's, 32)
+stay calls: written out, a float's compares are longer than its call.
+
+---
+
 # The scene reader's own strings and numbers: −4,064 (2026-12-17)
 
 The scene reader (`interpreter.nim`, "Reading scenes.json") has been a loop
