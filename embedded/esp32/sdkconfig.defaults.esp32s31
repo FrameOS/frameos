@@ -53,3 +53,8 @@ CONFIG_PM_ENABLE=n
 #   (CCM, an encrypted PEM key). One table for it in place of four, 6.1 KB
 #   of the image for a rotate a column on a path nothing waits on.
 CONFIG_MBEDTLS_AES_FEWER_TABLES=y
+# - CFB, OFB and XTS: no TLS suite, Wi-Fi handshake or key file uses one,
+#   and NVS and flash encryption (XTS) are off.
+# CONFIG_MBEDTLS_CIPHER_MODE_CFB is not set
+# CONFIG_MBEDTLS_CIPHER_MODE_OFB is not set
+# CONFIG_MBEDTLS_CIPHER_MODE_XTS is not set
