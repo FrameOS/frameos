@@ -369,3 +369,14 @@ what the board's map says, text lost to a round panel's rim. Its
   (2026-11-18).
 - After a firmware change, run with `--baseline` against the last good run on
   the same frames.
+- Three things a console gets wrong that the board did right are told apart
+  from failures (`test_console_artefacts.py`). A render whose `render #N done
+  in` line was lost on the way ends at its `render:done` event, two seconds
+  after it (`lost_line` on the render's `done` entry). A key press the board
+  read as a hold (a console edge is timed when the render task reads it, and
+  a scene that renders back to back keeps that task a second or more: a
+  clock's seconds on e-paper) is pressed again with both edges sent together
+  (`edges_together`), and a board that holds every try is the note
+  `key_press_held`, with no time. A frame that shows a built-in scene when
+  the `builtin` suite begins (the scene list as its home) is shown one of its
+  own scenes first (`builtin_from_home`).
