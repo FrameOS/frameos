@@ -73,7 +73,10 @@ moves the ETag and the frame fetches a new picture.
 It is the plane's own setting and never reaches the device: it is not in
 `docs/cloud-frames-contract.json` (a device refuses keys it does not know),
 does not mark the frame as needing a deploy, and changes nothing for a frame
-that renders its own scenes, which keeps the device's Floyd-Steinberg. The
+that renders its own scenes, which keeps the device's Floyd-Steinberg. It goes
+before the look Colors picks for the same frame (FrameOS Warm,
+`colors.dither`, docs/asset-color-profiles.md): with OpenDisplay chosen the
+runtime neither fits nor packs the picture in it. The
 backend stores it in the frame's `dither` column; the cloud in
 `frames.dither`, written by `POST /api/frames/{id}/dither` (owner only,
 audited as `frame.dither_changed`), the same way as `voice_permissions`.

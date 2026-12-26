@@ -1033,6 +1033,9 @@ def thin_client_frame_json(frame: Frame, pixel_format: int) -> dict:
         # from Floyd-Steinberg days included); a frame that renders its own
         # scenes still reads it.
         colors["autoFit"] = "off"
+        # Nor does the runtime dither and pack it itself (FrameOS Warm,
+        # `colors.dither`): the frame's OpenDisplay setting goes first.
+        colors.pop("dither", None)
     frame_json: dict = {
         "palette": [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in palette_colors(getattr(frame, "palette", None))],
         "colors": colors,
