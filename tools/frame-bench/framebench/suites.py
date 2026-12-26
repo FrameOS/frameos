@@ -159,6 +159,18 @@ def wait_render(con, timeout):
     return con.wait_for(lambda x: bool(RENDER_DONE.match(x) or RENDER_FAILED.match(x)), timeout)
 
 
+RENDER_EVENT = re.compile(r'^\{"event":"render:(?:done|error)".*?"count":(\d+),')
+LOST_LINE_S = 2.0  # how long after a render's event its console line may come
+
+
+def _render_event(x):
+    """The number of the render whose end line `x` is as an event (the JSON
+    `render:done` / `render:error` the firmware writes just before the
+    console's `render #N done in` / `failed at`), else None."""
+    m = RENDER_EVENT.match(x)
+    return m.group(1) if m else None
+
+
 RESTARTING = re.compile(r'"event":"settings:sync".*"detail":"restarting"')
 ASKED = re.compile(r'"event":"render:scene".*"reason":"asked","count":(\d+)')
 ASKED_GRACE_S = 3.0  # after the first render to end, how long the one asked for may take to start
@@ -224,11 +236,29 @@ def wait_requested_render(con, frame, timeout):
     def ends(x):
         m = RENDER_DONE.match(x) or RENDER_FAILED.match(x)
         return bool(m and m.group(1) == wanted)
+
+    def said(x):
+        return _render_event(x) == wanted
     for i, (t, x) in enumerate(lines):
         if ends(x):
             return t, x, lines[:i + 1]
-    t, x, got = con.wait_for(ends, max(1.0, deadline - time.time()))
-    return t, x, lines + got
+    event = next(((t, x) for t, x in lines if said(x)), None)
+    if event is None:
+        t, x, got = con.wait_for(lambda x: ends(x) or said(x), max(1.0, deadline - time.time()))
+        lines.extend(got)
+        if not t or ends(x):
+            return t, x, lines
+        event = (t, x)
+    # The render's event came: the console's own line is written right after
+    # it (fos_client.c). Without it the line was lost on the way (a CH340
+    # under load: the SenseCAP's `render #1915 done in` after its
+    # `render:done`, 2026-12-26, read as "a `render` produced no render"
+    # 39 s later), and the event is the render's end.
+    t, x, got = con.wait_for(ends, LOST_LINE_S)
+    lines.extend(got)
+    if t:
+        return t, x, lines
+    return event[0], event[1], lines
 
 
 def requested_render(con, frame, timeout):
@@ -236,14 +266,21 @@ def requested_render(con, frame, timeout):
     renders the one asked for alone. A scene that draws again at once had
     that render's line read for it (a window on a desktop: 73 ms for 2490).
     A firmware that does not say which was asked for may print the render's
-    `render:done` event after its `done` line: three seconds for it."""
+    `render:done` event after its `done` line: three seconds for it. A render
+    whose `done` line was lost on the way is its event's (`lost_line`): the
+    same number of milliseconds, said twice by the firmware."""
     t, line, got = wait_requested_render(con, frame, timeout)
     m = RENDER_DONE.match(line or '') or RENDER_FAILED.match(line or '')
-    n = int(m.group(1)) if m else None
+    lost = _render_event(line or '') if not m else None
+    n = int(m.group(1)) if m else int(lost) if lost else None
     w = summarize(got)
     if not getattr(con, 'says_asked', False) or not any(e['n'] == n for e in w['events_done']):
         _, _, tail = con.wait_for(lambda x: x.startswith('{"event":"render:done"'), 3)
         w = summarize(got + tail)
+    if lost:
+        ev = next((e for e in w['events_done'] if e['n'] == n and e.get('ms') is not None), None)
+        if ev and not any(d['n'] == n for d in w['done']):
+            w['done'].append({'t': ev['t'], 'n': n, 'ms': ev['ms'], 'lost_line': True})
     return t, line, of_render(w, n) if n is not None else w
 
 
@@ -618,6 +655,31 @@ def suite_scenes(ctx, frame, scene_filter=None):
     return {'scenes': results, 'issues': issues, 'left_out': left_out}
 
 
+def own_scene_first(con, frame):
+    """A frame that shows a built-in scene when a suite begins: the scene list
+    as its home (a touch board on which nothing was picked, or whose
+    remembered scene went with a bench's own clean-up) or the settings. From
+    there `sceneSwitcher` has nothing to close to and `sceneSettings` no scene
+    to show the settings of, so both read as built-in scenes that do not open
+    (the Advance 2.8", the rotary and the Sticky after a run that was stopped,
+    2026-12-26). One of the frame's own scenes is shown first: its default,
+    else its first, and the frame stays on it, as it stays on a scene after
+    every other suite. Returns (the built-in scene it showed, the scene shown
+    in its place), or None when the frame showed a scene of its own."""
+    scenes = status(con).get('scenes') or {}
+    shown = scenes.get('currentSceneId') or ''
+    if not shown.startswith('system/'):
+        return None
+    own = [s.get('id') for s in scene_list(con) if not s.get('isLayout') and s.get('id')]
+    if not own:
+        return None
+    sid = scenes.get('default') if scenes.get('default') in own else own[0]
+    con.drain()
+    con.send(f'scene {sid}')
+    wait_scene_render(con, render_timeout(frame), lambda x: 'system/' not in x)
+    return shown, sid
+
+
 def suite_builtin(ctx, frame):
     """The two scenes built into every runtime: the switcher and the settings."""
     if frame['kind'] == 'pico':
@@ -625,6 +687,11 @@ def suite_builtin(ctx, frame):
     con = ctx.console(frame)
     out, issues = {}, []
     t0 = time.time()
+    home = own_scene_first(con, frame)
+    if home:
+        issues.append(issue('note', 'builtin_from_home', home[0],
+                            f'the frame showed {home[0]} when the suite began, where the two commands open nothing: '
+                            f'its scene {home[1]} was shown first, and the frame is left on it'))
     builtin = {'sceneSwitcher': ('system/sceneSwitcher', 'Scene switcher'),
                'sceneSettings': ('system/sceneSettings', 'Scene settings')}
     # The open is a score's input (resp.switcher.open_ms): timed on a frame
@@ -853,6 +920,12 @@ def _key_rule(event_map, key, role, action):
     return None
 
 
+# The firmware's FOS_INPUT_BUTTON_LONG_PRESS_MS (fos_input_gen.h): a key down
+# this long is a hold.
+LONG_PRESS_MS = 1000
+PRESS_TRIES = 3
+
+
 def key_presses(con, frame, issues, walkable=True):
     """The keys, as the button task hands them over (`event gpio` edges):
     the key whose press is the scene list (a Home key), timed to the list's
@@ -865,8 +938,10 @@ def key_presses(con, frame, issues, walkable=True):
     rotate = _console_rotate(con) or 0
     keys = known.get('keys') or []
     emap = known.get('eventMap') or []
+    # Where a press that came out as a hold goes back to (`timed`).
+    before = (status(con).get('scenes') or {}).get('currentSceneId') if keys else None
 
-    def edges(key, hold_ms):
+    def edges(key, hold_ms, together=False):
         """The down now and a function that lets go `hold_ms` after the
         board read the down (its `event:gpio` line). A console `gpio` edge
         carries no time of its own: the board times a hold from when its
@@ -875,7 +950,8 @@ def key_presses(con, frame, issues, walkable=True):
         643 ms, a press and no long press, 2026-12-18). A key held by a
         person is timed from its edge, so the bench holds from the board's.
         Without the line (an older firmware) it lets go `hold_ms` plus a
-        second after sending."""
+        second after sending. `together`: the up right behind the down, for
+        the render task to read both in one pass (`timed`'s second try)."""
         # Compact JSON: the console splits a command on spaces.
         down = json.dumps({'label': key['label'], 'pin': key.get('pin', -1), 'action': 'down', 'level': 0}, separators=(',', ':'))
         up = json.dumps({'label': key['label'], 'pin': key.get('pin', -1), 'action': 'up', 'level': 1}, separators=(',', ':'))
@@ -890,6 +966,9 @@ def key_presses(con, frame, issues, walkable=True):
             con.send(f'event gpio {up}')
 
         con.send(f'event gpio {down}')
+        if together:
+            let_go()
+            return lambda x: None
         fallback = threading.Timer(hold_ms / 1000 + 1.0, let_go)
         fallback.start()
         read = {'seen': False}
@@ -905,39 +984,75 @@ def key_presses(con, frame, issues, walkable=True):
         return heard
 
     def timed(name, key, hold_ms, sid=None, title=None):
-        settle_renders(con)
-        con.drain()
-        t = time.time()
-        heard = edges(key, hold_ms)
-        state = {'n': None, 'open': False, 'last': None}
+        """One key, pressed or held, to the picture it opens. A press is made
+        again where the board read it as a hold (`PRESS_TRIES` times): its
+        render task read the `up` a second or more after the `down`, in a
+        render all the while (a clock's seconds on e-paper, 0.8 s a render,
+        back to back: the 4.2", 2026-12-26), and a console edge has no time
+        but that. What the hold opened is put away first, and the next try
+        sends its two edges together, for one pass of that task. A key a
+        person presses carries its edges' own times (fos_buttons.c) and is a
+        press there, so a board that still makes a hold of every try is a
+        note and no time, never "the key opened nothing"."""
+        tries = PRESS_TRIES if hold_ms < LONG_PRESS_MS else 1
+        label = f'"label":{json.dumps(key["label"])}'
+        state, t, t_done, line = {}, 0.0, None, None
+        for attempt in range(tries):
+            settle_renders(con)
+            con.drain()
+            t = time.time()
+            heard = edges(key, hold_ms, together=attempt > 0)
+            state = {'n': None, 'open': False, 'last': None, 'held': False}
 
-        def shown(x):
-            heard(x)
-            # The scene the key opens (`sid`, by the name its render starts
-            # with), or the scene that opens after it: a switch logs the new
-            # scene's render as started before its `open` (fos_scenes.c).
-            if x.startswith('{"event":"event:open"') and (sid is None or sid in x):
-                state['open'] = True
-                if sid is None and state['n'] is None:
-                    state['n'] = state['last']
-            if x.startswith('render #') and ' started: scene ' in x:
-                named = x.split(' started: scene ', 1)[1].strip()
-                state['last'] = x.split()[1]
-                if state['n'] is None and (state['open'] if sid is None else (sid in named or f'"{title}"' in named)):
-                    state['n'] = state['last']
-                elif sid is not None and (sid in named or f'"{title}"' in named):
-                    # A later render of it: the one before drew nothing (dropped
-                    # for a press), as with the swipes above.
-                    state['n'] = state['last']
-                return False
-            if state['n'] is not None:
-                return _render_ended(x, state['n'])
-            return state['open'] and state['n'] is None and '"event":"render:burst"' in x
-        t_done, line, _ = con.wait_for(shown, render_timeout(frame) + hold_ms / 1000)
+            def shown(x, state=state, heard=heard):
+                heard(x)
+                if tries > 1 and x.startswith('{"event":"event:button"') and '"action":"longPress"' in x and label in x:
+                    state['held'] = True
+                    return True
+                # The scene the key opens (`sid`, by the name its render starts
+                # with), or the scene that opens after it: a switch logs the new
+                # scene's render as started before its `open` (fos_scenes.c).
+                if x.startswith('{"event":"event:open"') and (sid is None or sid in x):
+                    state['open'] = True
+                    if sid is None and state['n'] is None:
+                        state['n'] = state['last']
+                if x.startswith('render #') and ' started: scene ' in x:
+                    named = x.split(' started: scene ', 1)[1].strip()
+                    state['last'] = x.split()[1]
+                    if state['n'] is None and (state['open'] if sid is None else (sid in named or f'"{title}"' in named)):
+                        state['n'] = state['last']
+                    elif sid is not None and (sid in named or f'"{title}"' in named):
+                        # A later render of it: the one before drew nothing (dropped
+                        # for a press), as with the swipes above.
+                        state['n'] = state['last']
+                    return False
+                if state['n'] is not None:
+                    return _render_ended(x, state['n'])
+                return state['open'] and state['n'] is None and '"event":"render:burst"' in x
+            t_done, line, _ = con.wait_for(shown, render_timeout(frame) + hold_ms / 1000)
+            if not state['held']:
+                break
+            # What the hold did (a Home key's is the scene's settings) ends, and
+            # the scene the key was pressed over comes back.
+            wait_render(con, render_timeout(frame))
+            if before:
+                con.drain()
+                con.send(f'scene {before}')
+                wait_render(con, render_timeout(frame))
+        if state['held']:
+            out[name] = {'wall_ms': None, 'held': True, 'key': key['label']}
+            issues.append(issue('note', 'key_press_held', f"{name} ({key['label']})",
+                                f'the board read each of {tries} presses of {hold_ms} ms as a hold: its render task was in a '
+                                'render from the down to the up, and a console edge is timed when that task reads it. '
+                                'Not timed; a key a person presses carries its own times'))
+            return False
         if t_done and line and '"event":"render:burst"' in line:
             out[name] = {'wall_ms': None, 'burst': True, 'key': key['label']}
         else:
             out[name] = {'wall_ms': round((t_done - t) * 1000) if t_done else None, 'key': key['label']}
+            if attempt:
+                # Not the 80 ms press the other boards' times are of.
+                out[name]['edges_together'] = True
             if not t_done:
                 issues.append(issue('fail', 'key_press', f"{name} ({key['label']})",
                                     'opened, never drawn' if state['open'] else 'the key opened nothing'))
