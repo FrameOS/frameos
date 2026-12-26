@@ -102,41 +102,89 @@ def pick(frames, wanted):
                                      or k == f['port'] or k == str(f.get('frame_id')) for k in keys)]
 
 
+# Every frame of a run is a thread, and each writes the run so far after each
+# of its suites: what one thread adds to its frame's results, another may be
+# writing out.
+_RESULTS = threading.Lock()
+
+
+def save_partial(out_dir, results):
+    """The run so far, as run.partial.json: whole or not at all (a reader, or a
+    kill, never finds half a file). It is a convenience, so it never ends a
+    frame's run: the Advance 7.0" lost its last eight suites to a `dictionary
+    changed size during iteration` out of this write (2026-12-26)."""
+    path = os.path.join(out_dir, 'run.partial.json')
+    try:
+        with _RESULTS:
+            # As text first: json.dump writes as it walks, in Python, and a
+            # suite still running may change what its frame's entry shares
+            # with it.
+            for attempt in range(5):
+                try:
+                    text = json.dumps({'frames': results}, default=str)
+                    break
+                except RuntimeError:  # changed under the walk: again
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05)
+            tmp = f'{path}.{threading.get_ident()}.tmp'
+            with open(tmp, 'w') as fh:
+                fh.write(text)
+            os.replace(tmp, path)
+    except Exception as exc:  # the run goes on, and run.json is written at its end
+        print(f'run.partial.json not written: {exc!r}', flush=True)
+
+
 def run_frame(ctx, frame, suites, results, keep=None):
     res = {**{k: v for k, v in frame.items() if k != 'api_key'}, 'suites': {}}
-    results.append(res)
-    if frame.get('network'):
-        # A board over the network that sleeps answers nothing between its
-        # wakes: its sleep off in the backend first, and back when the run
-        # closes its console (network.py `prepare`).
-        print(f"[{frame.get('name')}] sleep ...", flush=True)
-        res['woken'] = ctx.console(frame).prepare()
-        print(f"[{frame.get('name')}] {res['woken']}", flush=True)
-    for name in suites:
-        if name not in SUITES:
-            continue
-        if name in LOCAL_ONLY and frame['kind'] != 'local':
-            continue
-        if keep:
-            keep()  # the booking moves on with the run
-        t = time.time()
-        print(f"[{frame.get('name')}] {name} ...", flush=True)
-        try:
-            out = SUITES[name](ctx, frame)
-        except Exception as exc:
-            out = {'issues': [{'severity': 'fail', 'kind': 'bench_error', 'where': name,
-                               'detail': f'{exc!r}: {traceback.format_exc()[-600:]}'}]}
-        out['seconds'] = round(time.time() - t, 1)
-        res['suites'][name] = out
-        said = out.get('status') if name == 'status' else None
-        if isinstance(said, dict) and said.get('version'):
-            # The inventory may be from before this firmware.
-            res['version'] = said['version']
-            res['elf'] = (said.get('elfSha256') or said.get('binarySha256') or res.get('elf') or '')[:16]
-        n = len(out.get('issues', []))
-        print(f"[{frame.get('name')}] {name} done in {out['seconds']} s, {n} issue(s)", flush=True)
-        with open(os.path.join(ctx.out_dir, 'run.partial.json'), 'w') as fh:
-            json.dump({'frames': results}, fh, default=str)
+    with _RESULTS:
+        results.append(res)
+    todo = [n for n in suites if n in SUITES and not (n in LOCAL_ONLY and frame['kind'] != 'local')]
+    name = None
+    try:
+        if frame.get('network'):
+            # A board over the network that sleeps answers nothing between its
+            # wakes: its sleep off in the backend first, and back when the run
+            # closes its console (network.py `prepare`).
+            print(f"[{frame.get('name')}] sleep ...", flush=True)
+            woken = ctx.console(frame).prepare()
+            with _RESULTS:
+                res['woken'] = woken
+            print(f"[{frame.get('name')}] {woken}", flush=True)
+        for name in todo:
+            if keep:
+                keep()  # the booking moves on with the run
+            t = time.time()
+            print(f"[{frame.get('name')}] {name} ...", flush=True)
+            try:
+                out = SUITES[name](ctx, frame)
+            except Exception as exc:
+                out = {'issues': [{'severity': 'fail', 'kind': 'bench_error', 'where': name,
+                                   'detail': f'{exc!r}: {traceback.format_exc()[-600:]}'}]}
+            out['seconds'] = round(time.time() - t, 1)
+            said = out.get('status') if name == 'status' else None
+            with _RESULTS:
+                res['suites'][name] = out
+                if isinstance(said, dict) and said.get('version'):
+                    # The inventory may be from before this firmware.
+                    res['version'] = said['version']
+                    res['elf'] = (said.get('elfSha256') or said.get('binarySha256') or res.get('elf') or '')[:16]
+            n = len(out.get('issues', []))
+            print(f"[{frame.get('name')}] {name} done in {out['seconds']} s, {n} issue(s)", flush=True)
+            save_partial(ctx.out_dir, results)
+    except Exception as exc:
+        # Not a suite's own failure (that is caught around it) but the run's
+        # around it: the booking, the board's wake. A frame's thread that ends
+        # here ran only some of its suites, and the report has to say so: a
+        # run with fewer suites and no issue reads as a clean one.
+        left = [n for n in todo if n not in res['suites']]
+        issue = {'severity': 'fail', 'kind': 'bench_error', 'where': name or 'before the first suite',
+                 'detail': f"the frame's run ended early, not run: {', '.join(left) or 'nothing'} "
+                           f'({exc!r}: {traceback.format_exc()[-600:]})'}
+        with _RESULTS:
+            res['suites'].setdefault(left[0] if left else name or 'status', {}).setdefault('issues', []).append(issue)
+        print(f"[{frame.get('name')}] ended early, not run: {', '.join(left) or 'nothing'}: {exc!r}", flush=True)
+        save_partial(ctx.out_dir, results)
 
 
 def booked_run(ctx, frame, suites, results, who, args, ports):
