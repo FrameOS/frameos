@@ -3043,6 +3043,99 @@ it and some of what it calls (its long calls 4,282 → 4,586), which the next
 beside QuickJS, was +496 more: not done. Every call through a veneer is one
 taken jump longer, as #1210's are; nothing that ESP-IDF runs from IRAM, its
 interrupt handlers and what they call, has one.
+## The Wi-Fi libraries' and newlib's calls, shortened like everybody's: −13,984 (2026-12-26)
+
+Found by counting what the linker left behind. A call is assembled as six
+bytes (an L32R of the target's address and a CALLX8), and the linker makes
+it a three-byte CALL8 where the target is within 512 KB and takes the L32R
+and its literal out. In main's S3 image 4,111 direct calls still had a NOP
+(`or a1, a1, a1`) in front of them where the L32R had been: the call made
+short, and nothing taken out. 3,920 of them were in six libraries, and in
+those every one of their calls: libnet80211 2,140, libm 1,119, libpp 498,
+libc 135, libcoexist 24, libcore 4. In the map libm's and libc's code was
+byte for byte the size of their objects': `__ieee754_pow` had 121 calls made
+short and not one byte less.
+
+**Why.** The linker moves code only where the assembler said it may: each
+object has a table of its blocks (`.xt.prop`), and a block marked
+NO_TRANSFORM keeps every byte. The Xtensa assembler marks the code between
+two labels when their distance is written somewhere as a LEB128 number: a
+`.long .L2-.L1` gets a relocation the linker follows when code moves
+(`R_XTENSA_PDIFF32`), a `.uleb128 .L2-.L1` has none. What a C compiler
+writes that way are the location and range lists of DWARF 5 debug info, and
+`gcc -g` is DWARF 5 since GCC 11, so every function with a local variable is
+marked. With the build's own compiler: `-g` and `-ggdb` mark the code,
+`-gdwarf-4 -ggdb` (what ESP-IDF compiles its sources with), `-g1` and
+`-gdwarf-2` do not. Two sets of libraries reach the link built elsewhere:
+the toolchain's newlib (GCC 14, DWARF 5) and ESP-IDF's Wi-Fi libraries
+(GCC 11, built with `-g` and stripped: the marks are all that is left of
+their debug info). libphy and the Bluetooth controller were built by older
+compilers and have no marks.
+
+**What the build does.** `tools/relax_prebuilt.py` writes a copy of such a
+library in which the marks are gone, and the link takes the copies: the
+Wi-Fi libraries' through ESP-IDF's own `add_prebuilt_library`, defined again
+before `project()` (`fos_relaxed/`), newlib's from the directory libm's
+veneered copy stands in, which the linker searches first. The copy is the
+library with the flag words written over, the same size, member for member.
+An object is changed only where all of this holds, and left as it is
+otherwise:
+
+- a compiler wrote it (its `.comment` says GCC). Hand-written assembly marks
+  code for reasons of its own, as newlib's `strcmp.S` does: 5 objects of
+  libc stay marked;
+- it has no exception tables (`.gcc_except_table`), the one other place a
+  compiler writes distances as LEB128, and one that stays in the image;
+- every instruction in it that holds a distance (a branch, a jump, a call, a
+  loop, an L32R) has a relocation, read instruction by instruction. No
+  object of the six libraries failed this.
+
+The debug sections of a changed object are left out of the link
+(`SHF_EXCLUDE`): their lists would be wrong for code that moved. The symbols
+stay, so a backtrace names the function as before. The S3 images only: the
+mark is the Xtensa assembler's (the S31 is RISC-V), and the classic ESP32's
+image was not built with it.
+
+The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the six libraries unmarked | 3,397,824 | −13,984 |
+
+By library, their code in the map: libnet80211 −7,754, libm −3,710, libpp
+−1,761, libc −436, libcoexist −92, libcore −15. The NOPs are 11,757 of it,
+the rest literals nothing reads any more and instructions the linker could
+now write in their narrow form. 1,039 objects unmarked (libc 628, libm 347,
+libnet80211 34, libpp 21, libcoexist 8, libcore 1). NOP and CALL8 pairs in
+the image: 4,111 → 192, one of them in the six libraries (the others are in
+code that is built from source, where the linker kept an alignment). 292 of
+the bytes are IRAM, which is internal RAM (`.iram0.text` 114,071 → 113,779);
+the data sections are byte for byte what they were.
+
+**Is an unmarked object what the assembler would have written?** Held to the
+assembler itself: every C file of this build, 1,524 translation units
+(ESP-IDF, lwIP, mbedTLS, QuickJS, the Nim runtime's C, the shell), compiled
+twice with the build's compiler and the assembler's own alignment, as the
+libraries were, once with DWARF 5 and once with DWARF 4. The DWARF 5 object,
+unmarked by the tool, is the DWARF 4 one in every section that is loaded,
+byte for byte, in their relocations and in the property table, entry for
+entry: 1,320 of the 1,320 that had a mark (the other 204 had no function
+with a local, and no mark). So what the linker reads of an unmarked library
+is what it reads of the same code built the way ESP-IDF builds its own.
+
+In the linked images, 757 of the libraries' 1,198 functions disassemble to
+the same instructions in the same order as before, their NOPs and the narrow
+forms set aside and every address named by what it points at. The other 441
+were not compared: objdump loses its place at the fill after a jump, which
+these libraries have and the unmarked build has less of.
+
+Left for later: libgcc and libstdc++ are marked too (42 and 76 objects the
+tool would change) and have no call left long in the image. The classic
+ESP32's image links the same two sets of libraries for its chip. And the
+libraries built with `-gdwarf-4` upstream would make this step print
+`0 objects unmarked` and cost nothing.
+
 ## The Waveshare ESP32-S3-Touch-AMOLED-2.06 (2026-12-21)
 
 The preset (#1475), a watch: its CO5300 AMOLED is the AMOLED 1.75's QSPI

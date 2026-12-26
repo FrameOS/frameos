@@ -891,6 +891,16 @@
   (`test_esp32_veneers.py`). ESP-IDF's archives and libm call ROM and IRAM through
   veneer island d (`tools/veneer_calls.py --idf`), but for every object the
   build's own `sections.ld` puts any code of outside flash.
+- **Two sets of libraries reach the S3's link built elsewhere with DWARF 5
+  debug info** (the toolchain's newlib, ESP-IDF's Wi-Fi libraries), which
+  marks their code as not to be moved: the linker left every call it made
+  short six bytes long. The link takes copies `tools/relax_prebuilt.py`
+  unmarked (`fos_relaxed/`, newlib's beside libm's veneered copy), an object
+  only where a compiler wrote it, it has no exception tables and every
+  instruction that holds a distance has a relocation. Its lines in the build
+  log say how many objects it changed and why it left the others: read them
+  after a new toolchain or ESP-IDF. Our own C is compiled with ESP-IDF's
+  `-gdwarf-4`, which leaves no such mark: never plain `-g` on Xtensa.
 
 ## What a waiting ESP32 draws: `docs/idle-power.md`
 
