@@ -100,7 +100,8 @@ export function SignupForm({
         {created.verificationSent ? (
           <p className="copy">
             Your account is created. We sent a verification link to{" "}
-            <strong>{email}</strong>. Click it, then sign in.
+            <strong>{email}</strong>. Open it and enter your password to
+            confirm your email and sign in.
           </p>
         ) : (
           <p className="copy">
