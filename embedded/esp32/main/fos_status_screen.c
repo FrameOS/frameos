@@ -3,6 +3,7 @@
 #include "fos_framebuffer.h"
 #include "fos_logo_bitmap.h"
 #include "fos_panel_draw.h"
+#include "fos_rotation.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,8 +54,11 @@ static int draw_header(const fos_panel_surface_t *s, int x, int y, int scale, co
 /* The header and the lines under it, black on white over the whole panel,
  * in the 5x7 font: what the frame shows when the runtime cannot draw its
  * status screen (system/apps/statusScreen). `big` has a bit for each line
- * set a size larger. */
-static esp_err_t show_lines(const char *status, const char *const *lines, int count, unsigned big)
+ * set a size larger. `moving`: /state's move, drawn the way up the frame's
+ * pictures are and on black on an LCD, as its boot mark is, because the flash
+ * writes under it tear an RGB one's picture (lcd_st7701s_rgb.c). The others
+ * predate the rotation setting: panel orientation. */
+static esp_err_t show_lines(const char *status, const char *const *lines, int count, unsigned big, bool moving)
 {
     if (!fos_display_present()) return ESP_ERR_INVALID_STATE;
 
@@ -68,14 +72,15 @@ static esp_err_t show_lines(const char *status, const char *const *lines, int co
         return ESP_ERR_NO_MEM;
     }
     memset(buf, fos_panel_white_fill(format), len);
-    /* Panel orientation: the portal screen predates the rotation setting
-     * and a frame on the portal has not been told one yet. */
     const fos_panel_surface_t surface = {
-        .buf = buf, .width = width, .height = height, .format = format, .rotate = 0,
+        .buf = buf, .width = width, .height = height, .format = format, .rotate = moving ? fos_rotation() : 0,
     };
+    width = fos_panel_scene_width(&surface);
+    height = fos_panel_scene_height(&surface);
 
     int scale = width >= 700 && height >= 400 ? 4 : width >= 400 ? 3 : 2;
     int margin = width / 16 < 12 ? 12 : width / 16;
+    if (fos_display_round()) margin = width * 3 / 20; /* the square inside the circle */
     int gap = scale * 4;
     int avail = width - 2 * margin;
     int y = draw_header(&surface, margin, margin, scale, status) + gap * 2;
@@ -85,6 +90,9 @@ static esp_err_t show_lines(const char *status, const char *const *lines, int co
         y += 7 * line_scale + gap;
     }
 
+    if (moving && fos_display_is_lcd()) {
+        for (size_t i = 0; i < len; i++) buf[i] ^= 0xFF;
+    }
     esp_err_t err = fos_display_blit(buf, len);
     fos_framebuffer_release(buf);
     /* The panel no longer shows the last render: the next one refreshes. */
@@ -102,7 +110,7 @@ esp_err_t fos_status_screen_show_portal(const char *ssid, const char *psk, const
     snprintf(psk_line, sizeof(psk_line), "Password: %s", psk && psk[0] ? psk : "(none)");
     snprintf(ip_line, sizeof(ip_line), "then open http://%s/", ip && ip[0] ? ip : "192.168.4.1");
     const char *const lines[] = {"Join this network from your phone or laptop", ssid_line, psk_line, ip_line};
-    esp_err_t err = show_lines("Setup: not on a network yet", lines, 4, 0x6);
+    esp_err_t err = show_lines("Setup: not on a network yet", lines, 4, 0x6, false);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "portal status screen rendered: ssid=%s ip=%s",
                  ssid_line, ip && ip[0] ? ip : "192.168.4.1");
@@ -115,7 +123,18 @@ esp_err_t fos_status_screen_show_status(const char *name, const char *ip, const 
     char address[64] = "Not on a network";
     if (ip && ip[0]) snprintf(address, sizeof(address), "http://%s/", ip);
     const char *const lines[] = {name, address, managed};
-    esp_err_t err = show_lines("No scenes installed yet", lines, managed && managed[0] ? 3 : 2, 0x1);
+    esp_err_t err = show_lines("No scenes installed yet", lines, managed && managed[0] ? 3 : 2, 0x1, false);
     if (err == ESP_OK) ESP_LOGI(TAG, "plain status screen rendered: %s", address);
+    return err;
+}
+
+esp_err_t fos_status_screen_show_moving(unsigned seconds)
+{
+    char wait[48];
+    unsigned minutes = (seconds + 59) / 60;
+    snprintf(wait, sizeof(wait), "Takes about %u minute%s", minutes, minutes == 1 ? "" : "s");
+    const char *const lines[] = {"Keep the power on", wait, "and happens only once.", "Your scenes are kept."};
+    esp_err_t err = show_lines("Updating storage", lines, 4, 0x1, true);
+    if (err == ESP_OK) ESP_LOGW(TAG, "the panel says /state is moving, about %u s", seconds);
     return err;
 }

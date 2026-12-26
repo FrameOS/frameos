@@ -55,7 +55,7 @@ def test_a_littlefs_partition_is_written_over_only_when_corrupt():
     mount = source[source.index("esp_err_t fos_state_fs_mount(void)") :]
     mount = mount[: mount.index("\n}\n")]
     unread = mount.index("if (err != ESP_OK) return err;")
-    corrupt = mount.index("holds && s_mount_result == MOUNT_CORRUPT")
+    corrupt = mount.index("holds && s_mount_result == LITTLEFS_CORRUPT")
     assert unread < mount.index("mount_littlefs(!holds)") < corrupt < mount.index("mount_littlefs(true)")
     cmake = (MAIN_DIR / "CMakeLists.txt").read_text()
     assert "-Wl,--wrap=lfs_mount" in cmake and "-u __wrap_lfs_mount" in cmake

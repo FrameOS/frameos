@@ -119,6 +119,8 @@ idf_component_register(
         "fos_spiffs_gc.c"
         "fos_spiffs_footprint.c"
         "fos_state_fs.c"
+        "fos_state_migrate.c"
+        "fos_spiffs_read.c"
         "fos_state_usage.c"
         "fos_sd_probe.c"
         "fos_sd_diskio.c"
@@ -208,6 +210,17 @@ add_custom_target(fos_setup_page_gz DEPENDS "${FOS_SETUP_PAGE_GZ}")
 add_dependencies(${COMPONENT_LIB} fos_setup_page_gz)
 target_add_binary_data(${COMPONENT_LIB} "${FOS_SETUP_PAGE_GZ}" BINARY)
 
+# The 8 MB ESP32-S3 image has no SPIFFS (docs/esp32-image-size.md "The 8 MB
+# image without SPIFFS"): a /state that still holds one is moved to LittleFS
+# at the mount (fos_state_migrate.c), in place or, when it is too full for
+# that, over the spare app slot. The bigger layouts move theirs in place too,
+# but have no spare slot that holds all of it, and the 4 MB one has no flash
+# to spare: those keep SPIFFS for a /state that stays one.
+if(CONFIG_IDF_TARGET_ESP32S3 AND CONFIG_PARTITION_TABLE_CUSTOM_FILENAME STREQUAL "partitions.csv")
+    set(FOS_STATE_LITTLEFS_ONLY 1)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE "FOS_STATE_LITTLEFS_ONLY=1")
+endif()
+
 # esp_spiffs_gc's SPIFFS_gc goes through fos_spiffs_gc.c, which erases the
 # blocks holding only deleted pages before SPIFFS collects by erase age. It
 # reads the partition's counters, so it compiles against SPIFFS's own
@@ -216,14 +229,18 @@ idf_build_get_property(fos_idf_path IDF_PATH)
 set_source_files_properties(fos_spiffs_gc.c PROPERTIES
     INCLUDE_DIRECTORIES "${fos_idf_path}/components/spiffs/spiffs/src")
 # -u: the only reference is esp_spiffs.c's, which the archive scan can pass.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_gc" "-u __wrap_SPIFFS_gc")
+if(NOT FOS_STATE_LITTLEFS_ONLY)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_gc" "-u __wrap_SPIFFS_gc")
+endif()
 # LittleFS's erases are counted on their way to the flash, so /state's used
 # figure is not a walk of the file system each time (fos_state_fs.c).
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=littlefs_esp_part_erase"
     "-u __wrap_littlefs_esp_part_erase")
 # And what a mount answered, so a passing failure writes over nothing.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lfs_mount" "-u __wrap_lfs_mount"
-    "-Wl,--wrap=SPIFFS_mount" "-u __wrap_SPIFFS_mount")
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lfs_mount" "-u __wrap_lfs_mount")
+if(NOT FOS_STATE_LITTLEFS_ONLY)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_mount" "-u __wrap_SPIFFS_mount")
+endif()
 
 # A deep sleep that keeps the touch controller's VDD_SPI reset pad powered
 # (the reTerminal E1003's GPIO48) goes through fos_touch.c's

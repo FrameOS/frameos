@@ -5555,3 +5555,53 @@ Looked at and left:
   `MBEDTLS_DHM_C` is off; no switch for it was found.
 - P-521, CCM, deterministic ECDSA and the RSA key exchange stay, as the
   S3's notes above say of each.
+## The 8 MB image without SPIFFS: −19,232 (2026-12-24)
+
+*Local build of the 8 MB ESP32-S3 image on the tree above with the Defect
+guard of #1525 (not on main then): 3,324,976 → 3,305,744 bytes, 92.2 % →
+91.7 % of the slot, with the first version of the move (2,752 bytes). With
+the move in place, on the main of 2026-12-26: 3,396,736, 94.2 %.*
+
+`/state` is LittleFS on a board flashed new and SPIFFS on the ones from
+before it, so the image carried both. SPIFFS with what is ours around it
+(`fos_spiffs_gc.c`, the wraps) is 21,984 bytes. The 8 MB image now has
+none, and a frame whose `/state` still holds one has it moved to LittleFS
+at the mount, once (`main/fos_state_migrate.c` and its reader, 5.0 KB).
+
+It is moved where it lies, LittleFS told that a block SPIFFS still has a file
+in is bad flash (`embedded/esp32/README.md` "The move from SPIFFS"). A first
+version copied the partition over the spare app slot, which cost every frame
+the image it would roll back to and could not do the bigger layouts; that is
+now the way out for a `/state` too full to move in place, on this image alone.
+
+What it costs:
+
+- **The trial of a new image ends when the move begins**
+  (`esp_ota_mark_app_valid_cancel_rollback`): the image before knows nothing
+  of the move. An image that mounted its storage and then cannot render
+  stays, where before it went back. One update long, for frames from before
+  LittleFS.
+- **Firmware from before LittleFS formats a LittleFS `/state`**, as it did
+  already: once moved, going back to one loses the scenes.
+- The 16 and 32 MB layouts' images move a `/state` too, but have no slot that
+  holds all of one too full for it, so they keep SPIFFS
+  (`FOS_STATE_LITTLEFS_ONLY` in `main/CMakeLists.txt`), and so do the 4 MB
+  one's, which have no flash to spare for the journal.
+
+## The checks Nim writes, measured again (2026-12-24)
+
+*The 8 MB image at 3,324,976 (before SPIFFS went, with the Defect guard of
+#1525), one setting at a time.
+Not done: each is the owner's call.*
+
+| Setting | Image | Saves | What goes |
+|---|---:|---:|---|
+| `--overflowChecks:off` | 3,300,256 | −24,720 | an integer that overflows wraps, where now it is an OverflowDefect the guard catches |
+| `--objChecks:off --fieldChecks:off` | 3,316,160 | −8,816 | a wrong object conversion or a variant's wrong field is read as it lies |
+| `--rangeChecks:off` | 3,317,664 | −7,312 | a value outside its subrange is kept |
+| `--assertions:off` | 3,318,816 | −6,160 | an `assert` is not checked (`doAssert` still is) |
+| all five | 3,278,688 | −46,288 | |
+
+Bounds checks stay on in all of them: an index is where a scene's own
+numbers reach memory. With all five and SPIFFS gone the image would be
+about 3,259,500, 90.4 % of the slot: 15 KB over the line.
