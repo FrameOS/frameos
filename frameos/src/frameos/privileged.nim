@@ -481,7 +481,8 @@ proc pendingPrivilegedRequestFiles*(queueDir: string, removeForeign = false): se
   ## .path unit's `PathExistsGlob`, which would restart the root worker every
   ## few seconds until someone cleaned it up. With `removeForeign` (the
   ## worker's setting) such entries are deleted; the client-side callers only
-  ## look.
+  ## look. A planted directory is the runtime's to rearrange while root
+  ## deletes it, so that delete follows no link (removeDirNoFollow).
   if not dirExists(queueDir):
     return
   var entries: seq[(times.Time, string)] = @[]
@@ -493,7 +494,7 @@ proc pendingPrivilegedRequestFiles*(queueDir: string, removeForeign = false): se
       if removeForeign:
         try:
           if kind == pcDir:
-            removeDir(path)
+            removeDirNoFollow(path)
           else:
             removeFile(path)
         except CatchableError:
