@@ -29,10 +29,11 @@ What may fold:
   would be an undefined reference at the link, never a wrong call.)
 - One whose address nothing can compare: every use is a call (on the
   Xtensa, the long-call macro's L32R carries an ASM_EXPAND naming the same
-  function), or the use is a Nim type descriptor's (`NTIv2__...`), whose
-  `destructor` and `traceImpl` the runtime only calls or tests against nil
-  (system/orc.nim, arc.nim, cyclebreaker.nim). An app table, a native's
-  entry, a closure: such a function keeps its own copy.
+  function; on RISC-V, the `auipc` + `jalr` of a call or a tail call, which
+  the link makes shorter), or the use is a Nim type descriptor's
+  (`NTIv2__...`), whose `destructor` and `traceImpl` the runtime only calls
+  or tests against nil (system/orc.nim, arc.nim, cyclebreaker.nim). An app
+  table, a native's entry, a closure: such a function keeps its own copy.
 - Nothing of an object named with `--keep` (the -O2 hot modules: their code
   stays where it is and keeps its alignment).
 
@@ -89,6 +90,7 @@ def read_archive(data: bytes) -> list[tuple[str, bytes]]:
 
 EM_X86_64 = 62
 EM_XTENSA = 94
+EM_RISCV = 243
 SHT_SYMTAB = 2
 SHT_RELA = 4
 SHF_EXECINSTR = 0x4
@@ -103,6 +105,23 @@ R_XTENSA_ASM_EXPAND = 11
 R_XTENSA_SLOT0_OP = 20
 R_X86_64_PC32 = 2
 R_X86_64_PLT32 = 4
+# RISC-V. A call or a tail call is an `auipc` + `jalr` with R_RISCV_CALL_PLT
+# (the link's relaxation makes it a `jal` where the target is near); a branch
+# or a jump inside a function names a local label of its section, because the
+# assembler leaves every distance to the link. Neither is an address anybody
+# can keep. What takes one is `lui` + `addi` (HI20, LO12) in code and
+# R_RISCV_32 in data.
+R_RISCV_BRANCH = 16
+R_RISCV_JAL = 17
+R_RISCV_CALL = 18
+R_RISCV_CALL_PLT = 19
+R_RISCV_ALIGN = 43
+R_RISCV_RVC_BRANCH = 44
+R_RISCV_RVC_JUMP = 45
+R_RISCV_RELAX = 51
+RISCV_CALLS = (R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_JAL, R_RISCV_RVC_JUMP, R_RISCV_BRANCH, R_RISCV_RVC_BRANCH)
+# Notes to the linker about the instruction they stand on: they name nothing.
+RISCV_NOTES = (R_RISCV_ALIGN, R_RISCV_RELAX)
 
 # The section of a Nim type descriptor (`TNimTypeV2`, `NTIv2__<hash>_`), which
 # holds a type's `=destroy` and `=trace`.
@@ -349,6 +368,17 @@ def taken_addresses(objects: list[Object], candidates: dict[str, Function]) -> s
                         continue  # call / jmp rel32
                     taken.add(name)
                 continue
+            if obj.machine == EM_RISCV and executable:
+                for _off, typ, symidx, _ in entries:
+                    if typ in RISCV_NOTES:
+                        continue
+                    name, _ = named(symidx)
+                    if name is None:
+                        continue
+                    if typ in RISCV_CALLS:
+                        continue  # a call, a tail call, or a branch to a label of the function's own
+                    taken.add(name)
+                continue
             # Data, or code of an architecture this does not read: every
             # reference is an address. A Nim type descriptor's is not one
             # anything compares: the runtime calls `destructor` and
@@ -378,12 +408,19 @@ def group(candidates: dict[str, Function], foldable: set[str]) -> list[list[str]
         if section is None:
             return []
         obj = function.obj
+        riscv = obj.machine == EM_RISCV
         out = []
         for off, typ, symidx, addend in obj.relocs.get(section.index, []):
             symbol = obj.symbols[symidx]
-            if symbol.type == STT_SECTION:
+            if riscv and typ in RISCV_NOTES:
+                ident: tuple = ("note",)
+            elif riscv and symbol.bind == STB_LOCAL and symbol.type != STT_SECTION and symbol.shndx == function.section.index:
+                # A label of the function's own (`.L5`, the `.L0 ` of a
+                # relocation pair): the same place in every copy.
+                ident = ("self", symbol.value)
+            elif symbol.type == STT_SECTION:
                 if symbol.shndx == function.section.index:
-                    ident: tuple = ("self",)
+                    ident = ("self",)
                 elif function.literal is not None and symbol.shndx == function.literal.index:
                     ident = ("pool",)
                 else:
