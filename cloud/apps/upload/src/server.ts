@@ -25,6 +25,9 @@ export const addressBudgets = {
 /** How often a session's frame may ask what there is: the scene asks at most every 400 ms, so more is a frame stuck in a loop. */
 const pollBudget = { limit: 300, windowMs: MINUTE };
 
+/** How long one answer with a file's bytes may take: a frame asks for a piece at a time, and a whole 50 MB in this is 85 KB a second. */
+const answerMaxMs = 10 * MINUTE;
+
 export interface UploadServer {
   server: http.Server;
   relay: Relay;
@@ -177,6 +180,7 @@ export function createUploadServer(config: UploadConfig, now: () => number = Dat
     }
     const start = range === "whole" ? 0 : range.start;
     const end = range === "whole" ? size - 1 : range.end;
+    const file = relay.takeable(session, fileId);
     const bytes = relay.take(session, fileId, start, end, now());
     const headers: http.OutgoingHttpHeaders = {
       // Never the type the phone said: whatever it is, it is no page of ours.
@@ -187,7 +191,21 @@ export function createUploadServer(config: UploadConfig, now: () => number = Dat
     };
     if (range !== "whole") headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
     res.writeHead(range === "whole" ? 200 : 206, headers);
-    res.end(req.method === "HEAD" ? undefined : bytes);
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    // The bytes are this answer's until it is through, whatever becomes of
+    // the file meanwhile, so they count until then; and an answer nobody
+    // reads, or reads a byte at a time, does not hold them for good.
+    const through = relay.sending(file);
+    const slow = setTimeout(() => res.destroy(), answerMaxMs);
+    slow.unref();
+    res.on("close", () => {
+      clearTimeout(slow);
+      through();
+    });
+    res.end(bytes);
   }
 
   // --- the phone ---------------------------------------------------------
@@ -250,6 +268,8 @@ export function createUploadServer(config: UploadConfig, now: () => number = Dat
         session,
         ticket,
         { name: url.searchParams.get("name") ?? "", type: url.searchParams.get("type") ?? "", size },
+        clientKey(req, config.trustedProxyCount),
+        now(),
       );
     } catch (error) {
       budgets.refund(bytesKey, size);

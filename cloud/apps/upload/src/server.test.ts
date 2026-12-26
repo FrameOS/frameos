@@ -214,6 +214,26 @@ describe("what keeps it from being anything else", () => {
     expect(running.relay.heldBytes).toBe(0);
   });
 
+  it("counts the bytes of an answer nobody reads until it is gone", async () => {
+    const session = await openSession({ folder: "Uploads", maxBytes: 50 * 1024 * 1024 });
+    const ticket = String((await joinAs(session.code)).body.ticket);
+    const size = 20 * 1024 * 1024;
+    const { body } = await upload(ticket, "a.jpg", new Uint8Array(size));
+    const stalled = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      http.get(`${base}/api/frame/sessions/${session.id}/files/${String(body.id)}`, { headers: frameAuth(session.token) }, resolve).on("error", reject);
+    });
+    stalled.pause();
+    stalled.on("error", () => {});
+    await json(`/api/frame/sessions/${session.id}/files/${String(body.id)}/done`, {
+      method: "POST",
+      headers: { ...frameAuth(session.token), "Content-Type": "application/json" },
+      body: JSON.stringify({ savedAs: "a.jpg" }),
+    });
+    expect(running.relay.heldBytes).toBe(size);
+    stalled.destroy();
+    await expect.poll(() => running.relay.heldBytes).toBe(0);
+  });
+
   it("answers busy, with when to try again, when its memory is full", async () => {
     running.server.closeAllConnections();
     await new Promise((resolve) => running.server.close(resolve));

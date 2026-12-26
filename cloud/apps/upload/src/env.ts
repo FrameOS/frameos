@@ -22,6 +22,8 @@ function positive(raw: string | undefined, fallback: number) {
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): UploadConfig {
   const proxies = Number.parseInt(env.RATE_LIMIT_TRUSTED_PROXY_COUNT ?? "", 10);
+  const maxMemoryBytes = Math.floor(positive(env.UPLOAD_MAX_MEMORY_MB, defaultLimits.maxMemoryBytes / MB) * MB);
+  const maxFileBytes = Math.floor(positive(env.UPLOAD_MAX_FILE_MB, defaultLimits.maxFileBytes / MB) * MB);
   const publicUrl = (env.UPLOAD_PUBLIC_URL || "https://upload.frameos.net").replace(/\/+$/, "");
   return {
     port: positive(env.UPLOAD_PORT, 3200),
@@ -30,8 +32,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): UploadConfig {
     trustedProxyCount: Number.isFinite(proxies) && proxies >= 0 ? proxies : 1,
     limits: {
       ...defaultLimits,
-      maxMemoryBytes: Math.floor(positive(env.UPLOAD_MAX_MEMORY_MB, defaultLimits.maxMemoryBytes / MB) * MB),
-      maxFileBytes: Math.floor(positive(env.UPLOAD_MAX_FILE_MB, defaultLimits.maxFileBytes / MB) * MB),
+      maxMemoryBytes,
+      // Half of it for one address, and one whole file whatever that is.
+      maxAddressBytes: Math.max(Math.floor(maxMemoryBytes / 2), maxFileBytes),
+      maxFileBytes,
       maxSessions: Math.floor(positive(env.UPLOAD_MAX_SESSIONS, defaultLimits.maxSessions)),
     },
   };

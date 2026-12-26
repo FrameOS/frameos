@@ -19,7 +19,7 @@ the phones that typed one, and each file from the moment its upload starts
 until the frame says it has it. No database, no disk, no object store, no
 log of names, codes, tokens or addresses (counts and sizes only). A file is
 let go when the frame settles it, when the phone takes it back, or 30 minutes
-after it came in if the frame never took it; a session ends 15 minutes after
+after it came in, whether or not the frame is still taking it; a session ends 15 minutes after
 its frame stopped asking, and its code after 24 hours at most. A restart
 forgets all of it, which costs a frame showing the scene a new code.
 
@@ -58,7 +58,10 @@ it. What stops the rest:
 | Files waiting for one frame | 30, and 200 MB |
 | All one code carries | 2 GB; then the frame opens a new session |
 | Phones on one code | 20 (the one gone longest makes room) |
-| Everything held at once | `UPLOAD_MAX_MEMORY_MB`: past it an upload is answered 503 with `Retry-After`, and the page tries again by itself |
+| Everything held at once | `UPLOAD_MAX_MEMORY_MB`: past it an upload is answered 503 with `Retry-After`, and the page tries again by itself. A file counts until the last answer sending its bytes is through |
+| Held at once for one address | half of that, 128 MB by default (at least one whole file): past it an upload is answered 429, and the page tries again by itself |
+| An upload | 30 minutes, and a minute without a byte ends it |
+| One answer with a file's bytes | 10 minutes |
 | Wrong codes from one address | 10 in 10 minutes, then that address may not try for the rest of them, the right code included |
 | Codes asked for by one address | 60 an hour |
 | Uploads from one address | 300 files and 4 GB an hour |
