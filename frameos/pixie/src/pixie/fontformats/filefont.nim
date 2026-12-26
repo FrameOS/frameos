@@ -113,7 +113,8 @@ var
 when defined(release):
   {.push checks: off.}
 
-template fail(msg: string) =
+proc fail(msg: string) {.noinline, noreturn, raises: [PixieError].} =
+  ## A call, so that "Invalid TrueType font: " stands here once.
   failPixie("Invalid TrueType font: " & msg)
 
 proc releaseFontFiles*() {.raises: [].} =

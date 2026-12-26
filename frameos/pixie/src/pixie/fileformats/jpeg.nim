@@ -216,9 +216,13 @@ proc setJpegStripMcuRows*(rows: int) {.raises: [].} =
 when defined(release):
   {.push checks: off.}
 
-template failInvalid(reason = "unable to load") =
-  ## Throw exception with a reason.
+proc failInvalid(reason: string) {.noinline, noreturn, raises: [PixieError].} =
+  ## Throw exception with a reason. A call, so that "Invalid JPEG, " stands
+  ## here once and not at the head of every reason's own text.
   failPixie("Invalid JPEG, " & reason)
+
+proc failInvalid() {.noinline, noreturn, raises: [PixieError].} =
+  failInvalid("unable to load")
 
 proc orientedDimensions(state: DecoderState): tuple[width, height: int] =
   case state.orientation:
@@ -1044,33 +1048,26 @@ proc decodeSOF0(state: var DecoderState) =
   # image-sized allocation happens, so oversized inputs fail with a
   # catchable error instead of exhausting memory.
   state.plannedDecodeBytes = totalBlockBytes + totalMaskBytes
+  let progressive = if state.progressive: " (progressive)" else: ""
   if overContiguousBudget(largestSingleBytes):
-    failInvalid(
-      "JPEG decode of " & $state.imageWidth & "x" & $state.imageHeight &
-      (if state.progressive: " (progressive)" else: "") &
-      " needs one " & $(largestSingleBytes div 1024) &
-      "K buffer, over the " & $(decodeContiguousBudgetBytes() div 1024) &
-      "K contiguous memory budget"
-    )
+    failPixie(
+      "Invalid JPEG, JPEG decode of #x#@ needs one #K buffer, over the #K contiguous memory budget",
+      [state.imageWidth.int64, state.imageHeight.int64, largestSingleBytes div 1024,
+        decodeContiguousBudgetBytes().int64 div 1024], progressive)
   if overDecodeBudget(state.plannedDecodeBytes):
-    failInvalid(
-      "JPEG decode of " & $state.imageWidth & "x" & $state.imageHeight &
-      (if state.progressive: " (progressive)" else: "") &
-      " needs " & $(state.plannedDecodeBytes div 1024) &
-      "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+    failPixie(
+      "Invalid JPEG, JPEG decode of #x#@ needs #K of decode buffers, over the #K memory budget",
+      [state.imageWidth.int64, state.imageHeight.int64, state.plannedDecodeBytes div 1024,
+        decodeBudgetBytes().int64 div 1024], progressive)
   # And the output beside it, before the entropy decode rather than after:
   # the same refusal ensureOutputBudget would make, seconds of decoding
   # sooner.
   let outputBytes = state.outputReserveBytes()
   if outputBytes > 0 and overDecodeBudget(state.plannedDecodeBytes + outputBytes):
-    failInvalid(
-      "JPEG output of " & $(outputBytes div 4) & " pixels needs " &
-      $(outputBytes div 1024) & "K next to " &
-      $(state.plannedDecodeBytes div 1024) & "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+    failPixie(
+      "Invalid JPEG, JPEG output of # pixels needs #K next to #K of decode buffers, over the #K memory budget",
+      [outputBytes div 4, outputBytes div 1024, state.plannedDecodeBytes div 1024,
+        decodeBudgetBytes().int64 div 1024])
 
   for component in state.components.mitems:
     if not (state.streamBaselineBlocks and not state.progressive):
@@ -2566,13 +2563,11 @@ proc sinkRelease(state: var DecoderState) {.raises: [PixieError].} =
       extra += component.channel.width.int64 *
         (component.sampleHeight - component.ringRows).int64
   if overDecodeBudget(state.plannedDecodeBytes + extra):
-    failInvalid(
-      "JPEG decode of " & $state.imageWidth & "x" & $state.imageHeight &
-      " with non-interleaved scans needs " &
-      $((state.plannedDecodeBytes + extra) div 1024) &
-      "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+    failPixie(
+      "Invalid JPEG, JPEG decode of #x# with non-interleaved scans needs #K of decode buffers, " &
+        "over the #K memory budget",
+      [state.imageWidth.int64, state.imageHeight.int64, (state.plannedDecodeBytes + extra) div 1024,
+        decodeBudgetBytes().int64 div 1024])
   state.plannedDecodeBytes += extra
   for component in state.components.mitems:
     if component.ringRows > 0:
@@ -2588,12 +2583,10 @@ proc ensureOutputBudget(state: DecoderState, width, height: int) =
   ## never come here: their target is the caller's to have afforded.
   let outputBytes = width.int64 * height.int64 * 4
   if overDecodeBudget(state.plannedDecodeBytes + outputBytes):
-    failInvalid(
-      "JPEG output of " & $width & "x" & $height & " needs " &
-      $(outputBytes div 1024) & "K next to " &
-      $(state.plannedDecodeBytes div 1024) & "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget"
-    )
+    failPixie(
+      "Invalid JPEG, JPEG output of #x# needs #K next to #K of decode buffers, over the #K memory budget",
+      [width.int64, height.int64, outputBytes div 1024, state.plannedDecodeBytes div 1024,
+        decodeBudgetBytes().int64 div 1024])
 
 proc buildImage(state: var DecoderState, targetWidth, targetHeight: int): Image =
   ## Takes a jpeg image object and builds a target-sized pixie Image from it.
@@ -2844,7 +2837,7 @@ proc runJpegDecode(state: var DecoderState) {.raises: [PixieError].} =
     if state.sinkActive:
       state.sinkDrain()
       if state.sinkLinesLeft != 0:
-        failInvalid("the sink left " & $state.sinkLinesLeft & " lines undrawn")
+        failPixie("Invalid JPEG, the sink left # lines undrawn", [state.sinkLinesLeft.int64])
 
 proc decodeJpeg*(data: string): Image {.raises: [PixieError].} =
   ## Decodes the JPEG into an Image.

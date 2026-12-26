@@ -230,6 +230,25 @@ proc failPixie*(msg: string) {.noinline, noreturn, raises: [PixieError].} =
   ## error object made and filled in there, 60 bytes and more a site.
   raise newException(PixieError, msg)
 
+proc failPixie*(
+  msg: string, numbers: openArray[int64], name = ""
+) {.noinline, noreturn, raises: [PixieError].} =
+  ## A failure that says sizes is one call too: `msg` with each '#' the next
+  ## of `numbers` and each '@' `name`. Its words are put together here, not
+  ## where it is raised: five `$` and their joins were 450 bytes a site.
+  var
+    text = newStringOfCap(msg.len + name.len + 12 * numbers.len)
+    next = 0
+  for c in msg:
+    if c == '#' and next < numbers.len:
+      text.addInt numbers[next]
+      inc next
+    elif c == '@':
+      text.add name
+    else:
+      text.add c
+  failPixie(text)
+
 const OneToOneFits* = {fitCenter, fitTopLeft, fitTopCenter, fitTopRight,
   fitCenterLeft, fitCenterRight, fitBottomLeft, fitBottomCenter, fitBottomRight}
   ## The fits that draw the source at scale 1.
@@ -1068,7 +1087,7 @@ proc newImageFrom*(
   if width <= 0 or height <= 0:
     failPixie("Image width and height must be > 0")
   if data.len < width * height:
-    failPixie("Buffer is too small for " & $width & "x" & $height)
+    failPixie("Buffer is too small for #x#", [width.int64, height.int64])
   result = Image()
   result.width = width
   result.height = height
@@ -1229,8 +1248,8 @@ proc view*(image: Image, x, y, w, h: int): Image {.raises: [PixieError], rarely.
   if w <= 0 or h <= 0:
     failPixie("View width and height must be > 0")
   if x < 0 or y < 0 or x + w > image.width or y + h > image.height:
-    failPixie("View " & $w & "x" & $h & " at " & $x & "," &
-      $y & " does not fit inside " & $image.width & "x" & $image.height)
+    failPixie("View #x# at #,# does not fit inside #x#",
+      [w.int64, h.int64, x.int64, y.int64, image.width.int64, image.height.int64])
   result = Image()
   result.width = w
   result.height = h

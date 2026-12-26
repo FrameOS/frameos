@@ -2654,6 +2654,95 @@ tables the image keeps for `frameos.timeZone` anyway.
 
 ---
 
+# A decoder's refusal is one call, a chunk's name a number: −9,216 (2026-12-26)
+
+The picture decoders (pixie's `jpeg`, `webp`, `png`, `bmp`, `gif`, its two
+font readers) and FrameOS's `utils/image.nim` decode what they did and say
+what they said, word for word. What was bigger than what it does:
+
+- **A refusal that names sizes.** "PNG decode of 4000x3000 needs 46875K of
+  decode buffers, over the 2048K memory budget" was five `$` and their joins
+  where it was raised, 150 to 480 bytes a site, at 21 sites.
+  `failPixie(msg, numbers, name)` (pixie's `common.nim`) writes each `#` of
+  the message as the next number and each `@` as the name, so a site is the
+  message's address and its numbers. The budget's sentence, the same for
+  four formats, is one proc (`failOverDecodeBudget`, `decodebudget.nim`).
+- **`failInvalid` is a proc.** In the five decoders and the two font readers
+  it was a template, `failPixie("Invalid JPEG, " & reason)` at every use,
+  which the compiler made a literal of with the prefix in it each time. As
+  a `noinline, noreturn` proc the prefix stands once and a use is a call.
+  ("A failure is one call" made `failPixie` that call; this is the layer
+  above it.)
+- **A PNG chunk's type is a number.** Both PNG parsers (the whole file and
+  the stream) made a string of the four letters for every chunk and had a
+  `case` of strings over it. The four bytes are a `uint32` compared with
+  five constants, and the check of a `tRNS` chunk's length, written out in
+  both, is one proc.
+- **A WebP chunk's kind is found once**, by one walk of the nine signatures
+  end to end, where `chunkKind` and then `decodeWebpInfo` each had a `case`
+  of nine strings.
+- **A placement is found once** (`utils/image.nim`): `scaleAndDrawImage`,
+  `drawnImageRect`, the board's `drawScaledNearest` and `scalingModeToFit`
+  each had a `case` over the twelve placement words with a branch for each
+  of the nine 1:1 anchors. `placementFit` gives the placement as a number,
+  off `scaledFitPlacement` (the words' one list), and the nine anchors are
+  one branch (`placementOffset`, by `oneToOneAnchor`).
+
+| | in the image |
+|---|---:|
+| `utils/image.nim` (on its object: the refusals −1,971, the placements −1,791) | −2,649 |
+| `jpeg.nim` | −1,758 |
+| `webp.nim` (on its object: the refusals −1,263, the chunk kinds −732) | −1,737 |
+| `png.nim` | −1,080 |
+| `bmp.nim` | −629 |
+| `utils/app_images.nim` | −525 |
+| `filefont.nim`, `indexedfont.nim` | −519 |
+| `gif.nim` | −169 |
+| `common.nim` and `decodebudget.nim`: the two new procs, less the two messages `common` joined | +69 |
+| helpers folded to one copy that changed home, alignment | −219 |
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,402,592 | 94.40 % |
+
+**Speed**: a picture drawn finds its placement by comparing its word with up
+to twelve, where a hash and one comparison did: once a picture, never a
+pixel. A refusal is no path a render waits on, and a chunk's type compared
+as a number is less work than its hash was.
+
+**Held by**: `tests/test_refusals.nim` (new: the call's numbers and name,
+what each of the PNG reader's four ways in takes a known, an unknown
+ancillary and an unknown critical chunk for, `tRNS` lengths, WebP chunk
+kinds, each format's refusal for lack of memory), which passes on main's
+decoders too; and before the change went in, 41,489 decodes by main's
+decoders and these: every BMP, GIF, JPEG, PNG, PPM and WebP of pixie's tests,
+whole and changed nine ways (a byte anywhere or in the head, a run cut out,
+the end cut off, a big number, a chunk's letters in the other case, a
+marker doubled, zeroes, two bytes swapped), each through every way in (its size, whole, a GIF's frames, scaled, into a
+target under five fits, from segments, from a stream) with room and with
+40 K: the same pixels or the same refusal, word for word, for every one.
+The placements: 10,149 calls over 93 words by main's `utils/image.nim` and
+this one in one process, none differs.
+
+**Looked at, not built:**
+
+- What is left of the refusals is their words: the reasons' literals are
+  2.4 KB in `webp.nim`, 2.0 KB in `jpeg.nim` and 0.8 KB each in `png.nim`
+  and `filefont.nim`, and a person reads them in a log.
+- PNG's 16-bit twins (`decodeImageData16` 654, `writePixels16` 562): one
+  routine for both depths would put a test of the depth in the 8-bit loop.
+- The decoders' `=destroy` hooks (webp 848, jpeg 540, png 287): what a type
+  of seqs costs.
+- `embeddedImageFormat`'s and `streamDecodeInto`'s format names as strings
+  (about 150 bytes as an enum; `streamDecodeInto(format: string)` is what
+  its tests call).
+- `fonts.nim`'s `typeset` (3.3 KB), `exifSummary` (1.6 KB) and the JPEG
+  frame header's planning: each is what it does.
+- No writer is in the image (`encodePng`, `encodeBmp`: the link drops them).
+
+---
+
 # The scene host without nodes: −9,840 (2026-12-17)
 
 Every scene is one app since the graph's old runtime went: its own, or the

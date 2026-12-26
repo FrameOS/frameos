@@ -923,6 +923,12 @@
   again where it stands, so a native sets `result` in its branches. A
   native's env (`JsAppEvalEnv`) is a pointer that `currentEnv` keeps alive:
   never keep one past the call.
+- **A failure that names sizes hands them over as numbers**:
+  `failPixie(msg, numbers, name)` (pixie's `common.nim`: each `#` of the
+  message is the next number, each `@` the name), never a message joined
+  with `$` and `&` where it is raised (150 to 480 bytes a site). A decode
+  over its memory budget is `failOverDecodeBudget`, and a reader's
+  `failInvalid` is a proc, never a template: its prefix stands once.
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,

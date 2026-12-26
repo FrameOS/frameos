@@ -22,10 +22,11 @@ type
     data*: seq[ColorRGBA]
     data16*: seq[ColorRGBA16]
 
-template failInvalid() =
+proc failInvalid() {.noinline, noreturn, raises: [PixieError].} =
+  ## A call with nothing to hand over, at every one of sixty places.
   failPixie("Invalid PNG buffer, unable to load")
 
-template failCRC() =
+proc failCRC() {.noinline, noreturn, raises: [PixieError].} =
   failPixie("CRC check failed")
 
 when defined(release):
@@ -1061,6 +1062,45 @@ else:
     for i in 0 ..< len:
       result = pngCrcTable[(result xor data[i].uint32) and 0xff] xor (result shr 8)
 
+func chunkKind(name: openArray[char]): uint32 =
+  ## A chunk's type, its four letters, as one number: what a chunk is is
+  ## then a comparison of numbers, where a string made of the letters was an
+  ## allocation a chunk and a comparison of strings a kind.
+  for c in name:
+    result = (result shl 8) or c.uint32
+
+const
+  chunkIHDR = chunkKind("IHDR")
+  chunkPLTE = chunkKind("PLTE")
+  chunkTRNS = chunkKind("tRNS")
+  chunkIDAT = chunkKind("IDAT")
+  chunkIEND = chunkKind("IEND")
+
+proc chunkKind(chunkType: array[4, uint8]): uint32 =
+  chunkKind(cast[array[4, char]](chunkType))
+
+proc failCriticalChunk(chunkType: array[4, uint8]) {.noinline, noreturn, raises: [PixieError].} =
+  ## A chunk the file says a reader must know, and this one does not.
+  var name = newString(4)
+  for i, c in chunkType:
+    name[i] = c.char
+  failPixie("Unrecognized PNG critical chunk " & name)
+
+proc checkTransparency(header: PngHeader, transparencyLen, paletteLen: int) =
+  ## A tRNS chunk is as long as its image's color type says.
+  case header.colorType:
+  of 0:
+    if transparencyLen != 2:
+      failInvalid()
+  of 2:
+    if transparencyLen != 6:
+      failInvalid()
+  of 3:
+    if transparencyLen > paletteLen:
+      failInvalid()
+  else:
+    failInvalid()
+
 type PngSegmentReader = object
   segments: seq[InflateSegment]
   seg, offset: int # Current segment and offset within it
@@ -1156,7 +1196,6 @@ proc parsePngStructure(
     palette: seq[ColorRGB]
     transparency: string
     idats: seq[(int, int)]
-    prevChunkType: string
 
   # First chunk must be IHDR
   var chunkType: array[4, uint8]
@@ -1169,7 +1208,7 @@ proc parsePngStructure(
   var ihdr: array[13, uint8]
   r.readBytesCrc(cast[ptr UncheckedArray[uint8]](ihdr[0].addr), 13, crc, true)
   header = decodeHeader(ihdr[0].addr)
-  prevChunkType = "IHDR"
+  var prevChunk = chunkIHDR
   if (crc xor 0xffffffff'u32) != r.readU32be():
     failCRC()
 
@@ -1180,10 +1219,7 @@ proc parsePngStructure(
     let chunkLen = r.readU32be().int
     crc = 0xffffffff'u32
     r.readBytesCrc(cast[ptr UncheckedArray[uint8]](chunkType[0].addr), 4, crc, true)
-    let chunkTypeStr = block:
-      var s = newString(4)
-      copyMem(s[0].addr, chunkType[0].addr, 4)
-      s
+    let chunk = chunkKind(chunkType)
 
     if chunkLen > high(int32).int:
       failInvalid()
@@ -1191,10 +1227,10 @@ proc parsePngStructure(
     if r.pos + chunkLen + 4 > r.total:
       failInvalid()
 
-    case chunkTypeStr:
-    of "IHDR":
+    case chunk:
+    of chunkIHDR:
       failInvalid()
-    of "PLTE":
+    of chunkPLTE:
       inc counts.PLTE
       if counts.PLTE > 1 or counts.IDAT > 0 or counts.tRNS > 0:
         failInvalid()
@@ -1205,7 +1241,7 @@ proc parsePngStructure(
           chunkLen, crc, true)
       palette = decodePalette(
         if chunkLen > 0: paletteBytes[0].addr else: nil, chunkLen)
-    of "tRNS":
+    of chunkTRNS:
       inc counts.tRNS
       if counts.tRNS > 1 or counts.IDAT > 0:
         failInvalid()
@@ -1214,43 +1250,32 @@ proc parsePngStructure(
         r.readBytesCrc(
           cast[ptr UncheckedArray[uint8]](transparency[0].addr),
           chunkLen, crc, true)
-      case header.colorType:
-      of 0:
-        if transparency.len != 2:
-          failInvalid()
-      of 2:
-        if transparency.len != 6:
-          failInvalid()
-      of 3:
-        if transparency.len > palette.len:
-          failInvalid()
-      else:
-        failInvalid()
-    of "IDAT":
+      header.checkTransparency(transparency.len, palette.len)
+    of chunkIDAT:
       inc counts.IDAT
-      if counts.IDAT > 1 and prevChunkType != "IDAT":
+      if counts.IDAT > 1 and prevChunk != chunkIDAT:
         failInvalid()
       if header.colorType == 3 and counts.PLTE == 0:
         failInvalid()
       idats.add((r.pos, chunkLen))
       r.readBytesCrc(nil, chunkLen, crc, true)
-    of "IEND":
+    of chunkIEND:
       if chunkLen != 0:
         failInvalid()
     else:
       if (chunkType[0] and 0b00100000) == 0:
-        failPixie("Unrecognized PNG critical chunk " & chunkTypeStr)
+        failCriticalChunk(chunkType)
       r.readBytesCrc(nil, chunkLen, crc, true)
 
     if (crc xor 0xffffffff'u32) != r.readU32be():
       failCRC()
 
-    prevChunkType = chunkTypeStr
+    prevChunk = chunk
 
-    if r.pos == r.total or prevChunkType == "IEND":
+    if r.pos == r.total or prevChunk == chunkIEND:
       break
 
-  if prevChunkType != "IEND":
+  if prevChunk != chunkIEND:
     failInvalid()
 
   PngStructure(
@@ -1394,15 +1419,11 @@ proc decodePngStreamScaledInto*(
     crc = 0xffffffff'u32
     r.readExactCrc(
       cast[ptr UncheckedArray[uint8]](chunkType[0].addr), 4, crc, true)
-    let chunkTypeStr = block:
-      var s = newString(4)
-      copyMem(s[0].addr, chunkType[0].addr, 4)
-      s
 
-    case chunkTypeStr:
-    of "IHDR":
+    case chunkKind(chunkType):
+    of chunkIHDR:
       failInvalid()
-    of "PLTE":
+    of chunkPLTE:
       inc counts.PLTE
       if counts.PLTE > 1 or counts.tRNS > 0:
         failInvalid()
@@ -1413,7 +1434,7 @@ proc decodePngStreamScaledInto*(
         cast[ptr UncheckedArray[uint8]](paletteBytes[0].addr),
         chunkLen, crc, true)
       palette = decodePalette(paletteBytes[0].addr, chunkLen)
-    of "tRNS":
+    of chunkTRNS:
       inc counts.tRNS
       if counts.tRNS > 1 or chunkLen > 768:
         failInvalid()
@@ -1422,27 +1443,16 @@ proc decodePngStreamScaledInto*(
         r.readExactCrc(
           cast[ptr UncheckedArray[uint8]](transparency[0].addr),
           chunkLen, crc, true)
-      case header.colorType:
-      of 0:
-        if transparency.len != 2:
-          failInvalid()
-      of 2:
-        if transparency.len != 6:
-          failInvalid()
-      of 3:
-        if transparency.len > palette.len:
-          failInvalid()
-      else:
-        failInvalid()
-    of "IDAT":
+      header.checkTransparency(transparency.len, palette.len)
+    of chunkIDAT:
       if header.colorType == 3 and counts.PLTE == 0:
         failInvalid()
       idatRemaining = chunkLen
-    of "IEND":
+    of chunkIEND:
       failInvalid() # No image data
     else:
       if (chunkType[0] and 0b00100000) == 0:
-        failPixie("Unrecognized PNG critical chunk " & chunkTypeStr)
+        failCriticalChunk(chunkType)
       # Skip ancillary chunk payloads through the read buffer
       var remaining = chunkLen
       while remaining > 0:
