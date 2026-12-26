@@ -140,7 +140,7 @@ const
   StreamMaxSeconds = 120
 
 proc streamPieceBytes(options: JsonNode): int =
-  clamp(options{"chunkBytes"}.getInt(StreamPieceBytes), 2048, 65536)
+  clamp(options.intAt("chunkBytes", StreamPieceBytes), 2048, 65536)
 
 proc streamHeaders(options: JsonNode): seq[SimpleHttpHeader] =
   ## A streamed request's headers: it asks for gzip, which is inflated as it
@@ -266,9 +266,9 @@ when jsAsyncOn:
   proc fetchRequest(e: JsAppEvalEnv, url: string, options: JsonNode): JsIoRequest =
     ## `fetch`'s init, for the I/O: no render deadline caps it (no render
     ## waits for it), the scene's own response ceiling does.
-    result = JsIoRequest(url: url, httpMethod: options{"method"}.getStr("GET").toUpperAscii(),
-      body: options{"body"}.getStr(""), maxBytes: jsFetchMaxBytes(e), headers: requestHeaders(options))
-    result.timeoutMs = clamp(options{"timeoutMs"}.getInt(DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs)
+    result = JsIoRequest(url: url, httpMethod: options.strAt("method", "GET").toUpperAscii(),
+      body: options.strAt("body"), maxBytes: jsFetchMaxBytes(e), headers: requestHeaders(options))
+    result.timeoutMs = clamp(options.intAt("timeoutMs", DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs)
     result.maxSeconds = max(DefaultFetchMaxSeconds, result.timeoutMs.float / 1000.0 + 30.0)
 
   proc imageRequest(owner: AppRoot, url: string, width, height: int): JsIoRequest =
@@ -665,11 +665,11 @@ else:
     try:
       let
         options = optionsArg(ctx, optionsJson)
-        httpMethod = options{"method"}.getStr("GET").toUpperAscii()
-        body = options{"body"}.getStr("")
+        httpMethod = options.strAt("method", "GET").toUpperAscii()
+        body = options.strAt("body")
         headers = streamHeaders(options)
         pieceBytes = streamPieceBytes(options)
-        timeoutMs = capToRenderDeadline(clamp(options{"timeoutMs"}.getInt(DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
+        timeoutMs = capToRenderDeadline(clamp(options.intAt("timeoutMs", DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
       call.text.slim = slimAsked(options)
       var
         resBody = ""
@@ -870,9 +870,9 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
         drawn: runtime.urlPass)
       if not image.isNil and image.kind == JObject:
         entry.state = uiReady
-        entry.id = image{"id"}.getInt()
+        entry.id = image.intAt("id")
       else:
-        urlImageFailed(owner, url, answer{"error"}.getStr())
+        urlImageFailed(owner, url, answer.strAt("error"))
       runtime.rememberUrlImage(entry)
       when defined(frameosWasm):
         if timed:

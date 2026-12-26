@@ -3,6 +3,7 @@ import std/[algorithm, base64, json, monotimes, options, os, sequtils, streams, 
 from std/posix import Stat, stat, errno, ENOENT, ENOTDIR
 import frameos/utils/memory
 import frameos/utils/json_depth
+import frameos/utils/json_fields
 import pixie
 import pixie/fileformats/svg
 
@@ -816,6 +817,10 @@ proc optionsArg(ctx: ptr JSContext, options: JSValue): JsonNode =
   if result.isNil or result.kind != JObject:
     result = newJObject()
 
+proc intoId(options: JsonNode): int {.noinline.} =
+  ## `into`: a picture of the app's own to decode into (offerBox), by its id.
+  options{"into", "id"}.getInt(0)
+
 proc jsOptionInt(ctx: ptr JSContext, options: JSValueConst, name: cstring, default: int): int =
   ## A whole number off an options object; `default` for anything else.
   let value = JS_GetPropertyStr(ctx, options, name)
@@ -864,11 +869,11 @@ proc jsAppLog(ctx: ptr JSContext, level: JSValue, args: JSValue): JSValue {.nimc
     let payload = appValueToJson(ctx, args)
     if payload.kind == JObject:
       var logPayload = payload
-      logPayload["event"] = %*("jsApp:" & lvl)
+      logPayload.put("event", "jsApp:" & lvl)
       if not logPayload.hasKey("nodeId"):
-        logPayload["nodeId"] = %* e.owner.nodeId.int
+        logPayload.put("nodeId", e.owner.nodeId.int)
       if not logPayload.hasKey("nodeName"):
-        logPayload["nodeName"] = %* e.owner.nodeName
+        logPayload.put("nodeName", e.owner.nodeName)
       e.owner.scene.logger.log(logPayload)
     else:
       # console.warn: a log line that says so, since the logger has no level of its own for it.
@@ -910,8 +915,8 @@ proc dispatchFromScene*(scene: FrameScene, eventName: string, payload: JsonNode,
     of dvRefused:
       discard
   if reason.len > 0:
-    scene.logger.log(%*{"event": "interpreter:dispatch:ignored", "sceneId": scene.id.string, "nodeId": nodeId,
-      "eventName": eventName, "reason": reason, "budget": dispatchBudgetTotalNow()})
+    scene.logger.log(objectOf({"event": "interpreter:dispatch:ignored", "sceneId": scene.id.string, "nodeId": nodeId,
+      "eventName": eventName, "reason": reason, "budget": dispatchBudgetTotalNow()}))
 
 proc treeWake() {.cdecl.} =
   ## A component's state, or a signal it read, was set outside a render
@@ -1017,14 +1022,14 @@ proc storeChooseLayout(asker, argsJson: string) =
   ## it only once something else drew (the browser preview's Try, 2026-11-25).
   var id = ""
   try:
-    id = parseJson(argsJson){"id"}.getStr()
+    id = parseJson(argsJson).strAt("id")
   except CatchableError:
     return
   if id == chosenLayout():
     return
   chooseLayout(id)
   if asker.len > 0:
-    sendEvent("setCurrentScene", %*{"sceneId": asker}, eoScene)
+    sendEvent("setCurrentScene", objectOf({"sceneId": asker}), eoScene)
   sendEvent("render", newJObject(), eoScene)
 
 proc jsStoreAction(ctx: ptr JSContext, action: JSValue, argsJson: JSValue): JSValue {.nimcall.} =
@@ -1484,7 +1489,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
   ## at each occurrence, findLimit of them, findLength bytes each) and, for a
   ## non-2xx status, the first KB of the body so the error stays readable.
   let e = env(ctx)
-  var response = %*{"status": 0}
+  var response = objectOf({"status": 0})
   var resBody = ""
   var hasBody = false
 
@@ -1492,16 +1497,16 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
   var options = optionsArg(ctx, optionsJson)
 
   try:
-    var body = options{"body"}.getStr("")
-    if options{"bodyBase64"}.getStr("").len > 0:
+    var body = options.strAt("body")
+    if options.strAt("bodyBase64").len > 0:
       body = decode(options["bodyBase64"].getStr())
     let bodyAsset = options{"bodyAsset"}
     if not bodyAsset.isNil and bodyAsset.kind == JObject:
       # An asset's bytes, base64, where the marker is: a picture uploaded
       # without ever being a JS string.
-      let marker = bodyAsset{"marker"}.getStr()
+      let marker = bodyAsset.strAt("marker")
       let at = if marker.len > 0: body.find(marker) else: -1
-      let full = if e != nil: resolveAssetPath(e, bodyAsset{"path"}.getStr()) else: ""
+      let full = if e != nil: resolveAssetPath(e, bodyAsset.strAt("path")) else: ""
       if at < 0 or full.len == 0 or not fileExists(full) or getFileSize(full) > jsAssetReadMaxBytes(e):
         failValue("bodyAsset: no such asset, or no marker in the body")
       body.delete(at ..< at + marker.len)
@@ -1510,9 +1515,9 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
     # The scene's own ceiling for this request, then the run's wall-clock
     # deadline (run_budget.nim): a 600 s tarpit used to hold the render
     # thread until the systemd watchdog fired.
-    let timeoutMs = capToRenderDeadline(clamp(options{"timeoutMs"}.getInt(DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
+    let timeoutMs = capToRenderDeadline(clamp(options.intAt("timeoutMs", DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
     let maxSeconds = capToRenderDeadline(int(max(DefaultFetchMaxSeconds, timeoutMs.float / 1000.0 + 30.0) * 1000)).float / 1000.0
-    let httpMethod = options{"method"}.getStr("GET").toUpperAscii()
+    let httpMethod = options.strAt("method", "GET").toUpperAscii()
     var code = 0
     var answered = false
     var resHeaders = ""
@@ -1540,30 +1545,30 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
         if not res.headers.isNil:
           for name, value in res.headers.pairs:
             resHeaders.add(name & ": " & value & "\n")
-    response["status"] = %*code
-    response["headers"] = %resHeaders
+    response.put("status", code)
+    response.put("headers", resHeaders)
     let saveField = options{"saveBase64Field"}
     if code >= 200 and code < 300 and not saveField.isNil and saveField.kind == JObject and e != nil:
       # The base64 text of one JSON string field, decoded into an asset, and
       # that field left empty in the body the app gets.
-      let span = jsonStringFieldSpan(resBody, saveField{"field"}.getStr())
-      let path = saveField{"path"}.getStr()
+      let span = jsonStringFieldSpan(resBody, saveField.strAt("field"))
+      let path = saveField.strAt("path")
       let full = if span.start >= 0: assetWriteTarget(e, "httpRequest", path, (span.stop - span.start) * 3 div 4) else: ""
       let written = if full.len > 0: writeBase64Span(resBody, span.start, span.stop, full) else: -1
       if written > 0:
         resBody.delete(span.start ..< span.stop)
-        response["saved"] = %*{"path": path, "bytes": written}
+        response.put("saved", objectOf({"path": path, "bytes": written}))
       else:
-        response["saveError"] = %*(if span.start < 0: "no such field in the reply" else: "could not write the asset")
-    let find = options{"find"}.getStr("")
+        response.put("saveError", if span.start < 0: "no such field in the reply" else: "could not write the asset")
+    let find = options.strAt("find")
     if find.len > 0:
-      let length = clamp(options{"findLength"}.getInt(JsHttpFindDefaultLength), 1, JsHttpFindMaxLength)
-      let limit = clamp(options{"findLimit"}.getInt(JsHttpFindDefaultLimit), 1, JsHttpFindMaxLimit)
-      response["found"] = findSnippets(resBody, find, length, limit)
+      let length = clamp(options.intAt("findLength", JsHttpFindDefaultLength), 1, JsHttpFindMaxLength)
+      let limit = clamp(options.intAt("findLimit", JsHttpFindDefaultLimit), 1, JsHttpFindMaxLimit)
+      response.put("found", findSnippets(resBody, find, length, limit))
       if code < 200 or code >= 300:
-        response["body"] = %*resBody[0 ..< utf8Boundary(resBody, JsHttpFindErrorBodyBytes)]
-    elif options{"base64"}.getBool(false):
-      response["bodyBase64"] = %*encode(resBody)
+        response.put("body", resBody[0 ..< utf8Boundary(resBody, JsHttpFindErrorBodyBytes)])
+    elif options.flagAt("base64"):
+      response.put("bodyBase64", encode(resBody))
     else:
       hasBody = true
   except CatchableError as err:
@@ -1572,7 +1577,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
     # and anything else that quotes one is cut down here, before the text
     # reaches the log or an app that draws it.
     let message = redactedUrlsIn(err.msg)
-    response["error"] = %*message
+    response.put("error", message)
     hasBody = false
     if e != nil:
       frameos_apps.logError(e.owner, "JS app httpRequest failed: " & message)
@@ -1709,9 +1714,9 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
           (bytes <= contiguous and
             bytes + (if spare: keptSpareBytes(w, h) else: KeptDecodeBytes) <= decodeHeadroomBytes()):
         if dropped > 0 or step > 0:
-          frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
+          frameos_apps.log(owner, objectOf({"event": "js:keptImages", "dropped": dropped,
             "reason": "no room", "width": w, "height": h, "askedWidth": width,
-            "askedHeight": height})
+            "askedHeight": height}))
         result = if like.isNil: newImage(w, h) else: newImageLike(like, w, h)
         if not like.isNil:
           result.ditherStores = like.ditherStores # as a decode into the canvas
@@ -1723,9 +1728,9 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       inc dropped
   # (A node's cache asks at every render, and draws the photo either way.)
   if not spare:
-    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
+    frameos_apps.log(owner, objectOf({"event": "js:keptImages", "refused": "no room",
       "width": width, "height": height, "dropped": dropped,
-      "contiguousBytes": availableRenderBytes(), "headroomBytes": decodeHeadroomBytes()})
+      "contiguousBytes": availableRenderBytes(), "headroomBytes": decodeHeadroomBytes()}))
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,
@@ -1939,7 +1944,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   ## fetchImage's work (jsFetchImage above), also for an `<img src>` fetched
   ## in the render (js_async.nim urlImage): `keep` as the
   ## option (`forceKeep`). The answer as JSON.
-  var response = %*{"image": newJNull()}
+  var response = objectOf({"image": newJNull()})
   # The canvas, when the picture goes in a box of it (`offerBox`).
   var boxed: Image
   # `redirect` (a graph's, core.js `bring`): the answer says where the
@@ -1948,18 +1953,18 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   when defined(testing):
     if fetchRedirectHook != nil and options.hasKey("redirect"):
       let url = fetchRedirectHook(urlStr)
-      if url.len > 0: response["url"] = %url
+      if url.len > 0: response.put("url", url)
   try:
     let headers = requestHeaders(options)
 
     let owner = e.owner
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
-    let keep = forceKeep or options{"keep"}.getBool(false)
-    let spare = options{"spare"}.getBool(false)
+    let keep = forceKeep or options.flagAt("keep")
+    let spare = options.flagAt("spare")
     # `into`: a picture of the app's own to decode into (offerBox).
-    var into = if keep: 0 else: options{"into"}{"id"}.getInt(0)
-    if not keep and options{"fit"}.getStr() in OwnFits:
+    var into = if keep: 0 else: intoId(options)
+    if not keep and options.strAt("fit") in OwnFits:
       boxed = e.offerBox(boxOf(options), into)
       if boxed.isNil and into != 0:
         # No picture of the app's own: as without `into`.
@@ -1971,7 +1976,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     # `fit` of a picture that is not kept: the app places it in what it is
     # drawn on (the target offered) itself, in the consumer's stead. A scene
     # that is one app has no image node to say cover or contain.
-    let ownFit = options{"fit"}.getStr()
+    let ownFit = options.strAt("fit")
     let fitted = not keep and offeredWidth > 0 and ownFit in OwnFits
     if fitted: context.decodeTargetScalingMode = ownFit
     # The canvas offered, which the download takes whether it decodes into
@@ -1993,13 +1998,13 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     var downloaded: tuple[image: Image, data: string]
     var drawn: DrawnRect # where a picture decoded apart was put in its box
     let
-      keepWidth = options{"width"}.getInt(0)
-      keepHeight = options{"height"}.getInt(0)
+      keepWidth = options.intAt("width")
+      keepHeight = options.intAt("height")
     # `whole` with a size: the picture in its own shape, decoded no larger
     # than still covers that size, as loadAssetImage's: what a view that
     # moves over a photo is cut from (the bounds render/zoomPan asked its
     # producer for), kept or not. It is the bounded download below.
-    let whole = options{"whole"}.getBool(false) and keepWidth > 0 and keepHeight > 0
+    let whole = options.flagAt("whole") and keepWidth > 0 and keepHeight > 0
     if keep and not whole:
       if keepWidth > 0 and keepHeight > 0:
         # The canvas's format where one is about (RGB565 on an LCD), so
@@ -2009,7 +2014,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
           like =
             if not context.isNil and not context.decodeTargetImage.isNil: context.decodeTargetImage
             else: context.contextImage()
-          fit = scaledDecodeFit(options{"fit"}.getStr("cover"))
+          fit = scaledDecodeFit(options.strAt("fit", "cover"))
         block sized:
           when defined(testing):
             # The download seam for a picture kept at a size, as below. As a
@@ -2051,7 +2056,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
         maxBytes = maxBytes, headers = headers)
     if downloaded.image.isNil:
       if not boxed.isNil: context.decodeTargetImage = nil
-      response["error"] = %*"the response was not an image this frame can decode"
+      response.put("error", "the response was not an image this frame can decode")
       return response
 
     # A claimed target is the canvas on the ESP32: a mark an earlier image
@@ -2098,35 +2103,35 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       # Explicit sliders stand; the consumer's automatic fit skips this one.
       markImageGraded(downloaded.image)
 
-    response["image"] =
+    response.put("image",
       if keep: e.runtime.storeKeptImageJson(owner, downloaded.image)
       elif into != 0 and not boxed.isNil: options["into"] # the app's own picture, by the ref it gave
-      else: e.runtime.storeTransientImageJson(downloaded.image)
-    response["width"] = %*downloaded.image.width
-    response["height"] = %*downloaded.image.height
+      else: e.runtime.storeTransientImageJson(downloaded.image))
+    response.put("width", downloaded.image.width)
+    response.put("height", downloaded.image.height)
 
     let save = options{"saveAsset"}
     if not save.isNil and save.kind == JObject and downloaded.data.len > 0:
-      let mode = save{"mode"}.getStr("auto")
+      let mode = save.strAt("mode", "auto")
       if mode == "auto" or mode == "always":
-        let saved = owner.saveAsset(save{"name"}.getStr("image"),
-          sanitizedAssetExtension(save{"extension"}.getStr("")), downloaded.data, mode == "auto")
+        let saved = owner.saveAsset(save.strAt("name", "image"),
+          sanitizedAssetExtension(save.strAt("extension")), downloaded.data, mode == "auto")
         if saved.len > 0:
-          response["savedAs"] = %*saved
+          response.put("savedAs", saved)
 
-    if options{"exif"}.getBool(false) and downloaded.data.len > 0:
+    if options.flagAt("exif") and downloaded.data.len > 0:
       var metadata = %*{}
       let exifTool = getExifMetadataFromData(downloaded.data)
       if exifTool.isSome:
-        metadata["exif"] = exifTool.get()
+        metadata.put("exif", exifTool.get())
       mergeParsedExif(metadata, downloaded.data)
       for key in ["exif", "exifSummary"]:
         if metadata.hasKey(key):
-          response[key] = metadata[key]
+          response.put(key, metadata[key])
   except CatchableError as err:
     # As in httpRequest: no URL past its origin in the text an app may draw.
     let message = redactedUrlsIn(err.msg)
-    response["error"] = %*message
+    response.put("error", message)
     # No room for a picture to keep is no error of the fetch: the app asked
     # whether there was, is told, and goes on without (the refusal is logged
     # where it was made, js:keptImages).
@@ -2134,7 +2139,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
     if not boxed.isNil: e.context.decodeTargetImage = nil
   when defined(frameosEmbedded):
-    if streamedFrom.len > 0 and options.hasKey("redirect"): response["url"] = %streamedFrom
+    if streamedFrom.len > 0 and options.hasKey("redirect"): response.put("url", streamedFrom)
   response
 
 proc attrFloat(node: SvgNode, name: string): float32 =
@@ -2360,40 +2365,40 @@ type AssetOptions = object
   pixels, mask: RawPixels
 
 proc rawPixelsOf(pixels: JsonNode): RawPixels =
-  result = RawPixels(width: pixels{"width"}.getInt(0), height: pixels{"height"}.getInt(0),
-    colors: pixels{"colors"}.getInt(1), bits: pixels{"bits"}.getInt(8),
-    predictor: pixels{"predictor"}.getInt(1), invert: pixels{"invert"}.getBool(false))
+  result = RawPixels(width: pixels.intAt("width"), height: pixels.intAt("height"),
+    colors: pixels.intAt("colors", 1), bits: pixels.intAt("bits", 8),
+    predictor: pixels.intAt("predictor", 1), invert: pixels.flagAt("invert"))
   # The palette as RGB bytes, written in hex (six digits an entry).
-  let hex = pixels{"palette"}.getStr()
+  let hex = pixels.strAt("palette")
   for i in countup(0, hex.len - 2, 2):
     try: result.palette.add char(parseHexInt(hex[i .. i + 1]))
     except ValueError: break
 
 proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} =
   let options = optionsArg(ctx, data)
-  result.storage = options{"storage"}.getStr()
-  result.entry = options{"entry"}.getStr()
-  result.background = options{"background"}.getStr()
-  result.shallow = options{"shallow"}.getBool(false)
-  result.strict = options{"strict"}.getBool(false)
-  result.text = options{"text"}.getBool(false)
-  result.keep = options{"keep"}.getBool(false)
-  result.spare = options{"spare"}.getBool(false)
-  result.whole = options{"whole"}.getBool(false)
-  let fit = options{"fit"}.getStr()
+  result.storage = options.strAt("storage")
+  result.entry = options.strAt("entry")
+  result.background = options.strAt("background")
+  result.shallow = options.flagAt("shallow")
+  result.strict = options.flagAt("strict")
+  result.text = options.flagAt("text")
+  result.keep = options.flagAt("keep")
+  result.spare = options.flagAt("spare")
+  result.whole = options.flagAt("whole")
+  let fit = options.strAt("fit")
   if isDecodeFit(fit): result.fit = fit
-  result.exif = options{"exif"}.getBool(false)
-  result.offset = options{"offset"}.getInt(0)
+  result.exif = options.flagAt("exif")
+  result.offset = options.intAt("offset")
   let length = options{"length"}
   if not length.isNil and length.kind == JInt:
     result.hasLength = true
     result.length = length.getInt()
-  result.width = options{"width"}.getInt(0)
-  result.height = options{"height"}.getInt(0)
+  result.width = options.intAt("width")
+  result.height = options.intAt("height")
   result.box = boxOf(options)
-  result.into = options{"into"}{"id"}.getInt(0)
-  result.inflate = options{"inflate"}.getBool(false)
-  result.bytes = options{"bytes"}.getBool(false)
+  result.into = intoId(options)
+  result.inflate = options.flagAt("inflate")
+  result.bytes = options.flagAt("bytes")
   let pixels = options{"pixels"}
   if not pixels.isNil and pixels.kind == JObject:
     result.hasPixels = true
@@ -2402,9 +2407,9 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   let mask = options{"mask"}
   if not mask.isNil and mask.kind == JObject and mask{"pixels"}.kind == JObject:
     result.hasMask = true
-    result.maskOffset = mask{"offset"}.getInt(0)
-    result.maskLength = mask{"length"}.getInt(high(int32).int)
-    result.maskInflate = mask{"inflate"}.getBool(false)
+    result.maskOffset = mask.intAt("offset")
+    result.maskLength = mask.intAt("length", high(int32).int)
+    result.maskInflate = mask.flagAt("inflate")
     result.mask = rawPixelsOf(mask{"pixels"})
 
 proc assetStorage(ctx: ptr JSContext, data: JSValue): string {.noinline.} =
@@ -2723,7 +2728,7 @@ proc assetsImage(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSV
     if options.keep: e.runtime.storeKeptImageJson(e.owner, image)
     elif options.into != 0 and image == e.runtime.images.getOrDefault(options.into, nil):
       # The app's own picture (`into`), by the ref it holds it by.
-      %*{"__frameosType": "imageRef", "id": options.into, "width": image.width, "height": image.height}
+      objectOf({"__frameosType": "imageRef", "id": options.into, "width": image.width, "height": image.height})
     else: e.runtime.storeTransientImageJson(image)
   # `exif`: the photo's EXIF beside the picture, as fetchImage's.
   if options.exif and answer.kind == JObject:
@@ -2836,7 +2841,7 @@ when not defined(frameosEmbedded):
           discard
         let
           rel = given{if upload: "dir" else: "path"}.getStr().strip(chars = {'/'})
-          storage = given{"storage"}.getStr()
+          storage = given.strAt("storage")
         if upload and e.runtime.assetGrant == agRead:
           answer = "!this app's permissions do not include assets-write"
         else:
@@ -2892,14 +2897,14 @@ proc registerJsStream(scene: string, stream: Stream, lines: LineReader = nil, sp
     jsStreamsGlobal.del(oldest)
   inc jsNextStreamId
   jsStreamsGlobal[jsNextStreamId] = JsStream(stream: stream, lines: lines, spool: spool, scene: scene)
-  return %*{"__frameosType": "streamRef", "id": jsNextStreamId}
+  return objectOf({"__frameosType": "streamRef", "id": jsNextStreamId})
 
 proc jsStreamOf(scene: string, id: int): bool =
   ## Whether `id` is a stream an app of `scene` opened.
   id != 0 and jsStreamsGlobal.hasKey(id) and jsStreamsGlobal[id].scene == scene
 
 proc jsStreamById(scene: string, options: JsonNode): Stream =
-  let id = options{"id"}.getInt(0)
+  let id = options.intAt("id")
   if jsStreamOf(scene, id):
     return jsStreamsGlobal[id].stream
   return nil
@@ -2950,9 +2955,9 @@ proc closeFetchedStreams(runtime: JsAppRuntime) {.raises: [].} =
   runtime.fetchedStreamIds.setLen(0)
 
 proc lineOptions(options: JsonNode): LineOptions =
-  result.unfold = options{"unfold"}.getBool(false)
-  result.trim = options{"trim"}.getBool(false)
-  result.maxLength = max(0, options{"maxLength"}.getInt(0))
+  result.unfold = options.flagAt("unfold")
+  result.trim = options.flagAt("trim")
+  result.maxLength = max(0, options.intAt("maxLength"))
   let only = options{"only"}
   if not only.isNil and only.kind == JArray:
     for item in only.elems:
@@ -3037,11 +3042,11 @@ proc jsTimeZoneInfo(ctx: ptr JSContext, name: JSValue): JSValue {.nimcall.} =
       for change in findDstChanges(zone):
         changes.add(%change.start.float)
         changes.add(%change.offset.int)
-  return jsonToJS(ctx, %*{"name": canonical, "changes": changes})
+  return jsonToJS(ctx, objectOf({"name": canonical, "changes": changes}))
 
 proc streamOpenAsset(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
-  let pathStr = options{"path"}.getStr("")
-  let mode = options{"mode"}.getStr("r")
+  let pathStr = options.strAt("path")
+  let mode = options.strAt("mode", "r")
   let full = resolveAssetPath(e, pathStr, write = mode != "r")
   if full.len == 0:
     frameos_apps.logError(e.owner, "JS app openAssetStream" & AssetPathRefused & pathStr)
@@ -3066,7 +3071,7 @@ proc streamOpenAsset(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JS
   jsonToJS(ctx, registerJsStream(e.runtime.sceneId, stream))
 
 proc streamCreate(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
-  let bytes = decode(options{"base64"}.getStr(""))
+  let bytes = decode(options.strAt("base64"))
   if stringStreamBytes(e.runtime.sceneId) + bytes.len > MaxStringStreamBytes:
     frameos_apps.logError(e.owner, "JS app createStream: this scene's streams hold too much already")
     return jsNull(ctx)
@@ -3098,7 +3103,7 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
   ## (`streamRewind`) the next render. null for a request that failed,
   ## logged as fetchText's is. A body in a file, or one over the threshold
   ## that found no storage, is said in the log (`spool`).
-  let url = options{"url"}.getStr("")
+  let url = options.strAt("url")
   if url.len == 0:
     return jsNull(ctx)
   let headers = requestHeaders(options)
@@ -3119,7 +3124,7 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
         spoolDir = e.owner.spoolDir(),
         spoolName = "fetchStream-" & $(jsNextStreamId + 1) & ".tmp")
     if body.isFileBacked() or (threshold > 0 and body.len > threshold):
-      e.owner.log(%*{"event": "spool", "bytes": body.len, "tier": (if body.isFileBacked(): "storage" else: "memory")})
+      e.owner.log(objectOf({"event": "spool", "bytes": body.len, "tier": (if body.isFileBacked(): "storage" else: "memory")}))
     # The oldest goes for the newest: closed already or not, it is this app's no more.
     while e.runtime.fetchedStreamIds.len >= MaxFetchedStreams:
       discard closeJsStream(e.runtime.sceneId, e.runtime.fetchedStreamIds[0])
@@ -3137,14 +3142,14 @@ proc streamRead(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue
   let stream = jsStreamById(e.runtime.sceneId, options)
   if stream.isNil:
     return jsNull(ctx)
-  let length = clamp(options{"length"}.getInt(DefaultJsStreamChunkBytes), 1, jsAssetReadMaxBytes(e))
+  let length = clamp(options.intAt("length", DefaultJsStreamChunkBytes), 1, jsAssetReadMaxBytes(e))
   nimStringToJS(ctx, encode(stream.readStr(length)))
 
 proc streamWrite(e: JsAppEvalEnv, options: JsonNode): bool =
   let stream = jsStreamById(e.runtime.sceneId, options)
   if stream.isNil:
     return false
-  let bytes = decode(options{"base64"}.getStr(""))
+  let bytes = decode(options.strAt("base64"))
   if stream of StringStream and stringStreamBytes(e.runtime.sceneId) + bytes.len > MaxStringStreamBytes:
     frameos_apps.logError(e.owner, "JS app streamWrite: this scene's streams hold too much already")
     return false
@@ -3152,7 +3157,7 @@ proc streamWrite(e: JsAppEvalEnv, options: JsonNode): bool =
   true
 
 proc streamRewind(scene: string, options: JsonNode): bool =
-  let id = options{"id"}.getInt(0)
+  let id = options.intAt("id")
   if not jsStreamOf(scene, id):
     return false
   if jsStreamsGlobal[id].lines.isNil:
@@ -3193,7 +3198,7 @@ proc jsStreams(ctx: ptr JSContext, op: JSValue, optionsJson: JSValue): JSValue {
     of "rewind":
       return nimBoolToJS(ctx, streamRewind(e.runtime.sceneId, options))
     of "close":
-      return nimBoolToJS(ctx, closeJsStream(e.runtime.sceneId, options{"id"}.getInt(0)))
+      result = nimBoolToJS(ctx, closeJsStream(e.runtime.sceneId, options.intAt("id")))
     else:
       frameos_apps.logError(e.owner, "JS app streams: unknown operation: " & opStr)
       return jsUndefSentinel(ctx)
@@ -3993,8 +3998,8 @@ when not defined(frameosEmbedded):
         continue
       var memory = newJObject()
       for key, value in app.runtime.memory:
-        memory[key] = newJString(value)
-      result.add %*{"sceneId": app.appSceneId(), "nodeId": app.nodeId.int, "memory": memory}
+        memory.put(key, value)
+      result.add objectOf({"sceneId": app.appSceneId(), "nodeId": app.nodeId.int, "memory": memory})
 
   proc restoreKeptAppMemory*(entries: JsonNode): int =
     ## What `keptAppMemory` handed out in the last process: applied to a live
@@ -4008,7 +4013,7 @@ when not defined(frameosEmbedded):
       if entry.kind != JObject:
         continue
       let
-        sceneId = entry{"sceneId"}.getStr()
+        sceneId = entry.strAt("sceneId")
         nodeId = entry{"nodeId"}
         memory = entry{"memory"}
       if sceneId.len == 0 or nodeId.isNil or nodeId.kind != JInt or memory.isNil or memory.kind != JObject:
@@ -4212,12 +4217,12 @@ proc storeImageJson(runtime: JsAppRuntime, image: Image): JsonNode =
     return newJNull()
   inc runtime.nextImageId
   runtime.images[runtime.nextImageId] = image
-  return %*{
+  return objectOf({
     "__frameosType": "imageRef",
     "id": runtime.nextImageId,
     "width": image.width,
     "height": image.height
-  }
+  })
 
 proc storeTransientImageJson(runtime: JsAppRuntime, image: Image): JsonNode =
   result = runtime.storeImageJson(image)
@@ -4260,8 +4265,8 @@ proc noteKept(runtime: JsAppRuntime, owner: AppRoot, id: int) =
     runtime.keptImageIds.delete(0)
     inc dropped
   if dropped > 0:
-    frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
-      "limit": runtime.keptImageIds.len})
+    frameos_apps.log(owner, objectOf({"event": "js:keptImages", "dropped": dropped,
+      "limit": runtime.keptImageIds.len}))
 
 proc storeKeptImageJson(runtime: JsAppRuntime, owner: AppRoot, image: Image): JsonNode =
   result = runtime.storeImageJson(image)
@@ -4297,8 +4302,8 @@ proc keepMadeImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
       return false
   if runsAsEmbedded() and image.byteSize > KeptAsMadeBytes and
       availableRenderHeadroomBytes() < KeptAsMadeBytes:
-    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
-      "width": image.width, "height": image.height, "headroomBytes": availableRenderHeadroomBytes()})
+    frameos_apps.log(owner, objectOf({"event": "js:keptImages", "refused": "no room",
+      "width": image.width, "height": image.height, "headroomBytes": availableRenderHeadroomBytes()}))
     return false
   runtime.transientImageIds.delete(at)
   runtime.noteKept(owner, id)
@@ -5011,7 +5016,7 @@ proc clearTransientImages(runtime: JsAppRuntime) =
 proc imageRefId(node: JsonNode): Option[int] =
   if node.isNil or node.kind != JObject:
     return none(int)
-  if node{"__frameosType"}.getStr() != "imageRef":
+  if node.strAt("__frameosType") != "imageRef":
     return none(int)
   if not node.hasKey("id") or node["id"].kind != JInt:
     return none(int)
@@ -5084,11 +5089,11 @@ proc hasJsAppSource*(sources: JsonNode): bool =
 proc outputTypeFromConfig(config: JsonNode): string =
   if config.isNil or config.kind != JObject:
     return ""
-  if config{"category"}.getStr().toLowerAscii() == "render":
+  if config.strAt("category").toLowerAscii() == "render":
     return "image"
   let output = config{"output"}
   if not output.isNil and output.kind == JArray and output.len > 0:
-    return output[0]{"type"}.getStr()
+    return output[0].strAt("type")
   return ""
 
 proc runtimeConfigFromNode(config: JsonNode, nodeConfig: JsonNode): JsonNode =
@@ -5099,8 +5104,8 @@ proc runtimeConfigFromNode(config: JsonNode, nodeConfig: JsonNode): JsonNode =
     for field in fields.items:
       if field.kind != JObject:
         continue
-      let name = field{"name"}.getStr()
-      let fieldType = field{"type"}.getStr()
+      let name = field.strAt("name")
+      let fieldType = field.strAt("type")
       if name.len == 0:
         continue
       # One name may be declared more than once, each behind its own showIf
@@ -5184,7 +5189,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   if source.len == 0:
     failValue("Missing JavaScript app source for keyword: " & keyword)
   let config = if config.isNil: configFromSources(sources) else: config
-  let category = config{"category"}.getStr().toLowerAscii()
+  let category = config.strAt("category").toLowerAscii()
   let outputType = outputTypeFromConfig(config)
   let grants = grantsFromConfig(config)
   let runtime = newJsAppRuntime(category, outputType, source, settingsKeysFromConfig(config),
@@ -5202,13 +5207,13 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     for field in fields.elems:
       let capabilities = if field.kind == JObject: field{"capabilities"} else: nil
       if not capabilities.isNil and capabilities.kind == JObject and capabilities.hasKey("byteIter"):
-        byteIterFields.add(field{"name"}.getStr(""))
-      let link = field{"settingsKey"}.getStr()
+        byteIterFields.add(field.strAt("name"))
+      let link = field.strAt("settingsKey")
       if link.len > 0:
-        runtime.settingsFields.add((field{"name"}.getStr(), link))
+        runtime.settingsFields.add((field.strAt("name"), link))
   let app = DynamicJsApp(
     nodeId: node.id,
-    nodeName: node.data{"name"}.getStr(keyword),
+    nodeName: node.data.strAt("name", keyword),
     appKeyword: keyword,
     scene: scene,
     frameConfig: scene.frameConfig,
@@ -5272,7 +5277,7 @@ proc setDynamicJsAppField*(app: AppRoot, field: string, value: Value) =
     # string on the same edge still arrives as a string, which openLines reads
     # the same way.
     dynamicApp.runtime.spoolFields[field] = value.sp
-    nextValue = %*{"__frameosType": "streamRef", "spool": field}
+    nextValue = objectOf({"__frameosType": "streamRef", "spool": field})
   else:
     dynamicApp.runtime.spoolFields.del(field)
     nextValue = dynamicApp.runtime.jsAppValueToJson(value)
@@ -5920,7 +5925,7 @@ proc defaultImageHeight(owner: AppRoot, context: ExecutionContext, spec: JsonNod
   return frameos_apps.renderHeight(owner.frameConfig)
 
 proc colorWithOpacity(spec: JsonNode): Color =
-  var color = parseHtmlColor(spec{"color"}.getStr("#000000"))
+  var color = parseHtmlColor(spec.strAt("color", "#000000"))
   let rawOpacity =
     if spec.hasKey("opacity") and spec["opacity"].kind != JNull:
       fieldFloat(spec["opacity"])
@@ -6704,18 +6709,18 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     gotOther(T, if expectedType.len > 0: valueFromJsonByType(newJNull(), expectedType) else: VNone())
 
   if payload.kind == JObject:
-    case payload{"__frameosType"}.getStr()
+    case payload.strAt("__frameosType")
     of "imageRef", "image":
       gotPicture(T, imageFromSpec(runtime, owner, context, payload))
     of "node":
-      gotOther(T, VNode(NodeId(payload{"nodeId"}.getInt())))
+      gotOther(T, VNode(NodeId(payload.intAt("nodeId"))))
     of "scene":
-      gotOther(T, VScene(SceneId(payload{"sceneId"}.getStr())))
+      gotOther(T, VScene(SceneId(payload.strAt("sceneId"))))
     of "color":
-      gotOther(T, VColor(parseHtmlColor(payload{"color"}.getStr("#000000"))))
+      gotOther(T, VColor(parseHtmlColor(payload.strAt("color", "#000000"))))
     else:
       discard
-    if payload{"type"}.getStr() == "image":
+    if payload.strAt("type") == "image":
       gotPicture(T, imageFromSpec(runtime, owner, context, payload))
 
   if expectedType == "image":
@@ -6770,7 +6775,7 @@ proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   result = jsValueToJson(ctx, rest, AppStringify)
   if result.kind != JObject:
     return nil
-  result["svg"] = %toNimStringLen(ctx, svg)
+  result.put("svg", toNimStringLen(ctx, svg))
 
 proc readPalette(ctx: ptr JSContext, value: JSValueConst, palette: var PixelPalette): int =
   ## A palette of 0xRRGGBB numbers, an Array or a Uint32Array, into all 256
@@ -6938,12 +6943,12 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string,
   let message = runtime.appText(details.message)
   frameos_apps.logError(owner, &"JS app {fnName} failed: " & message)
   if details.stack.len > 0:
-    frameos_apps.log(owner, %*{
+    frameos_apps.log(owner, objectOf({
       "event": "jsApp:error",
       "nodeId": owner.nodeId.int,
       "nodeName": owner.nodeName,
       "stack": runtime.appText(details.stack)
-    })
+    }))
   raise newException(JsAppError, message)
 
 proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
