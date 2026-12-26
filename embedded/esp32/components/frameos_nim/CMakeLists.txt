@@ -19,10 +19,11 @@ if(NIM_GENERATED_SRCS)
              "${runtime_dir}/ui/fos_style.c"
              "${runtime_dir}/dispatch/fos_dispatch.c"
              "${runtime_dir}/ui/fos_ui_events.c"
+             "${runtime_dir}/utils/fos_asset_colors.c"
              "${runtime_dir}/ui/fos_layout.c"
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "nimcache" "${runtime_dir}/input" "${runtime_dir}/ui"
-                          "${runtime_dir}/dispatch"
+                          "${runtime_dir}/dispatch" "${runtime_dir}/utils"
         # frameos_quickjs: the Nim js_runtime binds QuickJS (include path +
         # fos_js_new_runtime); esp_http_client/mbedtls back the Nim HTTP HAL;
         # lwip is fos_netguard.c's getaddrinfo(); esp_netif tells a failed
