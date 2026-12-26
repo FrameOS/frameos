@@ -24,7 +24,7 @@ moved since. Items carry how far they were taken:
 
 1. **The settings group**, deferred to the settings refactor (owner's call,
    2026-11-24): which stored keys and secrets reach a scene, a preview or a
-   frame. Three of its items are High.
+   frame. One of its items is High.
 2. **Settings only the owner can change**: repository, organization and
    service settings no pull request can reach.
 3. **Design decisions** and small residues the fix-up left, then leads.
@@ -61,35 +61,6 @@ Rules that came out of the reviews and apply to new code:
 
 ## High — the settings refactor (deferred)
 
-Fix the first one properly (a per-scene grant the plane stamps and the
-runtime enforces) and the next two shrink with it.
-
-- **A scene reads service keys that were granted to another scene.**
-  [confirmed] The cloud records a grant per assignment but sends the frame
-  the union (`grantedServiceSettingGroupsUnion`,
-  `cloud/apps/auth-web/src/lib/frames.ts:1752`; the device pull,
-  `app/api/frames/[frameId]/service-settings/route.ts:106`), and the
-  runtime's only gate is the app's own `settings` list over the frame-wide
-  settings (`frameos/src/frameos/js_runtime/app_runtime.nim:2234`). A store
-  scene with nothing granted (a declined grant, or a panel install:
-  `panel-scenes.ts:328`) that declares `["openAI","homeAssistant"]` reads
-  what another scene on that frame was granted and can `fetch` it out. The
-  same union goes to server renders and the hub's virtual device
-  (`server-render.ts:496-505`, `virtual-device.ts:651-663`); on a backend a
-  store scene reads any group an owner-authored scene declares
-  (`backend/app/models/frame.py:998-1003`). Fix: stamp each pushed scene
-  with its granted groups and gate `getSetting` on the stamp, or strip
-  ungranted `settings` entries from each config.json at push.
-- **The self-hosted backend ships any settings group a scene names,
-  `ssh_keys` included.** [confirmed] `shipped_frame_settings`
-  (`backend/app/models/frame.py:973-1013`) copies `all_settings.get(key)`
-  for every key a scene without a store origin declares — a zip import, a
-  repository template, an AI-written or MCP-installed scene all count as
-  owner-authored — and trims only `homeAssistant`. The settings table also
-  holds `ssh_keys` (private keys), `buildHost`, `modalSandbox` and `github`
-  (`schemas/settings.py:18-31`); the tag such a scene shows is the grey
-  "uses ssh_keys key". Fix: an allow-list of deliverable groups and fields,
-  as the cloud's `deviceDeliverableFields`.
 - **The browser preview gives the previewed scene every saved secret.**
   [confirmed] `frontend/src/sceneWorkspace/SceneLivePreview.tsx:816` fetches
   `settings?reveal=1`, keeps every group with string fields (`:826-842`) and
@@ -124,15 +95,12 @@ The rest of the group, Medium unless marked:
   MQTT host and password alike). The cloud MCP's `account_settings_update`
   takes no `confirm` either (`packages/mcp/src/tools/account.ts:113`). Fix:
   rule four.
-- **`panel/code` save gives a new scene the keys of a retired Nim keyword
-  without `needs_owner`.** [traced] `declared_grants`
-  (`backend/app/api/panel_code.py:126-135`, `:233`) looks keywords up in
-  `get_app_configs()` only; the shipping walk also resolves retired ones
-  (`models/frame.py:963-969`), and a panel-saved scene has no origin, so it
-  counts as the owner's. A holder of a frame's `server_api_key` saves a
-  scene naming `data/haSensor` and the next settings pull returns the Home
-  Assistant token; an empty `data.sources: {}` skips the lookup the same
-  way. Fix: build both checks from `scene_declared_setting_groups`.
+- **On a backend a grant is the frame's, not the scene's.** [traced] Every
+  store scene on a frame is stamped with the same list
+  (`with_setting_grants`, `backend/app/models/frame.py`), so one of them
+  reads what the owner granted for another, and a scene with no store origin
+  reads all the frame holds. The cloud stamps each install's own grant, on
+  previews too. Fix: keep the grant on the `frame.scenes` entry.
 - **A voice turn grants any key to code the model wrote.** [traced]
   `create_scene` / `change_scene` push the model's scene as a preview with no
   grant check (`backend/app/utils/voice_chat.py:813-818`) and the settings
@@ -413,7 +381,7 @@ So the next one starts there: `jsx.nim`, `js_async.nim`, `js_io.nim`,
 `run_budget.nim`; `frameos_library.js` beyond the same-origin refusal and the
 headless renderers' own code; the ESP32 hosts for the store, code and frame
 hooks beyond their gates, the console, `fos_assets_sd.c`, the display drivers
-and the C3 configuration; the mummy fork's request parsing;
+and the C3 configuration;
 `server_render.py`, the FOSB and panel-pack parsers on both planes,
 `voice_scene_builder`, the sync diff/apply logic and the deploy workflow's
 command strings; the cloud's ledger beyond `applyProviderPayment`, refunds,
