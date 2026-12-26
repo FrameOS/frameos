@@ -3249,6 +3249,59 @@ more. By module (the linker maps): pixie's `images` −8,742 and `paths`
 
 ---
 
+# libm's names are the functions, not their errno wrappers: −1,856 (2026-12-26)
+
+newlib's `pow`, `sqrt`, `log` and their like are two functions each: the
+arithmetic (`__ieee754_pow`) and, under the public name, a wrapper that calls
+it and then looks at the argument and the result again to set errno. On the
+S3 that looking is soft-float: after every `sqrt` an `__unorddf2` and an
+`__ltdf2`, around `pow` twelve calls (three compares with zero, six
+`finite`). Eighteen of them were in the image, 1,805 bytes with the
+`finite` and `nan` they alone used.
+
+Who calls them is in the map's cross-reference table: QuickJS's `Math`,
+pixie's paths and paints, the color and layout modules, `math.nim`, chrono,
+the mixer, the piezo and the input rules. No ESP-IDF object does. None of
+them reads errno after (QuickJS's one `errno` is an include; the Nim modules
+that read it are the file ones), so the wrapper's work was for nobody.
+
+The link gives the names to the functions (`FOS_LIBM_NAMES` in the project's
+CMakeLists.txt, one `--defsym` each), and the wrappers are not linked.
+A newlib without one of the functions fails that link by name.
+
+| | Image | |
+|---|---:|---:|
+| Before (main `04a716636`) | 3,411,808 | |
+| The eighteen names linked to their functions | 3,409,952 | −1,856 |
+
+22 objects of libm are gone from the map (the wrappers, `finite`, `nan` and
+their float twins), 1,805 bytes, and nothing else changed by more than 20.
+Beside the newlib whose calls the linker shortens (the section on the Wi-Fi
+libraries' and newlib's calls) the wrappers are 1,509 bytes, and a relink of
+that tree with the link order as it was written measured −848: the order
+names the wrappers' objects, and 56 calls became long where the code after
+them moved, until the order is written again.
+
+**Is it the same number?** newlib itself is asked, as for the formatter:
+`main/tests/libm_names.c`, built with the firmware's compiler against the
+toolchain's newlib and run under ESP-IDF's QEMU, calls every name and the
+function under it on the values where a wrapper has a branch (zeros, ones,
+infinities, NaN, the ends of each domain, where `exp` overflows and
+underflows, odd and even integers, subnormals; for two arguments every pair
+of them) and on random ones. 40,029,865 pairs in the long run: all the same
+bits, but for three where both are NaN of opposite sign (`log`, `log10`,
+`sqrt` of minus infinity), which no caller can tell: QuickJS keeps one NaN
+and the formatter writes no sign for one. The firmware job's QEMU leg runs
+the short form (429,868 pairs, two seconds) on every build, so a toolchain
+whose wrappers do more refuses the image. With one name pointed at the wrong
+function on purpose (`sinh` at `__ieee754_cosh`) the program counts 13,073
+different.
+
+Left as they are: `sqrtf` (the toolchain's libm has no function under its
+wrapper to name), and every chip but the S3 (their newlib was not asked).
+
+---
+
 # Five passes off: −11,392 (2026-12-18)
 
 GCC's -Os still runs passes that are about speed, and on the S3 five of them

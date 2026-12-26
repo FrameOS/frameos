@@ -164,6 +164,22 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     idf_build_set_property(COMPILE_OPTIONS "-mno-target-align" APPEND)
     target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--size-opt")
 
+    # libm's public name for each of these is a wrapper: it calls the
+    # function, then looks at the argument and the result again to set errno
+    # (after every sqrt two soft-float compares, around pow twelve calls).
+    # Nothing that calls them reads errno (QuickJS's Math, pixie, the color
+    # and layout modules, the mixer), and the number is the function's own:
+    # main/tests/libm_names.c holds every wrapper to the function under it on
+    # the toolchain's newlib, and the firmware job's QEMU leg runs it. So the
+    # names are the functions, and the wrappers are not linked. A newlib
+    # without one of the functions fails this link, and says which.
+    set(FOS_LIBM_NAMES acos asin acosh atanh cosh sinh exp log log10 sqrt pow fmod hypot atan2
+                       acosf asinf expf atan2f)
+    foreach(fos_libm_name ${FOS_LIBM_NAMES})
+        target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE
+            "-Wl,--defsym=${fos_libm_name}=__ieee754_${fos_libm_name}")
+    endforeach()
+
     # The Nim runtime's and QuickJS's ~4,000 calls to ROM and IRAM (memcpy,
     # the soft-float helpers, free) go through veneer islands that stand
     # among their objects (components/frameos_nim/fos_veneer_island.h):
