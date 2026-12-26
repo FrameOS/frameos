@@ -2762,6 +2762,198 @@ By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
   the ESP32 never linked. The three `dumpHook`s `interpreter.nim` had for it
   wrote scenes for nobody and are gone.
 
+## Where a UI's boxes go, in C: −1,888 (2026-12-26)
+
+`ui/layout.nim` is 62.5 KB of the image at 04a716636 and
+`ui/display_list.nim` 34.8 KB. What a port to C makes smaller is arithmetic
+and rules over plain values (the four ports of greenfield 5.5: 21 to 37 %),
+so the two were read for where that is. By function, linked:
+
+| `ui/layout.nim` | bytes | works on |
+|---|---:|---|
+| a node into the display list's items and regions: `emit` 7,872, `emitField`, `selectionChrome`, `emitText`, `emitSvg`, `emitPaint`, `emitGlyphs` and their helpers | 18,416 | refs and seqs: items made, or taken back from the last list |
+| **where the boxes go**: `layoutFlex` 5,400, `answer` 1,233, `takesLastAnswers` 697, `layoutAbsolute` 619, `minContentW` 584, `intrinsic` 299, eight under 160 | 9,465 | floats in the node's own fields |
+| the tree from elements: `layoutUi` 2,982, `build` 2,566, `buildField`, `readClasses` | 9,001 | strings, refs |
+| the keyboard on the screen and the popups | 4,451 | items |
+| text set in type: `ensureSpans`, `wrapMoved`, `arrangeUncached`, `measureText` | 5,378 | pixie's typesetting |
+| holes, spots, the link card, the keys' ring, a page turning | 6,296 | regions, items |
+| motion: `motionValues`, `startMotion`, `bezier`, `mixed` | 2,056 | floats and a seq of moves |
+| the node type's own `=sink`, `=destroy`, `=wasMoved`, `=copy` | 2,581 | |
+| string literals | 1,498 | |
+| 48 more, each under 280 | 3,328 | |
+
+| `ui/display_list.nim` | bytes | works on |
+|---|---:|---|
+| what changed and what only moved: `diffLists` 4,218, `groupMove` 3,903, `scrollMove` 3,261, `boundsUnder` 2,176, `movable` 1,486 and fifteen they call | 21,979 | the items (a variant object holding refs and seqs), rectangles |
+| drawing: `drawLeaf` 2,753, `renderPlaced` 1,130 | 6,254 | pixie |
+| bounds: `coversOpaque`, `glyphBounds`, `pixelBoxes` | 3,177 | |
+| the rest | 3,359 | |
+
+Three candidates, estimated before anything was written (the generated C's
+object sizes, the ports' 21 to 37 %, less the glue):
+
+- **Where the boxes go.** 10,109 B of object code (text 9,361, literals
+  748). The node's fields it reads and writes are plain already, so the C
+  can read the node where it lies; six things it has to ask the Nim (a text
+  set in type, its longest word, its width as last set, a picture's size,
+  two boxes compared, a ref let go). Written first for the Xtensa alone, to have a number and
+  not a ratio: 7,222 B, and about 520 B of glue. **−2.3 KB.**
+- **`emit`** makes items, takes the last list's back and fills regions:
+  refs and seqs in every line. It stays Nim. **0.**
+- **The display list's diff** (the three big ones and what only they call,
+  14.7 KB): −3.1 to −5.4 KB at the ports' ratio, before a glue that is the
+  heaviest of any port so far. An item is a variant object of nine kinds (a
+  path, a glyph run with its seq, a picture's ref, an `<svg>`'s parse, a
+  group), so the C
+  needs a mirror of every arm or a callback an item, and the rules call
+  back for a text's damage, an item's bounds and an `<svg>`'s damage. A
+  wrong rule there is a stale pixel on an LCD, which no host test of today
+  would see. **−2.3 to −4.6 KB, the riskiest of the three.**
+
+The first was built, and came out under its estimate; the third was not
+started (below).
+
+| | image | |
+|---|---:|---:|
+| main at 04a716636 | 3,411,808 | 94.65 % of the slot |
+| where the boxes go in C (`ui/fos_layout.c`) | 3,409,920 | **−1,888**, 94.60 % |
+
+By object: `ui/layout.nim` −8,742 (62,494 → 53,752), `fos_layout.c` +6,841,
+pixie's `paths.nim` +80 (calls that got long; 4,925 calls left long → 4,914
+in all, `link_order.txt` not touched). The Nim that went was 9,405 B and its
+C is 6,841, 27 % smaller, as the ports before; 663 B came back as the six
+things the C asks (`fos_layout_host_least_text` 257 and
+`fos_layout_host_intrinsic` 256 are the Nim they were, now with a name of
+their own). The estimate counted 748 B of the Nim's literals, of which the
+linker had already dropped most (a call's address, once the call is short),
+and 520 B of glue for 663. The wasm runtime is 2,359 B smaller
+(5,563,180 → 5,560,821).
+
+**What moved.** `ui/fos_layout.c`, one file for every host: a block's, a
+flex container's and a grid's three passes (lines, CSS's flexible lengths,
+the cross axis), `absolute` children, the min-content width, the five
+answers a node keeps, the relayout boundary. It reads `UiNodeObj` where it
+lies: the fields a layout reads and writes stand first in the type, in the
+order of `fos_layout.h`'s `fos_ui_node_t`, and `layout.nim`'s `sameInC`
+refuses a build where an offset or a size differs (as `ui/events.nim` does
+for its three). `layout.nim` keeps its API (`layoutUi`, `layout`, `placed`),
+the tree's build, the typesetting and the display list.
+
+**No allocation.** The Nim made two seqs a flex container (its lines, and
+each line's cross size). The C marks a line's first item with a bit of the
+item's `autos` and keeps the line's cross size in that item's `base`, which
+nothing reads after the main axis is done. A nesting level of flex takes
+272 B of the render task's stack where it took 528 (`layout` 48, `answer`
+144, `layoutFlex` 336).
+
+**The same boxes, to the bit.** A size stays a `float` where the Nim worked
+in `float32`, and the two comparisons the Nim made in a double (a wrapping
+line's hundredth of a pixel, the flexible lengths' loop) are doubles. Nim's
+`min` and `max` are written out (the first where the second is no number).
+Held to main's `layout.nim` by a harness that is not in the tree: random
+trees of elements and Tailwind classes (every display, direction, wrap,
+gap, grow, shrink, basis, min and max, percentages, `absolute`, auto
+margins, scrollers, texts, pictures, fields, selects; panels from 1 px
+wide), each laid out seven times (changed, hovered and pressed, a field
+focused with the keyboard up, another size, changed again) so the kept
+answers and the boundary run, every node's every layout field compared as
+bits (x, y, size, overflow, margins, the flex values, the five answers and
+their stamps), with the regions and the list's length:
+
+| | layouts | nodes | differing |
+|---|---:|---:|---:|
+| x86-64, `-d:release` | 623,000 | 25,201,995 | 0 |
+| of them with the list drawn and the picture compared (panels up to 400,000 pixels) | 30,411 | 1,225,468 | 0 |
+| wasm32 (emcc, as the wasm runtime is built), under node | 56,000 | 2,221,030 | 0 |
+
+and both sides worked out the same number of layouts (not answered from a
+kept answer) in every run. Over 1,500 of those trees gcov has every branch
+of the C executed and 97.4 % of the outcomes taken. Not taken: `force`,
+which no caller sets; a number that is no number in `min` and `max`; the
+flexible lengths' loop ending by its count, where its own rule ends it
+first; a node asked before any pass; a text never set in type asked for its
+width; and reasons of the boundary to stop that these trees do not make (a
+kind or a key that changed under a parent that was kept).
+
+To see that the harness would say so, fourteen changes were made to the C,
+one at a time, and run against main (with nothing changed, no layout
+differs). Eight show in the first 2,100 layouts: a centred line's half made
+a third (468 of them), a minimum not held at zero (1,845), the count of a
+node's questions off by one (587), an answer's stamp (158), a line's share
+of a set height (125), an answer not carried across the boundary (103), a
+border left out of what scrolls (103), three floats subtracted in another
+order (21). A wrapping line's hundredth of a pixel made two shows in 18 of
+140,000. Five show nowhere: two change nothing a tree can reach (`max`
+without its arm for no number, a scroller's clamp of a height that is set
+anyway), two are the doubles written as floats (no comparison of 140,000
+layouts falls between the two), and a line's `used + (gap + size)` added
+in the other order moved no line break in 140,000.
+
+**One thing differs on a board, by design.** GCC fuses a multiply and an add
+into one rounding where the chip can (`-ffp-contract=fast` is its default;
+no build of FrameOS says otherwise), so the firmware's `layoutFlex` had
+three `madd.s` and `minContentW` one (a shrink's weight, a line's gaps, a
+grid item's width over the columns it spans) where the host tests and the
+wasm preview round twice. The C turns that off for itself (`#pragma STDC
+FP_CONTRACT OFF`, GCC's `optimize("fp-contract=off")`): no `madd.s` or
+`msub.s` in the object, and a board, a 64-bit Pi, the host and the browser
+now lay a UI out to the same bits. On the ESP32 that is a last-bit change
+in those four expressions, toward what the tests hold. The other 42 fused
+operations of `layout.nim` (`emit`, motion, the popups) are as they were.
+
+**Speed.** On the host (x86-64, `-d:release`, CPU time, the best of 15,
+three runs each, on a busy machine), a tree asked again for a size it was not
+asked before, so what depends on the size is worked out again and neither
+the build nor the display list runs:
+
+| | worked out a layout | main | the C |
+|---|---:|---:|---:|
+| 9,332 boxes: rows, columns, grids, wrapping rows, `absolute` | 5,292 | 1,260 to 1,333 µs | 720 to 792 µs |
+| 342 boxes | 193 | 24.4 to 30.5 µs | 12.5 to 13.0 µs |
+| 2,852 boxes and texts (setting the texts in type is the time, and is the Nim it was) | 2,001 | 3,203 to 3,364 µs | 3,132 to 3,400 µs |
+
+The whole of `layoutUi` (build, layout, list) over the differential run's
+trees took the same on both sides within what the machine's load moved it
+(four runs of 140,000 layouts and one of 42,000, main / the C: 69.1 / 70.6 s,
+143.5 / 138.8, 316.8 / 309.6, 349.2 / 336.4, 86.4 / 99.0). Not measured on
+a board: there the C has no allocation where the Nim had two a container,
+one stack frame a level for three, no copy of the tree, and the same float
+instructions but the four multiply-adds.
+
+**Tests.** The repo's tests pass as they are: the layout's own 77
+(`ui/tests/test_ui_layout.nim`), the keys', the JSX layer's, the scenes'
+layouts and the windowed desktops, the frame's keyboard, the system apps':
+34 test files. Under AddressSanitizer and UBSan the harness's 10,500
+layouts of 1,500 trees (752,184 layout calls worked out, the same output as
+main's release build) run without a report, and eleven of those test files
+(the layout's own, the keys', the JSX layer's, the scenes' layouts, the
+frame's keyboard, the two system apps') pass with none from the C.
+
+The UX bench (`tools/ux-bench`: every sample, every step) in the wasm
+runtime before and after, twice each, on the SenseCAP Indicator's 480×480
+LCD, the reTerminal E1002's 800×480 colour e-paper and the reTerminal
+Sticky's e-paper upright, 480×800. Of 4,040 pictures, 2,973 are the same in all four runs; 857 are
+not the same twice with one runtime (clocks, games, the network); 204 only
+some runs have (a tap's picture is kept when the tap changed something, and
+a game's board is random: Sudoku's 4 key did something in four runs of five
+with the C and in none with main, each time exactly where the cell picked
+before it was empty); 6 differed by runtime in both runs (Internet
+radio's stations, Brick breaker's ball), and four more runs of those two
+scenes with each runtime gave both pictures with both. The first render's
+press map (every element there is to press, and its box) is the same in all
+four runs for 509 of the 513 scenes on a panel, and differs by runtime for
+none.
+
+**Not built: the display list's diff.** Measured against the first
+candidate (27 % off the code, a quarter of that back as glue), 14.7 KB would
+give 2 to 3 KB at best, for mirrors of nine kinds of item and a dozen
+callbacks. Cheaper there, and not done here: `diffLists` copies items by
+value (64 `=destroy` and 8 `=copy` calls, 19 block zeroings and copies in
+1,661 instructions); reading them through `lent` or a pointer is a change to
+the Nim alone, worth perhaps 1 to 2 KB. Motion's arithmetic (2.1 KB) and a
+page turn's (1.3 KB) are the same story at a smaller size: under 0.5 KB
+each.
+
 ## Looked at with it, not built
 
 - **The bytecode's names shortened** by a minifier before

@@ -43,7 +43,8 @@ was never the one a scene's JSX called.) The runtime reads that tree
 straight off the JS objects (`js_runtime/jsx.nim`) into the node tree pixie
 draws from (`SvgNode`, FrameOS/pixie): no markup is built in JS and none is
 parsed in Nim. A UI goes through the layout (`ui/layout.nim`, with
-`ui/fos_style.c` reading the classes, `ui/tailwind.nim` its Nim side), which
+`ui/fos_style.c` reading the classes, `ui/tailwind.nim` its Nim side, and
+`ui/fos_layout.c` working out where the boxes go), which
 hands back its display list (`ui/display_list.nim`); an `<svg>` is parsed by
 pixie. From there both take the road a `frameos.svg` spec takes: into
 the canvas the scene offered its app when there is one (no second image), the
@@ -1090,6 +1091,21 @@ of its own.
 - Lengths: Tailwind's 4 px scale (`p-2` = 8 px), `px`, fractions (`w-1/2`),
   `full`, `screen`, `auto`, and brackets: `w-[37px]`, `[2rem]`, `[50%]`,
   `[10vw]` / `[10vh]` (of the image).
+- **Where a rule lives**: where the boxes go is C, one file for every host
+  (`ui/fos_layout.c`): a block's, a flex container's and a grid's sizes and
+  places, `absolute` children, the answers a node keeps and the relayout
+  boundary. It reads the nodes where they lie (the head of
+  `ui/layout.nim`'s `UiNodeObj` is `fos_layout.h`'s `fos_ui_node_t` field
+  for field: change a field in both, the module's `sameInC` refuses a build
+  where they differ), allocates nothing, and asks the Nim only for what a
+  text or a picture measures. A size is a `float` there, each operation
+  rounded by itself (the file turns the fused multiply-add off, which an
+  ESP32-S3's and a 64-bit Pi's compilers make by default), so every host
+  lays a UI out to the same bits, and the two comparisons made in a double
+  (a wrapping line's hundredth of a pixel, the flex loop's) stay doubles.
+  `ui/layout.nim` builds the tree, sets text in type and writes the display
+  list from the boxes. A changed rule gets its test in
+  `ui/tests/test_ui_layout.nim`.
 
 ## Scale
 
