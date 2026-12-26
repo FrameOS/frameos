@@ -257,7 +257,11 @@ def gen_nim(doc):
 # ------------------------------------------------------------------- C
 
 class CTables:
-    """Flat arrays: rules reference sub-rules, keys and enums by index."""
+    """Flat arrays: rules reference sub-rules, keys and enums by index.
+
+    A rule the contract writes many times (a pin, a percentage, a boolean) is
+    one row: nothing reads a rule but by its index. Their bounds stand in a
+    table of their own, a pair for each that differs."""
 
     def __init__(self):
         self.rules = []      # dicts of fields
@@ -265,14 +269,20 @@ class CTables:
         self.children = []   # rule indices
         self.int_enums = []
         self.str_enums = []
+        self.bounds = [(0.0, 0.0)]  # (min, max); the first is a rule without any
+        self.seen = {}       # a rule as written -> its index
 
     def add(self, rule):
+        written = json.dumps(rule, sort_keys=True)
+        if written in self.seen:
+            return self.seen[written]
+        self.seen[written] = len(self.rules)
         entry = {"kind": "ANY_OF" if "anyOf" in rule else rule["type"].upper().replace("NUMBER", "NUMBER"),
                  "format": FORMATS.get(rule.get("format"), 0), "has_min": 0, "has_max": 0,
                  "min": 0.0, "max": 0.0, "min_len": -1, "max_len": -1, "max_items": -1,
                  "key_min_len": -1, "key_max_len": -1, "open": 0, "min_keys": 0,
                  "enum_start": 0, "enum_count": 0, "keys_start": 0, "keys_count": 0,
-                 "children_start": 0, "children_count": 0}
+                 "children_start": 0, "children_count": 0, "bounds": 0}
         index = len(self.rules)
         self.rules.append(entry)  # reserve the slot so parents precede children
         if "anyOf" in rule:
@@ -299,6 +309,10 @@ class CTables:
         if kind == "map" and "maxEntries" in rule:
             entry["max_items"] = int(rule["maxEntries"])
         entry["open"] = 1 if rule.get("open") else 0
+        pair = (entry["min"], entry["max"])
+        if pair not in self.bounds:
+            self.bounds.append(pair)
+        entry["bounds"] = self.bounds.index(pair)
         if kind == "object" and rule.get("keys"):
             required = set(rule.get("required", []))
             sub = [(k, self.add(v), 1 if k in required else 0) for k, v in rule["keys"].items()]
@@ -319,6 +333,17 @@ def c_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+# What a field of fos_rule_t holds: the generator refuses a contract that
+# outgrows one, so the struct is widened here and nowhere guessed.
+C_RULE_FIELD_RANGES = {
+    "format": (0, 15), "min_keys": (0, 31),
+    "min_len": (-1, 127), "max_items": (-1, 127), "key_min_len": (-1, 127), "key_max_len": (-1, 127),
+    "max_len": (-1, 32767),
+    "enum_start": (0, 255), "enum_count": (0, 255), "keys_start": (0, 255), "keys_count": (0, 255),
+    "children_start": (0, 255), "children_count": (0, 255), "bounds": (0, 255),
+}
+
+
 def gen_c(doc):
     tables = CTables()
     settings = []
@@ -328,6 +353,18 @@ def gen_c(doc):
         pspec = spec["profiles"]["esp32"]
         idx = tables.add(profile_rule(spec, "esp32"))
         settings.append((name, idx, 1 if pspec.get("restart") else 0, spec.get("companion")))
+    for index, r in enumerate(tables.rules):
+        for field, (low, high) in C_RULE_FIELD_RANGES.items():
+            if not low <= r[field] <= high:
+                raise SystemExit(f"fos_rule_t.{field} holds {low} to {high}: rule {index} has {r[field]} "
+                                 "(widen the field in gen_c and C_RULE_FIELD_RANGES)")
+    names = [name for name, _, _, _ in settings]
+    if len(tables.rules) > 32767 or len(names) > 254:
+        raise SystemExit("the esp32 contract outgrew fos_contract_setting_t's rule or companion")
+    for name, _, _, companion in settings:
+        if companion and companion not in names:
+            raise SystemExit(f"setting {name!r}: its companion {companion!r} is not an esp32 setting")
+    scopes = [None] + sorted({verb["scope"] for verb in doc["verbs"] if verb["scope"]})
     out = [f"/* {BANNER}",
            " *",
            " * The ESP32 profile of the cloud verb contract as flat tables: the",
@@ -339,25 +376,36 @@ def gen_c(doc):
            "    FOS_RULE_ARRAY, FOS_RULE_MAP, FOS_RULE_NULL, FOS_RULE_ANY_OF,",
            "} fos_rule_kind_t;", "",
            "typedef enum { FOS_FMT_NONE = 0, FOS_FMT_IANA_ZONE, FOS_FMT_HTML_HEX_COLOR, FOS_FMT_GPIO_LABEL, FOS_FMT_DRIVER_KEY } fos_rule_format_t;", "",
+           "/* One row for each rule that differs: a rule written many times in the",
+           " * contract (a pin, a percentage, a boolean) is the row it was first given.",
+           " * 16 bytes; the generator refuses a contract a field cannot hold. */",
            "typedef struct {",
-           "    uint8_t kind, format, has_min, has_max, open, min_keys;",
-           "    int16_t min_len, max_len, max_items, key_min_len, key_max_len;",
-           "    int16_t enum_start, enum_count, keys_start, keys_count, children_start, children_count;",
-           "    float min, max; /* every bound in the contract is exact in a float */",
+           "    uint8_t kind : 4, format : 4;",
+           "    uint8_t has_min : 1, has_max : 1, open : 1, min_keys : 5;",
+           "    int8_t min_len, max_items, key_min_len, key_max_len;",
+           "    int16_t max_len;",
+           "    uint8_t enum_start, enum_count, keys_start, keys_count, children_start, children_count;",
+           "    uint8_t bounds; /* its min and max: a row of k_fos_rule_bounds */",
            "} fos_rule_t;", "",
            "typedef struct { const char *name; int16_t rule; uint8_t required; } fos_rule_key_t;", "",
+           "#define FOS_CONTRACT_NO_COMPANION 255",
            "typedef struct {",
            "    const char *key;",
            "    int16_t rule;",
-           "    uint8_t restart;      /* applying it reboots the chip */",
-           "    const char *companion; /* only valid next to this key, or NULL */",
+           "    uint8_t restart;   /* applying it reboots the chip */",
+           "    uint8_t companion; /* only valid next to this row's key, or FOS_CONTRACT_NO_COMPANION */",
            "} fos_contract_setting_t;", "",
            "static const fos_rule_t k_fos_rules[] = {"]
     for r in tables.rules:
         out.append(f"    {{FOS_RULE_{r['kind']}, {r['format']}, {r['has_min']}, {r['has_max']}, {r['open']}, {r['min_keys']}, "
-                   f"{r['min_len']}, {r['max_len']}, {r['max_items']}, {r['key_min_len']}, {r['key_max_len']}, "
+                   f"{r['min_len']}, {r['max_items']}, {r['key_min_len']}, {r['key_max_len']}, {r['max_len']}, "
                    f"{r['enum_start']}, {r['enum_count']}, {r['keys_start']}, {r['keys_count']}, {r['children_start']}, {r['children_count']}, "
-                   f"{r['min']!r}f, {r['max']!r}f}},")
+                   f"{r['bounds']}}},")
+    out.append("};")
+    out.append("/* {min, max}: every bound in the contract is exact in a float. */")
+    out.append("static const float k_fos_rule_bounds[][2] = {")
+    for low, high in tables.bounds:
+        out.append(f"    {{{low!r}f, {high!r}f}},")
     out.append("};")
     out.append("static const fos_rule_key_t k_fos_rule_keys[] = {")
     for name, idx, req in tables.keys:
@@ -371,16 +419,19 @@ def gen_c(doc):
     out.append("")
     out.append("static const fos_contract_setting_t k_fos_contract_settings[] = {")
     for name, idx, restart, companion in settings:
-        out.append(f"    {{{c_str(name)}, {idx}, {restart}, {c_str(companion) if companion else 'NULL'}}},")
+        beside = names.index(companion) if companion else "FOS_CONTRACT_NO_COMPANION"
+        out.append(f"    {{{c_str(name)}, {idx}, {restart}, {beside}}},")
     out.append("};")
     out.append(f"#define FOS_CONTRACT_SETTINGS_COUNT {len(settings)}")
     out.append("")
-    out.append("/* Every verb in the contract, with the scope it requires (NULL = none) and")
-    out.append(" * whether it is a content verb (refused `backend_managed` when a backend owns the frame). */")
-    out.append("typedef struct { const char *verb; const char *scope; uint8_t content; } fos_contract_verb_t;")
+    out.append("/* Every verb in the contract, with the scope it requires (a row of")
+    out.append(" * k_fos_contract_scopes, whose first is none) and whether it is a content")
+    out.append(" * verb (refused `backend_managed` when a backend owns the frame). */")
+    out.append("static const char *const k_fos_contract_scopes[] = {" + ", ".join(c_str(s) if s else "NULL" for s in scopes) + "};")
+    out.append("typedef struct { const char *verb; uint8_t scope; uint8_t content; } fos_contract_verb_t;")
     out.append("static const fos_contract_verb_t k_fos_contract_verbs[] = {")
     for verb in doc["verbs"]:
-        out.append(f"    {{{c_str(verb['type'])}, {c_str(verb['scope']) if verb['scope'] else 'NULL'}, {1 if verb.get('content') else 0}}},")
+        out.append(f"    {{{c_str(verb['type'])}, {scopes.index(verb['scope'])}, {1 if verb.get('content') else 0}}},")
     out.append("};")
     out.append(f"#define FOS_CONTRACT_VERBS_COUNT {len(doc['verbs'])}")
     out.append("")
