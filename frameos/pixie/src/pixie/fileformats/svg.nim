@@ -129,6 +129,13 @@ type
     ## empty family for the default face, so returning nil there means the text
     ## is skipped rather than the SVG failing.
 
+const maxSvgDepth* = 64
+  ## How deep a document's elements may nest: the markup reader and the
+  ## parse both call themselves once a level, on a stack that is 8 MB on a
+  ## Pi and a few tens of KB on a board, and a file of a few KB can open
+  ## thousands of groups. The depth an app's JSX may have (FrameOS's jsx.nim),
+  ## so no tree that reader made is refused here.
+
 template failInvalid() =
   failPixie("Invalid SVG data")
 
@@ -1281,6 +1288,8 @@ proc parseSvgNode(
         child.parseSvgGradient(svg)
 
   of "g", "svg":
+    if propertiesStack.len > maxSvgDepth:
+      failPixie("Invalid SVG: elements nested more than " & $maxSvgDepth & " deep")
     var props = node.parseSvgProperties(propertiesStack[^1])
     if node.tag == "svg" and not node.nestedViewport(props):
       return
@@ -1637,6 +1646,7 @@ type
     kind: XmlToken
     a, b, saved: string # the token's name or text, an attribute's value
     savedEmpty: bool
+    depth: int         # elements open around the one being read (readNode)
 
 template at(r: SvgXmlReader, i: int): char =
   (if i < r.n: r.buf[i] else: '\0')
@@ -1979,6 +1989,9 @@ proc readNode(r: var SvgXmlReader): SvgNode =
   of xtComment, xtPi, xtSpecial:
     r.next()
   of xtStart, xtOpen:
+    if r.depth >= maxSvgDepth:
+      r.raiseXml("elements nested more than " & $maxSvgDepth & " deep")
+    inc r.depth
     result = SvgNode(tag: r.a)
     let opened = r.kind == xtOpen
     r.next()
@@ -1997,6 +2010,7 @@ proc readNode(r: var SvgXmlReader): SvgNode =
         if r.a != result.tag:
           break
         r.next()
+        dec r.depth
         return
       of xtEof:
         break

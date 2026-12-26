@@ -1,5 +1,5 @@
-import chroma, flatty/binny, ../common, ../images, std/math, std/strutils,
-    vmath, zippy/bitstreams
+import chroma, flatty/binny, ../common, ../decodebudget, ../images, std/math,
+    std/strutils, vmath, zippy/bitstreams
 
 # See: https://www.w3.org/Graphics/GIF/spec-gif89a.txt
 
@@ -22,8 +22,10 @@ template failInvalid() =
 when defined(release):
   {.push checks: off.}
 
-proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
-  ## Decodes GIF data.
+proc decodeGif*(data: string, firstFrameOnly = false): Gif {.raises: [PixieError].} =
+  ## Decodes GIF data: every frame, or with `firstFrameOnly` the first and
+  ## nothing after it (a still picture of it: `decodeImage`), so that the
+  ## frames nobody draws are not all held at the size of the screen.
   if data.len < 13:
     failInvalid()
 
@@ -80,6 +82,9 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
 
   var controlExtension: ControlExtension
   while true:
+    if firstFrameOnly and result.frames.len > 0:
+      break
+
     if pos + 1 > data.len:
       failInvalid()
 
@@ -105,6 +110,23 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
 
       if imageWidth > screenWidth or imageHeight > screenHeight:
         failPixie("Invalid GIF frame dimensions")
+
+      block:
+        # What this frame takes while it is read: its color indexes, its
+        # pixels (twice over when interlaced) and the frame of the screen's
+        # size it becomes, beside the frames kept so far. A file of a few
+        # bytes says any size it likes, and each of its blocks is a frame.
+        let
+          screenBytes = screenWidth.int64 * screenHeight.int64 * 4
+          planBytes =
+            imageWidth.int64 * imageHeight.int64 *
+              (sizeof(int) + (if interlaced: 8 else: 4)) +
+            (result.frames.len + 1).int64 * screenBytes
+        if overDecodeBudget(planBytes):
+          failPixie("GIF decode of " & $screenWidth & "x" & $screenHeight &
+            " needs " & $(planBytes div 1024) &
+            "K of decode buffers, over the " &
+            $(decodeBudgetBytes() div 1024) & "K memory budget")
 
       if hasLocalColorTable and pos + localColorTableSize * 3 > data.len:
         failInvalid()
@@ -229,7 +251,7 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
       if colorIndexes.len != pixelCount:
         failInvalid()
 
-      let image = newImage(imageWidth, imageHeight)
+      var image = newImage(imageWidth, imageHeight)
 
       var transparentColorIndex = -1
       if (controlExtension.fields and 1) != 0: # Transparent index flag
@@ -299,7 +321,10 @@ proc decodeGif*(data: string): Gif {.raises: [PixieError].} =
             i += 2
             inc y
 
-          image.data = move deinterlaced.data
+          # The image itself, not its pixels' address: `data` is where an
+          # image's pixels are, so handing that over left `image` reading
+          # the pixels of an image let go at the end of this block.
+          image = deinterlaced
 
         if imageWidth != screenWidth or imageHeight != screenHeight or
           imageTopPos != 0 or imageLeftPos != 0:
@@ -407,8 +432,19 @@ proc decodeGifDimensions*(
 ): ImageDimensions {.raises: [PixieError].} =
   decodeGifDimensions(data.cstring, data.len)
 
-proc newImage*(gif: Gif): Image {.raises: [].} =
+proc newImage*(gif: Gif): Image {.raises: [PixieError].} =
+  # A file may be a screen and a trailer with no image between them.
+  if gif.frames.len == 0:
+    failPixie("GIF has no image")
   gif.frames[0].copy()
+
+proc decodeGifImage*(data: string): Image {.raises: [PixieError].} =
+  ## The GIF as a still picture: its first frame, that frame itself (no
+  ## copy), and no frame after it read.
+  let gif = decodeGif(data, firstFrameOnly = true)
+  if gif.frames.len == 0:
+    failPixie("GIF has no image")
+  gif.frames[0]
 
 when defined(release):
   {.pop.}
