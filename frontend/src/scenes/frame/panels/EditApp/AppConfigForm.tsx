@@ -790,7 +790,7 @@ function CacheSection({ logicProps }: { logicProps: EditAppLogicProps }): JSX.El
 
 export function AppConfigForm({ logicProps }: { logicProps: EditAppLogicProps }): JSX.Element {
   const logic = appConfigFormLogic(logicProps)
-  const { config, configError, apt, nimOnly } = useValues(logic)
+  const { config, configError, nimOnly } = useValues(logic)
   const { setConfigKey, setShowConfigSource } = useActions(logic)
   if (!config) {
     return (
@@ -852,14 +852,6 @@ export function AppConfigForm({ logicProps }: { logicProps: EditAppLogicProps })
       <SettingsSection logicProps={logicProps} />
       <PermissionsSection logicProps={logicProps} />
       <CacheSection logicProps={logicProps} />
-      <AdvancedSection label="Linux packages" open={apt.length > 0} className="px-1">
-        <Row
-          label="apt packages"
-          hint="Installed on Raspberry Pi OS frames when a scene with this app is deployed. Comma separated."
-        >
-          <ListInput value={apt} onChange={(packages) => setConfigKey('apt', packages)} />
-        </Row>
-      </AdvancedSection>
     </fieldset>
   )
 }
