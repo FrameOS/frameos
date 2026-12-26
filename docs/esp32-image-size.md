@@ -51,7 +51,11 @@ so `firmware_size.py measure` asks for `json` first and reads `json2` into
 the same shape where that is refused: the S31's document and its comment
 have the per-subsystem, per-archive and per-object tables the S3's have
 (2026-12-26; a release from before that has an S31 document of totals, so
-the first comparison against one is totals-only). Two names are 6.1's: the
+the first comparison against one is totals-only). The comment breaks down
+one image a chip, the S3's and then the S31's (the S3's 32 MB image is the
+same code as the first, and is in the totals alone), and drops the S31's
+tables before the S3's when a comment's 65,536 characters would not hold
+both. Two names are 6.1's: the
 merged string pool is attributed to `libesp_stdio.a` there ("String pool
 (attributed to esp_stdio)", 174 KB), and Mbed TLS 4's crypto is
 `libtfpsacrypto.a`, counted with "mbedTLS + certificates". Every cut in

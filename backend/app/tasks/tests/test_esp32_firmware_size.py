@@ -253,3 +253,70 @@ def test_the_first_format_is_still_read_as_it_is(firmware_size, tmp_path: Path, 
     monkeypatch.setattr(firmware_size.subprocess, "run", run)
     assert firmware_size._run_esp_idf_size(tmp_path / "frameos_esp32.map") == {"flash_code": 1}
     assert [cmd[cmd.index("--format") + 1] for cmd in asked] == ["json"]
+
+
+def _size_doc(tmp_path: Path, platform: str, app: int, shell: int) -> str:
+    import json
+
+    doc = {
+        "schema": 1,
+        "platform": platform,
+        "app_bytes": app,
+        "merged_bytes": app + 65536,
+        "app_slot_bytes": 4128768,
+        "groups": {"fos_* firmware shell (C)": {"flash": shell, "text": shell, "rodata": 0}},
+        "details": {"fos_* firmware shell (C)": {"fos_client.c": shell}},
+        "files": [{"name": "fos_client.c.obj", "archive": "libmain.a", "group": "fos_* firmware shell (C)", "flash": shell}],
+    }
+    path = tmp_path / f"{platform}-{app}.json"
+    path.write_text(json.dumps(doc))
+    return str(path)
+
+
+def _render(firmware_size, tmp_path: Path, current: list[str], baseline: list[str]) -> str:
+    import argparse
+
+    out = tmp_path / "comment.md"
+    args = argparse.Namespace(
+        current=current, baseline=baseline, baseline_label="v1", intro="", footer="", top=30, detail_top=12, out=str(out)
+    )
+    assert firmware_size.render(args) == 0
+    return out.read_text()
+
+
+def test_the_comment_breaks_down_each_chip_once(firmware_size, tmp_path: Path) -> None:
+    # CI hands over the S3's image, the same code in the 32 MB layout, and the
+    # ESP32-S31's: the S3's tables once, and the S31's own, which until its
+    # document had any were not there to show.
+    current = [
+        _size_doc(tmp_path, "esp32-s3", 3400000, 344000),
+        _size_doc(tmp_path, "esp32-s3-32mb", 3400000, 344000),
+        _size_doc(tmp_path, "esp32-s31", 3850000, 367000),
+    ]
+    baseline = [
+        _size_doc(tmp_path, "esp32-s3", 3410000, 345000),
+        _size_doc(tmp_path, "esp32-s3-32mb", 3410000, 345000),
+        _size_doc(tmp_path, "esp32-s31", 3852000, 369000),
+    ]
+    text = _render(firmware_size, tmp_path, current, baseline)
+    assert text.count("### Breakdown by subsystem") == 2
+    assert text.index("### Breakdown by subsystem — `esp32-s3`\n") < text.index("### Breakdown by subsystem — `esp32-s31`\n")
+    assert "Breakdown by subsystem — `esp32-s3-32mb`" not in text
+    s31 = text[text.index("### Breakdown by subsystem — `esp32-s31`") :]
+    assert "| fos_* firmware shell (C) | 367,000 | 369,000 | -2,000 (-0.5%) |" in s31
+    assert "| `fos_client.c.obj` | -2,000 | 367,000 | 369,000 |" in s31
+    # The largest objects are listed for the first image alone.
+    assert text.count("<summary>Largest ") == 1 and "<summary>Largest " not in s31
+    # Every image is in the totals, as before.
+    for platform in ("esp32-s3", "esp32-s3-32mb", "esp32-s31"):
+        assert f"| **{platform}** app (OTA image) |" in text
+
+
+def test_the_first_images_tables_are_the_last_to_go(firmware_size, tmp_path: Path, monkeypatch) -> None:
+    current = [_size_doc(tmp_path, "esp32-s3", 3400000, 344000), _size_doc(tmp_path, "esp32-s31", 3850000, 367000)]
+    whole = _render(firmware_size, tmp_path, current, [])
+    monkeypatch.setattr(firmware_size, "COMMENT_ROOM", len(whole) - 1)
+    text = _render(firmware_size, tmp_path, current, [])
+    assert "### Breakdown by subsystem — `esp32-s3`\n" in text
+    assert "Breakdown by subsystem — `esp32-s31`" not in text
+    assert "| **esp32-s31** app (OTA image) |" in text

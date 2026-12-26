@@ -640,6 +640,41 @@ def _movers(doc: dict[str, Any], base: dict[str, Any] | None, limit: int = 15) -
     return lines
 
 
+# What a PR comment may hold is 65,536 characters; the intro and the footer
+# are the workflow's.
+COMMENT_ROOM = 60_000
+
+
+def _chip(doc: dict[str, Any]) -> str:
+    """The platform without its flash layout: esp32-s3-32mb is the S3."""
+    return re.sub(r"-\d+mb$", "", str(doc.get("platform", "?")))
+
+
+def _breakdown(doc: dict[str, Any], base: dict[str, Any] | None, label: str, detail_top: int, top: int) -> list[str]:
+    """One image's subsystems, what is inside each, what moved, and its
+    `top` largest objects (none for 0)."""
+    out = [f"### Breakdown by subsystem — `{doc.get('platform')}`", ""]
+    if not (base and base.get("groups")):
+        out.append(
+            f"_{label} has no comparable per-subsystem data — it predates this report, "
+            "or its Nim buckets were mis-attributed; totals only above._"
+        )
+        out.append("")
+    out += _groups_table(doc, base, label)
+    out.append("")
+    out += _details_section(doc, base, label, detail_top)
+    movers = _movers(doc, base)
+    if movers:
+        out += ["<details>", "<summary>Biggest movers (per object)</summary>", ""]
+        out += movers
+        out += ["", "</details>", ""]
+    if top:
+        out += ["<details>", f"<summary>Largest {min(len(doc.get('files') or []), top)} objects</summary>", ""]
+        out += _files_table(doc, base, label, top)
+        out += ["", "</details>", ""]
+    return out
+
+
 def render(args: argparse.Namespace) -> int:
     current_docs = [_load(path) for path in args.current]
     baselines: dict[str, dict[str, Any]] = {}
@@ -657,32 +692,34 @@ def render(args: argparse.Namespace) -> int:
     out.append("")
 
     if primary.get("groups"):
-        out.append(f"### Breakdown by subsystem — `{primary.get('platform')}`")
-        out.append("")
-        if not (primary_base and primary_base.get("groups")):
-            out.append(
-                f"_{label} has no comparable per-subsystem data — it predates this report, "
-                "or its Nim buckets were mis-attributed; totals only above._"
-            )
-            out.append("")
-        out += _groups_table(primary, primary_base, label)
-        out.append("")
-        out += _details_section(primary, primary_base, label, args.detail_top)
-        movers = _movers(primary, primary_base)
-        if movers:
-            out += ["<details>", "<summary>Biggest movers (per object)</summary>", ""]
-            out += movers
-            out += ["", "</details>", ""]
-        out += ["<details>", f"<summary>Largest {min(len(primary.get('files') or []), args.top)} objects</summary>", ""]
-        out += _files_table(primary, primary_base, label, args.top)
-        out += ["", "</details>", ""]
-        out += [
+        out += _breakdown(primary, primary_base, label, args.detail_top, args.top)
+        # One breakdown a chip: the same code in another flash layout (the
+        # S3's 32 MB image) has the tables of the one already shown, and the
+        # ESP32-S31's are its own (RISC-V, another ESP-IDF).
+        shown = {_chip(primary)}
+        others: list[list[str]] = []
+        for doc in current_docs[1:]:
+            if not doc.get("groups") or _chip(doc) in shown:
+                continue
+            shown.add(_chip(doc))
+            others.append(_breakdown(doc, baselines.get(doc.get("platform", "?")), label, args.detail_top, 0))
+        note = [
             "<sub>Flash = `.text` + `.rodata` from the linker map via `esp_idf_size`; "
             "\"Inside each subsystem\" splits every bucket one level down (the Nim core by directory, "
             "apps by app, packages by package, ESP-IDF by archive) over all objects, not just the largest. "
-            '"String pool (attributed to efuse)" is the linker\'s merged string-literal pool for the whole image, '
-            "not efuse code — see `docs/esp32-image-size.md`.</sub>",
+            '"String pool (attributed to ...)" is the linker\'s merged string-literal pool for the whole image, '
+            "not that archive's code — see `docs/esp32-image-size.md`.</sub>",
         ]
+        # A comment holds 65,536 characters: the other chips' tables go
+        # before the first one's would.
+        def length(lines: list[str]) -> int:
+            return sum(len(line) + 1 for line in lines)
+
+        while others and length(out) + sum(length(other) for other in others) + length(note) > COMMENT_ROOM:
+            others.pop()
+        for other in others:
+            out += other
+        out += note
     else:
         out.append("_No linker-map breakdown was produced for this build._")
 
