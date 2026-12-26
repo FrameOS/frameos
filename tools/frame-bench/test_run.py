@@ -114,3 +114,30 @@ def test_a_suite_that_raises_is_its_own_issue_and_the_next_one_runs(tmp_path, mo
     suites = results[0]['suites']
     assert suites['status']['issues'][0]['where'] == 'status'
     assert suites['scenes']['issues'] == []
+
+
+def test_a_frames_run_closes_with_what_its_console_lost(tmp_path, monkeypatch):
+    """The count for every serial console, and the note when lines came broken."""
+    import types
+    broken = '{"event":"power","usbPower"::false}'
+    lossy = types.SimpleNamespace(events=5192, broken_count=26, broken=[(0.0, broken)] * 20)
+    clean = types.SimpleNamespace(events=4000, broken_count=0, broken=[])
+    journal = types.SimpleNamespace(history=[])  # a Pi: its lines are counted nowhere
+    cons = {'/dev/lossy': lossy, '/dev/clean': clean, '/dev/pi': journal}
+
+    class WithConsoles(Ctx):
+        def console(self, fr):
+            return cons[fr['port']]
+
+    monkeypatch.setattr(bench, 'SUITES', {'status': lambda ctx, fr: {'issues': []}})
+    results = []
+    for name in ('lossy', 'clean', 'pi'):
+        bench.run_frame(WithConsoles(tmp_path), frame(name), ['status'], results)
+    by = {r['name']: r['suites'] for r in results}
+    assert list(by['lossy']) == ['status', 'console']
+    assert (by['lossy']['console']['event_lines'], by['lossy']['console']['broken']) == (5192, 26)
+    assert [(i['severity'], i['kind']) for i in by['lossy']['console']['issues']] == [('note', 'console_loss')]
+    assert by['clean']['console']['issues'] == [] and by['clean']['console']['broken'] == 0
+    assert list(by['pi']) == ['status']
+    saved = {f['name']: f for f in json.loads((tmp_path / 'run.partial.json').read_text())['frames']}
+    assert saved['lossy']['suites']['console']['broken'] == 26

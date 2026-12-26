@@ -350,6 +350,25 @@ what the board's map says, text lost to a round panel's rim. Its
 
 ## Reading a report
 
+- A note `console_loss` (suite `console`) says how many of a board's JSON
+  lines came broken: bytes lost between the board and the bench. Then a
+  render "not seen", a failed put or a "regression" in that frame's run may be
+  a line lost on the way: read the raw log before believing one. The CH340
+  (UART) boards behind flasher-one lose 8 to 40 bytes a few times a minute
+  while the dev box builds at a load of 50 and up (2026-12-26: the 2026.12.8
+  release image and main alike, also read straight off the host's tty; a
+  native USB console and a Pi lose nothing), so run a release bench when the
+  dev box is quiet, or run the failed suites again when it is.
+- A note `console_dropped` says a board's console connection went away and
+  came back, how often and for how long: nothing the frame said meanwhile is
+  in the log. When every board has it at the same second, the ports' host
+  went: flasher-one restarts itself at 03:10 UTC (04:10 CET) on a night an
+  unattended upgrade asks for it (`Unattended-Upgrade::Automatic-Reboot-Time`),
+  which took every console of a release bench for 30 s (2026-12-26). Do not
+  run a bench across that minute, or read that frame's failures around it as
+  the host's. The bench opens the ports again by itself, and sends an empty
+  line before the first command on a port just opened: a CH340's line can
+  hold junk from the open, which made that command an `unknown command`.
 - Watch `switch ms` minus `cold ms`: the time a switch waited for something
   other than its render (a backend round trip on the render task, a store
   write).
