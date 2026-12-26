@@ -49,7 +49,8 @@ var
 when defined(release):
   {.push checks: off.}
 
-template fail(msg: string) =
+proc fail(msg: string) {.noinline, noreturn, raises: [PixieError].} =
+  ## A call, so that "Invalid indexed font: " stands here once.
   failPixie("Invalid indexed font: " & msg)
 
 proc u8(font: IndexedFont, at: int): int {.inline.} =

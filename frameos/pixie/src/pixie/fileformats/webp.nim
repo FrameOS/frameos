@@ -166,8 +166,13 @@ when defined(release):
 
 {.push raises: [PixieError].}
 
-template failInvalid(reason = "unable to load") =
+proc failInvalid(reason: string) {.noinline, noreturn, raises: [PixieError].} =
+  ## A call, so that "Invalid WebP, " stands here once and not at the head of
+  ## every reason's own text.
   failPixie("Invalid WebP, " & reason)
+
+proc failInvalid() {.noinline, noreturn, raises: [PixieError].} =
+  failInvalid("unable to load")
 
 const
   HuffmanCodesPerMetaCode = 5
@@ -248,18 +253,22 @@ proc readUint32le(data: string, pos: int): uint32 {.inline.} =
   data.checkBounds(pos, 4)
   data.readUint32(pos)
 
-proc chunkKind(fourcc: string): WebpChunkKind {.inline.} =
-  case fourcc
-  of WebpVp8Signature: Vp8Chunk
-  of WebpVp8LSignature: Vp8LChunk
-  of WebpVp8XSignature: Vp8XChunk
-  of WebpAlphaSignature: AlphaChunk
-  of WebpAnimSignature: AnimChunk
-  of WebpAnimFrameSignature: AnimFrameChunk
-  of WebpIccpSignature: IccpChunk
-  of WebpExifSignature: ExifChunk
-  of WebpXmpSignature: XmpChunk
-  else: UnknownWebpChunk
+proc chunkKind(fourcc: string): WebpChunkKind =
+  ## What a chunk's four letters say it is: the signatures in the order of
+  ## the kinds, end to end, and one walk of them.
+  const signatures =
+    WebpVp8Signature & WebpVp8LSignature & WebpVp8XSignature &
+    WebpAlphaSignature & WebpAnimSignature & WebpAnimFrameSignature &
+    WebpIccpSignature & WebpExifSignature & WebpXmpSignature
+  if fourcc.len == 4:
+    for kind in Vp8Chunk .. XmpChunk:
+      let at = (ord(kind) - ord(Vp8Chunk)) * 4
+      var same = 0
+      while same < 4 and fourcc[same] == signatures[at + same]:
+        inc same
+      if same == 4:
+        return kind
+  UnknownWebpChunk
 
 proc checkImageSize(width, height: int) =
   if width <= 0 or height <= 0:
@@ -2760,47 +2769,48 @@ proc decodeWebpInfo*(data: string): WebpInfo {.raises: [PixieError].} =
     if size > result.fileSize - payloadOffset:
       failInvalid("truncated " & fourcc & " chunk")
 
+    let kind = fourcc.chunkKind()
     result.chunks.add(WebpChunkInfo(
-      kind: fourcc.chunkKind(),
+      kind: kind,
       fourcc: fourcc,
       offset: payloadOffset,
       size: size
     ))
 
-    case fourcc
-    of WebpVp8Signature:
+    case kind
+    of Vp8Chunk:
       result.compression = LossyWebp
       result.vp8Offset = payloadOffset
       result.vp8Size = size
       data.parseVp8Dimensions(payloadOffset, size, result)
-    of WebpVp8LSignature:
+    of Vp8LChunk:
       result.compression = LosslessWebp
       result.vp8LOffset = payloadOffset
       result.vp8LSize = size
       data.parseVp8LDimensions(payloadOffset, size, result)
-    of WebpVp8XSignature:
+    of Vp8XChunk:
       data.parseVp8X(payloadOffset, size, result)
-    of WebpAlphaSignature:
+    of AlphaChunk:
       result.alphaOffset = payloadOffset
       result.alphaSize = size
       data.parseAlpha(payloadOffset, size, result)
-    of WebpAnimSignature:
+    of AnimChunk:
       data.parseAnim(payloadOffset, size, result)
-    of WebpAnimFrameSignature:
+    of AnimFrameChunk:
       data.parseAnimFrame(payloadOffset, size, result)
-    of WebpIccpSignature:
+    of IccpChunk:
       result.iccpOffset = payloadOffset
       result.iccpSize = size
       result.hasIccp = true
-    of WebpExifSignature:
+    of ExifChunk:
       result.exifOffset = payloadOffset
       result.exifSize = size
       result.hasExif = true
-    of WebpXmpSignature:
+    of XmpChunk:
       result.xmpOffset = payloadOffset
       result.xmpSize = size
       result.hasXmp = true
-    else:
+    of UnknownWebpChunk:
       discard
 
     pos = payloadOffset + size
@@ -3065,8 +3075,8 @@ proc decodeWebpStreamScaledInto*(
   if totalLen <= 0:
     failInvalid("empty WebP stream")
   if overDecodeBudget(totalLen.int64):
-    failPixie("WebP stream of " & $(totalLen div 1024) & "K is over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget")
+    failPixie("WebP stream of #K is over the #K memory budget",
+      [totalLen.int64 div 1024, decodeBudgetBytes().int64 div 1024])
   var data = newString(totalLen)
   var pos = 0
   while pos < totalLen:

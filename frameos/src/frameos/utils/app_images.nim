@@ -127,19 +127,8 @@ proc takeDecodeTarget*(self: AppRoot, context: ExecutionContext, deferBackground
 proc scaledDecodeFit*(scalingMode: string): ScaledDecodeFit =
   ## Decode-time fit for a placement string, for decoding straight into a
   ## consumer-sized target on embedded builds.
-  case scalingMode
-  of "contain": fitContain
-  of "stretch": fitStretch
-  of "center": fitCenter
-  of "top-left": fitTopLeft
-  of "top-center": fitTopCenter
-  of "top-right": fitTopRight
-  of "center-left": fitCenterLeft
-  of "center-right": fitCenterRight
-  of "bottom-left": fitBottomLeft
-  of "bottom-center": fitBottomCenter
-  of "bottom-right": fitBottomRight
-  else: fitCover
+  let placement = placementFit(scalingMode)
+  if placement in 0 .. ord(ScaledDecodeFit.high): ScaledDecodeFit(placement) else: fitCover
 
 proc scaledDecodeFitForFrame*(frameConfig: FrameConfig): ScaledDecodeFit =
   ## The decode-time fit that best matches the frame's scaling mode when an

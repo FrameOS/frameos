@@ -16,7 +16,7 @@ type
     delayTime: uint16
     transparentColorIndex: uint8
 
-template failInvalid() =
+proc failInvalid() {.noinline, noreturn, raises: [PixieError].} =
   failPixie("Invalid GIF buffer, unable to load")
 
 when defined(release):
