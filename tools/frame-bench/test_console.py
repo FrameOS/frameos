@@ -103,3 +103,54 @@ def test_a_long_run_with_a_few_broken_lines_is_none_either():
 def test_a_console_that_counts_no_lines_says_nothing():
     from framebench import console
     assert console.loss(types.SimpleNamespace(history=[])) is None  # a Pi's journal, a network board's log
+
+
+def test_a_port_just_opened_gets_an_empty_line_before_its_first_command(monkeypatch):
+    # The SenseCAP and the Advance 7.0" at a run's start, the E1002 and the
+    # E1003 after flasher-one's restart (2026-12-26): junk in the board's line
+    # buffer, and `unknown command: <junk>usb_api` for the first command sent.
+    from framebench import console
+    port = FakeSerial(b'')
+    monkeypatch.setattr(console, 'open_serial', lambda *a: port)
+    con = console.Console('usb:test:1')
+    try:
+        con.send('usb_api status')
+        con.send('restart')
+    finally:
+        con.close()
+    assert port.written == [b'\r\n', b'usb_api status\r\n', b'restart\r\n']
+
+
+class GoneSerial(FakeSerial):
+    def read(self, n):
+        raise OSError('connection failed (reader thread died)')
+
+
+def test_a_connection_that_went_and_came_back_is_said_and_starts_clean(monkeypatch):
+    from framebench import console
+    real = time.sleep
+    monkeypatch.setattr(time, 'sleep', lambda s: real(min(s, 0.01)))  # the reader's second between tries
+    back = FakeSerial((WHOLE + '\n').encode())
+    ports = [GoneSerial(b''), back]
+    monkeypatch.setattr(console, 'open_serial', lambda *a: ports.pop(0))
+    con = console.Console('usb:test:1')
+    try:
+        deadline = time.time() + 5
+        while not con.history and time.time() < deadline:
+            real(0.01)
+        con.send('event setCurrentScene {"sceneId":"code-editor"}')
+    finally:
+        con.close()
+    assert len(con.drops) == 1 and con.gone is None
+    assert back.written == [b'\r\n', b'event setCurrentScene {"sceneId":"code-editor"}\r\n']
+    lost = console.loss(con)
+    assert lost['dropped']['times'] == 1
+    assert [(i['severity'], i['kind']) for i in lost['issues']] == [('note', 'console_dropped')]
+    assert "went away 1 time(s)" in lost['issues'][0]['detail']
+
+
+def test_a_console_that_stayed_says_nothing_of_it(monkeypatch):
+    from framebench import console
+    con = read_through(monkeypatch, [WHOLE] * 5)
+    lost = console.loss(con)
+    assert 'dropped' not in lost and lost['issues'] == []

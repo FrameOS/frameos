@@ -110,6 +110,20 @@ def loss(con) -> dict | None:
                       f'were lost between the board and the bench, so a render "not seen", a failed put or a path '
                       f"that changed in this frame's run may be a line lost on the way. Read the raw log before "
                       f'believing one, and run it again when the host and the hub are quiet'})
+    drops = list(getattr(con, 'drops', None) or [])
+    if drops:
+        # flasher-one, 2026-12-26: the VM restarts itself at 03:10 UTC when an
+        # upgrade asks for it, and every console of a release bench was gone
+        # for 30 s in the middle of the run.
+        seconds = sum(b - a for a, b in drops)
+        out['dropped'] = {'times': len(drops), 'seconds': round(seconds, 1),
+                          'at': [round(a - getattr(con, 't0', a), 1) for a, _ in drops[:5]]}
+        out['issues'].append({
+            'severity': 'note', 'kind': 'console_dropped', 'where': 'console',
+            'detail': f"the console's connection went away {len(drops)} time(s), {seconds:.0f} s in all, first "
+                      f"{out['dropped']['at'][0]:.0f} s into this frame's run: nothing the frame said meanwhile is in "
+                      f'the log, and a command sent then reached nobody. A failure of this frame around that time is '
+                      f"the port's host's (a restart of it, a tunnel that fell), not the frame's"})
     return out
 
 
@@ -131,6 +145,11 @@ class Console:
         self.events = 0
         self.broken_count = 0
         self.broken: list = []
+        # The connection gone and back (`loss`): when it went, and each time
+        # it was away. `fresh` is a port just opened, until its first write.
+        self.gone = None
+        self.drops: list = []
+        self.fresh = True
         self.t0 = time.time()
         self._alive = True
         self._th = threading.Thread(target=self._reader, daemon=True)
@@ -142,15 +161,21 @@ class Console:
         while self._alive:
             try:
                 data = self.s.read(8192)
-            except Exception as exc:  # device re-enumerating (a Pico restart)
+            except Exception as exc:  # device re-enumerating (a Pico restart), or the port's host gone
+                if self.gone is None:
+                    self.gone = time.time()
                 self._log(f'#READ-ERROR {exc}')
                 time.sleep(1.0)
                 try:
                     self.s.close()
                     self.s = open_serial(self.port, self.baud, 0.1)
+                    self.fresh = True
                 except Exception:
                     pass
                 continue
+            if self.gone is not None:  # read again: it is back
+                self.drops.append((self.gone, time.time()))
+                self.gone = None
             if not data:
                 continue
             buf += data
@@ -216,6 +241,17 @@ class Console:
     def send(self, cmd: str, eol: bytes = b'\r\n'):
         shown = re.sub(r'(api_key|admin_pass|wifi_pass)\s+\S+', r'\1 ***', cmd)
         self._log(f'>>> {shown}')
+        if self.fresh:
+            # A port just opened can have left junk in the board's line buffer
+            # (a CH340's line as ser2net sets it up: 30 to 40 bytes, seen on
+            # four boards of one night's runs), and the first command after it
+            # was the junk's last word: `unknown command: ...event`, a scene
+            # never opened, a status never answered (2026-12-26). An empty line
+            # first ends the junk as a line of its own, which the board calls
+            # unknown and nobody reads; an empty line alone it does nothing with.
+            self.fresh = False
+            self.s.write(eol)
+            time.sleep(0.2)
         self.s.write(cmd.encode() + eol)
 
     def command(self, cmd: str, settle: float = 2.0):

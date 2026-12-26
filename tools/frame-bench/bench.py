@@ -148,8 +148,12 @@ def note_console_loss(ctx, frame, res, results):
         return
     with _RESULTS:
         res['suites']['console'] = {**lost, 'seconds': 0}
-    if lost['issues']:
+    kinds = {i['kind'] for i in lost['issues']}
+    if 'console_loss' in kinds:
         print(f"[{frame.get('name')}] console: {lost['broken']} of {lost['event_lines']} JSON lines came broken", flush=True)
+    if 'console_dropped' in kinds:
+        print(f"[{frame.get('name')}] console: gone {lost['dropped']['times']} time(s), "
+              f"{lost['dropped']['seconds']:.0f} s in all", flush=True)
     save_partial(ctx.out_dir, results)
 
 
