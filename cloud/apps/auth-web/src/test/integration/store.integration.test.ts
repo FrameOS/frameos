@@ -45,6 +45,8 @@ import { POST as editSceneContent } from "../../../app/api/account/scenes/[scene
 import { POST as authorizeDevice } from "../../../app/api/device/authorize/route";
 import { POST as pollDevice } from "../../../app/api/device/poll/route";
 import { POST as startDevice } from "../../../app/api/device/start/route";
+import { POST as renderStoredScene } from "../../../app/api/scenes/render/route";
+import { renderScenes } from "../../lib/scene-render";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { resetDownloadCountsForTests } from "../../lib/store-download-count";
 import { createSession, sessionCookieName } from "../../lib/session";
@@ -56,6 +58,21 @@ vi.mock("undici", async (importOriginal) => ({
   ...(await importOriginal<typeof import("undici")>()),
   fetch: (input: unknown, init?: RequestInit) => globalThis.fetch(input as string, init),
 }));
+
+// The renderer has its own tests; here only who may ask for what.
+vi.mock("../../lib/scene-render", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/scene-render")>()),
+  renderScenes: vi.fn(async () => ({
+    errors: [],
+    height: 480,
+    logs: [],
+    png: Buffer.from("png"),
+    renderMs: 1,
+    state: {},
+    width: 800,
+  })),
+}));
+const renderScenesMock = vi.mocked(renderScenes);
 
 const cookieJar = vi.hoisted(() => new Map<string, string>());
 
@@ -1377,9 +1394,26 @@ describe("store publish and distribution", () => {
       ctx(sceneId),
     );
     expect(stranger.status).toBe(404);
+    // Nor may somebody else signed in have the server render it.
+    const render = (version: number) =>
+      renderStoredScene(
+        request("/api/scenes/render", "POST", {
+          body: { format: "json", scene_id: sceneId, version },
+          headers: { origin: baseUrl },
+        }),
+      );
+    await signIn();
+    renderScenesMock.mockClear();
+    expect((await render(2)).status).toBe(404);
+    expect(renderScenesMock).not.toHaveBeenCalled();
+    expect((await render(1)).status).toBe(200);
+    cookieJar.clear();
     for (const [name, value] of savedCookies) {
       cookieJar.set(name, value);
     }
+
+    expect((await render(2)).status).toBe(200);
+    expect(renderScenesMock).toHaveBeenCalledTimes(2);
 
     // `latest_version` followed the yank: the store index, the cover SQL and
     // the immutable `?v=N` cover URL all key on it, so it must name what the
