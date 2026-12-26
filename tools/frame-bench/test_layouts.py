@@ -104,6 +104,14 @@ def run_suite(monkeypatch, board):
     for name in ('isolate', 'restore', 'note_scene'):
         monkeypatch.setattr(benchmarks, name, lambda *a, **k: None)
     monkeypatch.setattr(benchmarks, 'frame_layout', lambda *a, **k: None)
+    board.noted = []
+    monkeypatch.setattr(benchmarks, 'note_layout', lambda frame, layout: board.noted.append(layout))
+
+    def choose(con, frame, layout):
+        con.sent.append(f'set layout {layout}')
+        con.choice = '' if layout == '-' else layout
+
+    monkeypatch.setattr(benchmarks, 'set_frame_layout', choose)
     monkeypatch.setattr(suites, 'status', lambda con: {'scenes': {'currentSceneId': 'home'}, 'config': {}})
     monkeypatch.setattr(suites, 'wait_render', lambda *a, **k: None)
     monkeypatch.setattr(suites, 'incidents_since', lambda *a, **k: [])
@@ -112,7 +120,7 @@ def run_suite(monkeypatch, board):
         t = time.time()
         con.sent.append(f'scene {sid}')
         wears = (con.held.get(sid, (0, {}))[1] or {}).get('layout') or {}
-        if wears:
+        if wears and getattr(con, 'choice', '') != 'none' and not getattr(con, 'broken', False):
             con.log.append((t, '{"event":"initInterpretedDone","sceneId":"%s","nodes":3}' % wears['sceneId']))
         return True, t, t, 'render done', {'done': [{'ms': 1000}]}
 
@@ -149,3 +157,42 @@ def test_the_room_rule_is_the_stores():
     assert layouts.takes(None, 10 ** 9)
     assert not layouts.takes(128_763, 59_500)  # 59,500 + 7,437 + 65,536 = 132,473
     assert layouts.takes(132_473, 59_500)
+
+
+def test_a_frame_whose_own_choice_is_none_is_benched_with_each_scenes_own(monkeypatch):
+    # The 4.2" CrowPanel, 2026-12-26: `set layout none` left by a clean-up, and
+    # the agenda "drawn without its layout" on a firmware that had lost none.
+    board = Board(24 * 1024 * 1024, 2 * 1024 * 1024)
+    board.choice = 'none'
+    out = run_suite(monkeypatch, board)
+    assert [(i['severity'], i['kind'], i['where']) for i in out['issues']] == [
+        ('note', 'frame_layout_none', 'Bench: agenda in a layout')]
+    assert [r['scene'] for r in out['layouts']] == [
+        'Bench: agenda in a layout', 'Bench: word guess in a layout', 'Bench: split in a layout']
+    assert all(r['ok'] for r in out['layouts'])
+    # Each scene's own for the suite, and `none` is what the restore puts back.
+    assert [c for c in board.sent if c.startswith('set layout')] == ['set layout -']
+    assert board.noted == ['none']
+    # Shown again from a scene of no layout: the scene on the panel is not started twice.
+    agenda = f'scene {layouts.PREFIX}-agenda'
+    first = board.sent.index(agenda)
+    assert board.sent.index(f'scene {layouts.PREFIX}-plain', first) < board.sent.index(agenda, first + 1)
+
+
+def test_a_layout_not_worn_with_the_choice_off_is_still_the_failure(monkeypatch):
+    board = Board(24 * 1024 * 1024, 2 * 1024 * 1024)
+    board.broken = True  # a firmware that starts no layout, whatever is chosen
+    out = run_suite(monkeypatch, board)
+    assert ('fail', 'layouts_not_worn', 'Bench: agenda in a layout') in [
+        (i['severity'], i['kind'], i['where']) for i in out['issues']]
+    assert not any(i['kind'] == 'frame_layout_none' for i in out['issues'])
+    # It was not the choice: nothing is noted for the restore to put back.
+    assert board.noted == ['none', None]
+
+
+def test_a_linux_frame_is_not_asked_for_a_choice_it_keeps_elsewhere(monkeypatch):
+    board = Board(24 * 1024 * 1024, 2 * 1024 * 1024)
+    board.broken, board.linux = True, True
+    out = run_suite(monkeypatch, board)
+    assert not any(c.startswith('set layout') for c in board.sent)
+    assert any(i['kind'] == 'layouts_not_worn' for i in out['issues'])
