@@ -45,11 +45,20 @@ carries one, and totals-only (from the release asset byte counts) before that.
 The ESP32-S31's image (the ESP-Mosaico's, `esp32-s31-generic`) is built on
 ESP-IDF 6.1.1 in the 16 MB OTA layout, so its budget is a 4032 KB slot, not
 the S3's 3520 KB: the first build was 3,849,344 bytes, 93.2 % of it, 279,424
-free (2026-12-03). Its document has the totals and the slot headroom alone:
-IDF 6.1's `esp_idf_size` dropped `--format json` (only `json2` is left),
-which is what `firmware_size.py measure` reads for the per-archive table.
-Teaching it `json2` is the next step there; until then the S31's comment is
-totals-only and a change that grows it shows only as bytes. Every cut in
+free (2026-12-03). IDF 6.1's `esp_idf_size` dropped `--format json` (only
+`json2` is left: by memory type, then section, keyed by the archive's path),
+so `firmware_size.py measure` asks for `json` first and reads `json2` into
+the same shape where that is refused: the S31's document and its comment
+have the per-subsystem, per-archive and per-object tables the S3's have
+(2026-12-26; a release from before that has an S31 document of totals, so
+the first comparison against one is totals-only). The comment breaks down
+one image a chip, the S3's and then the S31's (the S3's 32 MB image is the
+same code as the first, and is in the totals alone), and drops the S31's
+tables before the S3's when a comment's 65,536 characters would not hold
+both. Two names are 6.1's: the
+merged string pool is attributed to `libesp_stdio.a` there ("String pool
+(attributed to esp_stdio)", 174 KB), and Mbed TLS 4's crypto is
+`libtfpsacrypto.a`, counted with "mbedTLS + certificates". Every cut in
 this doc is the S3's: the S31 compiles RISC-V, where a call is 4 bytes (2
 compressed) and the `CALL8` reach, `link_order.txt` and
 `-mno-target-align` do not apply.
