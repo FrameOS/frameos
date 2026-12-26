@@ -35,6 +35,7 @@ import { heldBesideOwnScenes } from "../../../../../../src/lib/own-scenes";
 import { deviceSceneIdForFrame } from "../../../../../../src/lib/scene-images";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { scenesForFrame } from "../../../../../../src/lib/retired-apps";
+import { withPreviewSettingGrants } from "../../../../../../src/lib/scene-preview-grants";
 import {
   previewListUnavailableDetail,
   previewedSceneIds,
@@ -319,7 +320,12 @@ export async function POST(
       if ("error" in assigned) {
         return jsonError(assigned.error, 409, { detail: previewListUnavailableDetail });
       }
-      const delivered = sceneListWithPreview(assigned.scenes, bundle);
+      // ...and a store scene among the previewed with the service keys its
+      // install was granted, none when it is not installed.
+      const delivered = sceneListWithPreview(
+        assigned.scenes,
+        await withPreviewSettingGrants(db, frame, assigned.scenes, bundle),
+      );
       // The same digest the assignment push uses (buildScenesPayloadForFrame):
       // the device stores it opaquely and echoes it in scene_ack, which is
       // how the workspace can tell this ad-hoc set apart from the assigned one.
