@@ -557,6 +557,41 @@ jobs:
             embedded/esp32/components/monocypher/monocypher-ed25519.c \
             -o /tmp/test_fos_minisig
           /tmp/test_fos_minisig
+          # The SHA-512 under Ed25519, three ways: Monocypher's own (the build
+          # above), Mbed TLS's as ESP-IDF 5 has it, and PSA's as ESP-IDF 6 has
+          # it (test_monocypher_sha512.c). And the release signature again
+          # over Mbed TLS's hash, which is how the firmware checks it.
+          MBEDTLS="$IDF_PATH/components/mbedtls/mbedtls"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/components/monocypher \
+            embedded/esp32/main/tests/test_monocypher_sha512.c \
+            embedded/esp32/components/monocypher/monocypher.c \
+            embedded/esp32/components/monocypher/monocypher-ed25519.c \
+            -o /tmp/test_monocypher_sha512
+          /tmp/test_monocypher_sha512
+          cc -std=c11 -Wall -Wextra -Werror -O2 -DMONOCYPHER_SHA512_MBEDTLS \
+            -Iembedded/esp32/components/monocypher -I"$MBEDTLS/include" \
+            embedded/esp32/main/tests/test_monocypher_sha512.c \
+            embedded/esp32/components/monocypher/monocypher.c \
+            embedded/esp32/components/monocypher/monocypher-ed25519.c \
+            "$MBEDTLS/library/sha512.c" "$MBEDTLS/library/platform_util.c" \
+            -o /tmp/test_monocypher_sha512_mbedtls
+          /tmp/test_monocypher_sha512_mbedtls
+          cc -std=c11 -Wall -Wextra -Werror -O2 -D_POSIX_C_SOURCE=200809L -DMONOCYPHER_SHA512_PSA \
+            -Iembedded/esp32/components/monocypher -Iembedded/esp32/main/tests/psa_shim -I"$MBEDTLS/include" \
+            embedded/esp32/main/tests/test_monocypher_sha512.c \
+            embedded/esp32/components/monocypher/monocypher.c \
+            embedded/esp32/components/monocypher/monocypher-ed25519.c \
+            "$MBEDTLS/library/sha512.c" "$MBEDTLS/library/platform_util.c" \
+            -o /tmp/test_monocypher_sha512_psa
+          /tmp/test_monocypher_sha512_psa
+          cc -std=c11 -Wall -Wextra -Werror -O2 -DMONOCYPHER_SHA512_MBEDTLS -Iembedded/esp32/main \
+            -Iembedded/esp32/components/monocypher -I"$MBEDTLS/include" \
+            embedded/esp32/main/fos_minisig.c embedded/esp32/main/tests/test_fos_minisig.c \
+            embedded/esp32/components/monocypher/monocypher.c \
+            embedded/esp32/components/monocypher/monocypher-ed25519.c \
+            "$MBEDTLS/library/sha512.c" "$MBEDTLS/library/platform_util.c" \
+            -o /tmp/test_fos_minisig_mbedtls
+          /tmp/test_fos_minisig_mbedtls
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
             -Iembedded/esp32/main/tests/host_shim \
             embedded/esp32/main/fos_config_parse.c embedded/esp32/main/tests/test_fos_config_parse.c \
