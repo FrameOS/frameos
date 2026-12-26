@@ -7,7 +7,10 @@ import ../setup
 import ../types
 import lib/tz
 
-block test_app_apt_packages_from_scene_nodes:
+block test_app_apt_packages_come_from_the_app_catalog_alone:
+  # A scene's own files name no package: every config.json here that a scene
+  # carries has an `apt` list, and none of it is installed. Only what the
+  # catalog says for a keyword a node runs is.
   let scenes = parseJson("""[
     {
       "apps": {
@@ -15,16 +18,21 @@ block test_app_apt_packages_from_scene_nodes:
           "sources": {
             "config.json": "{\"name\":\"Custom\",\"apt\":[\"custom-pkg\",\"ffmpeg\"]}"
           }
+        },
+        "render/image": {
+          "sources": {
+            "config.json": "{\"name\":\"Image\",\"apt\":[\"shadow-pkg\"]}"
+          }
         }
       },
       "nodes": [
         {
           "type": "app",
-          "data": {"keyword": "data/rstpSnapshot", "config": {}}
+          "data": {"keyword": "repo/custom", "config": {}}
         },
         {
           "type": "app",
-          "data": {"keyword": "repo/custom", "config": {}}
+          "data": {"keyword": "render/image", "config": {}}
         },
         {
           "type": "app",
@@ -39,6 +47,11 @@ block test_app_apt_packages_from_scene_nodes:
           "type": "source",
           "sources": {
             "config.json": "{\"name\":\"Source Custom\",\"apt\":[\"source-pkg\"]}"
+          },
+          "data": {
+            "sources": {
+              "config.json": "{\"name\":\"Source Data\",\"apt\":[\"source-data-pkg\"]}"
+            }
           }
         }
       ]
@@ -51,12 +64,59 @@ block test_app_apt_packages_from_scene_nodes:
     }
   }""")
 
-  doAssert appAptPackagesFromScenes(scenes, apps) == @[
-    "ffmpeg",
-    "custom-pkg",
-    "node-pkg",
-    "source-pkg",
-  ]
+  doAssert appAptPackagesFromScenes(scenes, apps).len == 0
+
+  # The catalog's own app, run by a node: its package, once, and still
+  # nothing of what the scene says beside it.
+  let withCatalogApp = scenes.copy()
+  withCatalogApp[0]["nodes"].add(parseJson("""{
+    "type": "app",
+    "data": {
+      "keyword": "data/rstpSnapshot",
+      "config": {},
+      "sources": {
+        "config.json": "{\"name\":\"Mine\",\"apt\":[\"inline-pkg\"]}"
+      }
+    }
+  }"""))
+  withCatalogApp[0]["apps"]["data/rstpSnapshot"] = parseJson("""{
+    "sources": {
+      "config.json": "{\"name\":\"Mine\",\"apt\":[\"override-pkg\"]}"
+    }
+  }""")
+  withCatalogApp[0]["nodes"].add(parseJson("""{
+    "type": "app",
+    "data": {"keyword": "data/rstpSnapshot", "config": {}}
+  }"""))
+  doAssert appAptPackagesFromScenes(withCatalogApp, apps) == @["ffmpeg"]
+
+  # No catalog, no packages.
+  doAssert appAptPackagesFromScenes(withCatalogApp, newJNull()).len == 0
+
+block test_apt_package_names_are_held_to_a_pattern:
+  # What reaches apt-get is quoted as well; this is the second lock.
+  doAssert isValidAptPackageName("ffmpeg")
+  doAssert isValidAptPackageName("libstdc++6")
+  doAssert isValidAptPackageName("python3.11-venv")
+  for name in ["", " ", "-y", "--reinstall", "a b", "a;b", "a$(b)", "a'b", "a/b", "a=1.0", "a\nb", "../a"]:
+    doAssert not isValidAptPackageName(name), name
+  var commands: seq[string] = @[]
+  setSetupCommandRunnerForTest(proc(command: string): SetupCommandResult =
+    commands.add(command)
+    if command.contains("dpkg-query"):
+      return ("", 1)
+    return ("", 0)
+  )
+  try:
+    var refused = false
+    try:
+      discard setupAptPackages(@["ffmpeg", "-o"])
+    except ValueError:
+      refused = true
+    doAssert refused
+    doAssert not commands.anyIt(it.contains("apt-get")), $commands
+  finally:
+    resetSetupCommandRunnerForTest()
 
 block test_load_scenes_ignores_a_leftover_all_scenes_payload:
   # Releases used to carry all_scenes.json.gz next to scenes.json.gz, and
