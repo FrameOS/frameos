@@ -4711,3 +4711,58 @@ modules (428,474 bytes of code) unless it says otherwise:
   `-fno-optimize-sibling-calls` +1,780, `-fno-ivopts` +1,096.
 - **The link**: `--gc-sections` and the linker's relaxation are on, and
   866 accesses go through `gp`. Nothing to turn on.
+## ESP32-S31: what ESP-IDF 6.1 turns on and a frame does not use (−10.5 KB)
+
+`sdkconfig.defaults` is written in ESP-IDF 5.5's keys, and the S31 builds on
+6.1. Read in the S31's generated `sdkconfig`: no key the two share has
+another value there, and the base config's keys that 6.1 no longer has are
+gone with what they named (the P-192 and P-224 curves, static ECDH, PKCS#7:
+none of them is in the image) or name nothing in the S31's Bluetooth
+controller, which is another one. What 6.1 adds and turns on, and a frame
+does not use, is three things, set in `sdkconfig.defaults.esp32s31`:
+
+| | by object, from the maps |
+|---|---:|
+| `CONFIG_MBEDTLS_AES_FEWER_TABLES=y` | −6,144 |
+| `CONFIG_MBEDTLS_CIPHER_MODE_CFB`, `_OFB`, `_XTS` off | −1,804 |
+| `CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP` off | −2,612 |
+
+| CI's builds | bytes | of the slot |
+|---|---:|---:|
+| main (`a52a8dc8e`) | 3,849,568 | 93.24 % |
+| this | 3,838,784 | 92.98 % |
+
+The three were measured together; the split is by the objects that changed
+between the two maps (`aes.c.obj`'s tables are the first row's, its code,
+−604, the net of the first two).
+
+- **The software AES.** Mbed TLS 4 links one beside the chip's AES
+  peripheral (the S3's image, on 5.5, has none): 13,174 bytes, 8,744 of
+  them its tables. In the linked image TLS records go `psa_aead_encrypt` →
+  `esp_crypto_aes_gcm_encrypt`, CBC and wpa_supplicant's AES `psa_cipher_*`
+  → `esp_aes_cipher_*`, CMAC `esp_cmac_*`: all the peripheral. The software
+  one is called from the cipher layer's tables alone, where PSA lands when a
+  driver declines (CCM, an encrypted PEM key, a PBES2 key file). With fewer
+  tables it keeps one each way and rotates for the other three, on a path
+  nothing waits on: 8,744 → 2,600.
+- **CFB, OFB, XTS.** No TLS suite, Wi-Fi handshake or key file uses one,
+  nothing of FrameOS names one, and NVS and flash encryption, XTS's users
+  in ESP-IDF, are off.
+- **OWE on the setup hotspot.** The base config already turns off SAE on
+  the hotspot (it is WPA2-PSK), SAE-PK and OWE as a station; 6.1 has OWE on
+  the hotspot as well. All 2,612 bytes are wpa_supplicant's.
+
+Looked at and left:
+
+- **`CONFIG_SD_ENABLE_SDIO_SUPPORT` off: −1,148** (`sdmmc_io.c.obj` whole).
+  A memory card is then not asked whether it is an SDIO card (CMD52, CMD5)
+  when it is mounted. It is the one candidate that changes what goes over a
+  wire, and no S31 with a card is on the bench: not taken.
+- The Bluetooth LE controller (245,836 bytes against the S3's 64,867) is a
+  blob; the host over it is already a central that scans and reads, with
+  the 5.0 features off. Its remaining switches are behaviours (the
+  duplicate filter, vendor events), not code.
+- `psa_crypto_ffdh.c.obj` (3,813, its groups' primes) is linked though
+  `MBEDTLS_DHM_C` is off; no switch for it was found.
+- P-521, CCM, deterministic ECDSA and the RSA key exchange stay, as the
+  S3's notes above say of each.

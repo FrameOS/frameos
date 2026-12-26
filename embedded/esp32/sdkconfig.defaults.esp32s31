@@ -44,3 +44,20 @@ CONFIG_VFS_MAX_COUNT=12
 # The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
 # keeps one clock.
 CONFIG_PM_ENABLE=n
+
+# What ESP-IDF 6.1 turns on by default and a frame does not use (the base
+# config's keys are 5.5's, which has none of these):
+# - Mbed TLS 4 links its software AES beside the chip's AES peripheral. TLS
+#   records (GCM, CBC), CMAC and the Wi-Fi handshake's AES go to the
+#   peripheral; the software one is what is left when a driver declines
+#   (CCM, an encrypted PEM key). One table for it in place of four, 6.1 KB
+#   of the image for a rotate a column on a path nothing waits on.
+CONFIG_MBEDTLS_AES_FEWER_TABLES=y
+# - CFB, OFB and XTS: no TLS suite, Wi-Fi handshake or key file uses one,
+#   and NVS and flash encryption (XTS) are off.
+# CONFIG_MBEDTLS_CIPHER_MODE_CFB is not set
+# CONFIG_MBEDTLS_CIPHER_MODE_OFB is not set
+# CONFIG_MBEDTLS_CIPHER_MODE_XTS is not set
+# - An OWE-only setup hotspot: the frame's is WPA2-PSK (fos_wifi.c), as the
+#   base config says of SAE on it.
+# CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP is not set
