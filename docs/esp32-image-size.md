@@ -3500,6 +3500,7 @@ tool would change) and have no call left long in the image. The classic
 ESP32's image links the same two sets of libraries for its chip. And the
 libraries built with `-gdwarf-4` upstream would make this step print
 `0 objects unmarked` and cost nothing.
+
 ## A color profile's arithmetic in C: −3,104 (2026-12-26)
 
 What a photo's sidecar and the frame's own fit do to a pixel is arithmetic on
@@ -3580,8 +3581,11 @@ timed.** Instructions per pixel in each loop's body on the S3, the Nim's
 photo's row read 23 and 18 as before, the blur 35 as before, the sum byte
 for byte the same, the sharpening 27 where there is nothing to add (with no
 taken jump now) and about 49 → 45 where there is. No loop body calls for a
-double, before or after. On x86-64 (GCC -O3 both, CPU time, the best of 40)
-the C takes 74 to 101 % of the Nim's time over 23 cases, the sharpening 48 %.
+double, before or after. On x86-64 (GCC -O3 both, CPU time, the best of 40,
+four runs on a busy machine) the C takes 74 to 104 % of the Nim's time over
+21 cases, 48 to 61 % for the sharpening, and 95 to 112 % for a photo's row
+read in RGBX, whose loop is the same instructions on both sides there, as it
+is on the S3.
 
 Two things GCC does that the file is written around:
 
