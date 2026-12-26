@@ -1,6 +1,7 @@
 import {
   parseAppConfig,
   sceneAccess,
+  sceneNodeIs,
   withAppPermissions,
 } from "../../../../../frontend/src/utils/sceneAccess";
 import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
@@ -68,7 +69,8 @@ function appSourcesOf(scene: Record<string, unknown>): unknown[] {
   const found: unknown[] = Object.values(record(scene.apps) ?? {}).map((app) => record(app)?.sources);
   for (const node of sceneNodes(scene)) {
     const nodeRecord = record(node);
-    if (nodeRecord?.type === "app") {
+    // An app under any name a frame has read a node's kind by (sceneNodeIs).
+    if (nodeRecord && sceneNodeIs(nodeRecord, "app")) {
       found.push(record(nodeRecord.data)?.sources);
     }
   }

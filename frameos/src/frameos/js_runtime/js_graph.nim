@@ -172,9 +172,10 @@ proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramN
       let given = own.config{name}
       if not given.isNil and given.kind == JArray: all.elems.add given.elems
     if name == "permissions":
-      # Local Image's reach: a folder anywhere on the frame.
+      # Local Image's reach: a folder anywhere on the frame. Its node's
+      # alone: the keyword on a node of another kind runs no Local Image.
       for node in graph.nodes:
-        if node.data{"keyword"}.getStr() == "data/localImage": all.add %"files"
+        if node.nodeType == "app" and node.data{"keyword"}.getStr() == "data/localImage": all.add %"files"
     if all.len > 0: config[name] = all
   result = initDynamicJsApp(node.data{"keyword"}.getStr("graph"), node, scene, sources, reload, config)
   let runtime = DynamicJsApp(result).runtime

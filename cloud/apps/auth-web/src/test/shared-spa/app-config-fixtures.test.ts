@@ -108,4 +108,14 @@ describe("app config.json (docs/app-config-fixtures.json)", () => {
     };
     expect(sceneAppConfigProblem(scene)).toContain('App "inline"');
   });
+
+  it("and those of a node that says it is an app under another name for its kind", () => {
+    for (const kind of ["nodeType", "node_type"]) {
+      const scene = {
+        id: "s",
+        nodes: [{ id: "n", [kind]: "app", data: { keyword: "inline", sources: { "app.ts": "1", "config.json": "{//\n}" } } }],
+      };
+      expect(sceneAppConfigProblem(scene)).toContain('App "inline"');
+    }
+  });
 });

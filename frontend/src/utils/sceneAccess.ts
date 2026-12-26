@@ -36,7 +36,7 @@
  */
 
 import { KNOWN_SERVICES } from '../generated/services.gen'
-import { sceneNodes } from './sceneApp'
+import { sceneAppNodes, sceneNodes } from './sceneApp'
 
 /**
  * What an app may ask for. A write only ever lands inside the assets folder, so "files" covers reading the assets folder
@@ -305,6 +305,40 @@ function hasNimSource(sources: Record<string, string> | null): sources is Record
   return !!sources && Object.keys(sources).some((name) => name.endsWith('.nim'))
 }
 
+/**
+ * Whether the frame runs these files as they are: its main module is the first of the four names there is (as text,
+ * empty or not), and the files are run only when that one is not empty (the runtime's `hasJsAppSource`). Files it
+ * does not run are passed over for the scene's app of the node's keyword.
+ */
+function runsAsItIs(sources: Record<string, string> | null): boolean {
+  const main = ['app.ts', 'app.js', 'app.tsx', 'app.jsx'].find((file) => sources?.[file] !== undefined)
+  return main !== undefined && sources![main] !== ''
+}
+
+/**
+ * Whether a node is of a kind. The frame's reader takes a node's kind from `type`, `nodeType` or `node_type`
+ * (whichever its JSON says last), so a node is taken for an app when any of them says so: a reader that looked at
+ * `type` alone showed nothing for a node the frame ran.
+ */
+export function sceneNodeIs(node: unknown, kind: string): boolean {
+  const nodeRecord = record(node)
+  return !!nodeRecord && ['type', 'nodeType', 'node_type'].some((key) => nodeRecord[key] === kind)
+}
+
+/**
+ * A scene's nodes as the frame runs them. Its reader passes over what is no object in `nodes`, so a list with
+ * nothing but those in it left a frame before 2026.12.9 running the scene's `app`, which a reader that counts the
+ * list's items takes for a scene of (no) nodes.
+ */
+function nodesAsRun(scene: Record<string, unknown> | null): unknown[] {
+  const nodes: unknown[] = sceneNodes(scene)
+  const app = scene?.['app']
+  if (typeof app !== 'string' || !app || nodes.some((node) => record(node))) {
+    return nodes
+  }
+  return record(record(scene?.['apps'])?.[app]) ? sceneAppNodes(app) : nodes
+}
+
 /** How deep an app's config.json may nest: every reader's limit (docs/app-config-fixtures.json). */
 export const APP_CONFIG_MAX_DEPTH = 32
 
@@ -551,10 +585,19 @@ function displayOrder(permissions: Iterable<ScenePermission>, namespaces: Iterab
  * The apps a scene runs and what each may do, picked the way the frame picks
  * an app for a node: the node's own sources, else the scene's app of that
  * keyword, else the built-in app.
+ *
+ * **Never less than the frame gives.** What this reads is what an owner is
+ * shown before a scene goes on a frame, and what the frame gives is read by
+ * another reader, in the runtime. Where the two could part (a node's kind
+ * under another name, a node with files and no keyword, files the frame
+ * passes over, a list of nodes with no node in it) this takes every reading
+ * there is, and docs/scene-access-fixtures.json holds the runtime to it
+ * (frameos/src/frameos/tests/test_scene_access_fixtures.nim: what a scene of
+ * the corpus is given there is never more than its `flags`).
  */
 export function sceneAccess(scene: unknown): SceneAccess {
   const sceneRecord = record(scene)
-  const nodes: unknown[] = sceneNodes(sceneRecord)
+  const nodes: unknown[] = nodesAsRun(sceneRecord)
   const sceneApps = record(sceneRecord?.['apps'])
   const apps: AppAccess[] = []
   const seen = new Set<unknown>()
@@ -569,21 +612,27 @@ export function sceneAccess(scene: unknown): SceneAccess {
     if (typeof code === 'string' && !(typeof codeJS === 'string' && codeJS.trim()) && nimShellPattern.test(code)) {
       legacyShell = true
     }
-    if (nodeRecord?.['type'] === 'code') {
-      continue
-    }
-    const keyword = data?.['keyword']
-    if (nodeRecord?.['type'] !== 'app' || typeof keyword !== 'string' || !keyword) {
-      continue
-    }
-    const nodeSources = stringSources(data?.['sources'])
-    if (hasJavaScriptSource(nodeSources) || hasNimSource(nodeSources)) {
-      if (!seen.has(data?.['sources'])) {
-        seen.add(data?.['sources'])
-        apps.push(sceneAppAccess(keyword, nodeSources, record(data?.['sources']), null))
+    // The frame takes anything that is no text for no keyword, and a node with files of its own needs none.
+    const keyword = typeof data?.['keyword'] === 'string' ? data['keyword'] : ''
+    if (!sceneNodeIs(nodeRecord, 'app')) {
+      // A frame before 2026.12.9 gave a scene of nodes Local Image's reach for the keyword on any node.
+      if (keyword === 'data/localImage' && !seen.has(keyword)) {
+        seen.add(keyword)
+        apps.push(builtinAccess(keyword, keyword))
       }
       continue
     }
+    const nodeSources = stringSources(data?.['sources'])
+    const ownFiles = hasJavaScriptSource(nodeSources) || hasNimSource(nodeSources)
+    if (ownFiles && !seen.has(data?.['sources'])) {
+      seen.add(data?.['sources'])
+      const named = keyword || String(nodeRecord?.['id'] ?? 'app')
+      apps.push(sceneAppAccess(named, nodeSources, record(data?.['sources']), null))
+    }
+    if (ownFiles && runsAsItIs(nodeSources)) {
+      continue
+    }
+    // The node has no files the frame runs, whatever else it carries: the scene's app of its keyword is run.
     const sceneApp = record(sceneApps?.[keyword])
     const appSources = stringSources(sceneApp?.['sources'])
     if (hasJavaScriptSource(appSources) || hasNimSource(appSources)) {
@@ -591,6 +640,9 @@ export function sceneAccess(scene: unknown): SceneAccess {
         seen.add(sceneApp)
         apps.push(sceneAppAccess(keyword, appSources, record(sceneApp?.['sources']), sceneApp))
       }
+      continue
+    }
+    if (ownFiles) {
       continue
     }
     const builtin = builtinAppKeyword(keyword)
@@ -647,7 +699,7 @@ export function sceneAppConfigProblem(scene: unknown): string | null {
   for (const node of sceneNodes(sceneRecord)) {
     const nodeRecord = record(node)
     const data = record(nodeRecord?.['data'])
-    if (nodeRecord?.['type'] === 'app' && broken(data?.['sources'])) {
+    if (sceneNodeIs(nodeRecord, 'app') && broken(data?.['sources'])) {
       const keyword = data?.['keyword']
       return named(typeof keyword === 'string' && keyword ? keyword : String(nodeRecord?.['id'] ?? 'app'))
     }
@@ -915,7 +967,7 @@ export function withAppPermissions<T>(
     const nodeRecord = record(nodes[index])
     const data = record(nodeRecord?.['data'])
     const sources =
-      nodeRecord?.['type'] === 'app' && data ? withSourcesPermissions(data['sources'], onlyMissing, without) : null
+      sceneNodeIs(nodeRecord, 'app') && data ? withSourcesPermissions(data['sources'], onlyMissing, without) : null
     if (nodeRecord && data && sources) {
       nextNodes = nextNodes ?? [...nodes]
       nextNodes[index] = { ...nodeRecord, data: { ...data, sources } }

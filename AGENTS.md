@@ -715,6 +715,20 @@
   (`sceneAppConfigProblem` in `utils/sceneAccess.ts`, the backend's
   `utils/app_config.py`). Never read `permissions` or `settings` out of a
   config.json with another parser; the three runners replay the corpus.
+- **What a scene shows it may do is never less than what a frame gives it:
+  `docs/scene-access-fixtures.json`.** The tags an owner sees before a scene
+  goes on a frame (and the store's risk flags, and what a save from the
+  frame's screen may not widen) are read on the planes
+  (`utils/sceneAccess.ts`; `declared_grants`, `panel-code-grants.ts`); what
+  its code is then given is read in the runtime, off the same JSON by
+  another reader. Where the two parted, a scene ran with a permission nobody
+  saw. So the runtime replays the corpus
+  (`test_scene_access_fixtures.nim`: a scene's grants are inside its flags),
+  the planes' reader takes every reading a frame in the field has had
+  (`sceneNodeIs`, `nodesAsRun`), and a change to how the runtime finds a
+  node's kind, an app's files or a scene's one app (`readNode`, `readScene`,
+  `appSourcesFor`, `initGraph`) is a case there first. A node's kind is its
+  `type` and nothing else, in the runtime as on every plane.
 - **A store zip's scenes.json is found by one function**, the cloud's
   `src/lib/scene-zip.ts` (the file beside the shallowest template.json): the
   checks at publish and every reader of a stored zip. A new reader goes

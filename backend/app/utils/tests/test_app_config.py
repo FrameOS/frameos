@@ -87,3 +87,37 @@ def test_the_message_names_the_app_and_the_scene():
     assert '"x"' in (bad_app_configs_message([inline]) or "")
     # An app with no config.json at all asks for nothing, and is fine.
     assert bad_app_configs_message([{"id": "s", "apps": {"a": {"sources": {"app.ts": "1"}}}}]) is None
+
+
+def test_a_broken_config_is_named_on_a_node_that_is_an_app_under_another_name():
+    for kind in ("type", "nodeType", "node_type"):
+        scene = {
+            "id": "s",
+            "nodes": [{"id": "n", kind: "app", "data": {"keyword": "inline", "sources": {"app.ts": "1", "config.json": "{//\n}"}}}],
+        }
+        assert 'App "inline"' in (scene_app_config_problem(scene) or "")
+
+
+# What a scene's apps may do on a frame is read off its nodes by the planes
+# and by the runtime, each with its own reader. docs/scene-access-fixtures.json
+# has the shapes the two once read apart (a node that is an app under another
+# name for its kind, files of a node's own the frame passes over, a list of
+# nodes with no node in it): its cases with `grants`. A save from the frame's
+# own screen is held to what the scene asked for before, so this reading has
+# to count them as well, or such a scene widens itself unseen.
+ACCESS_CORPUS = json.loads((ROOT / "docs" / "scene-access-fixtures.json").read_text())
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [fixture for fixture in ACCESS_CORPUS["scenes"] if "grants" in fixture],
+    ids=lambda fixture: fixture["name"],
+)
+def test_the_panels_reading_covers_what_a_scene_shows_and_is_given(fixture):
+    permissions, settings = declared_grants(fixture["scene"])
+    asked = set(permissions) | {f"key:{key}" for key in settings}
+    if "files" in asked or "assets-write" in asked:
+        asked.add("assets")
+    assert set(fixture["flags"]) <= asked
+    assert set(fixture["grants"]) <= asked
+
