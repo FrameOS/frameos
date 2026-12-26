@@ -375,6 +375,37 @@ static void test_a_tile_count_saturates(void)
     CHECK(s_flips[0] == UINT16_MAX);
 }
 
+static void test_voltages_on_too_long_end_in_a_full_refresh(void)
+{
+    /* A progress bar on the reTerminal Sticky: a few bytes a frame, no tile
+     * worn, the voltages on for as long as its frames keep coming. */
+    fos_partial_refresh_input_t input = a_small_change();
+    input.voltages_on_us = FOS_VOLTAGES_ON_MOST_US - 1;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_PARTIAL);
+    input.voltages_on_us = FOS_VOLTAGES_ON_MOST_US;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_FULL_VOLTAGES);
+    /* Whoever is tapping: a deep tile waits for them, this does not. */
+    input.input_recent = true;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_FULL_VOLTAGES);
+    /* The same picture again: it is the glass that went muddy. */
+    input.changed_bytes = 0;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_FULL_VOLTAGES);
+    /* A controller that keeps the picture, were its driver to say. */
+    input.counted = false;
+    input.controller_keeps = true;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_FULL_VOLTAGES);
+    /* Off, or a panel whose driver says nothing: the wear alone. */
+    input = a_small_change();
+    input.input_recent = true;
+    input.voltages_on_us = 0;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_PARTIAL);
+    CHECK(!fos_voltages_due(0));
+    CHECK(!fos_voltages_due(FOS_VOLTAGES_ON_MOST_US - 1));
+    CHECK(fos_voltages_due(FOS_VOLTAGES_ON_MOST_US));
+    /* Half a minute, the owner's number. */
+    CHECK(FOS_VOLTAGES_ON_MOST_US == 30 * 1000000LL);
+}
+
 int main(void)
 {
     test_flips_are_counted_as_drawn();
@@ -395,6 +426,7 @@ int main(void)
     test_a_controller_that_keeps_the_picture_takes_any_change_while_tapping();
     test_a_waveform_that_stands_more_wear_flashes_less();
     test_a_tile_count_saturates();
+    test_voltages_on_too_long_end_in_a_full_refresh();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

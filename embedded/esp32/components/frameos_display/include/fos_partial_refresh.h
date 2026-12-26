@@ -30,8 +30,20 @@
  * tapping, or pictures come quickly (fos_pictures_fast: `input_recent` says
  * either), a deep tile waits for the idle frame (fos_display_park_if_idle) up
  * to twice as deep; a worn quarter does not wait, as an e-reader's page turn
- * does not. Nothing else ever flashes the glass: no count of updates, no
- * timer on a glass with no ghosts.
+ * does not. No count of updates flashes the glass, and no timer on a glass
+ * with no ghosts, but for the one below.
+ *
+ * The voltages are the other wear, and no count of flips sees it: a glass
+ * left with them on goes muddy by itself (the reTerminal Sticky's SSD2677:
+ * darker stains in the white after 10 s of them, 2026-12-21; a muddy picture
+ * after minutes of a progress bar on the pulse waveform, 2026-12-26), and
+ * they stay on for as long as pictures keep coming, since a driver takes them
+ * down only once nothing was drawn for a while. So where a driver says how
+ * long they have been on in one stretch (`voltages_on_us`), a stretch of
+ * FOS_VOLTAGES_ON_MOST_US ends in a full refresh, which takes them down and
+ * draws the picture clean, whatever the tiles' wear and whoever is tapping:
+ * in the place of the next update, or of the same picture when none comes
+ * (fos_display_park_if_idle).
  *
  * A controller that keeps the picture (the IT8951) is not counted here: it
  * settles its own ghosts (GC16 after DU) and takes a full refresh after
@@ -59,6 +71,13 @@
 
 #define FOS_PARTIAL_MAX_BEFORE_FULL 20
 #define FOS_PARTIAL_MAX_WHILE_INPUT 120
+
+/* The longest a glass has its voltages on in one stretch (the owner's
+ * number, 2026-12-26). */
+#define FOS_VOLTAGES_ON_MOST_US (30 * 1000000LL)
+/* A stretch of `on_us` is over: the next thing on the glass is a full
+ * refresh. */
+bool fos_voltages_due(int64_t on_us);
 
 /* The tiles of a 1-bit picture `row_bytes` wide and `rows` high. */
 typedef struct {
@@ -103,6 +122,7 @@ typedef enum {
     FOS_REFRESH_FULL_NEW_SCENE,
     FOS_REFRESH_FULL_CHANGED,     /* half the picture or more changed */
     FOS_REFRESH_FULL_GHOSTS,      /* worn (fos_ghost_due), or a controller's count ran out */
+    FOS_REFRESH_FULL_VOLTAGES,    /* the voltages on for FOS_VOLTAGES_ON_MOST_US (fos_voltages_due) */
 } fos_refresh_kind_t;
 
 typedef struct {
@@ -123,6 +143,9 @@ typedef struct {
      * (greys as a halftone, settled when the tapping stops), not a GC16 of the
      * whole panel that flashes for 580 ms. */
     bool controller_keeps;
+    /* How long the glass's voltages have been on in one stretch; 0 while
+     * they are off and where no driver says. */
+    int64_t voltages_on_us;
 } fos_partial_refresh_input_t;
 
 fos_refresh_kind_t fos_partial_refresh_kind(const fos_partial_refresh_input_t *input);

@@ -4987,6 +4987,11 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
         /* The pulses that settle the last frame (the pulse waveform), while
          * the next one is not due: a tick apart. */
         fos_display_pulse_step();
+        /* An animation whose picture stands still draws nothing, and the
+         * panel is idle as in the wait below: its voltages go down, and a
+         * stretch of them that ran too long ends in a full refresh
+         * (fos_partial_refresh.h). Not under a finger, as there. */
+        if (!fos_touch_finger_down() && !input_queued()) fos_display_park_if_idle(esp_timer_get_time());
         TickType_t slice = fos_display_pulses_due() ? 1 : pdMS_TO_TICKS(armed ? 1000 : 100);
         EventBits_t bits = armed || render_held()
             ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE, slice)

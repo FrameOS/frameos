@@ -1251,7 +1251,23 @@ a small change cost what it should:
   over the tiles. One exception keeps a timer: a glass partially
   updated a day ago is cleaned when idle, ghosts or not, since a pixel a
   partial update left black or white is held there by a charge no waveform
-  balanced (the panel makers' "refresh at least every 24 hours"). Not the
+  balanced (the panel makers' "refresh at least every 24 hours"). And one
+  more is the voltages': the reTerminal Sticky's SSD2677 glass goes muddy
+  while they are on, moved pixels or not (darker stains in the white after
+  10 s of them, 2026-12-21; a muddy picture after minutes of a book's
+  download drawing its progress bar on the pulse waveform, 2026-12-26), and
+  they are on for as long as pictures keep coming: the driver takes them down
+  only after a quiet (`FOS_PANEL_ANALOG_US`). So a stretch of them is held to
+  30 s (`FOS_VOLTAGES_ON_MOST_US`, the owner's number; the driver says how
+  long, `fos_ssd2677_voltages_on_us`): the next update after that is a full
+  refresh (`FOS_REFRESH_FULL_VOLTAGES`, logged `full refresh (voltages on too
+  long)`), whatever the tiles' wear and whoever is tapping, and where no
+  update comes the picture on the glass is drawn again that way
+  (`fos_display_park_if_idle`, which the wait between an animation's frames
+  runs too: an animation whose picture stands still used to keep them up for
+  as long as it ran). The full refresh takes them down as it ends, so an
+  animation on that glass flashes every half minute. A stretch, not a sum:
+  taps a rest apart never add up to one. Not the
   IT8951 (next): it keeps no copy of the glass to count against, its slow
   pictures go up with GC16 over their grey areas, which clears them, and it
   takes a full refresh after 20 of its partial updates (120 while someone

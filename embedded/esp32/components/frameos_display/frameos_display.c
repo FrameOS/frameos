@@ -1376,11 +1376,21 @@ static const char *const k_refresh_kind[] = {
     [FOS_REFRESH_FULL_NEW_SCENE] = "full refresh (new scene)",
     [FOS_REFRESH_FULL_CHANGED] = "full refresh (most of it changed)",
     [FOS_REFRESH_FULL_GHOSTS] = "full refresh (ghosts)",
+    [FOS_REFRESH_FULL_VOLTAGES] = "full refresh (voltages on too long)",
 };
 
 bool fos_display_keeps_picture(void)
 {
     return s_partial != NULL && s_partial->changed != NULL;
+}
+
+/* How long the glass's voltages have been on in one stretch, where a driver
+ * says (the reTerminal Sticky's SSD2677; 0 on any other panel): held to
+ * FOS_VOLTAGES_ON_MOST_US (fos_partial_refresh.h). 0 while a full refresh is
+ * on its way: it takes them down, and its task writes what the driver reads. */
+static int64_t voltages_on_us(void)
+{
+    return fos_display_refreshing() ? 0 : fos_ssd2677_voltages_on_us();
 }
 
 static void log_wear(const char *kind, size_t changed, const fos_ghost_wear_t *wear)
@@ -1467,6 +1477,7 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
         .changed_bytes = changed,
         .total_bytes = len,
         .controller_keeps = controller_keeps,
+        .voltages_on_us = voltages_on_us(),
     };
     fos_refresh_kind_t kind = fos_partial_refresh_kind(&input);
     if (kind != FOS_REFRESH_PARTIAL) {
@@ -1700,6 +1711,16 @@ void fos_display_park_if_idle(int64_t now_us)
     /* The refresh task has the panel: nothing is idle, and waiting for it here
      * would hold the render task for the refresh after all. */
     if (!s_partial || fos_refresh_queue_busy(&s_refresh_queue)) return;
+    /* The voltages on too long in one stretch and no update came to end it
+     * (an animation whose picture stands still): the picture on the glass
+     * again with the panel's own full refresh, which takes them down
+     * (fos_partial_refresh.h). Not a copy that holds halftoned greys: the
+     * settle's update draws the picture itself, and is that refresh. */
+    if (s_glass_known && !s_greys_owed && fos_voltages_due(voltages_on_us())) {
+        log_wear(k_refresh_kind[FOS_REFRESH_FULL_VOLTAGES], 0, &s_wear);
+        fos_display_blit(s_glass, fos_display_buffer_size());
+        return;
+    }
     int64_t idle_us = now_us - s_last_partial_us;
     bool controller_keeps = s_partial->changed != NULL;
     /* The ghosts the partial updates left: worn tiles (fos_partial_refresh.h),

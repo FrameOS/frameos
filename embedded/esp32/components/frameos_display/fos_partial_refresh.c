@@ -85,6 +85,11 @@ bool fos_ghost_due(const fos_ghost_wear_t *wear)
     return wear->deepest >= deep || (wear->tiles && wear->worn * FOS_GHOST_WORN_SHARE >= wear->tiles);
 }
 
+bool fos_voltages_due(int64_t on_us)
+{
+    return on_us >= FOS_VOLTAGES_ON_MOST_US;
+}
+
 fos_refresh_kind_t fos_partial_refresh_kind(const fos_partial_refresh_input_t *input)
 {
     if (!input->supported || !input->glass_known) return FOS_REFRESH_FULL_UNSUPPORTED;
@@ -98,6 +103,9 @@ fos_refresh_kind_t fos_partial_refresh_kind(const fos_partial_refresh_input_t *i
      * a tap does not flash the whole panel. */
     bool any_size = input->controller_keeps && input->input_recent;
     if (input->changed_bytes * 2 >= input->total_bytes && !any_size) return FOS_REFRESH_FULL_CHANGED;
+    /* The voltages have been on long enough to show on the glass, whatever
+     * its wear and whoever is tapping (fos_partial_refresh.h). */
+    if (fos_voltages_due(input->voltages_on_us)) return FOS_REFRESH_FULL_VOLTAGES;
     if (input->counted) {
         const fos_ghost_wear_t *wear = &input->wear;
         if (!input->input_recent) return fos_ghost_due(wear) ? FOS_REFRESH_FULL_GHOSTS : FOS_REFRESH_PARTIAL;
