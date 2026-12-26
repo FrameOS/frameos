@@ -1156,8 +1156,8 @@ def suite_soak(ctx, frame, rounds=None):
         if held is not None:
             out['heldByStores'] = held
         samples.append(out)
-    sample(0)
-    for r in range(1, rounds + 1):
+
+    def one_round(r):
         for s in scenes:
             con.drain()
             con.send(f"scene {s['id']}")
@@ -1165,12 +1165,27 @@ def suite_soak(ctx, frame, rounds=None):
             con.idle(0.5)
         con.idle(3)
         sample(r)
-    issues = incidents_since(con, t0, 'soak')
+    sample(0)
+    for r in range(1, rounds + 1):
+        one_round(r)
     linux_rss = any(s.get('processRss') is not None for s in samples[1:])
-    for key, tol in (('internalFree', 4096), ('psramFree', 65536), ('ramAvailable', 4 << 20)):
-        vals = [s[key] for s in samples[1:] if s.get(key) is not None]
-        if len(vals) >= min(5, rounds):
-            issues += free_trend_issues(key, vals, tol, linux_rss)
+
+    def trend():
+        out = []
+        for key, tol in (('internalFree', 4096), ('psramFree', 65536), ('ramAvailable', 4 << 20)):
+            vals = [s[key] for s in samples[1:] if s.get(key) is not None]
+            if len(vals) >= min(5, rounds):
+                out += free_trend_issues(key, vals, tol, linux_rss)
+        return out
+    falling = trend()
+    if any(i['kind'] == 'leak' for i in falling):
+        # A leak falls in the next round too. The watch's last sample was 93 KB
+        # under the one before, 3.5 s after its last render, and the memory was
+        # back at the next scene (2026-12-26): one low sample at the end, after
+        # rounds that fell by 2 KB, read as a leak.
+        one_round(rounds + 1)
+        falling = trend()
+    issues = incidents_since(con, t0, 'soak') + falling
     # A Linux frame: the runtime's resident memory climbing every round. It
     # climbs for the first rounds anyway (its caches, malloc's arenas) and
     # settles: on x86 +5, +5, +2 MB, then flat for twelve rounds of the
