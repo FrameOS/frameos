@@ -3255,14 +3255,19 @@ template skip(reason: CacheSkip): untyped =
   inc cacheSkips[reason]
   return false
 
+proc pathProbeEnd(kind: PathProbeKind, probeStart: MonoTime) {.noinline.} =
+  ## A probed fill or stroke took the time since `probeStart`: one call
+  ## where it ends, not the clock's arithmetic and the two sums at each.
+  pathProbeNs[kind] += getMonoTime().ticks - probeStart.ticks
+  inc pathProbeCount[kind]
+
 template pathProbe(kind: PathProbeKind, body: untyped) =
   # `body` once: an if/else with it in both branches compiled it twice.
   let probeStart = if pathProbeOn: getMonoTime() else: MonoTime()
   if true:
     body
   if pathProbeOn:
-    pathProbeNs[kind] += (getMonoTime() - probeStart).inNanoseconds
-    inc pathProbeCount[kind]
+    pathProbeEnd(kind, probeStart)
 
 proc clearCoverageCache*() {.raises: [], rarely.} =
   ## Lets every kept mask go (render memory is short; the thread is done).
@@ -4158,8 +4163,7 @@ proc strokeSolidShapes(
   let probeStart = if pathProbeOn: getMonoTime() else: MonoTime()
   defer:
     if pathProbeOn:
-      pathProbeNs[ppStroke] += (getMonoTime() - probeStart).inNanoseconds
-      inc pathProbeCount[ppStroke]
+      pathProbeEnd(ppStroke, probeStart)
   let
     # An opaque color blended normally is filled a batch of its outline at
     # a time (strokeShapes' `flush`): what one batch paints, the next

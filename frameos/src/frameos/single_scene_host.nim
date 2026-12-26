@@ -14,7 +14,7 @@
 ## The Linux runner holds many scenes on a thread of its own and is its own
 ## host (frameos/runner.nim).
 
-import std/[json, monotimes, options, sequtils, tables, times]
+import std/[json, monotimes, options, sequtils, tables]
 import pixie
 import ./event_loop
 import ./interpreter
@@ -880,8 +880,7 @@ proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: J
   let started = if probeOn: getMonoTime() else: MonoTime()
   result = host.events.dispatchNow(origin, event, payload)
   if probeOn:
-    inputNs += (getMonoTime() - started).inNanoseconds
-    inc inputCount
+    probeInputEnd(started)
 
 proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEvent): bool =
   ## `send` for an input event a device made, as values (input_event.nim: the
@@ -894,8 +893,7 @@ proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEve
   let started = if probeOn: getMonoTime() else: MonoTime()
   result = host.events.dispatchInputNow(origin, event)
   if probeOn:
-    inputNs += (getMonoTime() - started).inNanoseconds
-    inc inputCount
+    probeInputEnd(started)
 
 proc tick*(host: SingleSceneHost): bool =
   ## Time passing with nothing sent: a held pointer or button becomes a long
@@ -1100,4 +1098,4 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
       host.dropCovered()
     host.reportInterpreterDiscards(context, result)
   if probeOn:
-    probeAdd(phSettle, (getMonoTime() - settleStart).inNanoseconds)
+    probeEnd(phSettle, settleStart)

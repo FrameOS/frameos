@@ -12,6 +12,7 @@ import pixie
 
 from embedded_scene import statusScreenTapped, hostStatusScreen
 import frameos/render_probe
+import frameos/hal/clock
 import frameos/utils/json_depth
 from frameos/js_runtime/burrito import scriptBreathe
 import frameos/types
@@ -1603,7 +1604,7 @@ proc renderCurrentScene*(): Option[Image] =
   # DVD Logo Bounce on the SenseCAP Indicator (2026-11-18). Every other
   # render looks, the frame an animation logs in full among them.
   let persistAt = getMonoTime()
-  if not quietRenders or (persistAt - lastPersistLook).inMilliseconds >= 250:
+  if not quietRenders or millisBetween(lastPersistLook, persistAt) >= 250:
     lastPersistLook = persistAt
     probe(phPersist):
       persistSceneState()
