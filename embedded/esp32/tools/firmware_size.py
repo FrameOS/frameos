@@ -58,6 +58,8 @@ GROUP_RULES: list[tuple[str, Any]] = [
     ("Display drivers (C)", lambda a, p: a == "libframeos_display.a"),
     ("fos_* firmware shell (C)", lambda a, p: a == "libmain.a"),
     ("String pool (attributed to efuse)", lambda a, p: a == "libefuse.a"),
+    # ESP-IDF 6's link meets the merged strings in esp_stdio's object first.
+    ("String pool (attributed to esp_stdio)", lambda a, p: a == "libesp_stdio.a"),
     ("Crypto (monocypher)", lambda a, p: a == "libmonocypher.a"),
     (
         "Wi-Fi stack",
@@ -80,7 +82,9 @@ GROUP_RULES: list[tuple[str, Any]] = [
     ),
     (
         "mbedTLS + certificates",
-        lambda a, p: a.startswith("libmbed") or a in {"libesp-tls.a", "libesp_https_ota.a", "libesp_https_server.a"},
+        # libtfpsacrypto.a: Mbed TLS 4's crypto, a library of its own (ESP-IDF 6).
+        lambda a, p: a.startswith("libmbed")
+        or a in {"libtfpsacrypto.a", "libesp-tls.a", "libesp_https_ota.a", "libesp_https_server.a"},
     ),
     (
         "lwIP / HTTP / WebSocket",
@@ -260,10 +264,85 @@ def _details(entries: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return trimmed
 
 
+# esp_idf_size's `json2` names the memory each section is in. These take no
+# room in the image: zeroed at boot, or left as they were.
+_JSON2_NOT_IN_IMAGE = (".bss", "noinit", "_reserved", "_noload")
+
+
+def _json2_sections(entry: dict[str, Any]) -> dict[str, int]:
+    """One `json2` archive or object as the first format had it: the bytes of
+    each section it has any of, and `flash_total`, what of it the image holds."""
+    flat: dict[str, int] = {}
+    for memory in (entry.get("memory_types") or {}).values():
+        for name, section in (memory.get("sections") or {}).items():
+            size = int(section.get("size", 0) or 0)
+            if size:
+                flat[name] = flat.get(name, 0) + size
+    flat["flash_total"] = sum(size for name, size in flat.items() if not name.endswith(_JSON2_NOT_IN_IMAGE))
+    return flat
+
+
+def _entries_from_json2(doc: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """`--archives` or `--files` of `json2`, keyed as the first format keyed
+    them: `libmain.a`, `libmain.a:fos_client.c.obj`. `json2` keys by the
+    archive's path and gives the object's name beside it, so no name is cut at
+    a `.a` here; two archives of one name (Mbed TLS's and the component's
+    `libmbedtls.a`) add up, as they did."""
+    out: dict[str, dict[str, int]] = {}
+    for path, entry in doc.items():
+        name = str(entry.get("abbrev_name") or "")
+        if name and path.endswith(":" + name):
+            key = f"{os.path.basename(path[: -len(name) - 1])}:{name}"
+        else:
+            key = os.path.basename(path)
+        merged = out.setdefault(key, {})
+        for section, size in _json2_sections(entry).items():
+            merged[section] = merged.get(section, 0) + size
+    return out
+
+
+def _summary_from_json2(doc: dict[str, Any]) -> dict[str, Any]:
+    """The totals of `json2` under the first format's names."""
+    summary: dict[str, Any] = {
+        "total_size": doc.get("total_size"),
+        "used_iram": 0,
+        "iram_total": 0,
+        "used_diram": 0,
+        "diram_total": 0,
+        "used_dram": 0,
+        "dram_total": 0,
+    }
+    for memory in doc.get("layout") or []:
+        kind = str(memory.get("name") or "")
+        parts = {name: int(part.get("size", 0) or 0) for name, part in (memory.get("parts") or {}).items()}
+        if kind == "Flash":
+            summary["flash_code"] = parts.get(".text", 0)
+            summary["flash_rodata"] = parts.get(".rodata", 0)
+            summary["flash_other"] = sum(parts.values()) - parts.get(".text", 0) - parts.get(".rodata", 0)
+            summary["used_flash_non_ram"] = memory.get("used")
+        elif kind in ("IRAM", "DIRAM", "DRAM"):
+            summary[f"used_{kind.lower()}"] = memory.get("used")
+            summary[f"{kind.lower()}_total"] = memory.get("total")
+    return summary
+
+
 def _run_esp_idf_size(map_file: Path, *flags: str) -> dict[str, Any]:
-    cmd = [sys.executable, "-m", "esp_idf_size", "--format", "json", *flags, str(map_file)]
-    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
-    return json.loads(out)
+    """What esp_idf_size says of a map, in the shape of its first format.
+
+    ESP-IDF 5 ships esp-idf-size 1.x, whose `--format json` is flat: named
+    totals, and per archive or object the bytes of each section and
+    `flash_total`. ESP-IDF 6 ships 2.x, which has `json2` alone (by memory
+    type, then section): read into the same shape, so the document `measure`
+    writes is one for every target."""
+    base = [sys.executable, "-m", "esp_idf_size"]
+    first = subprocess.run([*base, "--format", "json", *flags, str(map_file)], capture_output=True, text=True)
+    if first.returncode == 0:
+        return json.loads(first.stdout)
+    out = subprocess.run(
+        [*base, "--format", "json2", *flags, str(map_file)], check=True, capture_output=True, text=True
+    ).stdout
+    doc = json.loads(out)
+    return _entries_from_json2(doc) if flags else _summary_from_json2(doc)
 
 
 def _file_size(path: Path) -> int | None:
