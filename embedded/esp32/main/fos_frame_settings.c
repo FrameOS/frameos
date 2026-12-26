@@ -11,6 +11,7 @@
  * changes under it (a join, a scan), and main.c renders the panel again when
  * it does (fos_wifi_set_change_hook, fos_scenes_settings_shown).
  */
+#include "fos_json_guard.h"
 #include "fos_restart.h"
 #include "fos_frontlight.h"
 #include "fos_frame_settings.h"
@@ -814,7 +815,7 @@ void fos_frame_settings_action(const char *action)
             config->frame_id = 0;
             fos_settings_forget_cache();
             if (fos_config_save() != ESP_OK) ESP_LOGW(TAG, "unlink not saved");
-            frameos_nim_log_hook("{\"event\":\"settings:frame:unlink\",\"source\":\"esp32\",\"origin\":\"panel\"}");
+            fos_log_event("settings:frame:unlink", ",\"origin\":\"panel\"");
             if (xTaskCreate(restart_task, "fos_fs_restart", FOS_RESTART_TASK_STACK, NULL, 5, NULL) != pdPASS) esp_restart();
         } else {
             fos_cloud_unlink();

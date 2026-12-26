@@ -33,6 +33,7 @@
 #endif
 
 #include "fos_config.h"
+#include "fos_json_guard.h"
 #include "fos_mdc.h"
 #include "fos_wifi.h"
 #include "fos_json.h"
@@ -111,27 +112,16 @@ static void unlock(void)
     xSemaphoreGive(s_lock);
 }
 
-static void log_line(const char *line)
-{
-    frameos_nim_log_hook(line);
-}
-
 static void log_error(const char *step, const char *error)
 {
-    char line[256];
-    snprintf(line, sizeof(line), "{\"event\":\"emdx:error\",\"source\":\"esp32\",\"step\":\"%s\",\"error\":\"%s\"}",
-             step, error);
-    log_line(line);
+    fos_log_event("emdx:error", ",\"step\":\"%s\",\"error\":\"%s\"", step, error);
 }
 
 /* `event` about picture `number`, and why: waiting for the display, or a push
  * that failed (`step`, NULL for none). */
 static void log_picture(const char *event, const char *step, uint32_t number, const char *why)
 {
-    char line[320];
-    snprintf(line, sizeof(line), "{\"event\":\"%s\",\"source\":\"esp32\",%s\"picture\":%lu,\"error\":\"%s\"}", event,
-             step ? step : "", (unsigned long)number, why);
-    log_line(line);
+    fos_log_event(event, ",%s\"picture\":%lu,\"error\":\"%s\"", step ? step : "", (unsigned long)number, why);
 }
 
 static void finished(uint32_t number)
@@ -424,10 +414,9 @@ static int set_source(conn_t *c, uint8_t want)
 
 static void log_source(int from, int to, int want)
 {
-    char a[8], b[8], w[8], line[160];
-    snprintf(line, sizeof(line), "{\"event\":\"emdx:source\",\"source\":\"esp32\",\"from\":\"%s\",\"to\":\"%s\",\"wanted\":\"%s\"}",
-             source_name(from, a), source_name(to, b), source_name(want, w));
-    log_line(line);
+    char a[8], b[8], w[8];
+    fos_log_event("emdx:source", ",\"from\":\"%s\",\"to\":\"%s\",\"wanted\":\"%s\"", source_name(from, a),
+                  source_name(to, b), source_name(want, w));
 }
 
 /* What the display says of itself, and its network standby set as the frame
@@ -456,12 +445,10 @@ static void read_status(conn_t *c, uint8_t standby_wanted, int source_now)
                 ask(c, FOS_MDC_NETWORK_STANDBY, NULL, 0, rest, &reply)) {
                 s.network_standby = fos_mdc_network_standby(&reply);
             }
-            char line[160];
-            snprintf(line, sizeof(line),
-                     "{\"event\":\"emdx:standby\",\"source\":\"esp32\",\"from\":\"%s\",\"to\":\"%s\",\"wanted\":\"%s\"}",
-                     before ? "on" : "off", s.network_standby == 1 ? "on" : s.network_standby == 0 ? "off" : "unknown",
-                     want ? "on" : "off");
-            log_line(line);
+            fos_log_event("emdx:standby", ",\"from\":\"%s\",\"to\":\"%s\",\"wanted\":\"%s\"",
+                          before ? "on" : "off",
+                          s.network_standby == 1 ? "on" : s.network_standby == 0 ? "off" : "unknown",
+                          want ? "on" : "off");
         }
     }
     static const uint8_t source_query = FOS_MDC_CONTENT_SOURCE;
@@ -477,19 +464,17 @@ static void read_status(conn_t *c, uint8_t standby_wanted, int source_now)
         log_source(s.content_source, now, source_now);
         if (now >= 0) s.content_source = now;
     }
-    char line[440];
     char battery[48] = "", source[8];
     if (s.battery >= 0) {
         snprintf(battery, sizeof(battery), ",\"battery\":%d,\"pluggedIn\":%s", s.battery,
                  s.plugged_in ? "true" : "false");
     }
-    snprintf(line, sizeof(line),
-             "{\"event\":\"emdx:status\",\"source\":\"esp32\",\"name\":\"%s\",\"serial\":\"%s\",\"software\":\"%s\""
-             "%s,\"networkStandby\":%s,\"contentSource\":\"%s\",\"ms\":%lld}",
-             s.name, s.serial, s.software, battery,
-             s.network_standby == 1 ? "true" : s.network_standby == 0 ? "false" : "null",
-             source_name(s.content_source, source), (long long)(now_ms() - start));
-    log_line(line);
+    fos_log_event("emdx:status",
+                  ",\"name\":\"%s\",\"serial\":\"%s\",\"software\":\"%s\""
+                  "%s,\"networkStandby\":%s,\"contentSource\":\"%s\",\"ms\":%lld",
+                  s.name, s.serial, s.software, battery,
+                  s.network_standby == 1 ? "true" : s.network_standby == 0 ? "false" : "null",
+                  source_name(s.content_source, source), (long long)(now_ms() - start));
     /* A sample now carries the battery: on the display the board has power
      * only while the display is awake, a few minutes, and the next render's
      * sample would come after it is gone. */
@@ -892,16 +877,15 @@ static void emdx_task(void *arg)
             active.pic.extension = active.extension;
             active.pic.folder = "";
             bool sent = push(c, &active, s, &why);
-            char line[400];
             if (sent) {
-                snprintf(line, sizeof(line),
-                         "{\"event\":\"emdx:pushed\",\"source\":\"esp32\",\"picture\":%lu,\"name\":\"%s\",\"bytes\":%lu,"
-                         "\"ms\":%lld,\"requests\":%d,\"waitedSeconds\":%lld,\"display\":\"%s\",\"displayError\":\"%s\"}",
-                         (unsigned long)active.pic.number, s->file_name, (unsigned long)s->file_bytes,
-                         (long long)(now_ms() - start),
-                         s->requests, (long long)((esp_timer_get_time() - active.since_us) / 1000000),
-                         s->display_status, s->display_error);
-                log_line(line);
+                fos_log_event("emdx:pushed",
+                              ",\"picture\":%lu,\"name\":\"%s\",\"bytes\":%lu,"
+                              "\"ms\":%lld,\"requests\":%d,\"waitedSeconds\":%lld,\"display\":\"%s\","
+                              "\"displayError\":\"%s\"",
+                              (unsigned long)active.pic.number, s->file_name, (unsigned long)s->file_bytes,
+                              (long long)(now_ms() - start),
+                              s->requests, (long long)((esp_timer_get_time() - active.since_us) / 1000000),
+                              s->display_status, s->display_error);
                 finish_active();
                 /* The display plays its content source alone and kept the
                  * picture whatever that is: on Phone it shows. Set after

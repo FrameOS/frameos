@@ -35,3 +35,13 @@ bool fos_json_whole(const char *text, size_t len);
  * their two-character escapes, other control bytes as six. A character that
  * does not fit ends it, never half an escape. A NULL `src` is "". */
 void fos_json_escape(const char *src, char *out, size_t out_len);
+
+/* One log line of the firmware's own, handed to frameos_nim_log_hook:
+ * {"event":"<event>","source":"esp32"<fields>}, where `fields` is a printf
+ * format for what follows the two (",\"ms\":%d"). The line's frame is written
+ * here and in no caller's format. What goes into a string is the caller's to
+ * escape. A line is whole up to FOS_LOG_EVENT_MAX bytes of fields. */
+#define FOS_LOG_EVENT_MAX 1024
+void fos_log_event(const char *event, const char *fields, ...) __attribute__((format(printf, 2, 3)));
+/* The same with no fields: {"event":"<event>","source":"esp32"}. */
+#define fos_log_bare(event) fos_log_event(event, "%s", "")

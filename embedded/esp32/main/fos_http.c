@@ -360,13 +360,9 @@ static void log_http_denied(httpd_req_t *req, int status)
     char *escaped_path = json_escape_dup(path);
     if (!escaped_path) return;
 
-    char log_line[640];
-    snprintf(log_line, sizeof(log_line),
-             "{\"event\":\"http:denied\",\"source\":\"esp32\",\"method\":\"%s\","
-             "\"path\":\"%s\",\"status\":%d}",
-             http_method_name(req->method), escaped_path, status);
+    fos_log_event("http:denied", ",\"method\":\"%s\",\"path\":\"%s\",\"status\":%d",
+                  http_method_name(req->method), escaped_path, status);
     free(escaped_path);
-    frameos_nim_log_hook(log_line);
 }
 
 /* True when the request came in over the provisioning hotspot. Decided by
@@ -1869,14 +1865,10 @@ static void log_http_command(httpd_req_t *req, const char *event_name, size_t bo
         return;
     }
 
-    char log_line[640];
-    snprintf(log_line, sizeof(log_line),
-             "{\"event\":\"http:command\",\"source\":\"esp32\",\"method\":\"POST\","
-             "\"path\":\"%s\",\"command\":\"%s\",\"bodyBytes\":%u}",
-             escaped_path, escaped_event, (unsigned)body_len);
+    fos_log_event("http:command", ",\"method\":\"POST\",\"path\":\"%s\",\"command\":\"%s\",\"bodyBytes\":%u",
+                  escaped_path, escaped_event, (unsigned)body_len);
     free(escaped_path);
     free(escaped_event);
-    frameos_nim_log_hook(log_line);
 }
 
 static void log_http_command_from_path(httpd_req_t *req, size_t body_len)
@@ -2169,7 +2161,7 @@ static esp_err_t adopt_post(httpd_req_t *req)
         config->server_send_logs = old_send_logs;
         return adopt_answer(req, "500 Internal Server Error", "persist_failed");
     }
-    frameos_nim_log_hook("{\"event\":\"settings:adopted\",\"source\":\"esp32\"}");
+    fos_log_bare("settings:adopted");
     httpd_resp_set_type(req, "application/json");
     esp_err_t err = httpd_resp_send(req, "{\"ok\":true}", HTTPD_RESP_USE_STRLEN);
     /* Restarted to come up as a backend's frame (the commands pull, the
@@ -3110,14 +3102,10 @@ static esp_err_t logged_dispatch(httpd_req_t *req)
 
     char *escaped_path = json_escape_dup(path);
     if (escaped_path) {
-        char log_line[640];
-        snprintf(log_line, sizeof(log_line),
-                 "{\"event\":\"http:request\",\"source\":\"esp32\",\"method\":\"%s\","
-                 "\"path\":\"%s\",\"ok\":%s,\"ms\":%lld}",
-                 http_method_name(req->method), escaped_path,
-                 err == ESP_OK ? "true" : "false", (long long)elapsed_ms);
+        fos_log_event("http:request", ",\"method\":\"%s\",\"path\":\"%s\",\"ok\":%s,\"ms\":%lld",
+                      http_method_name(req->method), escaped_path,
+                      err == ESP_OK ? "true" : "false", (long long)elapsed_ms);
         free(escaped_path);
-        frameos_nim_log_hook(log_line);
     }
     return err;
 }
@@ -3273,13 +3261,10 @@ static void configure_httpd_defaults(httpd_config_t *config)
  * nothing else on the plane would show it. */
 static void log_http_down(const char *step, esp_err_t err)
 {
-    char line[200];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"http:down\",\"source\":\"esp32\",\"step\":\"%s\",\"error\":\"%s\","
-             "\"internalFree\":%u,\"internalLargest\":%u}",
-             step, esp_err_to_name(err), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-    frameos_nim_log_hook(line);
+    fos_log_event("http:down", ",\"step\":\"%s\",\"error\":\"%s\",\"internalFree\":%u,\"internalLargest\":%u",
+                  step, esp_err_to_name(err),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 }
 
 esp_err_t fos_http_start(bool portal_mode)
