@@ -156,7 +156,7 @@ VOICE_PERMISSION_DESCRIPTIONS = {
     "change_settings": "change the frame's settings (rotate_frame)",
     "use_scenes": "use the installed scenes: switch between them, set their fields, redraw, press and type on the screen (activate_scene, set_scene_state, render_now, press, type_text, scene_action)",
     "create_scenes": "put new scenes on the frame (show_image, create_scene, change_scene)",
-    "use_albums": "play the photo albums: list them, show one on the frame (list_albums, show_album)",
+    "use_albums": "play the photo albums shared with this frame: list them, show one (list_albums, show_album)",
 }
 
 
@@ -412,8 +412,10 @@ in the frame's own memory and shown on the frame as a preview the owner installs
 takes a while, so say what you asked for), change_scene (have the scene AI change the scene the frame shows as
 asked: bigger text, another color, one more line; the changed scene is shown as a preview the same way, and an
 installed scene is never overwritten), rotate_frame (turn the display to 0, 90, 180 or 270 degrees; "another 90" is
-the rotation in the context plus 90), list_albums (the photo albums in the owner's library, by path), show_album
-(play an album on the frame: it makes a scene for the album, installs it next to the frame's scenes and shows it).
+the rotation in the context plus 90), list_albums (the photo albums the owner shared with this frame, by path), show_album
+(play one of them on the frame: it makes a scene for the album, installs it next to the frame's scenes and shows it).
+An album list_albums does not name is not shared with this frame: say so, and that the owner can put it on the frame
+from the Photos page in the workspace.
 The owner chooses which of these the voice chat may use: the context's "Voice chat may" and "may not" lines say
 which, and a tool you were not given is one the owner switched off, so when asked for it say so in a sentence (it is
 a switch in the frame's settings) and do nothing else. "Next" and "previous" mean the scene after or before the one
@@ -557,7 +559,7 @@ VOICE_TOOL_DEFINITIONS: list[JsonObject] = [
     {
         "type": "function",
         "name": "list_albums",
-        "description": "The photo albums in the owner's library (docs/photos.md), by path, with how many photos each holds.",
+        "description": "The photo albums the owner shared with this frame (docs/photos.md), by path, with how many photos each holds.",
         "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -598,6 +600,11 @@ VOICE_TOOL_LABELS = {
     "show_album": "Show album",
 }
 MAX_ALBUM_PATH_CHARS = 1024
+# Why show_album refuses an album the frame has no link of its own to.
+ALBUM_NOT_SHARED_DETAIL = (
+    "Only albums already shared with this frame can be shown. "
+    "The owner can put another one on it from the Photos page in the workspace."
+)
 ALBUM_ORDERS = ("random", "sequential", "newest", "oldest")
 
 MAX_STATE_BYTES = 16 * 1024

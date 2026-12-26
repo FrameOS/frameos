@@ -497,14 +497,16 @@ def photo_library(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_show_album_installs_the_album_scene_on_the_frame(async_client, no_auth_client, db, redis, heard, monkeypatch, photo_library):
     """The album tools (docs/voice-chat.md "What the voice chat may do",
-    docs/photos.md): list_albums names the library's folders, show_album does
-    what photo_album_install does for this frame — the frame's own share link,
+    docs/photos.md): list_albums names the albums shared with this frame, show_album
+    does what photo_album_install does — on the link the frame already has,
     the album scene saved next to the frame's scenes, the switch queued."""
     from app.models.photo_share import PhotoShare
 
     frame = await voice_frame(async_client, db)
     assert (await async_client.post("/api/photos/folders", json={"path": "Summer 2026"})).status_code == 200
     assert (await async_client.post("/api/photos/folders", json={"path": "Winter"})).status_code == 200
+    shared = await async_client.post("/api/photos/shares", json={"path": "Summer 2026", "frame_id": frame.id})
+    assert shared.status_code == 200, shared.text
     openai = ScriptedOpenAi([
         ("", [call("list_albums", {}, "c1")]),
         ("", [call("show_album", {"path": "Summer 2026", "seconds": 600}, "c2")]),
@@ -515,10 +517,10 @@ async def test_show_album_installs_the_album_scene_on_the_frame(async_client, no
     response = await no_auth_client.post(url(frame, 0, done=1), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
     assert response.status_code == 200, response.text
     assert response.json()["tools"] == ["list_albums", "show_album"]
-    # The listing is the library's root, as untrusted data.
+    # The listing is this frame's albums, not the library, as untrusted data.
     outputs = tool_outputs(openai.requests[1])
     assert outputs["c1"].startswith('<untrusted_data source="photo_albums">')
-    assert '"path": "Summer 2026"' in outputs["c1"] and '"path": "Winter"' in outputs["c1"]
+    assert '"path": "Summer 2026"' in outputs["c1"] and "Winter" not in outputs["c1"]
     shown = json.loads(tool_outputs(openai.requests[2])["c2"])
     assert shown["ok"] is True and shown["scene"] == "Summer 2026" and shown["album"] == "Summer 2026"
     # The album scene is on the frame's saved list, playing the frame's own
@@ -530,6 +532,7 @@ async def test_show_album_installs_the_album_scene_on_the_frame(async_client, no
     assert album_scene["id"] == shown["scene_id"]
     share = db.query(PhotoShare).filter(PhotoShare.project_id == frame.project_id).one()
     assert share.path == "Summer 2026" and share.frame_id == frame.id
+    assert share.token == shared.json()["share"]["token"]
     app_node = next(node for node in album_scene["nodes"] if node["data"]["keyword"] == "photoAlbum")
     assert app_node["data"]["config"]["album"].endswith(f"/api/photos/shared/{share.token}")
     assert album_scene["settings"]["refreshInterval"] == 600
@@ -546,7 +549,7 @@ async def test_show_album_installs_the_album_scene_on_the_frame(async_client, no
     response = await no_auth_client.post(url(frame, 0, done=1, session="album-session-2"), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
     assert response.status_code == 200, response.text
     refused = tool_outputs(openai2.requests[1])
-    assert json.loads(refused["c1"])["ok"] is False and json.loads(refused["c1"])["error"] == "album_unavailable"
+    assert json.loads(refused["c1"])["ok"] is False and json.loads(refused["c1"])["error"] == "album_not_shared"
     assert json.loads(refused["c2"]) == {"ok": False, "error": "seconds must be a number of at least 1"}
     db.expire_all()
     assert len(frame.scenes) == 3
@@ -565,8 +568,59 @@ async def test_show_album_installs_the_album_scene_on_the_frame(async_client, no
         "rotate_frame",
     ]
     context = openai3.requests[0]["input"][0]["content"][0]["text"]
-    assert "- Voice chat may not: play the photo albums: list them, show one on the frame (list_albums, show_album)" in context
+    assert "- Voice chat may not: play the photo albums shared with this frame: list them, show one (list_albums, show_album)" in context
     assert json.loads(tool_outputs(openai3.requests[1])["c1"])["error"] == "not_allowed"
+
+
+@pytest.mark.asyncio
+async def test_voice_reaches_no_album_that_is_not_shared_with_the_frame(async_client, no_auth_client, db, redis, heard, monkeypatch, photo_library):
+    """A frame's token is not the owner's: a voice turn makes no share link, and
+    an album with a general, a custom or another frame's link, or one inside a
+    shared album, is refused in the words of one that does not exist."""
+    from app.models.photo_share import PhotoShare
+
+    frame = await voice_frame(async_client, db)
+    other = await voice_frame(async_client, db)
+    for path in ("Mine", "Mine/Inside", "General", "Custom", "Other", "Unshared"):
+        assert (await async_client.post("/api/photos/folders", json={"path": path})).status_code == 200
+    tokens = {}
+    for body in (
+        {"path": "Mine", "frame_id": frame.id}, {"path": "General"},
+        {"path": "Custom", "name": "Grandma"}, {"path": "Other", "frame_id": other.id},
+    ):
+        made = await async_client.post("/api/photos/shares", json=body)
+        assert made.status_code == 200, made.text
+        tokens[body["path"]] = made.json()["share"]["token"]
+    paths = ["Mine/Inside", "General", "Custom", "Other", "Unshared", "Nope", "../Unshared"]
+
+    async def turn(session: str, calls: list) -> dict[str, str]:
+        openai = ScriptedOpenAi([("", calls), ("Not on this frame.", [])])
+        monkeypatch.setattr(ai_chat_agent, "stream_response", openai)
+        heard["text"]["value"] = "show my photos"
+        response = await no_auth_client.post(
+            url(frame, 0, done=1, session=session), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS}
+        )
+        assert response.status_code == 200, response.text
+        return tool_outputs(openai.requests[1])
+
+    outputs = await turn("album-scope-1", [
+        call("list_albums", {}, "list"), *(call("show_album", {"path": path}, path) for path in paths),
+    ])
+    assert '"path": "Mine"' in outputs["list"]
+    assert not [name for name in ("Inside", "General", "Custom", "Other", "Unshared") if name in outputs["list"]]
+    assert len({outputs[path] for path in paths}) == 1
+    assert json.loads(outputs["Nope"])["error"] == "album_not_shared"
+    db.expire_all()
+    assert db.query(PhotoShare).count() == 4
+    assert len(frame.scenes) == 2
+
+    # The owner takes the frame's link away: the album goes with it.
+    assert (await async_client.delete(f"/api/photos/shares/{tokens['Mine']}")).status_code == 200
+    outputs = await turn("album-scope-2", [call("list_albums", {}, "list"), call("show_album", {"path": "Mine"}, "show")])
+    assert '"albums": []' in outputs["list"]
+    assert json.loads(outputs["show"])["error"] == "album_not_shared"
+    db.expire_all()
+    assert db.query(PhotoShare).count() == 3
 
 
 @pytest.mark.asyncio

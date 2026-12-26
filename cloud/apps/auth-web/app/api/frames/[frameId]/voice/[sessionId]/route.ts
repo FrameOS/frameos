@@ -52,6 +52,7 @@ import {
   voiceTools,
   voiceTurnLog,
   wantsVoiceProgress,
+  albumNotSharedDetail,
   type VoiceAlbums,
   type VoicePreview,
   type VoiceProgress,
@@ -92,8 +93,8 @@ import { logInfo, logWarn, reportError } from "../../../../../../src/lib/log";
 import { buildPhotoAlbumScene, defaultPhotoAlbumSeconds, photoAlbumShapes } from "../../../../../../src/lib/photos/album-scene";
 import {
   assertPhotosAvailable,
-  createPhotoShare,
-  listPhotoFolder,
+  framePhotoShares,
+  loadPhotoEntry,
   PhotoError,
   photoShareUrl,
 } from "../../../../../../src/lib/photos/library";
@@ -598,10 +599,11 @@ export async function POST(
       return { command_id: command?.id, ok: true, type: "set_settings" };
     };
 
-    // The photo library (docs/photos.md), for the album tools: the albums at
-    // the root, and an install that does what the MCP's photo_album_install
-    // does for this frame — the frame's own share link to the folder (made now
-    // if it has none), the album scene saved as a private scene of the account
+    // The photo library (docs/photos.md), for the album tools: the albums
+    // the owner shared with this frame, and an install that does what the
+    // MCP's photo_album_install does, on the frame's own share link: looked
+    // up, never made here (a frame's token is not the owner's, so a voice turn
+    // must not open another folder of the library), the album scene saved as a private scene of the account
     // (the same path as the workspace's save, moderation included) and
     // assigned next to the frame's scenes, pushed with it active. The frame's
     // linked client is the publishing actor: a frame's token is not the owner's.
@@ -614,9 +616,13 @@ export async function POST(
         let share;
         try {
           await assertPhotosAvailable(db, accountId);
-          share = (await createPhotoShare(db, accountId, path, frame.id)).share;
+          share = (await framePhotoShares(db, accountId, frame.id)).find((row) => row.path === path);
         } catch (error) {
           return { ...photoError(error), error: "album_unavailable" };
+        }
+        if (!share) {
+          // The same answer whether the library has such an album or not.
+          return { detail: albumNotSharedDetail, error: "album_not_shared", ok: false };
         }
         const scene = buildPhotoAlbumScene({
           albumUrl: photoShareUrl(getPublicOrigin(request), share.token),
@@ -660,12 +666,14 @@ export async function POST(
       async list() {
         try {
           await assertPhotosAvailable(db, accountId);
-          const entries = await listPhotoFolder(db, accountId, "");
-          return {
-            albums: entries
-              .filter((entry) => entry.kind === "folder")
-              .map((entry) => ({ name: entry.name, path: entry.path, photos: entry.items ?? 0 })),
-          };
+          const albums = [];
+          for (const share of await framePhotoShares(db, accountId, frame.id)) {
+            const entry = await loadPhotoEntry(db, accountId, share.path);
+            if (entry?.kind === "folder") {
+              albums.push({ name: entry.name, path: entry.path, photos: entry.items ?? 0 });
+            }
+          }
+          return { albums };
         } catch (error) {
           return photoError(error);
         }

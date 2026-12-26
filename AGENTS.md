@@ -1134,7 +1134,9 @@
   chat may do** is the owner's four switches per frame (change settings /
   use installed scenes / create new scenes / access photo albums — all four
   on by default, the third the home of `show_image`; the fourth gates
-  `list_albums` and `show_album`, the voice turn's `photo_album_install`):
+  `list_albums` and `show_album`, the voice turn's `photo_album_install`,
+  held to the albums the frame already has a share link of its own to: a turn
+  never makes one):
   plane-side policy, never a firmware key (backend `device_config`
   `voiceChangeSettings` / `voiceUseScenes` / `voiceCreateScenes` /
   `voiceUseAlbums`; cloud `frames.voice_permissions` via

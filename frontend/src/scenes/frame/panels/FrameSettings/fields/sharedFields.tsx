@@ -799,7 +799,7 @@ const VOICE_PERMISSION_ROWS: {
     key: 'use_albums',
     name: 'voice_use_albums',
     label: 'Access photo albums',
-    on: 'On: a spoken request can list your photo albums and play one on the frame',
+    on: 'On: a spoken request can list the photo albums shared with this frame and play one',
     off: 'Off: the photo albums stay out of reach',
   },
 ]
@@ -819,7 +819,7 @@ function VoicePermissionsField(): JSX.Element | null {
               <>
                 What a spoken request is allowed to do on this frame. The AI gets only the tools these switches allow,
                 and tells the speaker when a request needs one that is off. Changing settings, using the scenes already
-                on the frame and playing your photo albums are on by default; creating new scenes (a picture asked for
+                on the frame and playing the photo albums shared with it are on by default; creating new scenes (a picture asked for
                 by voice is one, and scenes built to order will be) is off until you turn it on. Applied by this control
                 plane from the next sentence on; nothing is sent to the frame.
               </>

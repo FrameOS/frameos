@@ -1294,6 +1294,28 @@ export async function listPhotoShares(
   );
 }
 
+/** The frame's own links, one per album the owner put on it or shared with
+ * it, by path. What the voice chat may list and play (docs/voice-chat.md):
+ * never a folder's general link or a custom one. The backend's frame_shares. */
+export async function framePhotoShares(
+  db: FramesDatabase,
+  accountId: string,
+  frameId: string,
+): Promise<PhotoShareRow[]> {
+  const rows = await db
+    .select(shareColumns)
+    .from(photoShares)
+    .where(and(eq(photoShares.accountId, accountId), eq(photoShares.frameId, frameId), isNull(photoShares.name)))
+    .orderBy(photoShares.createdAt);
+  const byPath = new Map<string, PhotoShareRow>();
+  for (const row of rows) {
+    if (!byPath.has(row.path)) {
+      byPath.set(row.path, row);
+    }
+  }
+  return [...byPath.values()].sort((a, b) => comparePhotoPaths(a.path, b.path));
+}
+
 /** A new custom link to the folder, every time; `name` is its label. */
 export async function createCustomPhotoShare(
   db: FramesDatabase,

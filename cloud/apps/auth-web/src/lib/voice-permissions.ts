@@ -24,8 +24,8 @@ export const defaultVoicePermissions: VoicePermissions = {
 // decline. show_image, create_scene and change_scene put a scene the frame did
 // not hold on the frame, so they are new scenes, not a use of an installed one
 // (change_scene's result is a preview copy; the installed scene stays). The album tools are the
-// photo library's (docs/photos.md): listing it and playing a folder on the
-// frame are one switch, since the listing is what names the folder.
+// photo library's (docs/photos.md): listing the albums shared with the frame and
+// playing one are one switch, since the listing is what names the folder.
 export const voiceToolPermissions: Record<string, VoicePermissionKey> = {
   activate_scene: "use_scenes",
   change_scene: "create_scenes",
@@ -46,7 +46,7 @@ export const voiceToolPermissions: Record<string, VoicePermissionKey> = {
 export const voicePermissionDescriptions: Record<VoicePermissionKey, string> = {
   change_settings: "change the frame's settings (rotate_frame)",
   create_scenes: "put new scenes on the frame (show_image, create_scene, change_scene)",
-  use_albums: "play the photo albums: list them, show one on the frame (list_albums, show_album)",
+  use_albums: "play the photo albums shared with this frame: list them, show one (list_albums, show_album)",
   use_scenes:
     "use the installed scenes: switch between them, set their fields, redraw, press and type on the screen (activate_scene, set_scene_state, render_now, press, type_text, scene_action)",
 };

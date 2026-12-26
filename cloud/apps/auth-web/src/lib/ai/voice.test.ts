@@ -326,7 +326,7 @@ describe("voiceTools", () => {
     expect(context).toContain(
       "- Voice chat may not: change the frame's settings (rotate_frame); use the installed scenes: switch between " +
         "them, set their fields, redraw, press and type on the screen (activate_scene, set_scene_state, render_now, press, type_text, scene_action); put new scenes on the frame (show_image, create_scene, change_scene); " +
-        "play the photo albums: list them, show one on the frame (list_albums, show_album)",
+        "play the photo albums shared with this frame: list them, show one (list_albums, show_album)",
     );
     const defaults = voiceContextBlock("frame", null, 0, []);
     expect(defaults).toContain("- Voice chat may: change the frame's settings (rotate_frame); use the installed scenes");

@@ -96,6 +96,7 @@ import { POST as mintClaimToken } from "../../../app/api/frames/claim-tokens/rou
 import { POST as enrollFrame } from "../../../app/api/frames/enroll/route";
 import { POST as confirmFrame } from "../../../app/api/frames/[frameId]/confirm/route";
 import { GET as getFrame } from "../../../app/api/frames/[frameId]/route";
+import { createCustomPhotoShare, createPhotoShare } from "../../lib/photos/library";
 import { POST as postFolders } from "../../../app/api/photos/folders/route";
 import { POST as setVoicePermissions } from "../../../app/api/frames/[frameId]/voice/permissions/route";
 import { POST as assignFrameScenes } from "../../../app/api/frames/[frameId]/scenes/route";
@@ -612,9 +613,14 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     await saveOpenAiKey();
     const clock = await createStoreScene(frame.accountId, "Clock", "clock-rt");
     await assignScenes(frame.frame_id, [clock.id]);
-    for (const path of ["Summer 2026", "Winter"]) {
+    for (const path of ["Summer 2026", "Summer 2026/Inside", "Winter", "Autumn", "Unshared"]) {
       expect((await postFolders(postJson("/api/photos/folders", { path }, { origin: baseUrl }))).status).toBe(200);
     }
+    // Only this one is the frame's; the others have a link for anyone, a custom
+    // one, or none (docs/voice-chat.md: a turn opens nothing else).
+    const { share: own } = await createPhotoShare(db, frame.accountId, "Summer 2026", frame.frame_id);
+    await createPhotoShare(db, frame.accountId, "Winter");
+    await createCustomPhotoShare(db, frame.accountId, "Autumn", "Grandma");
     await db.delete(frameCommands).where(eq(frameCommands.frameId, frame.frame_id));
     script.rounds.push(
       { calls: [{ arguments: {}, call_id: "c1", name: "list_albums" }], text: "" },
@@ -632,15 +638,15 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     );
     expect(outputs.c1).toContain('<untrusted_data source="photo_albums">');
     expect(outputs.c1).toContain('"path":"Summer 2026"');
-    expect(outputs.c1).toContain('"path":"Winter"');
+    for (const other of ["Inside", "Winter", "Autumn", "Unshared"]) {
+      expect(outputs.c1).not.toContain(other);
+    }
     const shown = JSON.parse(outputs.c2 as string) as { ok: boolean; scene: string; scene_id: string; album: string; type: string };
     expect(shown).toMatchObject({ album: "Summer 2026", ok: true, scene: "Summer 2026", type: "set_scenes" });
 
     // A private scene of the account playing the frame's own link to the folder...
     const [saved] = await db.select().from(storeScenes).where(eq(storeScenes.id, shown.scene_id));
     expect(saved).toMatchObject({ accountId: frame.accountId, name: "Summer 2026", visibility: "private" });
-    const shares = await db.select().from(photoShares).where(eq(photoShares.accountId, frame.accountId));
-    expect(shares.map((share) => [share.path, share.frameId])).toEqual([["Summer 2026", frame.frame_id]]);
     // ...assigned next to the Clock and pushed with it active, at the spoken interval.
     const commands = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.frame_id));
     expect(commands.map((command) => command.type)).toEqual(["set_scenes"]);
@@ -650,24 +656,34 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
     expect(payload.scene_id).toBe(album.id);
     expect(album.settings.refreshInterval).toBe(600);
     const app = album.nodes.find((node) => node.data.keyword === "photoAlbum");
-    expect(app?.data.config?.album).toContain(`/api/photos/shared/${shares[0]!.token}`);
+    expect(app?.data.config?.album).toContain(`/api/photos/shared/${own.token}`);
 
-    // An album that is not there: told, nothing installed. The script is
+    // An album that is not the frame's, or not there at all: the same answer,
+    // nothing installed and no link made. The script is
     // indexed by the request count across turns, so the second turn's rounds
     // sit after the first's three.
+    const others = ["Summer 2026/Inside", "Winter", "Autumn", "Unshared", "Nope"];
     const pad = { calls: [], text: "" };
     script.rounds.length = 0;
     script.rounds.push(
       pad,
       pad,
       pad,
-      { calls: [{ arguments: { path: "Nope" }, call_id: "c1", name: "show_album" }], text: "" },
+      {
+        calls: others.map((path) => ({ arguments: { path }, call_id: path, name: "show_album" })),
+        text: "",
+      },
       { calls: [], text: "There is no album called Nope." },
     );
     const missing = await chunk(frame.frame_id, frame.access_token, "sess-0012", 0, true, SECOND);
     expect(missing.status).toBe(200);
-    const refused = script.requests[4]!.input.find((item) => item.type === "function_call_output");
-    expect(JSON.parse((refused as { output: string }).output)).toMatchObject({ error: "album_unavailable", ok: false });
+    const refused = script.requests[4]!.input
+      .filter((item) => item.type === "function_call_output" && others.includes(item.call_id as string))
+      .map((item) => item.output as string);
+    expect(refused).toHaveLength(others.length);
+    expect(new Set(refused).size).toBe(1);
+    expect(JSON.parse(refused[0]!)).toMatchObject({ error: "album_not_shared", ok: false });
+    expect(await db.select().from(photoShares).where(eq(photoShares.accountId, frame.accountId))).toHaveLength(3);
     expect(await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.frame_id))).toHaveLength(1);
   });
 

@@ -1532,6 +1532,22 @@ def valid_share_token(token: str) -> bool:
     return bool(_SHARE_TOKEN_RE.fullmatch(token or ""))
 
 
+def frame_shares(db: Session, project_id: int, frame_id: int) -> list[PhotoShare]:
+    """The frame's own links, one per album the owner put on it or shared with
+    it, by path. What the voice chat may list and play (docs/voice-chat.md):
+    never the folder's general link or a custom one. The cloud's framePhotoShares."""
+    shares = (
+        db.query(PhotoShare)
+        .filter(PhotoShare.project_id == project_id, PhotoShare.frame_id == frame_id, PhotoShare.name.is_(None))
+        .order_by(PhotoShare.id.asc())
+        .all()
+    )
+    by_path: dict[str, PhotoShare] = {}
+    for share in shares:
+        by_path.setdefault(share.path, share)
+    return sorted(by_path.values(), key=lambda share: path_key(share.path))
+
+
 def assert_shareable_folder(db: Session, project_id: int, path: str) -> None:
     """400 for a file, 404 for nothing there."""
     row = _row_at(db, project_id, path)

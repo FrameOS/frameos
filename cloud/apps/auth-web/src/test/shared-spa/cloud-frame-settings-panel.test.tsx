@@ -648,7 +648,7 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
         expect.arrayContaining(["voice_change_settings", "voice_use_scenes", "voice_create_scenes", "voice_use_albums"]),
       );
       expect(
-        screen.getAllByText("On: a spoken request can list your photo albums and play one on the frame").length,
+        screen.getAllByText("On: a spoken request can list the photo albums shared with this frame and play one").length,
       ).toBeGreaterThan(0);
       expect(screen.getAllByText("On: a spoken request can rotate the frame").length).toBeGreaterThan(0);
       expect(screen.getAllByText("Off: the installed scenes are left alone").length).toBeGreaterThan(0);

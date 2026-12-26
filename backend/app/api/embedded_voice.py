@@ -38,7 +38,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
@@ -55,7 +54,6 @@ from app.database import get_db
 from app.models.chat import Chat, ChatMessage, find_project_chat, project_chat_id
 from app.models.frame import Frame
 from app.models.log import new_log
-from app.models.photo_share import PhotoShare
 from app.models.settings import get_settings_dict
 from app.redis import get_redis
 from app.tasks.embedded_firmware import _embedded_device_config_value, is_virtual_frame
@@ -69,6 +67,7 @@ from app.utils.rate_limit import hit_rate_limit
 from app.utils.upload_limits import read_body_limited
 from app.utils.frame_commands import scene_preview_info, scene_preview_scene
 from app.utils.voice_chat import (
+    ALBUM_NOT_SHARED_DETAIL,
     MAX_VOICE_HISTORY_TURNS,
     VOICE_BYTES_PER_SECOND,
     VOICE_LOG_TOOL,
@@ -333,55 +332,44 @@ async def api_embedded_device_voice(
             return {"status": "queued" if not nudged else "pulled"}
 
         async def list_albums() -> dict[str, Any]:
-            # The photo library's root (docs/photos.md): the albums, as the
-            # Photos page lists them. A library that is not set up says so.
+            # The albums the owner shared with this frame (docs/photos.md "Share
+            # links"), never the whole library: a frame's token is not the
+            # owner's. A library that is not set up says so.
             try:
                 await asyncio.to_thread(photos.ready_store)
-                listing = await asyncio.to_thread(photos.list_folder, db, int(frame.project_id), "")
             except HTTPException as error:
                 return {"ok": False, "error": "photos_unavailable", "detail": str(error.detail)[:300]}
-            return {
-                "albums": [
-                    {"path": entry["path"], "name": entry.get("name"), "photos": entry.get("items", 0)}
-                    for entry in listing["entries"]
-                    if entry.get("kind") == "folder"
-                ]
-            }
+            albums = []
+            for share in await asyncio.to_thread(photos.frame_shares, db, int(frame.project_id), int(frame.id)):
+                entry = await asyncio.to_thread(photos.entry_for, db, int(frame.project_id), share.path)
+                if entry is not None and entry.get("kind") == "folder":
+                    albums.append({"path": entry["path"], "name": entry.get("name"), "photos": entry.get("items", 0)})
+            return {"albums": albums}
 
         async def install_album(path: str, options: dict[str, Any]) -> dict[str, Any]:
             # What the MCP's photo_album_install does for this frame (docs/photos.md
-            # "Installing photo scenes"): the frame's own share link to the folder
-            # (made now if it has none), the album scene saved next to the frame's
-            # scenes, a fast deploy (the device pulls the saved scenes) and the
-            # switch to it, as the Settings' set_next_scene route queues them.
+            # "Installing photo scenes"), but only for an album already shared
+            # with it: the frame's own link is looked up, never made here. The
+            # album scene is saved next to the frame's scenes, then a fast deploy
+            # (the device pulls the saved scenes) and the switch to it, as the
+            # Settings' set_next_scene route queues them.
             from app.api.photos import _frame_origin
             from app.tasks import fast_deploy_frame
             from app.tasks.utils import begin_deploy_progress, deploy_progress_kind_for_frame
 
             project_id = int(frame.project_id)
             try:
-                rel = photos.validate_path(path)
                 await asyncio.to_thread(photos.ready_store)
+                shares = await asyncio.to_thread(photos.frame_shares, db, project_id, int(frame.id))
+                share = next((own for own in shares if own.path == path), None)
+                if share is None:
+                    # The same answer whether the library has such an album or not.
+                    return {"ok": False, "status": "failed", "error": "album_not_shared", "detail": ALBUM_NOT_SHARED_DETAIL}
+                rel = share.path
                 await asyncio.to_thread(photos.assert_shareable_folder, db, project_id, rel)
                 origin = _frame_origin(frame)
             except HTTPException as error:
                 return {"ok": False, "status": "failed", "error": "album_unavailable", "detail": str(error.detail)[:300]}
-            share = (
-                db.query(PhotoShare)
-                .filter(
-                    PhotoShare.project_id == project_id,
-                    PhotoShare.path == rel,
-                    PhotoShare.frame_id == int(frame.id),
-                    PhotoShare.name.is_(None),
-                )
-                .order_by(PhotoShare.id.asc())
-                .first()
-            )
-            if share is None:
-                share = PhotoShare(project_id=project_id, path=rel, frame_id=int(frame.id), token=f"pk_{secrets.token_urlsafe(32)}")
-                db.add(share)
-                db.commit()
-                db.refresh(share)
             scene = build_photo_album_scene(
                 name=photos.base_name(rel),
                 album_url=origin + photos.share_url(share.token),

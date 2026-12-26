@@ -373,8 +373,10 @@ in the frame's own memory and shown on the frame as a preview the owner installs
 takes a while, so say what you asked for), change_scene (have the scene AI change the scene the frame shows as
 asked: bigger text, another color, one more line; the changed scene is shown as a preview the same way, and an
 installed scene is never overwritten), rotate_frame (turn the display to 0, 90, 180 or 270 degrees; "another 90" is
-the rotation in the context plus 90), list_albums (the photo albums in the owner's library, by path), show_album
-(play an album on the frame: it makes a scene for the album, installs it next to the frame's scenes and shows it).
+the rotation in the context plus 90), list_albums (the photo albums the owner shared with this frame, by path), show_album
+(play one of them on the frame: it makes a scene for the album, installs it next to the frame's scenes and shows it).
+An album list_albums does not name is not shared with this frame: say so, and that the owner can put it on the frame
+from the Photos page in the workspace.
 The owner chooses which of these the voice chat may use: the context's "Voice chat may" and "may not" lines say
 which, and a tool you were not given is one the owner switched off, so when asked for it say so in a sentence (it is
 a switch in the frame's settings) and do nothing else. "Next" and "previous" mean the scene after or before the one
@@ -510,7 +512,7 @@ export const voiceToolDefinitions: ResponsesToolDefinition[] = [
   },
   {
     description:
-      "The photo albums in the owner's library (docs/photos.md), by path, with how many photos each holds.",
+      "The photo albums the owner shared with this frame (docs/photos.md), by path, with how many photos each holds.",
     name: "list_albums",
     parameters: { additionalProperties: false, properties: {}, type: "object" },
     type: "function",
@@ -556,6 +558,10 @@ const MAX_STATE_BYTES = 16 * 1024;
 const MAX_IMAGE_QUERY_CHARS = 400;
 const MAX_SCENE_REQUEST_CHARS = 2000;
 const MAX_ALBUM_PATH_CHARS = 1024;
+/** Why show_album refuses an album the frame has no link of its own to. */
+export const albumNotSharedDetail =
+  "Only albums already shared with this frame can be shown. " +
+  "The owner can put another one on it from the Photos page in the workspace.";
 export const ALBUM_ORDERS = ["random", "sequential", "newest", "oldest"] as const;
 export type AlbumOrder = (typeof ALBUM_ORDERS)[number];
 // The contract's rule for the one setting the voice turn may change
@@ -698,10 +704,10 @@ export type VoiceQueue = (
 export type VoicePreview = (scenes: JsonObject[], sceneId: string) => Promise<VoiceQueueOutcome>;
 export type VoiceSettingsUpdate = (settings: Record<string, number>) => Promise<VoiceQueueOutcome>;
 
-/** The photo library (docs/photos.md), the route's own too: the albums at
- * the root as {path, name, photos}, and the install of one on this frame
- * (the work of the MCP's photo_album_install: the frame's share link, the
- * album scene saved as a private scene and assigned, the push with it
+/** The photo library (docs/photos.md), the route's own too: the albums shared
+ * with this frame as {path, name, photos}, and the install of one of them
+ * (the work of the MCP's photo_album_install, on the link the frame already
+ * has, never a new one: the album scene saved as a private scene and assigned, the push with it
  * active). */
 export type VoiceAlbum = { path: string; name: string; photos: number };
 export type VoiceAlbums = {
