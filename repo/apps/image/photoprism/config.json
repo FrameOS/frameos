@@ -1,0 +1,75 @@
+{
+  "name": "PhotoPrism",
+  "description": "Photos from a self-hosted PhotoPrism server: at random or the newest, from the whole library or whatever a search finds (an album, a person, a label, favorites).",
+  "category": "data",
+  "version": "1.0.0",
+  "settings": ["photoprism"],
+  "fields": [
+    {
+      "name": "query",
+      "type": "string",
+      "value": "",
+      "label": "Search",
+      "hint": "Words and PhotoPrism's own filters, as in its search box: album:\"Summer 2024\", person:\"Jane Doe\", label:cat, favorite:true, year:2024. Empty takes the whole library.",
+      "placeholder": "e.g. album:\"Summer 2024\""
+    },
+    {
+      "name": "order",
+      "type": "select",
+      "value": "random",
+      "options": ["random", "newest"],
+      "label": "Order",
+      "hint": "random picks a new photo each time; newest shows the latest photo the search finds."
+    },
+    {
+      "name": "showPrivate",
+      "type": "boolean",
+      "value": "false",
+      "label": "Private photos too",
+      "hint": "Photos marked private in PhotoPrism stay out, whatever the search says, unless this is on."
+    },
+    {
+      "name": "size",
+      "type": "select",
+      "value": "auto",
+      "options": ["auto", "fit_720", "fit_1280", "fit_1920", "fit_2048", "fit_2560", "fit_3840"],
+      "label": "Image size",
+      "hint": "PhotoPrism resizes the photo; auto asks for the smallest size that is as big as the frame."
+    },
+    {
+      "name": "metadataStateKey",
+      "type": "string",
+      "value": "",
+      "label": "Metadata state key",
+      "hint": "Stores {source, id, originalFileName, title, caption, place, camera EXIF fields} under this key."
+    },
+    {
+      "name": "saveAssets",
+      "type": "select",
+      "value": "auto",
+      "options": ["auto", "always", "never"],
+      "label": "Save asset",
+      "hint": "Saves the photo to the frame's assets folder. auto follows the frame's setting. ESP32 frames never save."
+    },
+    {
+      "name": "url",
+      "type": "string",
+      "value": "",
+      "label": "Server URL",
+      "placeholder": "https://photos.example.com",
+      "hint": "Your PhotoPrism server, as you open it in a browser: http://192.168.1.20:2342 or https://photos.example.com. Empty reads the service key photoprism.url.",
+      "settingsKey": "photoprism.url"
+    },
+    {
+      "name": "appPassword",
+      "type": "string",
+      "secret": true,
+      "value": "",
+      "label": "App password",
+      "hint": "Made in PhotoPrism under Settings, Account, Apps and Devices. Empty reads the service key photoprism.appPassword. A server in public mode needs none.",
+      "settingsKey": "photoprism.appPassword"
+    }
+  ],
+  "output": [{ "name": "image", "type": "image" }],
+  "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "900" }
+}
