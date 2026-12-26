@@ -2847,7 +2847,11 @@ order brings near, could not shrink before.
 Measured and not done: an order computed again from that combined build was
 480 bytes worse than this one carried over, so the file is the one from
 main. lwIP, mbedTLS and the drivers call into FrameOS's code from too few
-places to move (their long calls are 620 of the 3,278).
+places to move (their long calls are 620 of the 3,278). And the libraries
+that come built (the Wi-Fi libraries, the rest of newlib) calling ROM and
+IRAM through island d, for their objects that are all flash's, tried on
+that combined build: 129 calls made short and the image 336 bytes bigger,
+because the veneers they alone use are kept for them.
 
 # The graph interpreter's bytecode, deflated: −20,208 (2026-12-17)
 
