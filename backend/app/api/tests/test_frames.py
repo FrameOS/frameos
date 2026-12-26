@@ -4349,6 +4349,25 @@ async def test_api_frame_bootstrap_script_only_accepts_released_distros(async_cl
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('keyword, installs', [('data/rstpSnapshot', True), ('data/clock', False)])
+async def test_api_frame_bootstrap_script_installs_ffmpeg_where_a_scene_needs_it(
+    async_client, no_auth_client, db, redis, keyword, installs
+):
+    frame = await new_frame(db, redis, 'BootstrapCameraFrame', 'frame.local', 'backend.local')
+    frame.device = 'framebuffer'
+    frame.scenes = [{'id': 'c', 'name': 'Camera', 'nodes': [{'id': 'n', 'type': 'app', 'data': {'keyword': keyword}}]}]
+    db.add(frame)
+    db.commit()
+
+    command_response = await async_client.post(f'/api/frames/{frame.id}/frame_bootstrap')
+    script = (await no_auth_client.get(urlparse(command_response.json()['script_url']).path)).text
+    assert ('\ninstall_optional_packages ffmpeg\n' in script) is installs
+    assert '\ninstall_packages hostapd\n' in script
+    syntax_check = subprocess.run(['sh', '-n'], input=script, capture_output=True, text=True)
+    assert syntax_check.returncode == 0, syntax_check.stderr
+
+
+@pytest.mark.asyncio
 async def test_api_frame_bootstrap_command_for_an_adopted_card_keeps_the_admin_api_path(async_client, no_auth_client, db, redis):
     """Moving a shell-less Buildroot frame to another device: the command is
     handed out (it used to 400 as "only Raspberry Pi OS"), the script's

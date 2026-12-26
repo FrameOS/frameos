@@ -1642,6 +1642,58 @@ async def test_execute_fast_uses_atomic_uploads_before_reload(monkeypatch: pytes
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode, keyword, installs",
+    [("rpios", "data/rstpSnapshot", True), ("rpios", "data/clock", False), ("buildroot", "data/rstpSnapshot", False)],
+)
+async def test_execute_fast_installs_ffmpeg_where_a_scene_needs_it(monkeypatch, mode, keyword, installs):
+    frame = SimpleNamespace(
+        id=21,
+        name="FastFrame",
+        status="ready",
+        mode=mode,
+        https_proxy={"enable": False},
+        scenes=[{"id": "c", "nodes": [{"type": "app", "data": {"keyword": keyword}}]}],
+        last_successful_deploy={"frameos_version": "9.9.9", "frameos_commands": list(FRAMEOS_AVAILABLE_COMMANDS)},
+        last_successful_deploy_at=None,
+        to_dict=lambda: {"id": 21, "name": "FastFrame"},
+    )
+    deployer = RecordingDeployer()
+    installed: list[str] = []
+
+    async def fake_install(_deployer, pkg, raise_on_error=True, run_after_install=None):
+        assert raise_on_error is False  # a scene push does not fail for it
+        installed.append(pkg)
+        return 1
+
+    async def fake_update_frame(_db, _redis, _frame):
+        return _frame
+
+    async def fake_fetch(_frame, _redis, *, path, method):
+        return 200, b"{}", {}
+
+    monkeypatch.setattr("app.tasks.frame_deploy_workflow.install_if_necessary", fake_install)
+    monkeypatch.setattr("app.tasks.frame_deploy_workflow.update_frame", fake_update_frame)
+    monkeypatch.setattr("app.tasks.frame_deploy_workflow._fetch_frame_http_bytes", fake_fetch)
+    workflow = FrameDeployWorkflow(
+        db=None, redis=None, frame=frame, deployer=deployer, temp_dir="", binary_builder=FakeBinaryBuilder()
+    )
+    await workflow._execute_fast(
+        FrameDeployPlan(
+            mode="fast",
+            frame_id=21,
+            frame_name="FastFrame",
+            build_id="build12345678",
+            frame_dict={"id": 21, "name": "FastFrame"},
+            previous_frameos_version="9.9.9",
+            fast_deploy=SimpleNamespace(tls_settings_changed=False, reload_supported=True, action="reload"),
+        )
+    )
+    assert installed == (["ffmpeg"] if installs else [])
+    assert frame.status == "starting"
+
+
 def _patch_embedded_queue(monkeypatch: pytest.MonkeyPatch, *, nudged: bool, settled: bool):
     """The deploy's queue side: the rows it records, whether the frame
     answered the nudge, and whether its pull acked the rows."""

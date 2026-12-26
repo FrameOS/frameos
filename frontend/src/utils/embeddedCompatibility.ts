@@ -28,22 +28,22 @@ function isEmbeddedMode(mode?: FrameType['mode'] | null): boolean {
 }
 
 // Cloud-managed frames run interpreted scenes only: the device's cloud
-// profile refuses shell-flagged apps, and the cloud
-// never installs apt packages — so the UI filters them up front, the same
-// way it filters for embedded frames. See cloud/docs/cloud-frames.md.
+// profile refuses the apps that run a program (their config.json's "shell"
+// permission), so the UI filters them up front, the same way it filters for
+// embedded frames. See cloud/docs/cloud-frames.md.
 export function isCloudManagedFrame(frame?: Partial<FrameType> | null): boolean {
   return frame?.managed_by === 'cloud' || isCloudMode()
 }
 
-function appHasShellFlag(app?: (Partial<AppConfig> & { flags?: string[] }) | null): boolean {
-  return Boolean(app?.flags?.includes('shell'))
+function appRunsShell(app?: (Partial<AppConfig> & { flags?: string[] }) | null): boolean {
+  return Boolean(app?.flags?.includes('shell') || app?.permissions?.includes('shell'))
 }
 
 function cloudAppCompatibility(
   app?: (Partial<AppConfig> & { flags?: string[] }) | null,
   sources?: Record<string, string> | null
 ): CompatibilityResult {
-  if (appHasShellFlag(app)) {
+  if (appRunsShell(app)) {
     return unsupported('Runs shell commands, which cloud-managed frames refuse by design.')
   }
 
@@ -51,10 +51,6 @@ function cloudAppCompatibility(
     return unsupported(
       'A Nim-only scene app, which nothing runs since FrameOS 2026.12.0: convert the scene to JavaScript first.'
     )
-  }
-
-  if (app?.apt?.length) {
-    return unsupported('Requires Linux packages, which the cloud cannot install on managed frames.')
   }
 
   return supported
@@ -109,10 +105,6 @@ export function appCompatibilityForFrame(
     )
   }
 
-  if (app?.apt?.length) {
-    return unsupported('Requires Linux packages, which are not available in ESP32 firmware.')
-  }
-
   const unsupportedSettings = app?.settings?.filter((setting) => !isService(setting)) ?? []
   if (unsupportedSettings.length > 0) {
     return unsupported('Requires global service settings that are not available in ESP32 firmware.')
@@ -132,7 +124,6 @@ function appFromSceneSources(keyword: string, sources?: Record<string, string> |
     description: sourceConfig.description,
     version: sourceConfig.version,
     settings: sourceConfig.settings,
-    apt: sourceConfig.apt,
     fields: sourceConfig.fields,
     output: sourceConfig.output,
     cache: sourceConfig.cache,

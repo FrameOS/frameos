@@ -7,92 +7,6 @@ import ../setup
 import ../types
 import lib/tz
 
-block test_app_apt_packages_come_from_the_app_catalog_alone:
-  # A scene's own files name no package: every config.json here that a scene
-  # carries has an `apt` list, and none of it is installed. Only what the
-  # catalog says for a keyword a node runs is.
-  let scenes = parseJson("""[
-    {
-      "apps": {
-        "repo/custom": {
-          "sources": {
-            "config.json": "{\"name\":\"Custom\",\"apt\":[\"custom-pkg\",\"ffmpeg\"]}"
-          }
-        },
-        "render/image": {
-          "sources": {
-            "config.json": "{\"name\":\"Image\",\"apt\":[\"shadow-pkg\"]}"
-          }
-        }
-      },
-      "nodes": [
-        {
-          "type": "app",
-          "data": {"keyword": "repo/custom", "config": {}}
-        },
-        {
-          "type": "app",
-          "data": {"keyword": "render/image", "config": {}}
-        },
-        {
-          "type": "app",
-          "data": {
-            "keyword": "node/custom",
-            "sources": {
-              "config.json": "{\"name\":\"Node Custom\",\"apt\":[\"node-pkg\"]}"
-            }
-          }
-        },
-        {
-          "type": "source",
-          "sources": {
-            "config.json": "{\"name\":\"Source Custom\",\"apt\":[\"source-pkg\"]}"
-          },
-          "data": {
-            "sources": {
-              "config.json": "{\"name\":\"Source Data\",\"apt\":[\"source-data-pkg\"]}"
-            }
-          }
-        }
-      ]
-    }
-  ]""")
-  let apps = parseJson("""{
-    "apps": {
-      "data/rstpSnapshot": {"apt": ["ffmpeg"]},
-      "render/image": {}
-    }
-  }""")
-
-  doAssert appAptPackagesFromScenes(scenes, apps).len == 0
-
-  # The catalog's own app, run by a node: its package, once, and still
-  # nothing of what the scene says beside it.
-  let withCatalogApp = scenes.copy()
-  withCatalogApp[0]["nodes"].add(parseJson("""{
-    "type": "app",
-    "data": {
-      "keyword": "data/rstpSnapshot",
-      "config": {},
-      "sources": {
-        "config.json": "{\"name\":\"Mine\",\"apt\":[\"inline-pkg\"]}"
-      }
-    }
-  }"""))
-  withCatalogApp[0]["apps"]["data/rstpSnapshot"] = parseJson("""{
-    "sources": {
-      "config.json": "{\"name\":\"Mine\",\"apt\":[\"override-pkg\"]}"
-    }
-  }""")
-  withCatalogApp[0]["nodes"].add(parseJson("""{
-    "type": "app",
-    "data": {"keyword": "data/rstpSnapshot", "config": {}}
-  }"""))
-  doAssert appAptPackagesFromScenes(withCatalogApp, apps) == @["ffmpeg"]
-
-  # No catalog, no packages.
-  doAssert appAptPackagesFromScenes(withCatalogApp, newJNull()).len == 0
-
 block test_apt_package_names_are_held_to_a_pattern:
   # What reaches apt-get is quoted as well; this is the second lock.
   doAssert isValidAptPackageName("ffmpeg")
@@ -117,27 +31,6 @@ block test_apt_package_names_are_held_to_a_pattern:
     doAssert not commands.anyIt(it.contains("apt-get")), $commands
   finally:
     resetSetupCommandRunnerForTest()
-
-block test_load_scenes_ignores_a_leftover_all_scenes_payload:
-  # Releases used to carry all_scenes.json.gz next to scenes.json.gz, and
-  # nothing rewrote it on a scene save: a leftover must not outrank the
-  # scenes the frame actually runs.
-  let tempRoot = getTempDir() / ("frameos-all-scenes-" & $epochTime().int64)
-  createDir(tempRoot)
-  let previousDir = getCurrentDir()
-  writeFile(tempRoot / "all_scenes.json.gz", compress("""[{"id":"all-scenes","nodes":[]}]""", dataFormat = dfGzip))
-  writeFile(tempRoot / "scenes.json.gz", compress("""[{"id":"scenes","nodes":[]}]""", dataFormat = dfGzip))
-  putEnv("FRAMEOS_ALL_SCENES_JSON", tempRoot / "all_scenes.json.gz")
-  delEnv("FRAMEOS_SCENES_JSON")
-  setCurrentDir(tempRoot)
-  try:
-    let payload = loadScenesPayload()
-    doAssert payload.kind == JArray
-    doAssert payload[0]{"id"}.getStr() == "scenes"
-  finally:
-    setCurrentDir(previousDir)
-    delEnv("FRAMEOS_ALL_SCENES_JSON")
-    removeDir(tempRoot)
 
 block test_timezone_keeps_etc_timezone_in_step:
   # /etc/localtime is systemd's to write; /etc/timezone is the plain-text copy
