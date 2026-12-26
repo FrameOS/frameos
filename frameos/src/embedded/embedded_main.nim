@@ -11,7 +11,7 @@
 #      AOT app library, hot-updatable from the backend without reflashing)
 #   2. the status screen, a system app (embedded_scene.nim hosts it)
 
-import std/[json, math, monotimes, options, strformat, times]
+import std/[json, math, monotimes, options, strformat]
 import pixie
 from pixie/fontformats/filefont import fileFontPages, fileFontMemos, releaseFontFiles
 
@@ -32,6 +32,7 @@ import frameos/utils/panel_damage
 import frameos/utils/palette_pack
 from frameos/utils/svg_frames import takePanelPaint, scrollLayersIdle, scrollLayersIdlePending
 import frameos/render_probe
+import frameos/hal/clock
 from frameos/render_scale import panelInches
 
 # `log` comes from embedded_runtime (same frameos_nim_log_hook C hook).
@@ -942,12 +943,12 @@ proc renderDone(source: string; pixelFormat: int; start, renderedAt: MonoTime; i
   ## whose line a 1-bit e-paper's fast loop sent the backend every second).
   let packed = getMonoTime()
   inc renderCount
-  lastRenderMs = ((packed - start).inMilliseconds).int
+  lastRenderMs = millisBetween(start, packed).int
   if not quietRenders:
     let phases = probeLine(cacheAtStart) & probeQuietLine()
-    log(&"render #{renderCount} ({source}, fmt={pixelFormat}): render {(renderedAt - start).inMilliseconds} ms, " &
-        (if inPlace: &"in place, collect {(packed - renderedAt).inMilliseconds} ms"
-         else: &"dither+pack {(packed - renderedAt).inMilliseconds} ms") &
+    log(&"render #{renderCount} ({source}, fmt={pixelFormat}): render {millisBetween(start, renderedAt)} ms, " &
+        (if inPlace: &"in place, collect {millisBetween(renderedAt, packed)} ms"
+         else: &"dither+pack {millisBetween(renderedAt, packed)} ms") &
         (if phases.len > 0: " [" & phases & "]" else: ""))
   else:
     probeKeepQuiet()

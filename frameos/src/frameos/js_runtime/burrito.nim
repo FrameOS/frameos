@@ -81,7 +81,7 @@
 ##
 
 import frameos/utils/failing
-import std/[tables, macros, json, strutils, os, monotimes, times]
+import std/[tables, macros, json, strutils, os, monotimes]
 import frameos/js_runtime/run_budget
 
 # quickjs-libc (the std and os modules, the POSIX event loop, qjsc bytecode
@@ -473,11 +473,11 @@ type
     ## The trip was the run's wall-clock deadline (run_budget.nim), not this
     ## guard's interpreter-time budget; the error message names which.
     wallTripped*: bool
-    deadline*: MonoTime
+    deadline*: int64 ## the monotonic clock's ticks (ns) the budget ends at
     budgetMs*: int
     defaultBudgetMs*: int
     nativeDepth*: int
-    nativeEnteredAt*: MonoTime
+    nativeEnteredAt*: int64 ## ticks, as `deadline`
 
   JsHeapBudget* = object
     ## One scene's JS heap ceiling, shared by every runtime the scene creates
@@ -702,7 +702,7 @@ proc burritoInterruptHandler(rt: ptr JSRuntime, opaque: pointer): cint {.cdecl.}
     return 1
   if not guard.armed or guard.nativeDepth > 0:
     return 0
-  if getMonoTime() < guard.deadline:
+  if getMonoTime().ticks < guard.deadline:
     return 0
   guard.tripped = true
   return 1
@@ -712,7 +712,7 @@ proc enterNativeCall*(guard: ptr JsExecutionGuard) =
   if guard == nil or not guard.armed:
     return
   if guard.nativeDepth == 0:
-    guard.nativeEnteredAt = getMonoTime()
+    guard.nativeEnteredAt = getMonoTime().ticks
   inc guard.nativeDepth
 
 proc leaveNativeCall*(guard: ptr JsExecutionGuard) =
@@ -720,7 +720,7 @@ proc leaveNativeCall*(guard: ptr JsExecutionGuard) =
     return
   dec guard.nativeDepth
   if guard.nativeDepth == 0:
-    guard.deadline = guard.deadline + (getMonoTime() - guard.nativeEnteredAt)
+    guard.deadline = guard.deadline + (getMonoTime().ticks - guard.nativeEnteredAt)
   # A binding that came back after the render deadline: the interrupt handler
   # will stop the script at its next check; say why when it does.
   if renderDeadlinePassed():
@@ -742,7 +742,7 @@ proc armGuard(guard: ptr JsExecutionGuard, timeoutMs: int): bool =
   guard.wallTripped = false
   guard.budgetMs = budget
   guard.nativeDepth = 0
-  guard.deadline = getMonoTime() + initDuration(milliseconds = budget)
+  guard.deadline = getMonoTime().ticks + int64(budget) * 1_000_000
   return true
 
 proc disarmGuard(guard: ptr JsExecutionGuard) =

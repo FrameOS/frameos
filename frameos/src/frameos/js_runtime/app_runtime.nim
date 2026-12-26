@@ -2,6 +2,7 @@ import frameos/utils/failing
 import std/[algorithm, base64, json, monotimes, options, os, sequtils, streams, strformat, strutils, tables, times]
 from std/posix import Stat, stat, errno, ENOENT, ENOTDIR
 import frameos/utils/memory
+import frameos/hal/clock
 import frameos/utils/json_depth
 import frameos/utils/json_fields
 import pixie
@@ -7257,7 +7258,7 @@ proc ownSleepLeft(runtime: JsAppRuntime): float =
   ## when it asked for none.
   if runtime.ownSleep < 0:
     return -1
-  max(runtime.ownSleep - inMilliseconds(getMonoTime() - runtime.ownSleepAt).float / 1000, 0)
+  max(runtime.ownSleep - millisSince(runtime.ownSleepAt).float / 1000, 0)
 
 proc keepOwnSleep(runtime: JsAppRuntime, context: ExecutionContext): bool =
   ## A render that runs no get(): the sleep get() asked for goes on counting
@@ -7279,7 +7280,7 @@ proc lastGetHolds(runtime: JsAppRuntime, scene: FrameScene): bool =
   ## interval is a second: a press on a window's title bar a second after
   ## that get() ran it again (150 to 230 ms on the Advance 7.0").
   runtime.ownSleepLeft() >= 0 or
-    inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(scene) * 1000
+    millisSince(runtime.lastJsxAt).float < ownRefreshInterval(scene) * 1000
 
 proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): T =
   ## The app's `get()`, as a picture or as a `Value` (`gotten`).

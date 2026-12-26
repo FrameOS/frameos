@@ -5,7 +5,7 @@ import pixie/fileformats/svg as pixie_svg
 import locks
 import algorithm
 import std/monotimes
-import std/times
+import frameos/hal/clock
 import tables
 import strutils
 import assets/fonts as fontAssets
@@ -132,7 +132,7 @@ proc fontsChanges(): int64 =
 proc due(look: FontsLook, changes: int64, now: MonoTime, seconds: int): bool =
   ## Whether to ask the fonts folder again: where its changes are counted,
   ## after one; elsewhere every `seconds`.
-  not look.asked or (if changes >= 0: changes != look.changes else: (now - look.at).inSeconds >= seconds)
+  not look.asked or (if changes >= 0: changes != look.changes else: millisBetween(look.at, now) div 1000 >= seconds)
 
 var
   emojiFace: Typeface

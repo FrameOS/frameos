@@ -4235,6 +4235,86 @@ Looked at, not taken: `cold` with `optimize("Os")` beside it in `rarelyDecl`
 and what calls it); the five passes of `FOS_COLD_OPTIONS` named off for the
 marked procs (+309: they pay in this module).
 
+## Nim's library where the image did not need it: −8,272 (2026-12-26)
+
+Three things the firmware carried from Nim's library for work it does not
+do, or does with a subtraction. The generic S3 image against main 04a716636:
+3,411,808 → 3,403,536.
+
+| | Bytes |
+|---|---:|
+| The interpreter's checkpoints compile to nothing | −3,315 |
+| Time taken is a difference of the clock's ticks | −4,188 |
+| `&"{text}"` adds the string as it is | −769 |
+
+**The checkpoints.** The interpreter marks where a render is (`node:start`,
+`node:done`, `event:start`) for a Pi's metrics, which say after a crash what
+was running (`runtime_diagnostics.nim`). An ESP32 starts no such record
+(`markRuntimeStart` is the Linux runner's) and has no reader of it, so each
+mark returned at its first line, behind a lock. But the module made a boot
+id at start with std/random, and with it came `reboot_reason.nim`, which
+reads systemd's note of the service's last exit under `/srv/frameos`. Under
+`frameosEmbedded` the mark is a template that compiles to nothing:
+`reboot_reason.nim` 1,722, `runtime_diagnostics.nim` 668, std/random 523,
+`hal/entropy.nim` 37, and 365 at the interpreter's three marks, whose
+arguments are no longer made.
+
+**The clock.** `getMonoTime() - start` is a std/times `Duration`: the
+difference split into seconds and nanoseconds and normalized, and
+`inMilliseconds` puts the two back together through `convert`. That was
+2,085 bytes of std/times and std/monotimes for a subtraction and a division
+(`initDuration` 596, `convert` 521, `normalize` 273, `inMilliseconds` 232,
+`inNanoseconds` 126, `inSeconds` 63, a table 64, monotimes' `-`, `+` and
+`<=` 210), called from every place that times something, with two or three
+calls and their checks at each. Now
+`hal/clock.nim` has `nanosSince`, `millisSince` and `millisBetween`, one call
+where one is asked (189 bytes for the three; std/monotimes' `ticks` is a call
+too, so the arithmetic written out at each place was no smaller than the
+Duration), a timed phase ends with one call (`probeEnd`, pixie's
+`pathProbeEnd`, `readTook`), and the JavaScript budget's deadline and a
+`frameos.sleep`'s end are kept as ticks. The places that timed something are
+2.5 KB smaller for it (`app_runtime.nim` 634, `svg_frames.nim` 469,
+`single_scene_host.nim` 237, pixie's `paths.nim` 218, `embedded_main.nim`
+203, …). Milliseconds are cut off toward zero, as `inMilliseconds` cut them:
+`hal/tests/test_clock.nim` holds the helpers to the Duration for 20,000
+differences either way round. With the probe off a render runs what it ran;
+with it on, and at every native call a script makes, the clock costs less
+than it did.
+
+**`&"{text}"`.** strformat's `formatValue` for a string with no format of
+its own handed it to `alignString` with a width of 0, which returns a copy:
+`alignString` 382, the `validateUtf8` it counts runes with 249 and its
+`runeLen` 38, `repeat` 67, and `formatValue` itself 102 → 73. The embedded
+build's strformat is `src/embedded/patched/strformat.nim`: Nim's file, where
+an empty format, known when compiling, adds the string. A `{name:>8}` is
+formatted as before (`test_patched_strformat.nim`).
+
+Measured and left, with what `cut_reach.py` and the map say of main:
+
+- **std/streams** 2,496. A stream's procs nobody calls are kept by their
+  addresses in `newFileStream` and `newStringStream` (`fsReadLine` with
+  syncio's `readLine` 416, `fsPeekData`, `ssPeekData`, `fsReadDataStr`,
+  `ssReadDataStr`: 1,000 together). A patched module could leave them nil,
+  but `readLine`'s fallback then reads a lone CR another way than a file's
+  own does; without that one it is 546.
+- **syncio** 2,285, **ospaths2** 1,668, **pathnorm** 1,072, **osdirs** 489,
+  **oserrors** 448: the assets API of JavaScript apps, `resolveAssetPath`'s
+  `normalizedPath` and `isAbsolute`, the fonts, the spool. In use.
+  `changeFileExt` and `extractFilename` with what only they call are 636,
+  for one or two callers each: local helpers would take back about 0.4 KB.
+- **envvars** 250: none of it is the module's own code. Nim puts the hooks of
+  a few generic types there, and `app_runtime.nim`, `jsx.nim`, `layout.nim`
+  and others call them.
+- **uri** 609 with `decode_helpers` 185: `encodeUrl` for a picture's query
+  and `decodeUrl` for a `data:` URL.
+- **algorithm** 844: `sort` for a `seq[string]`, the font list and the asset
+  list. A smaller sort is a quadratic one, slow on a card with many files.
+- **std/unicode**: `strip` is 2,108 (three copies of the UTF-8 decoder
+  inline), called from pixie's SVG reader and the UI's spans, and `toUTF8`
+  706 for three callers, where `json_text.nim` does the same in 207. A
+  patched std/unicode with one decoder would be about 1.7 KB less, by
+  estimate: not built.
+
 ## A failure is one call, and strtod is QuickJS's: −22,704 (2026-12-24)
 
 Measured on top of that day's two cuts above and the Defect guard of #1525

@@ -91,6 +91,10 @@ elif defined(frameosEmbedded):
   # js_dtoa, linked anyway, finds the same shortest digits.
   patchFile("stdlib", "dragonbox", "src/embedded/patched_dragonbox")
 
+  # `&"...{text}..."` adds a string as it is, not through alignString with a
+  # width of 0: that proc, its UTF-8 validation and `repeat` leave the image.
+  patchFile("stdlib", "strformat", "src/embedded/patched/strformat")
+
   # A failed assert says where it is, not what it checked: the condition's
   # source text was a literal per site and module (-20.2 KB).
   patchFile("stdlib", "assertions", "src/embedded/patched/assertions")
