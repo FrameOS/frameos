@@ -838,10 +838,7 @@ proc streamingRowOverheadBytes(header: PngHeader): int64 =
 
 proc checkDecodeBudget(header: PngHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    failPixie("PNG decode of " & $header.width & "x" & $header.height &
-      " needs " & $(planBytes div 1024) &
-      "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget")
+    failOverDecodeBudget("PNG", header.width, header.height, planBytes)
 
 proc checkFullDecodeBudget(header: PngHeader) =
   ## Non-interlaced images stream scanlines out of the inflate window, so
@@ -856,8 +853,7 @@ proc checkFullDecodeBudget(header: PngHeader) =
   # an int64 holds: the plan came out negative, under any budget, and the
   # rows were written past a seq of 2 pixels.)
   if pixelBytes > maxPngPixelBytes:
-    failPixie("PNG of " & $header.width & "x" & $header.height &
-      " is too large to decode whole, over any memory budget")
+    failPixie("PNG is too large to decode whole, over any memory budget")
   let
     planBytes =
       if header.interlaceMethod == 0:

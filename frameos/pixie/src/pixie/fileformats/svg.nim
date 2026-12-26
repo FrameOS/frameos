@@ -136,6 +136,8 @@ const maxSvgDepth* = 64
   ## thousands of groups. The depth an app's JSX may have (FrameOS's jsx.nim),
   ## so no tree that reader made is refused here.
 
+const svgTooDeep = "elements nested more than " & $maxSvgDepth & " deep"
+
 template failInvalid() =
   failPixie("Invalid SVG data")
 
@@ -1289,7 +1291,7 @@ proc parseSvgNode(
 
   of "g", "svg":
     if propertiesStack.len > maxSvgDepth:
-      failPixie("Invalid SVG: elements nested more than " & $maxSvgDepth & " deep")
+      failPixie("Invalid SVG: " & svgTooDeep)
     var props = node.parseSvgProperties(propertiesStack[^1])
     if node.tag == "svg" and not node.nestedViewport(props):
       return
@@ -1990,7 +1992,7 @@ proc readNode(r: var SvgXmlReader): SvgNode =
     r.next()
   of xtStart, xtOpen:
     if r.depth >= maxSvgDepth:
-      r.raiseXml("elements nested more than " & $maxSvgDepth & " deep")
+      r.raiseXml(svgTooDeep)
     inc r.depth
     result = SvgNode(tag: r.a)
     let opened = r.kind == xtOpen

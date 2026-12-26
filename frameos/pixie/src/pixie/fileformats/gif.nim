@@ -123,10 +123,7 @@ proc decodeGif*(data: string, firstFrameOnly = false): Gif {.raises: [PixieError
               (sizeof(int) + (if interlaced: 8 else: 4)) +
             (result.frames.len + 1).int64 * screenBytes
         if overDecodeBudget(planBytes):
-          failPixie("GIF decode of " & $screenWidth & "x" & $screenHeight &
-            " needs " & $(planBytes div 1024) &
-            "K of decode buffers, over the " &
-            $(decodeBudgetBytes() div 1024) & "K memory budget")
+          failOverDecodeBudget("GIF", screenWidth, screenHeight, planBytes)
 
       if hasLocalColorTable and pos + localColorTableSize * 3 > data.len:
         failInvalid()
