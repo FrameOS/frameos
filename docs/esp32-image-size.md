@@ -5538,11 +5538,9 @@ the move in place, on the main of 2026-12-26: 3,396,736, 94.2 %.*
 before it, so the image carried both. SPIFFS with what is ours around it
 (`fos_spiffs_gc.c`, the wraps) is 21,984 bytes. The 8 MB image now has
 none, and a frame whose `/state` still holds one has it moved to LittleFS
-at the mount, once (`main/fos_state_migrate.c`, 2,752 bytes with its
-reader):
 at the mount, once (`main/fos_state_migrate.c` and its reader, 5.0 KB).
 
-it is moved where it lies, LittleFS told that a block SPIFFS still has a file
+It is moved where it lies, LittleFS told that a block SPIFFS still has a file
 in is bad flash (`embedded/esp32/README.md` "The move from SPIFFS"). A first
 version copied the partition over the spare app slot, which cost every frame
 the image it would roll back to and could not do the bigger layouts; that is

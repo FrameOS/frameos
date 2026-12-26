@@ -117,6 +117,17 @@ def test_a_reset_in_a_move_never_boots_the_image_before():
     assert start.rstrip().endswith("return io->scratch_write(io->ctx, 0, head, sizeof(head));")
 
 
+def test_the_panel_says_a_move_is_under_way():
+    """On a fresh move and on a boot that goes on with one (begin runs in
+    both), before the first file goes; never through the scenes' runtime."""
+    source = (MAIN_DIR / "fos_state_fs.c").read_text()
+    begin = body(source, "static int migrate_begin(")
+    assert begin.index("migrate_say(m);") < begin.index("mount_littlefs(fresh)")
+    assert "fos_status_screen_show_moving(seconds)" in body(source, "static void migrate_say(")
+    main = (MAIN_DIR / "main.c").read_text()
+    assert main.index("fos_display_init(&display_config)") < main.index("fos_scenes_init() != ESP_OK")
+
+
 def test_littlefs_is_refused_the_blocks_spiffs_still_has():
     source = (MAIN_DIR / "fos_state_fs.c").read_text()
     erase = body(source, "int __wrap_littlefs_esp_part_erase(const struct lfs_config *c, uint32_t block)\n{")

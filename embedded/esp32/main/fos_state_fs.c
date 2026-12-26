@@ -23,9 +23,12 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "frameos_display.h"
+
 #include "fos_spiffs_footprint.h"
 #include "fos_state_migrate.h"
 #include "fos_state_usage.h"
+#include "fos_status_screen.h"
 
 static const char *TAG = "fos_state_fs";
 
@@ -200,9 +203,28 @@ static void migrate_before(void *ctx)
     esp_ota_mark_app_valid_cancel_rollback();
 }
 
+#define MOVE_BLOCK_MS 90 /* a SenseCAP's 223 blocks took 21.5 s, a Sticky's 1,861 143 s */
+
+/* Somebody may be looking at a frame that shows nothing for a minute, and
+ * pull its power: the panel says what it is doing, on the boots that go on
+ * with a move too. Not for a few seconds of it, and on a panel that takes
+ * tens of seconds to refresh (one with no partial waveform) not for a move
+ * that would be over first. */
+static void migrate_say(const migrate_t *m)
+{
+    if (fos_display_usb_disk()) return; /* a stick put in anew for a picture that is not the scene's */
+    uint32_t blocks = m->state->size / FOS_MIGRATE_BLOCK, held = 0;
+    for (uint32_t i = 0; i < blocks; i++) held += fos_state_migrate_holds(&s_move, i);
+    if (m->scratch_size > SCRATCH_MAX) held = blocks; /* over the spare slot: all of it is there */
+    unsigned seconds = held * MOVE_BLOCK_MS / 1000;
+    bool slow = !fos_display_fast() && !fos_display_supports_partial();
+    if (seconds >= (slow ? 30 : 5)) fos_status_screen_show_moving(seconds);
+}
+
 static int migrate_begin(void *ctx, bool fresh)
 {
     migrate_t *m = ctx;
+    migrate_say(m);
     memset(&s_usage, 0, sizeof(s_usage));
     /* No superblock, so the mount formats: whatever a boot before this one
      * left there. */

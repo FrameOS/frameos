@@ -2524,6 +2524,13 @@ believes a superblock, finds the files still to go in the blocks still held,
 and goes on where each one's length on LittleFS says. The console says `N
 files moved, M left behind` at the end.
 
+A move of more than a few seconds says so on the panel, on a boot that goes on
+with one too (`migrate_say`, `fos_status_screen_show_moving`): "Updating
+storage", to keep the power on, about how long, that it happens once. A panel
+that takes tens of seconds to refresh shows it for a move of 30 s or more, so an
+8 MB board with one never does: the move is over first. On
+an LCD it is white on black, because the flash writes tear an RGB one's picture.
+
 Whether it fits is worked out before anything is written: a small file costs
 LittleFS a 4 KB block, so a `/state` full of those can be too full to move.
 Then:
