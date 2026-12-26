@@ -12,7 +12,6 @@ import frameos/types
 import frameos/scene_app
 import frameos/cloud/contract
 import frameos/utils/system
-import frameos/utils/strict_json
 import drivers/drivers as drivers
 import lib/tz
 
@@ -33,19 +32,6 @@ proc addAptPackagesFromConfig(packages: var seq[string], seen: var HashSet[strin
     if item.kind == JString:
       packages.addUnique(seen, item.getStr())
 
-proc configFromSources(sources: JsonNode): JsonNode =
-  ## Read as the runtime reads it: a config.json that is not strict JSON is
-  ## no config (utils/strict_json.nim).
-  if sources == nil or sources.kind != JObject:
-    return nil
-  let configSource = sources{"config.json"}
-  if configSource == nil or configSource.kind != JString:
-    return nil
-  strictJsonObject(configSource.getStr())
-
-proc addAptPackagesFromSources(packages: var seq[string], seen: var HashSet[string], sources: JsonNode) =
-  packages.addAptPackagesFromConfig(seen, configFromSources(sources))
-
 proc addAptPackagesFromAppCatalog(
   packages: var seq[string],
   seen: var HashSet[string],
@@ -59,23 +45,15 @@ proc addAptPackagesFromAppCatalog(
     return
   packages.addAptPackagesFromConfig(seen, apps[keyword])
 
-proc addAptPackagesFromSceneApp(
-  packages: var seq[string],
-  seen: var HashSet[string],
-  scene: JsonNode,
-  keyword: string,
-) =
-  if keyword.len == 0 or scene == nil or scene.kind != JObject:
-    return
-  let sceneApps = scene{"apps"}
-  if sceneApps == nil or sceneApps.kind != JObject or not sceneApps.hasKey(keyword):
-    return
-  let sceneApp = sceneApps[keyword]
-  if sceneApp == nil or sceneApp.kind != JObject:
-    return
-  packages.addAptPackagesFromSources(seen, sceneApp{"sources"})
-
 proc appAptPackagesFromScenes*(scenesPayload: JsonNode, appsPayload: JsonNode): seq[string] =
+  ## The system packages the frame's scenes need: what FrameOS's own app
+  ## catalog (`appsPayload`, compiled into the runtime) names for the keyword
+  ## of an app node. Never what a scene's own files name. A config.json a
+  ## scene carries (its `apps`, a node's own sources) is its author's, a
+  ## scene comes from a store, a zip or an AI, and a name here is installed
+  ## as root: its `apt` list was read too until 2026.12.9, shown to nobody
+  ## (no tag says "installs packages"). Nothing lost: a JavaScript app runs
+  ## no process, so a package of its own choosing is one it cannot use.
   var seen = initHashSet[string]()
   result = @[]
   if scenesPayload == nil or scenesPayload.kind != JArray:
@@ -91,17 +69,8 @@ proc appAptPackagesFromScenes*(scenesPayload: JsonNode, appsPayload: JsonNode): 
     for node in nodes.items:
       if node == nil or node.kind != JObject:
         continue
-
-      let nodeType = node{"type"}.getStr()
-      if nodeType == "app":
-        let data = node{"data"}
-        let keyword = data{"keyword"}.getStr()
-        result.addAptPackagesFromAppCatalog(seen, appsPayload, keyword)
-        result.addAptPackagesFromSceneApp(seen, scene, keyword)
-        result.addAptPackagesFromSources(seen, data{"sources"})
-      elif nodeType == "source":
-        result.addAptPackagesFromSources(seen, node{"sources"})
-        result.addAptPackagesFromSources(seen, node{"data"}{"sources"})
+      if node{"type"}.getStr() == "app":
+        result.addAptPackagesFromAppCatalog(seen, appsPayload, node{"data"}{"keyword"}.getStr())
 
 proc readJsonFile(path: string): JsonNode =
   let encoded = readFile(path)
