@@ -390,9 +390,13 @@ voltages up for as long as they came, and the owner's Sticky on Pulse went
 muddy over a book's download and its progress bar (2026-12-26), the way it
 had with them left up after the updates stopped. A stretch that long ends in
 the panel's own full refresh, which takes them down and draws the picture
-clean, whatever the wear count says (docs/realtime-rendering.md "The ghosts,
-counted where they are"). It is no option: the number is the glass's, not a
-waveform's.
+clean, whatever the wear count says. It is owed from 20 s of a stretch
+(`FOS_VOLTAGES_ON_OWED_US`) and taken in the first quiet second, nothing
+drawn and nobody at the frame, as a waveform's stock refresh is ("The stock
+refresh" above), so a tap is not answered with a flash; a frame that never
+goes quiet gets it at 30 s in the place of an update
+(docs/realtime-rendering.md "The ghosts, counted where they are"). These are
+no options: the numbers are the glass's, not a waveform's.
 
 What a pass's frames do on the glass is the demo's measurement, by webcam, on
 one unit of each controller between 18 and 32 °C: those are the waveform's

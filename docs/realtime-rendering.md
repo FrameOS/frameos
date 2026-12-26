@@ -1259,15 +1259,26 @@ a small change cost what it should:
   they are on for as long as pictures keep coming: the driver takes them down
   only after a quiet (`FOS_PANEL_ANALOG_US`). So a stretch of them is held to
   30 s (`FOS_VOLTAGES_ON_MOST_US`, the owner's number; the driver says how
-  long, `fos_ssd2677_voltages_on_us`): the next update after that is a full
-  refresh (`FOS_REFRESH_FULL_VOLTAGES`, logged `full refresh (voltages on too
-  long)`), whatever the tiles' wear and whoever is tapping, and where no
-  update comes the picture on the glass is drawn again that way
-  (`fos_display_park_if_idle`, which the wait between an animation's frames
-  runs too: an animation whose picture stands still used to keep them up for
-  as long as it ran). The full refresh takes them down as it ends, so an
-  animation on that glass flashes every half minute. A stretch, not a sum:
-  taps a rest apart never add up to one. Not the
+  long, `fos_ssd2677_voltages_on_us`), and ends in a full refresh, which
+  takes them down and draws the picture clean, whatever the tiles' wear. That
+  refresh has a window, because a tap answered with a flash is the slow
+  update a fast waveform was picked to be rid of: from 20 s of a stretch
+  (`FOS_VOLTAGES_ON_OWED_US`) it is owed, and taken in the first second with
+  nothing drawn and nobody at the frame, never under a finger (the quiet a
+  waveform's stock refresh waits for, and its two calls:
+  `fos_display_stock_wait_ms`; logged `full refresh (voltages, quiet)`). It
+  stays owed once the voltages are down again: on Grey partial that same
+  quiet second takes them down, and the glass has had its 20 s all the same.
+  A frame that never goes quiet for a second (a progress bar, somebody
+  typing) gets it at 30 s in the place of the next update, whoever is
+  tapping (`FOS_REFRESH_FULL_VOLTAGES`, logged `full refresh (voltages on too
+  long)`), and where no update comes either the picture on the glass is
+  drawn again that way (`fos_display_park_if_idle`). The wait between an
+  animation's frames runs both checks too: an animation whose picture stands
+  still used to keep the voltages up for as long as it ran. So an animation
+  on that glass flashes every half minute, and somebody tapping gets the
+  flash about a second after they pause. A stretch, not a sum: taps a rest
+  apart never add up to one. Not the
   IT8951 (next): it keeps no copy of the glass to count against, its slow
   pictures go up with GC16 over their grey areas, which clears them, and it
   takes a full refresh after 20 of its partial updates (120 while someone

@@ -406,6 +406,27 @@ static void test_voltages_on_too_long_end_in_a_full_refresh(void)
     CHECK(FOS_VOLTAGES_ON_MOST_US == 30 * 1000000LL);
 }
 
+static void test_the_voltages_refresh_is_owed_before_it_is_taken(void)
+{
+    /* From 20 s the glass is owed its full refresh, in a quiet second: an
+     * update meanwhile stays a partial one, a tap's answer included. */
+    CHECK(!fos_voltages_owed(0));
+    CHECK(!fos_voltages_owed(FOS_VOLTAGES_ON_OWED_US - 1));
+    CHECK(fos_voltages_owed(FOS_VOLTAGES_ON_OWED_US));
+    CHECK(fos_voltages_owed(FOS_VOLTAGES_ON_MOST_US));
+    fos_partial_refresh_input_t input = a_small_change();
+    input.input_recent = true;
+    input.voltages_on_us = FOS_VOLTAGES_ON_OWED_US;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_PARTIAL);
+    input.voltages_on_us = FOS_VOLTAGES_ON_MOST_US - 1;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_PARTIAL);
+    input.input_recent = false;
+    CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_PARTIAL);
+    /* The window: owed before it is forced, with room for a quiet second. */
+    CHECK(FOS_VOLTAGES_ON_OWED_US < FOS_VOLTAGES_ON_MOST_US);
+    CHECK(FOS_VOLTAGES_ON_MOST_US - FOS_VOLTAGES_ON_OWED_US > FOS_VOLTAGES_QUIET_MS * 1000LL);
+}
+
 int main(void)
 {
     test_flips_are_counted_as_drawn();
@@ -427,6 +448,7 @@ int main(void)
     test_a_waveform_that_stands_more_wear_flashes_less();
     test_a_tile_count_saturates();
     test_voltages_on_too_long_end_in_a_full_refresh();
+    test_the_voltages_refresh_is_owed_before_it_is_taken();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

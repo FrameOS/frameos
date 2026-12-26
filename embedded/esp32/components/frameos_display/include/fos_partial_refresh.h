@@ -40,8 +40,15 @@
  * they stay on for as long as pictures keep coming, since a driver takes them
  * down only once nothing was drawn for a while. So where a driver says how
  * long they have been on in one stretch (`voltages_on_us`), a stretch of
- * FOS_VOLTAGES_ON_MOST_US ends in a full refresh, which takes them down and
- * draws the picture clean, whatever the tiles' wear and whoever is tapping:
+ * FOS_VOLTAGES_ON_OWED_US owes the glass a full refresh, which takes them
+ * down and draws the picture clean, whatever the tiles' wear. Owed, not
+ * taken: a tap answered with a flash is the slow update a fast waveform was
+ * picked to be rid of, so it waits for a quiet moment, FOS_VOLTAGES_QUIET_MS
+ * with nothing drawn and nobody at the frame (the quiet a waveform's stock
+ * refresh waits for: fos_display_stock_wait_ms), and it stays owed once the
+ * voltages are down again, since that quiet takes them down and the glass
+ * has had them all the same. A frame that never goes quiet (a progress bar,
+ * somebody typing) gets it at FOS_VOLTAGES_ON_MOST_US, whoever is tapping:
  * in the place of the next update, or of the same picture when none comes
  * (fos_display_park_if_idle).
  *
@@ -73,8 +80,13 @@
 #define FOS_PARTIAL_MAX_WHILE_INPUT 120
 
 /* The longest a glass has its voltages on in one stretch (the owner's
- * number, 2026-12-26). */
+ * number, 2026-12-26), from when in it a full refresh is owed, and the quiet
+ * that refresh waits for until then. */
 #define FOS_VOLTAGES_ON_MOST_US (30 * 1000000LL)
+#define FOS_VOLTAGES_ON_OWED_US (20 * 1000000LL)
+#define FOS_VOLTAGES_QUIET_MS 1000
+/* A stretch of `on_us` owes the glass a full refresh, in a quiet moment. */
+bool fos_voltages_owed(int64_t on_us);
 /* A stretch of `on_us` is over: the next thing on the glass is a full
  * refresh. */
 bool fos_voltages_due(int64_t on_us);
