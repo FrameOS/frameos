@@ -624,6 +624,20 @@ dash, concat): ffmpeg would open those without the guard seeing them. Over
 http(s) it reconnects a dropped stream and gives up after 15 s of silence;
 RTSP goes over TCP.
 
+What ffmpeg opens after its first request no argument holds: it follows an
+HTTP or an RTSP redirect wherever that leads, and has no option against it.
+So while the policy holds the URL, every ffmpeg and ffprobe that is given it
+(the probe, the picture, a still, a sound) is started through `held`
+(`player.nim`), under the runtime's net guard (`frameos/net_guard.nim`,
+`docs/lan-access.md` "A child process"): each connect the child makes is put
+to the same policy, a redirect to a public address is followed and one to the
+local network fails the video with the policy's own sentence. With the policy
+off, and for a file, ffmpeg is started as it always was. Two things stay as
+they were under the pin: ffmpeg says the pinned `Host` and the scene's
+`headers` to whatever a redirect leads to, so a redirect to another host's
+name often fails there, and over https it sends no server name (the URL has
+the address), which some servers want.
+
 A video, unlike the RTSP snapshot app, is no shell command: a cloud-managed
 Pi plays one. Its scenes say `video` among their needs, never `linux`.
 

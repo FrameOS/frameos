@@ -32,6 +32,8 @@ type
     hostHeader*: string ## the name an http(s) URL was written with when `input` carries the pinned address
     headers*: seq[(string, string)] ## http(s) request headers (an API key)
     denyActive*: bool   ## the private-network deny held the URL: no playlists (docs/video.md "Network")
+    reach*: seq[string] ## while it did, the address the URL was checked against (spawn_guard.nim `reach`):
+                        ## the child that reads it is held to that and to what a scene may reach
 
   ProbeResult* = object
     ok*: bool

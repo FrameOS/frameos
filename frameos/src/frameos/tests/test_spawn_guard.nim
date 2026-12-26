@@ -74,6 +74,8 @@ suite "spawn targets":
     check not plain.denyActive
     check plain.pinnedUrl == plain.url
     check spawnSubresourcePin("192.168.1.1", 80) == ("", "")
+    # ...and its child is not held (net_guard.nim): nothing to reach.
+    check plain.reach.len == 0
 
   test "with the deny on, the target is pinned to the address that was checked":
     # A literal address needs no lookup, so the pin is the literal itself
@@ -86,6 +88,10 @@ suite "spawn targets":
     # to the checked host set (chromiumScreenshot gates sub-resources).
     check literal.denyActive
     check literal.pinnedUrl == "http://93.184.216.34/x"
+    # What its child is held to (net_guard.nim): the checked address, on the
+    # URL's port, an IPv6 one in brackets.
+    check literal.reach == @["93.184.216.34:80"]
+    check spawnTarget("rtsp://[2001:db8::7]/live", ["rtsp"]).reach == @["[2001:db8::7]:554"]
     # A sub-resource host goes through the same once-only check: a public
     # literal pins to itself, a private one is refused.
     check spawnSubresourcePin("203.0.113.7", 443) == ("", "203.0.113.7")
@@ -112,3 +118,5 @@ suite "spawn targets":
     # An exempt endpoint stays reachable, as for the HTTP client.
     setLocalNetworkPolicy(true, @["192.168.1.20:554"])
     check spawnTargetRefusal("rtsp://192.168.1.20:554/live", ["rtsp", "http"]) == ""
+    # ...and it is the one private address its child may reach.
+    check spawnTarget("rtsp://192.168.1.20:554/live", ["rtsp", "http"]).reach == @["192.168.1.20:554"]
