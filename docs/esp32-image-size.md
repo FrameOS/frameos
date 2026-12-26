@@ -2914,15 +2914,19 @@ instructions but the four multiply-adds.
 layouts and the windowed desktops, the frame's keyboard, the system apps':
 34 test files. Under AddressSanitizer and UBSan the harness's 10,500
 layouts of 1,500 trees (752,184 layout calls worked out, the same output as
-main's release build) run without a report.
+main's release build) run without a report, and eleven of those test files
+(the layout's own, the keys', the JSX layer's, the scenes' layouts, the
+frame's keyboard, the two system apps') pass with none from the C.
 
 The UX bench (`tools/ux-bench`: every sample, every step) in the wasm
 runtime before and after, twice each, on the SenseCAP Indicator's 480×480
-LCD, the reTerminal E1002's 800×480 colour e-paper and the Sticky's 792×272
-e-paper. Of 4,040 pictures, 2,973 are the same in all four runs; 857 are
+LCD, the reTerminal E1002's 800×480 colour e-paper and the reTerminal
+Sticky's e-paper upright, 480×800. Of 4,040 pictures, 2,973 are the same in all four runs; 857 are
 not the same twice with one runtime (clocks, games, the network); 204 only
 some runs have (a tap's picture is kept when the tap changed something, and
-a game's board is random); 6 differed by runtime in both runs (Internet
+a game's board is random: Sudoku's 4 key did something in four runs of five
+with the C and in none with main, each time exactly where the cell picked
+before it was empty); 6 differed by runtime in both runs (Internet
 radio's stations, Brick breaker's ball), and four more runs of those two
 scenes with each runtime gave both pictures with both. The first render's
 press map (every element there is to press, and its box) is the same in all
