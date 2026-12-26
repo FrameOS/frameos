@@ -58,3 +58,6 @@ CONFIG_MBEDTLS_AES_FEWER_TABLES=y
 # CONFIG_MBEDTLS_CIPHER_MODE_CFB is not set
 # CONFIG_MBEDTLS_CIPHER_MODE_OFB is not set
 # CONFIG_MBEDTLS_CIPHER_MODE_XTS is not set
+# - An OWE-only setup hotspot: the frame's is WPA2-PSK (fos_wifi.c), as the
+#   base config says of SAE on it.
+# CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP is not set
