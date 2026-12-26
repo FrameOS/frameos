@@ -24,6 +24,11 @@ the cloud it is the event route's `uploadScenes` (and the voice chat's
 deliberately not an assignment
 (`app/api/frames/[frameId]/event/[eventName]/route.ts`).
 
+On the cloud a preview grants no key (`lib/scene-preview-grants.ts`): a store
+scene the frame has installed is previewed with that install's grant
+(`origin.settings`), one it has not with none, and the owner's own scenes as
+they are.
+
 **A preview keeps the frame's list.** What the frame is sent is its saved
 (backend) or assigned (cloud) list with the preview's scenes in it: a
 preview scene in place of the listed scene of its id (an edited scene

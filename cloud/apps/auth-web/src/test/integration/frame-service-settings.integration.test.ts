@@ -28,7 +28,7 @@ import { POST as enrollFrame } from "../../../app/api/frames/enroll/route";
 import { POST as confirmFrame } from "../../../app/api/frames/[frameId]/confirm/route";
 import { POST as addFrameScene } from "../../../app/api/frames/[frameId]/scenes/add/route";
 import { POST as updateFrameScene } from "../../../app/api/frames/[frameId]/scenes/update/route";
-import { POST as activateScene } from "../../../app/api/frames/[frameId]/event/[eventName]/route";
+import { POST as postFrameEvent } from "../../../app/api/frames/[frameId]/event/[eventName]/route";
 import {
   GET as listFrameScenes,
   POST as assignFrameScenes,
@@ -452,6 +452,71 @@ describe("service-settings delivery to a cloud-managed frame", () => {
     expect(await push([{ scene_id: granted.id }])).toEqual({ [granted.id]: ["unsplash"] });
   });
 
+  it("previews a store scene with the keys its install was granted, and one not installed with none", async () => {
+    const publisher = await signIn();
+    const frame = await activeFrame();
+    await db.update(frames).set({ frameosVersion: "2026.12.8" }).where(eq(frames.id, frame.frame_id));
+    const installed = await createStoreScene(publisher, "data/unsplash");
+    await db.update(storeScenes).set({ slug: "installed-scene", visibility: "public" }).where(eq(storeScenes.id, installed.id));
+    const stranger = await createStoreScene(publisher, "data/unsplash");
+    await db.update(storeScenes).set({ slug: "stranger-scene", visibility: "public" }).where(eq(storeScenes.id, stranger.id));
+    const own = await createStoreScene(frame.accountId, "data/unsplash");
+    const assign = await assignFrameScenes(
+      postJson(
+        `/api/frames/${frame.frame_id}/scenes`,
+        { scenes: [{ scene_id: installed.id, settings_groups: ["unsplash"] }] },
+        { origin: baseUrl },
+      ),
+      routeParams(frame.frame_id),
+    );
+    expect(assign.status).toBe(200);
+
+    const scene = (id: string, storeSceneId?: string, settings?: string[]) => ({
+      edges: [],
+      id,
+      name: id,
+      nodes: [],
+      ...(storeSceneId ? { origin: { storeSceneId, ...(settings ? { settings } : {}) } } : {}),
+    });
+    const response = await postFrameEvent(
+      postJson(
+        `/api/frames/${frame.frame_id}/event/uploadScenes`,
+        {
+          sceneId: stranger.id,
+          scenes: [
+            scene(installed.id, installed.id),
+            // What it says of itself is no grant, nor is an installed scene's id.
+            scene(stranger.id, stranger.id, ["unsplash"]),
+            scene("borrowed", installed.id),
+            scene("mine", own.id),
+            scene("blank"),
+          ],
+        },
+        { origin: baseUrl },
+      ),
+      { params: Promise.resolve({ eventName: "uploadScenes", frameId: frame.frame_id }) },
+    );
+    expect(response.status).toBe(200);
+    const [command] = await db
+      .select({ payload: frameCommands.payload })
+      .from(frameCommands)
+      .where(
+        and(
+          eq(frameCommands.frameId, frame.frame_id),
+          eq(frameCommands.type, "set_scenes"),
+          eq(frameCommands.status, "pending"),
+        ),
+      );
+    const pushed = (command?.payload as { scenes: { id: string; origin?: { settings?: string[] } }[] }).scenes;
+    expect(Object.fromEntries(pushed.map((entry) => [entry.id, entry.origin?.settings ?? null]))).toEqual({
+      [installed.id]: ["unsplash"],
+      [stranger.id]: [],
+      blank: null,
+      borrowed: [],
+      mine: null,
+    });
+  });
+
   it("serves a pre-grant assignment everything it declares until the owner saves a list", async () => {
     const frame = await activeFrame();
     const scene = await createStoreScene(frame.accountId, "data/unsplash");
@@ -535,7 +600,7 @@ describe("service-settings delivery to a cloud-managed frame", () => {
     // Activating re-pushes the current assignments
     // (redeployAssignedScenesToFrame) at the versions the frame HOLDS: it is
     // not an update, so nothing new is declared either.
-    const activate = await activateScene(
+    const activate = await postFrameEvent(
       postJson(
         `/api/frames/${frame.frame_id}/event/setCurrentScene`,
         { sceneId: scene.id },

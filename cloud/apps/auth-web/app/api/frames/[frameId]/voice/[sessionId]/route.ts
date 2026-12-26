@@ -101,6 +101,7 @@ import { photoBasename } from "../../../../../../src/lib/photos/paths";
 import { identityRateLimitResponse, rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { scenesForFrame } from "../../../../../../src/lib/retired-apps";
 import { deviceSceneIdForFrame, resolveStoreSceneForFrameScene } from "../../../../../../src/lib/scene-images";
+import { withPreviewSettingGrants } from "../../../../../../src/lib/scene-preview-grants";
 import {
   previewListUnavailableDetail,
   previewedSceneIds,
@@ -530,7 +531,10 @@ export async function POST(
       if ("error" in assigned) {
         return { detail: previewListUnavailableDetail, error: assigned.error, ok: false };
       }
-      const delivered = sceneListWithPreview(assigned.scenes, bundle);
+      const delivered = sceneListWithPreview(
+        assigned.scenes,
+        await withPreviewSettingGrants(db, frame, assigned.scenes, bundle),
+      );
       const checksum = createHash("sha256").update(JSON.stringify(delivered)).digest("hex");
       await supersedePendingCommands(db, frame.id, "set_scenes");
       // `preview` outlives the bundle (spentCommandPayload keeps it): the
