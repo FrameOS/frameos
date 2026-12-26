@@ -79,7 +79,8 @@ elif defined(frameosEmbedded):
   patchFile("stdlib", "tableimpl", "src/embedded/patched_tableimpl")
 
   # The same for seqs: `add`, `setLen` and `shrink` per element type (338 of
-  # them) share one proc that grows the block.
+  # them) share one proc that grows the block, and `delete`, `del`, `insert`
+  # and `add` of a seq the ones that move the elements.
   patchFile("stdlib", "seqs_v2", "src/embedded/patched_seqs_v2")
 
   # The error flag read after every call that can raise is a word, not a bool:

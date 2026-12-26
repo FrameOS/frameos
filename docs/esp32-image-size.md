@@ -759,7 +759,9 @@ behaviour change.
   scene reader, event loop, event fixtures and interpreter suites also pass
   built through the patch. Tuples (57 of the `setLen` copies) could take the
   zero path too, but `fields` is not visible yet where `system` includes this
-  file.
+  file. (Tried 2026-12-26 and 416 bytes bigger: "A seq's delete, del, insert
+  and add of a seq move bytes in one place" below, which is also where
+  `setLen` and `shrink` changed again.)
 - **Log builders**: `runNode` 29.1 KB → 22.9 KB, `logInputError` and
   `logGraphStop` 1.1 KB; every line has the keys it had, in the same order.
   The other `%*` sites in `app_runtime` are one shape each: folding them would
@@ -3064,6 +3066,116 @@ ESP-IDF's included, and left 4,798 calls between functions in flash long
 (3,982 of them FrameOS's). `link_order.py optimize` on a build of main
 fb6bd765b, then the image built again: 4,018 long (3,246), and the S3
 generic image 3,244,192 → 3,241,296, 89.9 % of the 3520 KB slot.
+
+## A seq's delete, del, insert and add of a seq move bytes in one place: −8,512 (2026-12-26)
+
+`patched_seqs_v2.nim` shared how a seq grows ("Seqs" above). What a seq does
+with the elements it holds was still written per element type, most of it in
+system.nim itself, which no `patchFile` reaches. On main 04a716636 (the S3
+map, after the fold):
+
+| per element type | bytes | copies |
+| --- | ---: | ---: |
+| `delete(x, i)`: its IndexDefect's message built in place, the elements moved one at a time through the type's hooks | 4,553 | 18 |
+| `setLen`: `default(T)` stored per new slot for every object and tuple | 4,637 | 87 |
+| `add`, the one that takes an openArray among them, an element at a time | 2,364 | 47 |
+| `reset`, which `shrink` called per element | 1,301 | 69 |
+| `del(x, i)` | 943 | 8 |
+| `insert(x, item, i)` | 594 | 3 |
+
+- **`delete`, `del`, `insert`, `add` of a seq** are four overloads at the end
+  of the patched file. system.nim's take the index as a `Natural` and the
+  added elements as an `openArray`, so a call that hands an `int` or a seq
+  matches the new ones exactly and those by a conversion: nothing is taken
+  out of system.nim, and a call with an index that is a `Natural` already, or
+  an `insert` that names none, still gets its copy (it compiles as before,
+  and shares nothing). What a new one keeps per type is the element it lets
+  go; the moving is `fosSeqCloseGap`, `fosSeqTakeLast`, `fosSeqOpenGap` and
+  `fosSeqAppend`, in bytes, which is how the block a seq's elements are in
+  is grown already. An index out of range raises what it raised: the
+  RangeDefect of the conversion, `delete`'s own message
+  (`fosSeqDeleteFail`), and for `del` and `insert` the compiler's own bound
+  check, made against a seq that has a length and nothing else
+  (`fosSeqIndexFail`); a failed `insert` leaves the seq one longer and never
+  lets its item go, as system.nim's does. At compile time they call
+  system.nim's.
+- **`setLen`** of a type that is plain memory (no hook, at most 128 bytes) is
+  one call for every such type: `fosSeqSetLen` gets `default(T)` as a value
+  and stores it per new slot, or zeroes them in one go when the value is all
+  zero bytes, which it looks at. Two element types in the image are bigger
+  (360 and 1,072 bytes) and keep the loop.
+- **`shrink`** destroys and marks each element it drops, which is what
+  `reset` did, without a `reset` per type.
+
+| S3 generic image | bytes | of the 3520 KB slot |
+| --- | ---: | ---: |
+| main 04a716636 | 3,411,808 | 94.65 % |
+| this | 3,403,296 | 94.42 % |
+| | **−8,512** | |
+
+In system.nim's object (32,766 → 25,210): `delete` 4,553 → 841 (18 copies of
+41 to 162 bytes: the check, the element's destroy, the call), `setLen` 4,637
+→ 2,748, `reset` 1,301 → 144, `add` 2,364 → 1,473, `del` 943 → 361
+(`fosSeqDel`), `insert` 594 → 300 (one of system.nim's own, and
+`fosSeqInsert`); `shrink` 1,931 → 2,413 (it holds what `reset` held); the
+seven shared procs are 569 bytes together. The rest is at the calls, where a
+`delete` no longer converts its index. One `initTable` and one `fosEnlarge`
+lost their twin in the fold (+178).
+
+**When a caller sees a Defect is part of what a proc is.** With panics off a
+caller checks the error flag only after a call the compiler takes to raise,
+and a Defect is not in a proc's effects: `delete` is marked for it in
+system.nim (`systemRaisesDefect`), `del` and `insert` are not, so a caller
+of those raises the RangeDefect of an index below 0 itself, before the call,
+and notices their IndexDefect only at its next check. The first version of
+this had the three alike (the conversion inside, the proc marked) and let go
+of different temporaries on the way out than system.nim's: the same output,
+twice the leaks under AddressSanitizer in a run that raised 9,000 times. So
+`delete` is marked as system.nim's is, and `del` and `insert` are templates
+over procs that are not, with the conversion at the call. A patched stdlib
+proc keeps the mark the stock one has, and its conversions where they were.
+
+**Tuples stay off the zero path.** The note under "Seqs" says a tuple's
+`setLen` could zero its new slots without asking. It can, and the image was
+416 bytes bigger for it: `fold_identical_code.py` had been folding those
+`setLen`s, and the `initTable`s and `fosEnlarge`s that call them, with their
+neighbours, and a tuple's own shape of code matched fewer. The look at the
+value at run time costs nothing per type and keeps them alike.
+
+Checked: `tests/test_patched_seqs.nim` (thirteen tests: a churn of every
+operation against a fixed-array model for seven element types, destroy
+counts, every message, where a failure stops its caller, a seq added to
+itself, the compile-time path), under AddressSanitizer too; and a random run
+of 30,000 operations for each of twelve element types built twice, with this
+file and with Nim's own seqs_v2, whose output (every length, every element,
+every exception's type and message, every destroy count) is the same text
+on x86-64, as a 32-bit program (i386 under qemu: the board's word size) and
+under AddressSanitizer, where the two leak the same 152,830 bytes in 11,142
+allocations (what a Defect caught with panics off leaves behind, in both).
+That run is what found the failed `insert`'s item, which a first version
+destroyed, and the leaks above. (`--skipProjCfg` does not skip a program's
+own `.nims`: the stock build of such a pair has to be a copy of the program
+with no `.nims` beside it.) Eight host suites built through the patched
+file by a `.nims` of their own pass as they do without it (`test_ui_layout`,
+`test_ui_keys`, `test_jsx_events`, `test_event_loop`,
+`test_graph_interpreter`, `test_async_js`, `test_scroll_layers`,
+`test_runner_windows`). Not run on a board.
+
+**Speed.** Every proc changed here was a generic instance in system.nim's
+object already, called out of line and built at -Os; the ten -O2 modules
+call what they called (pixie's paths.nim has two `del`s, of its coverage
+cache's oldest entry, and `add`s of one seq of numbers to another while a
+path is put together) and their code moved by the few bytes a new layout
+moves it. A `delete` or an `insert` is now one
+`memmove` where it was a loop of moves; a `setLen` that grows looks at up to
+128 bytes of the default before one `memset`. None of them is called per
+pixel or per glyph.
+
+**Left**: what a `delete` or `del` keeps per type (41 bytes where the
+element owns nothing: a shared check would save under 0.4 KB); `shrink`'s loop per type (a destroy passed as a
+pointer needs a thunk per type, which is the loop's size); `==` of an object
+(4,144 bytes in 44 copies: a `memcmp` is wrong for floats and for padding);
+the compiler's hooks.
 
 ## The display list (greenfield 4.4), and its cost cut: +41,488 → +26,976 (2026-12-20)
 
