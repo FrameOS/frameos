@@ -53,6 +53,11 @@ set(FOS_COLD_OPTIONS
 # a component lock of its own, so neither build re-solves the other's.
 if(IDF_TARGET STREQUAL "esp32s31")
     idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.lock.esp32s31")
+    # Its RISC-V code is smaller without three of the five (tail merging,
+    # loop-invariant motion, caller saves) and bigger without the other two,
+    # each measured over the same modules (docs/esp32-image-size.md, "The
+    # ESP32-S31, by itself"). Its cold set is those three.
+    set(FOS_COLD_OPTIONS -fno-tree-tail-merge -fno-move-loop-invariants -fno-caller-saves)
 endif()
 project(frameos_esp32)
 

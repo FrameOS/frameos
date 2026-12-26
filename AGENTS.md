@@ -833,7 +833,8 @@
   `quickjs_hot.c`). A module that becomes hot goes on that list, and the PR
   says what it cost. The others, and `main`, are built without five -Os
   passes that cost bytes there (`FOS_COLD_OPTIONS`, the project's
-  CMakeLists.txt): a new FrameOS component of C that no loop waits on takes
+  CMakeLists.txt; the ESP32-S31's set is the three of them that cost RISC-V
+  bytes): a new FrameOS component of C that no loop waits on takes
   them too. A command line's `-fno-` holds inside GCC's `optimize("O2")`, so
   a proc marked `{.hotLoop.}` names the five again: one constant,
   `frameos/hot_loop.nim`, for every module that has such a loop.

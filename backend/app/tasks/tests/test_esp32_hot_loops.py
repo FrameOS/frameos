@@ -17,9 +17,16 @@ SRC = REPO_ROOT / "frameos" / "src"
 
 
 def cold_passes() -> list[str]:
-    block = re.search(r"set\(FOS_COLD_OPTIONS(.*?)\)", CMAKE.read_text(), re.DOTALL)
-    assert block is not None, "CMakeLists.txt: FOS_COLD_OPTIONS not found"
-    return [flag[len("-fno-"):] for flag in block.group(1).split() if flag.startswith("-fno-")]
+    # The S3's list and the ESP32-S31's, which is three of the same five.
+    blocks = re.findall(r"set\(FOS_COLD_OPTIONS(.*?)\)", CMAKE.read_text(), re.DOTALL)
+    assert blocks, "CMakeLists.txt: FOS_COLD_OPTIONS not found"
+    passes: list[str] = []
+    for block in blocks:
+        for flag in block.split():
+            assert flag.startswith("-fno-"), f"FOS_COLD_OPTIONS: {flag} is not a pass turned off"
+            if flag[len("-fno-") :] not in passes:
+                passes.append(flag[len("-fno-") :])
+    return passes
 
 
 def test_every_cold_pass_is_named_again_in_a_hot_loop():

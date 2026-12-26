@@ -275,7 +275,7 @@ require_line "^CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"$PARTITION_TABLE\"\$" "$
 # the list once held only the ROT13'd names nixpkgs' Nim writes, and every
 # image built with the official Nim (this one) drew DVD Logo Bounce on the
 # SenseCAP Indicator ~5 ms a frame slower, unnoticed (2026-11-10).
-if [[ "$CHIP" == "esp32-s3" ]]; then
+if [[ "$CHIP" == "esp32-s3" || "$CHIP" == "esp32-s31" ]]; then
     python3 - "$BUILD_DIR/compile_commands.json" <<'PY'
 import json
 import sys

@@ -3440,3 +3440,69 @@ folds; a callback in a table, a function whose address a `lui` takes, one
 that takes a label's address and one whose branch goes elsewhere do not.
 The -O2 modules, QuickJS and the display drivers are byte for byte what
 they were before linking.
+
+## ESP32-S31: cold code without three passes (−9.2 KB)
+
+The S3's cold Nim modules and its shell are compiled without five -Os
+passes ("Five passes off", above), and `FOS_COLD_OPTIONS` was the S3's
+alone. Each pass off by itself, on the S31's own objects (the 173 Nim
+modules that are not -O2 and the shell's 107 files, compiled again from the
+build's own commands; code before linking):
+
+| off | Nim, of 1,108,482 | the shell, of 372,642 |
+|---|---:|---:|
+| `-fno-forward-propagate` | +128 | +4 |
+| `-fno-tree-tail-merge` | −1,444 | −190 |
+| `-fno-move-loop-invariants` | −3,804 | −1,036 |
+| `-fno-caller-saves` | −2,204 | −1,412 |
+| `-fno-tree-dominator-opts` | +726 | −160 |
+| the five | −6,624 | −2,334 |
+
+Two of the five cost RISC-V bytes in the Nim modules, so the S31's set is
+the other three (the shell's 66 bytes more with all five are not worth a
+second list). The project's CMakeLists.txt sets `FOS_COLD_OPTIONS` again for
+the S31, and the two places that use it take it on either chip:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| the fold | 3,839,104 | 92.98 % |
+| and the three passes off | 3,829,664 | 92.76 % |
+
+7,090 of the 9,440 are the Nim archive's and 2,350 the shell's. The -O2
+modules get none of them (the build stops on a hot module's command that
+has `-fno-move-loop-invariants`, on the S31 now as on the S3), a
+`{.hotLoop.}` proc names all five again, and QuickJS, the display drivers
+and ESP-IDF are compiled as they were: their objects are byte for byte the
+same in both builds. What it costs in speed nobody has measured on this
+chip. On the S3 the same passes have been off the same files since
+2026-12-18, and what slowed there was the loops marked `{.hotLoop.}`, which
+is why they name the passes again.
+
+## ESP32-S31: looked at and left
+
+Each on the S31's own objects as above, the Nim figures over 85 of the 173
+modules (428,474 bytes of code) unless it says otherwise:
+
+- **`-msave-restore`** (`CONFIG_COMPILER_SAVE_RESTORE_LIBCALLS`): +2,032
+  over the 173 modules and +638 in the shell. It replaces a prologue's
+  stores with a call to libgcc's `__riscv_save_N`, and Zcmp's `cm.push` is
+  one 2-byte instruction already. It is for a chip without Zcmp.
+- **`-mcm-popret`**: −7,198 over the 173 modules and −2,324 in the shell at
+  the compiler, and ESP-IDF turns it off for every component. Left to
+  ESP-IDF.
+- **Jump tables** (`-fjump-tables -ftree-switch-conversion`): code −1,350,
+  tables +1,880. A dead end here as on the S3.
+- **`-fno-shrink-wrap`**: −566, and −698 in the shell. Every early return
+  would save the registers the long way first. Not taken: nobody can time
+  it.
+- **`-fno-inline-functions-called-once`** for the whole shell: +1,442. The
+  S3 has it on seven files for their veneers, not for its own sake.
+- **`-msmall-data-limit`** 0 or 64, `-mtune=size`, `-mno-inline-strcmp`
+  and its kin, `-fno-ipa-ra`: 0 bytes.
+- **Every other pass tried costs bytes when off**: `-fno-tree-vrp` +7,691,
+  `-fno-gcse` +7,490, `-fno-split-wide-types` +5,502, `-fno-tree-dse`
+  +4,644, `-fno-thread-jumps` +4,206, `-fno-reorder-blocks` +3,768,
+  `-fno-peephole2` +3,472, `-fno-tree-ter` +3,146,
+  `-fno-optimize-sibling-calls` +1,780, `-fno-ivopts` +1,096.
+- **The link**: `--gc-sections` and the linker's relaxation are on, and
+  866 accesses go through `gp`. Nothing to turn on.
