@@ -2734,7 +2734,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       # pixels, a profile's contain) is the answer as it was decoded, for the
       # app to place, as a graph's node handed its image node that photo.
       if into != 0:
-        boxed = nil
+        reset(boxed) # `= nil` is taken for its first write, and kept the picture
       elif mode != offered or not boxed.isNil:
         place = if target.isNil: e.unofferedCanvas() else: target
         offeredHere = not target.isNil
@@ -6807,10 +6807,12 @@ proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   defer: JS_FreeValue(ctx, rest)
   if JS_IsException(rest) != 0:
     JS_FreeValue(ctx, JS_GetException(ctx))
-    return nil
+    result = nil # not `return nil`, which would keep what it holds for good
+    return
   result = jsValueToJson(ctx, rest, AppStringify)
   if result.kind != JObject:
-    return nil
+    result = nil
+    return
   result.put("svg", toNimStringLen(ctx, svg))
 
 proc readPalette(ctx: ptr JSContext, value: JSValueConst, palette: var PixelPalette): int =

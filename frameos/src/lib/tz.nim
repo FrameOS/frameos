@@ -103,7 +103,7 @@ proc canonicalTimeZone*(timeZone: string): string =
     return
   initTimeZoneAliases()
   if timeZoneAliases.hasKey(result):
-    return timeZoneAliases[result]
+    result = timeZoneAliases[result]
 
 
 proc detectSystemTimeZone*(): string =

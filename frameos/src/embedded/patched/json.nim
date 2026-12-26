@@ -617,10 +617,14 @@ proc `{}`*(node: JsonNode, keys: varargs[string]): JsonNode =
     var myjson = %* {"parent": {"child": {"grandchild": 1}}}
     doAssert myjson{"parent", "child", "grandchild"} == newJInt(1)
 
+  # FrameOS: `return nil` never let go of what `result` held, and the node a
+  # path ended at (a text, a null) stayed for good (docs/esp32-memory.md
+  # "What Nim 2.2 never frees").
   result = node
   for key in keys:
     if isNil(result) or result.kind != JObject:
-      return nil
+      result = nil
+      return
     result = result.fields.getOrDefault(key)
 
 proc `{}`*(node: JsonNode, index: varargs[int]): JsonNode =
@@ -630,7 +634,8 @@ proc `{}`*(node: JsonNode, index: varargs[int]): JsonNode =
   result = node
   for i in index:
     if isNil(result) or result.kind != JArray or i >= node.len:
-      return nil
+      result = nil
+      return
     result = result.elems[i]
 
 proc getOrDefault*(node: JsonNode, key: string): JsonNode =
