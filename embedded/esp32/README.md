@@ -167,7 +167,7 @@ cd esp-idf && ./install.sh esp32s3,esp32c3
 The ESP32-S31 (the Espressif ESP-Mosaico) is the exception: it builds only
 on ESP-IDF 6.1.1, where it is a preview target (`idf.py --preview`). The
 release builds it in Espressif's own image, `espressif/idf:v6.1.1` (the
-Dockerfile's `esp32-s31-ci` stage, pinned by digest;
+Dockerfile's `esp32-s31-toolchain` stage, pinned by digest;
 `ci_toolchain_image.sh esp32-s31` names it). On a laptop, point
 `FRAMEOS_ESP32_S31_IDF_PATH` at a v6.1.1 checkout (`./install.sh esp32s31`)
 and the S3 and C3 keep theirs; `ci_build_image.sh` refuses an older IDF for
@@ -190,6 +190,12 @@ recipe (`FRAMEOS_ESP32_PLATFORM=esp32-{s3,c3}[-{4,8,16,32}mb]` or
 `esp32-s31`); the on-device
 Nim runtime needs `nim` (>= 2.2) on PATH, without it the S3 image builds in
 thin-client-only mode.
+
+`build_nim.sh` writes the bytecode the image holds deflated with zopfli where
+the host has the library (`apt install libzopfli1`, `brew install zopfli`):
+4.4 KB of flash less than with zlib, which is what it uses without, saying so
+in one line. The images CI and a release build in have it and set
+`FRAMEOS_REQUIRE_ZOPFLI=1`, under which the build stops when it does not load.
 
 ## Build and flash by hand
 
