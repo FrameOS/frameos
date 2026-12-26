@@ -3098,6 +3098,109 @@ asset (two commits apart): 3,422,496 → 3,447,792, 95.7 % of the 3520 KB slot.
 LittleFS's asserts are out (`CONFIG_LITTLEFS_ASSERTS`). SPIFFS and
 `fos_spiffs_gc.c` go when there is a migration.
 
+## app_runtime, written shorter: −15,872 (2026-12-26)
+
+`js_runtime/app_runtime.nim` is the largest module in the image: 170 KB of
+the 3,411,808 bytes of `04a716636`, 136 KB of it code. Read beside the C Nim
+makes of it, a few shapes were written out hundreds of times. Each is one
+proc now, or one way out of a proc. What an app calls, gets and is told is
+the same, the words of an error included. The generic S3 image, local builds
+of `04a716636`:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main | 3,411,808 | 94.65 % |
+| this | 3,395,936 | 94.21 % |
+
+In the image `app_runtime` is 169,878 → 156,688 and the scene host
+(`interpreter.nim`) 47,885 → 45,027; the new `utils/json_fields` is 388.
+
+By pattern, each built on the one before: the code (`.text`) of those three
+objects before the link, on main as it stands now (`a52a8dc8e`, with "No
+error check after making an object", which took some of the same checks
+first). There `app_runtime` is 154,715 → 139,036 and `interpreter` 48,535 →
+45,558; `json_fields`, 532, is counted in the first row.
+
+| | bytes |
+|---|---:|
+| A JSON field is read and written in one call | −8,010 |
+| A native borrows the app it runs for, and an app is entered by one proc | −2,481 |
+| One proc draws an app's picture into its target | −1,149 |
+| One way out of a proc, and a failure's log line is one call | −6,484 |
+
+**A JSON field is one call** (`frameos/utils/json_fields.nim`).
+`options{"fit"}.getStr()` written where it is used is two calls, an error
+check after each, and a node of its own that the proc lets go at every one
+of its exits: 60 to 80 bytes a read, about a hundred of them in the module.
+`strAt`, `intAt`, `flagAt` and `numAt` are that line behind one call. `%*{"a": x,
+"b": y}` is a `%` a field with its check, the pair stored in an array, both
+let go again, and a last `%` that walks the array: about 55 bytes a field,
+136 `%` calls in the module (14 now). `objectOf({"a": x, "b": y})` is a macro
+that writes `put(node, "a", x)` a field, in the order written, and
+`node.put("k", v)` is `node["k"] = %v`. What reads and what makes are
+std/json's own calls, so a missing key, a value of another kind and the
+order of an object's fields are what they were. The scene host reads and
+writes its fields the same way.
+
+**A native borrows the app it runs for.** `env(ctx)` handed every native a
+reference: counted up at the call, let go at each of the native's exits (154
+of them, each with its check). The env is held by `currentEnv`, or by the
+`previousEnv` of the entry that took its place, for as long as a native of it
+can run, so a native takes a pointer. An app is entered and left by two
+procs (`enterApp`, `leaveApp`): `withAppEnv` was a template that built the
+env, and the `finally` that puts the last one back, at each of its six uses.
+
+**One proc draws an app's picture into its target.** `svgIntoOfferedTarget`
+was generic over an `<svg>` and a UI's display list, and so in the image
+twice, 1.5 KB each. It takes both, and two small procs tell them apart
+(`drawOnto`, `drawIntoWithDegrade`). Its two draws in place (into a target of
+the size asked for, and stretched onto an offer of another size) were the
+same steps written twice.
+
+**One way out.** Nim lets go of a proc's strings, seqs and refs at its end,
+and a `return` is that end written out again where it stands: every one of
+them, those not made yet too. The module's C had 1,246 such frees ahead of
+an early return and has 391. A native that was a `case` of returns
+(`jsAssets`, `jsStreams`, the paint calls, `imageFromSpec`, `jsCanvas`,
+`jsRemember`, `jsOpenLines`) sets `result` in each branch. `readAsset`'s
+bytes are read by a proc of their own (`assetSlice`), because each of its
+nine exits let go of the options, the path and the bytes. An `except
+CatchableError as err:` around `"... failed: " & err.msg` is `logFailed`,
+which reads the error being handled itself, so no handler takes a reference
+to it. The scene host asks for a render in one call (`askRender`: twelve
+times `sendEvent("render", %*{}, eoScene)`).
+
+**Nothing waits longer for it.** A field read or put is the same lookup or
+the same node behind one more call, and `objectOf` makes no array of pairs.
+A native counts no reference up and down. Entering an app is two calls where
+it was the same code inline. `defaultImageWidth` / `Height` take no spec for
+"none" where they took an empty object: two allocations fewer a JSX render
+and a `frameos.pixels` frame. A proc with one way out runs the statements it
+ran, and `logFailed` is on a failure's path alone.
+
+Checked: the host tests of `js_runtime/tests`, the scene host's, the
+windowed desktops' and layouts', and the system apps'. Not on a board.
+
+**Looked at, not done:**
+
+- Each native's own `try` / `except CatchableError`: 82 tests of the error's
+  type, about 25 bytes each. One caller that holds the `try` for every native
+  would be 2 to 3 KB, and changes how each of them is called.
+- The module has 280 overflow, 220 index and 48 range checks. `writeCells`
+  (the 8-bit palette mode off an LCD) has 43 of them, about 0.5 KB, all
+  bounded by its one caller; a check goes only with its reason written where
+  it stood.
+- `routePointer`, `keysTake` and `renderEmbeddedScene` in the scene host: 74
+  frees ahead of early returns, about 0.5 KB, on the path of every pointer
+  event.
+- The same two JSON shapes in the rest of the firmware's Nim:
+  `utils/image.nim` (42 `%` calls), `embedded_runtime.nim` (25),
+  `utils/decode_progress.nim` (20), `single_scene_host.nim` (17),
+  `utils/exif.nim` (11), and the 28 reads of `event_loop.nim`. About 4 to
+  6 KB with `json_fields`.
+- The app prelude's bytecode (17.4 KB of the module) stays a literal:
+  deflating the preludes was a decision not taken.
+
 ## Sound on the reTerminal Sticky's buzzer: +4,080 (2026-12-23)
 
 The sound player's second output (docs/audio.md "Playing on a buzzer"): the
