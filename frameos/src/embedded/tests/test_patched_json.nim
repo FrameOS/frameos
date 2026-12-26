@@ -369,3 +369,21 @@ suite "patched std/json: parseJson(text) is the stock one":
       if escape >= 0 and text.len < 100_000:
         for n in escape .. min(text.len, escape + 13): agree text[0 ..< n]
     check bytes > 1_000_000
+
+  test "a path that ends at no object lets go of the node it ended at":
+    # `return nil` over a `result` that held the node kept it for good.
+    let node = patched.parseJson("""{"a": "a text", "b": [1, 2], "c": null}""")
+    var found = 0
+    proc look(times: int) =
+      for _ in 0 ..< times:
+        let own = patched.parseJson("""{"a": "a text of its own", "b": [1, 2]}""")
+        if not patched.`{}`(own, "a", "x").isNil: inc found
+        if not patched.`{}`(own, "b", "x", "y").isNil: inc found
+        if not patched.`{}`(own, 3).isNil: inc found
+      GC_fullCollect()
+    look(100)
+    let before = getOccupiedMem()
+    look(2000)
+    check getOccupiedMem() - before < 10_000
+    check found == 0
+    check patched.getStr(patched.`{}`(node, "a")) == "a text"

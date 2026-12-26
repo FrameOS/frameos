@@ -2242,6 +2242,12 @@
   a layout more, so a change that adds frames between a render and an app's
   compile or `get()` is run through the bench's `layouts` suite (a user's
   Agenda drew `SyntaxError: stack overflow` in its layout, 2026.12.3).
+- **Nim 2.2 never frees what two shapes of code overwrite** (the doc's "What
+  Nim 2.2 never frees"): a ref, string or seq written in a loop or a branch and
+  then again in the block that declares it, and `return value` where `result`
+  already holds something. Keep the loop's in a `let` of its own, and write
+  `result = value` then `return`. A clock's text node lost 1.7 KB a change that
+  way (2026.12.3 to 2026.12.8).
 - Measure on the board (`-d:memProbe`, `heapinfo`'s `min_ever_free`) and add
   what you find to the doc: a host model has been wrong both ways.
 - **A scene's HTTPS request resumes its host's TLS session** (ESP32:

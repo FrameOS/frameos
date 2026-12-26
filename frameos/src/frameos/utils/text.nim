@@ -593,13 +593,16 @@ proc layoutIn*(layouts: var TextLayouts, opts: TextRenderOptions, width, height:
   # by (typesetIntoBounds).
   var asSet = opts
   asSet.padding = opts.padding * (if opts.scale > 0: opts.scale else: 1.0)
+  # `result` is written once on every path: Nim 2.2's compiler takes the write
+  # after a loop that wrote it for its first and never lets the old text go
+  # (nim-lang/Nim#26725), a text a miss.
   for i in 0 ..< layouts.kept.len:
-    result = layouts.kept[i]
-    if result.width == width and result.height == height and result.opts == asSet:
+    let kept = layouts.kept[i]
+    if kept.width == width and kept.height == height and kept.opts == asSet:
       if i < layouts.kept.high:
         layouts.kept.delete(i)
-        layouts.kept.add(result)
-      return
+        layouts.kept.add(kept)
+      return kept
   result = typesetIntoBounds(opts, width, height)
   # The one set longest ago goes while there are too many, or too many
   # letters in those that stay beside this one.
