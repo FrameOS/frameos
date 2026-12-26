@@ -4711,6 +4711,38 @@ is no emulator of it).
 has (`link_order: 1 entries ... match no object now`): the next
 `link_order.py optimize` drops the line.
 
+## An attribute is trimmed with one rune reader: −1,872 (2026-12-26)
+
+The biggest function of Nim's library in the image was std/unicode's `strip`,
+2,108 bytes: it reads a rune in three places, and each is `fastRuneAt`
+written out whole, the six lengths a UTF-8 rune can have with a bounds check
+a byte. It is what `s.strip()` means in a module that imports strutils and
+unicode both, so the SVG reader trimmed every attribute with it (21 calls)
+and the layout a text it cuts short.
+
+`stripped` in pixie's `common.nim` is the same loops with the reader called
+(`runeAfter`: one loop over a lead's length where std's has a case a length,
+250 bytes), and it asks `isWhiteSpace` where std's goes by a list of its own
+of the same 25 runes. 421 and 250 bytes for the 2,108, the list's 100 and
+the 52 of a wrapper, and a caller passes one argument where it passed five:
+3,411,808 → 3,409,936, built alone. With `fastRuneAt` itself in `runeAfter`
+it was −1,520: that reader is 594 bytes a copy.
+
+It gives what std's gives, its oddities included: a space of several bytes at
+the end of a text is not taken off (read backwards, its last byte is a rune
+by itself). `pixie/tests/test_stripped.nim` holds the reader to `fastRuneAt`
+for every first byte with every count of bytes after it, and `stripped` to
+std's `strip` on 7.8 million texts: every text of up to five bytes out of the
+ones white space is written with and the ones that break a rune, every rune
+by itself, and long random ones. One kind of text differs. Bytes that are no
+UTF-8, read as spaces to the end going forward and as something else going
+back, leave std's with −1 bytes to keep, which is a RangeDefect there (1,855
+of the test's texts); `stripped` leaves nothing.
+
+A trim is three or four calls where it was inline, once an attribute of a
+parse. `strutils.strip` would be smaller still (it is in the image, 154
+bytes), but it knows six spaces: a no-break space before a number would stay.
+
 ## The new code of 2026.12.7 and .8, written shorter: −13,648 (2026-12-24)
 
 The same pictures, sounds and answers, less code. On a local build of
