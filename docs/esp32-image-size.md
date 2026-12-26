@@ -3732,6 +3732,108 @@ loop per type (a destroy passed as a pointer needs a thunk per type, which
 is the loop's size); `==` of an object (4,144 bytes in 44 copies: a `memcmp`
 is wrong for floats and for padding); the compiler's hooks.
 
+## A table's put finds its slot in one place: −4,528 (2026-12-26)
+
+The probe loop and the rehash of std/tables are shared since 2026-11-08
+("One probe loop for all the tables" above: `fos_table_probe.nim`). What was
+still written per `Table[K, V]` pair was everything around them. On main 04a716636 (the S3
+map, after the fold; bytes and copies):
+
+| per pair | bytes | copies |
+| --- | ---: | ---: |
+| `[]=`: the first slots made in place, the probe, the load factor asked, the grow and the probe again, `rawInsert` | 3,332 | 16 |
+| `getOrDefault` | 1,268 | 14 |
+| `del` | 1,223 | 6 |
+| `rawGet`, where it was not inlined | 1,153 | 13 |
+| `[]` | 1,042 | 13 |
+| `fosEnlarge` | 968 | 11 |
+| `rawInsert`, where it was not inlined | 709 | 12 |
+| `initTable` | 630 | 7 |
+| `hasKey` | 617 | 13 |
+| `clear` | 411 | 5 |
+
+- **A put is one call.** `[]=`, `mgetOrPut` and `hasKeyOrPut` of a plain
+  Table keyed by a string or a machine word ask `fosTablePutString` /
+  `fosTablePutWord` where the key's value goes: the slot that has the key,
+  an empty one for the caller to fill, or nil when the table has to grow
+  first (it has no slots yet, or one more key is past std/tables' load
+  factor), and then the caller grows it and asks again. That is the order
+  std/tables goes in (a key the table has never grows it, and a new key
+  grows it before it is stored), with one probe for a new key where there
+  were two. What stays per pair is what depends on the pair: the hash (a
+  module's own `hash(string)` is the one a table of that module uses, so it
+  cannot be asked inside a shared proc), the stores of the key and the
+  value, the count. The value handed to `mgetOrPut` and `hasKeyOrPut` is
+  copied before the key is stored, as the one handed to `rawInsert` was: a
+  copy that raises leaves the slot empty of both.
+- **The probes take the slot count and the key's own hash.** That a table
+  has no slots, and that a hash of 0 is kept under another value (0 marks an
+  empty slot), were a test each at every lookup of every pair; they are in
+  `fosTableProbeString` / `fosTableProbeWord` now (15 bytes each).
+- **Where the key is in a slot is a constant** (`offsetOf`). It was one
+  address taken from another, a checked subtraction at every probe, whose
+  overflow branch also made every `rawGet` a proc that can raise, with an
+  error check after each call of it.
+- **`fosEnlarge` makes a table's first slots too**, so a put has no second
+  way to allocate, and `fosTableRehash` returns at once from no slots.
+- **No bound check on an index the probe answered with, or a loop over the
+  slots made**: `getOrDefault`, `mgetOrPut`'s result, `del`, `clear`; and no
+  overflow check on `del`'s count of a slot it found filled. Each says so
+  where it is.
+- **`initTable`'s two range checks** (of the size asked for, of the seq's
+  length) are in one proc, `fosSlotsFor`, for every table type.
+- At compile time `del` runs std/tables' own code as the rest does: the
+  patched one cast an address there, which the VM refuses (no table in the
+  firmware is deleted from at compile time, so nothing showed it).
+
+| S3 generic image | bytes | of the 3520 KB slot |
+| --- | ---: | ---: |
+| main 04a716636 | 3,411,808 | 94.65 % |
+| this | 3,407,280 | 94.53 % |
+| | **−4,528** | |
+
+std/tables' object 15,495 → 11,201, `fos_table_probe.nim` 355 → 532: `[]=`
+3,332 → 1,903, `rawGet` 1,153 → 356, `rawInsert` 709 → 324, `initTable` 630
+→ 308, `[]` 1,042 → 748, `fosEnlarge` 968 → 693, `getOrDefault` 1,268 →
+1,016, `hasKey` 617 → 397, `clear` 411 → 268, `del` 1,223 → 1,097. The other
+0.4 KB of the image is mostly calls that came within a short call's reach
+(4,925 long ones on main, 4,826 here), which the next change of layout may
+take or give.
+
+Checked: `tests/test_patched_tables.nim`, on x86-64, as a 32-bit program
+(i386 under qemu) and under AddressSanitizer: tables never set up, moved
+from and cleared, word keys, a key written over at every count around the
+load factor (the table's order of keys must not change: it would have
+grown), destroy counts, a value whose copy raises before a rehash (the
+key of a failed put left in its slot is lost by the rehash, which
+AddressSanitizer reports: an earlier order of the stores did that), keys
+whose hash is 0, `initTable(-1)`, the compile-time path. And a random run
+built twice, with these files and with Nim's own: 23 pairs of key and value
+types (strings, ints, pointers, distinct keys with a hash of their own,
+tuples and objects as keys, values with destructors, defaults, 328 bytes),
+a raising copy on every path that copies one, sizes that are no size, a
+table of tables, OrderedTable, TableRef, CountTable and HashSet, a table
+made at compile time; the same 8,899 lines of output on x86-64, on i386
+and under AddressSanitizer, with no leak in either. Eight host suites built
+through the patched files pass (`test_ui_layout`, `test_ui_keys`,
+`test_jsx_events`, `test_event_loop`, `test_graph_interpreter`,
+`test_async_js`, `test_scroll_layers`, `test_runner_windows`). Not run on a
+board.
+
+**Speed.** A lookup is what it was, a hash and one call of the probe, with
+its two tests moved into the probe. A put of a new key probes once where it
+probed twice. None of the ten -O2 modules uses a Table (their C names none
+of these procs).
+
+**Left**: `[]`'s KeyError (`raiseKeyError`, 422 bytes in 4 copies) and an
+OrderedTable's own insert, grow and `del` are in tables.nim itself, which
+is not patched: a patched copy of its 2,900 lines for under 1 KB. A grow
+that does not know the pair's type (about 1 KB of `fosEnlarge`) needs the
+seq's block allocated and freed by size, which is the seqs' patch's to
+offer. A proc that takes the hash too: std's string hash is not one
+`drop_nim_dead_checks.py` can call clean, so a check stays after it either
+way.
+
 ## The display list (greenfield 4.4), and its cost cut: +41,488 → +26,976 (2026-12-20)
 
 The display list (#1458, `ui/display_list.nim`) took the UI's SVG emit and
