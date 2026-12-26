@@ -294,6 +294,9 @@ proc put(node: JsonNode, key: string, value: JsonNode) =
 proc put(node: JsonNode, key, value: string) =
   node.put(key, newJString(value))
 
+proc put(node: JsonNode, key: string, value: bool) =
+  node.put(key, newJBool(value))
+
 proc hasStatePayload*(payload: JsonNode): bool =
   ## Whether an event's payload carries a `state` object. `payload{"state"}` is
   ## nil when the key is absent, and `.kind` on that is a nil dereference: a
@@ -418,6 +421,15 @@ proc put(loop: EventLoop, envelope: EventEnvelope, input, pointer: bool): bool =
   result = gone != addr envelope.c
   discard taken(gone)
 
+proc addPoints(flat: var seq[JsonNode], payload: JsonNode) =
+  ## The `points` a move carries, onto `flat`. (No closure in carryPoints: that
+  ## was a block off the heap for `flat` at every move that replaced one.)
+  let points = payload{"points"}
+  if not points.isNil and points.kind == JArray:
+    for i in 0 ..< points.len div 2:
+      flat.add points[2 * i]
+      flat.add points[2 * i + 1]
+
 proc carryPoints(older, newer: JsonNode) =
   ## A move that replaces a queued one (`coalesce: latest`) carries where that
   ## one was, and what it carried, in `points` before its own (docs/events.md
@@ -426,16 +438,10 @@ proc carryPoints(older, newer: JsonNode) =
   if x.isNil or y.isNil or x.kind != JInt or y.kind != JInt:
     return
   var flat: seq[JsonNode]
-  proc addPoints(payload: JsonNode) =
-    let points = payload{"points"}
-    if not points.isNil and points.kind == JArray:
-      for i in 0 ..< points.len div 2:
-        flat.add points[2 * i]
-        flat.add points[2 * i + 1]
-  addPoints(older)
+  flat.addPoints(older)
   flat.add x
   flat.add y
-  addPoints(newer)
+  flat.addPoints(newer)
   thinPoints(flat)
   newer.put("points", %flat)
 
@@ -673,6 +679,13 @@ proc walkKey(category: string): string =
   elif lower == "system": "0" & name
   else: "1" & lower & "\0" & name
 
+proc sooner(keys: seq[string], a, b: int, next: bool): bool =
+  ## Whether a walk through the scenes comes by `a` before `b`, going this
+  ## way, by their keys (walkKey).
+  let c = cmp(keys[a], keys[b])
+  if c != 0: (c < 0) == next
+  else: a != b and (a < b) == next
+
 proc walkedTo(loop: EventLoop, order: seq[SceneId], current: int, next: bool): int =
   ## The place in `order` of the scene after (`next`) or before the one at
   ## `current` (-1: none, so the first or the last), wrapping around: category
@@ -681,17 +694,12 @@ proc walkedTo(loop: EventLoop, order: seq[SceneId], current: int, next: bool): i
   var keys = newSeq[string](order.len)
   for i in 0 ..< order.len:
     keys[i] = walkKey(if loop.host.sceneCategory.isNil: "" else: loop.host.sceneCategory(order[i], i))
-  proc sooner(a, b: int): bool =
-    ## Whether the walk comes by `a` before `b`, going this way.
-    let c = cmp(keys[a], keys[b])
-    if c != 0: (c < 0) == next
-    else: a != b and (a < b) == next
   var first = -1
   result = -1
   for i in 0 ..< order.len:
-    if first < 0 or sooner(i, first):
+    if first < 0 or keys.sooner(i, first, next):
       first = i
-    if current >= 0 and sooner(current, i) and (result < 0 or sooner(i, result)):
+    if current >= 0 and keys.sooner(current, i, next) and (result < 0 or keys.sooner(i, result, next)):
       result = i
   if result < 0:
     result = first
@@ -750,17 +758,17 @@ proc settingsOf*(scene: FrameScene, state: JsonNode) =
     for i in 0 ..< all.len:
       let field = all[i]
       let f = newJObject()
-      f.put("name", newJString(field.name))
-      f.put("label", newJString(field.label))
-      f.put("type", newJString(field.fieldType))
-      f.put("placeholder", newJString(field.placeholder))
-      f.put("secret", newJBool(field.secret))
+      f.put("name", field.name)
+      f.put("label", field.label)
+      f.put("type", field.fieldType)
+      f.put("placeholder", field.placeholder)
+      f.put("secret", field.secret)
       if field.options.len > 0:
         let options = newJArray()
         for j in 0 ..< field.options.len:
           let o = newJObject()
-          o.put("value", newJString(field.options[j].value))
-          o.put("label", newJString(field.options[j].label))
+          o.put("value", field.options[j].value)
+          o.put("label", field.options[j].label)
           options.elems.add o
         f.put("options", options)
       fields.elems.add f
@@ -785,11 +793,11 @@ proc layoutAround(current: FrameScene): JsonNode =
       worn = layoutFor(own)
     if worn.len > 0:
       result = newJObject()
-      result.put("sceneId", newJString(worn))
+      result.put("sceneId", worn)
       let layoutState =
         if worn != own or InterpretedFrameScene(current).layoutState.isNil: newJObject()
         else: copy(InterpretedFrameScene(current).layoutState)
-      layoutState.put("openedOver", newJString(current.shownName))
+      layoutState.put("openedOver", current.shownName)
       result.put("state", layoutState)
 
 proc backFrom(loop: EventLoop, current: FrameScene): string =
@@ -848,14 +856,14 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
   let safe = page == "safe"
   if swap:
     let state = newJObject()
-    state.put("from", newJString(current.state{"from"}.getStr()))
+    state.put("from", current.state{"from"}.getStr())
     if current.state{"home"}.getBool():
-      state.put("home", newJBool(true))
+      state.put("home", true)
     let worn = current.state{"layout"}
     if not worn.isNil:
       state.put("layout", copy(worn))
     if sceneId == SceneSettingsId:
-      state.put("list", newJBool(true))
+      state.put("list", true)
       # The settings of the scene the list was opened from (its gear's page,
       # and the frame page's "Current scene" row): read when the list opened,
       # as the scene may be gone since.
@@ -864,14 +872,14 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
         if not kept.isNil:
           state.put(key, copy(kept))
       if page in ["frame", "layout"]:
-        state.put("opened", newJString(page))
+        state.put("opened", page)
     payload.put("state", state)
   elif not current.isBuiltIn or safe:
     let state = newJObject()
-    state.put("from", newJString(if current.isNil: "" elif current.isBuiltIn: current.state{"from"}.getStr() else: current.id.string))
+    state.put("from", if current.isNil: "" elif current.isBuiltIn: current.state{"from"}.getStr() else: current.id.string)
     # It is drawn in the layout of the scene it was opened from.
     if safe:
-      state.put("noLayout", newJBool(true))
+      state.put("noLayout", true)
     else:
       let worn = layoutAround(current)
       if not worn.isNil:
@@ -884,14 +892,14 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
       # `{page: "frame"}`: straight to the frame's own page, if it has one, and
       # `{page: "layout"}` to the layout's settings on it.
       if safe or page in ["frame", "layout"]:
-        state.put("opened", newJString(if safe: "frame" else: page))
+        state.put("opened", if safe: "frame" else: page)
     payload.put("state", state)
   else:
     next = loop.backFrom(current)
     if next != current.id.string:
       sceneWentBackTo = next
       # Gone back, done: not left open in a window (`builtInsAway`).
-      current.state.put("goneBack", newJBool(true))
+      current.state.put("goneBack", true)
   if safe and not current.isNil and current.id.string == sceneId:
     # Already up (the pull before this one opened it): no switch to make.
     loop.runOnScene(current, evSetCurrentScene, payload, eventPolicy(evSetCurrentScene), envelope.fromRender,
@@ -900,7 +908,7 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
   elif next.len == 0 and current.isBuiltIn:
     # Nothing to go back to (an ESP32 given no scene yet, which opened the
     # settings from its status screen): the host lets the built-in scene go.
-    payload.put("sceneId", newJString(""))
+    payload.put("sceneId", "")
     result = loop.host.selectScene(payload)
   elif next.len == 0:
     result = loop.refused(envelope, "noSceneOrder")
@@ -908,7 +916,7 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
     # The frame's home asked to go back: there is nowhere else, it stays.
     result = true
   else:
-    payload.put("sceneId", newJString(next))
+    payload.put("sceneId", next)
     result = loop.host.selectScene(payload)
 
 proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
@@ -935,24 +943,24 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
   if current.isBuiltIn and isSceneSettings(current.id.string) and
       not (framePage and current.id.string != SceneSettingsId) and
       not (page == "scene" and current.id.string == SceneSettingsId):
-    current.state.put("goneBack", newJBool(true))
+    current.state.put("goneBack", true)
     if current.state{"list"}.getBool():
       return loop.builtInScene(envelope, SceneSwitcherId)
     sceneWentBackTo = loop.backFrom(current)
-    payload.put("sceneId", newJString(sceneWentBackTo))
+    payload.put("sceneId", sceneWentBackTo)
     return loop.host.selectScene(payload)
   let state = newJObject()
   let opener =
     if current.isNil: ""
     elif current.isBuiltIn: current.state{"from"}.getStr()
     else: current.id.string
-  state.put("from", newJString(opener))
+  state.put("from", opener)
   if current.isBuiltIn:
     # Opened from the list with no desktop around it (a Raspberry Pi keeps
     # built-in scenes as windows whatever it wears): back is the list.
     if (current.id.string == SceneSwitcherId or current.state{"list"}.getBool()) and
         not isDesktopOpen(current.wornLayout):
-      state.put("list", newJBool(true))
+      state.put("list", true)
     # The settings of a scene in front: the frame page wears their layout.
     let worn = current.state{"layout"}
     if not worn.isNil:
@@ -969,11 +977,11 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
     if not scene.isNil:
       scene.settingsOf(state)
   if framePage:
-    state.put("opened", newJString(page))
+    state.put("opened", page)
   payload.put("state", state)
   # No scene to be the settings of: the one window, on its frame page.
-  payload.put("sceneId", newJString(if framePage or opener.len == 0: SceneSettingsId
-    else: settingsWindowId(opener)))
+  payload.put("sceneId", if framePage or opener.len == 0: SceneSettingsId
+    else: settingsWindowId(opener))
   loop.host.selectScene(payload)
 
 proc listens(loop: EventLoop, scene: FrameScene, name: string): bool =
@@ -1274,9 +1282,9 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
       if not showing.isNil and showing.id.string == SceneSwitcherId and
           not showing.wornLayout.isNil and showing.wornLayout.standsIn:
         let heard = newEnvelope(eiBack, evBack, newJObject(), eoEventMap, envelope.target, envelope.fromRender)
-        heard.payload.put("home", newJBool(true))
+        heard.payload.put("home", true)
         if envelope.payload{"stay"}.getBool():
-          heard.payload.put("stay", newJBool(true))
+          heard.payload.put("stay", true)
         return loop.deliver(heard, eventPolicy(heard.id))
     if envelope.id == eiSceneSwitcher and envelope.payload{"stay"}.getBool():
       # The list is showing: pressed again (a Home pad touched twice), a Home
