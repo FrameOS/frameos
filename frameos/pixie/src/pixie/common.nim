@@ -7,6 +7,16 @@ var renderBreathe*: proc() {.nimcall, gcsafe, raises: [].}
   ## task on its core tripped the task watchdog (FrameOS: the hardware bench,
   ## reTerminal E1003, 2026-11-15). nil everywhere else; set once at start.
 
+func clamp*(x, a, b: int): int {.inline.} =
+  ## system's `clamp` for an int, where the C compiler can see it. The
+  ## generic one is a single proc for the whole program, so each use was a
+  ## call with three arguments (170 of them in an ESP32 image, paths' and
+  ## images' loops among them); seen, it is a MIN and a MAX. The statements
+  ## are system's own, so the answer is the same for any `a` and `b`.
+  if x < a: a
+  elif x > b: b
+  else: x
+
 template breathe*() =
   ## One call: nothing unless a host set `renderBreathe`.
   {.cast(gcsafe).}:
