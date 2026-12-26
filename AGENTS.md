@@ -1556,7 +1556,10 @@
 - A `.tsx` app's `get()` may return JSX as its image. `js_runtime/jsx.nim`
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
-  `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
+  `ui/layout.nim` lays out (block, flex, grid, absolute: where the boxes go
+  is C for every host, `ui/fos_layout.c`, which reads the nodes where they
+  lie, so the head of `UiNodeObj` is `fos_ui_node_t` field for field, and a
+  rule of sizes and places is a case there; Tailwind classes read
   by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as a
   display list** (`ui/display_list.nim`, docs/jsx-ui.md "The display list":
   boxes, glyph runs, pictures, an app's `<svg>` as pixie parses it, between
