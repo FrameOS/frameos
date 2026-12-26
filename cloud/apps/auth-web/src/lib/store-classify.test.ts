@@ -148,6 +148,7 @@ describe("ruleCategory", () => {
     expect(ruleCategory({ appKeywords: ["icalJson"], name: "Week" })).toBe("calendar");
     expect(ruleCategory({ appKeywords: ["immich"], name: "Family" })).toBe("photos");
     expect(ruleCategory({ appKeywords: ["immich"], name: "Family", needs: ["video"] })).toBe("video");
+    expect(ruleCategory({ appKeywords: ["photoprism"], name: "Family" })).toBe("photos");
     expect(ruleCategory({ description: "A week of made-up weather.", name: "Weather demo" })).toBe("demos");
     expect(ruleCategory({ appKeywords: ["jsxUi"], name: "Transit departures (Norway)" })).toBe("transit");
     expect(ruleCategory({ name: "GTFS board" })).toBe("transit");
@@ -164,6 +165,7 @@ describe("ruleTags", () => {
       "games",
     ]);
     expect(ruleTags({ appKeywords: ["immich"], name: "Family", needs: [] })).toEqual(["e-ink", "immich"]);
+    expect(ruleTags({ appKeywords: ["photoprism"], name: "Family", needs: [] })).toEqual(["e-ink", "photoprism"]);
     expect(ruleTags({ name: "Shell", needs: ["linux"] })).toEqual(["raspberry-pi"]);
     // A scene that plays sound plays it on a Pi and on an ESP32 with a codec,
     // e-paper among them (docs/audio.md "ESP32").
