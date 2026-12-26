@@ -1630,6 +1630,57 @@ describe("the admin users list", () => {
     expect(response.status).toBe(200);
     expect(await tagOf(accountId)).toMatchObject({ code: "business-49", name: "Business", provider: null });
   });
+
+  it("lists the paying accounts alone: no free plan, none given for free or set by hand", async () => {
+    async function paying(query?: string) {
+      return (await listAccountsForAdmin(db, query, { paying: true })).map((row) => row.id);
+    }
+    async function setByOperator(accountId: string, body: Record<string, unknown>) {
+      const response = await putCustomerPlan(
+        jsonRequest("PUT", `/api/admin/billing/customers/${accountId}/plan`, { plan: "business-49", ...body }),
+        { params: Promise.resolve({ accountId }) },
+      );
+      expect(response.status).toBe(200);
+    }
+
+    const free = await signIn();
+    const given = await signIn();
+    const invoiced = await signIn();
+    // Signed in last of the four: the one who buys.
+    const buyer = await signIn();
+    const buyerSession = cookieJar.get(sessionCookieName)!;
+    expect(await paying()).toEqual([]);
+
+    const subscriptionId = await buy("private-9", buyer);
+    const [buyerRow] = await db
+      .select({ email: accounts.primaryEmail })
+      .from(accounts)
+      .where(eq(accounts.id, buyer));
+    const admin = await signIn({ superadmin: true });
+    await setByOperator(given, { grant: true, reason: "Partner" });
+    await setByOperator(invoiced, { reason: "invoiced by hand" });
+
+    // Everybody is on the list, three with a plan's tag; the filter keeps
+    // the one whose plan a payment pays for.
+    const everybody = (await listAccountsForAdmin(db)).map((row) => row.id);
+    expect(everybody).toEqual(expect.arrayContaining([free, given, invoiced, buyer, admin]));
+    expect((await tagOf(given))?.provider).toBe("grant");
+    expect((await tagOf(invoiced))?.provider).toBeNull();
+    expect(await paying()).toEqual([buyer]);
+    // With a search, both hold.
+    expect(await paying(buyerRow?.email ?? "")).toEqual([buyer]);
+    expect(await paying("nobody-by-this-name")).toEqual([]);
+
+    // A cancellation keeps the account on it until the period paid for ends.
+    cookieJar.set(sessionCookieName, buyerSession);
+    await putPlan(jsonRequest("PUT", "/api/account/plan", { plan: "payg" }));
+    expect(await paying()).toEqual([buyer]);
+    fake.takeDeliveries();
+    clock = fake.subscriptions.get(subscriptionId)!.periodEnd;
+    fake.renew(subscriptionId);
+    await deliver();
+    expect(await paying()).toEqual([]);
+  });
 });
 
 describe("deleting an account with a paid plan", () => {

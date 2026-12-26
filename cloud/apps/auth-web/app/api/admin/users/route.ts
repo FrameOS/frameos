@@ -1,6 +1,7 @@
 import { createDb } from "@frameos-cloud/db";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  adminUsersFilterOf,
   getSuperadminContext,
   listAccountsForAdmin,
 } from "../../../../src/lib/admin";
@@ -16,9 +17,11 @@ export async function GET(request: NextRequest) {
   }
 
   assertDatabaseUrlConfigured();
+  const params = request.nextUrl.searchParams;
   const users = await listAccountsForAdmin(
     createDb(),
-    request.nextUrl.searchParams.get("q") ?? undefined,
+    params.get("q") ?? undefined,
+    adminUsersFilterOf(params.get("plan")),
   );
   return NextResponse.json({ users });
 }

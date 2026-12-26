@@ -2,9 +2,11 @@ import {
   and,
   desc,
   eq,
+  exists,
   gt,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   ne,
   or,
@@ -29,6 +31,7 @@ import {
   subscriptions,
   backupRuns,
 } from "@frameos-cloud/db";
+import { grantedPlanProvider } from "@frameos-cloud/ledger";
 import { NextResponse } from "next/server";
 import { hasDatabaseUrl } from "./env";
 import { requireRecentAuth } from "./recent-auth";
@@ -316,17 +319,65 @@ export async function listPhotoScanHitsForAdmin(
     .limit(200);
 }
 
+// A subscription that is a paid plan now, by readAccountPlan's rule: a
+// cancelled row, or one whose cancel_at has passed before the nightly job
+// tidied it, is no plan. Over subscriptions joined to billing_plans.
+function onPaidPlan(now: Date) {
+  return and(
+    ne(subscriptions.status, "canceled"),
+    or(isNull(subscriptions.cancelAt), gt(subscriptions.cancelAt, now)),
+    gt(billingPlans.priceMicros, 0n),
+  );
+}
+
+export type AdminUsersFilter = {
+  /**
+   * Only the accounts that pay: on a paid plan now that a payment provider
+   * bills. Not a plan an operator gave for free (`grantAccountPlan`), and
+   * not one an operator set by hand, whose receivable nothing collects.
+   */
+  paying?: boolean;
+};
+
+/** The users list's `plan` parameter: "paying" is its one value. */
+export function adminUsersFilterOf(plan: string | null | undefined): AdminUsersFilter {
+  return plan?.trim() === "paying" ? { paying: true } : {};
+}
+
 export async function listAccountsForAdmin(
   db: ReturnType<typeof createDb>,
   query?: string,
+  { paying }: AdminUsersFilter = {},
 ): Promise<AdminUserRow[]> {
+  const now = new Date();
   const trimmed = query?.trim();
-  const filter = trimmed
-    ? or(
-        ilike(accounts.primaryEmail, `%${trimmed}%`),
-        ilike(accounts.displayName, `%${trimmed}%`),
-      )
-    : undefined;
+  // In the query, not over its rows: the list is the newest 200 accounts,
+  // and the subscribers are not all among them.
+  const filter = and(
+    trimmed
+      ? or(
+          ilike(accounts.primaryEmail, `%${trimmed}%`),
+          ilike(accounts.displayName, `%${trimmed}%`),
+        )
+      : undefined,
+    paying
+      ? exists(
+          db
+            .select({ one: sql`1` })
+            .from(subscriptions)
+            .innerJoin(billingPlans, eq(billingPlans.code, subscriptions.planCode))
+            .where(
+              and(
+                eq(subscriptions.accountId, accounts.id),
+                onPaidPlan(now),
+                // A plan set by hand has no provider.
+                isNotNull(subscriptions.provider),
+                ne(subscriptions.provider, grantedPlanProvider),
+              ),
+            ),
+        )
+      : undefined,
+  );
 
   const rows = await db
     .select({
@@ -421,10 +472,7 @@ export async function listAccountsForAdmin(
     )
     .groupBy(sessions.accountId);
 
-  // The paid plan each account is on now, by readAccountPlan's rule: a
-  // cancelled row, or one whose cancel_at has passed before the nightly job
-  // tidied it, is no plan.
-  const now = new Date();
+  // The paid plan each account is on now.
   const paidPlans = await db
     .select({
       accountId: subscriptions.accountId,
@@ -437,12 +485,7 @@ export async function listAccountsForAdmin(
     .from(subscriptions)
     .innerJoin(billingPlans, eq(billingPlans.code, subscriptions.planCode))
     .where(
-      and(
-        inArray(subscriptions.accountId, accountIds),
-        ne(subscriptions.status, "canceled"),
-        or(isNull(subscriptions.cancelAt), gt(subscriptions.cancelAt, now)),
-        gt(billingPlans.priceMicros, 0n),
-      ),
+      and(inArray(subscriptions.accountId, accountIds), onPaidPlan(now)),
     );
 
   const identityMap = new Map<string, AdminUserRow["identities"]>();
