@@ -3184,6 +3184,56 @@ Looked at, not built:
 
 ---
 
+# The interpreter, said shorter: −2,784 (2026-12-26)
+
+`interpreter.nim` is the scene host's largest module (47,885 B in the
+image). Four things it wrote out wherever it needed them are procs now, and
+it stays Nim. The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the interpreter | 3,409,024 | −2,784 |
+
+| What changed (the linker maps, by symbol) | Bytes |
+|---|---:|
+| **A state that takes another's keys is one loop** (`setAll`). `for key, value in a.pairs: b[key] = value` stood in five places, and each was std/json's `pairs` written out with its check that the table kept its length: `startLayout` −697 (with the line below), `renderEmbeddedScene` −290, `unwornLayout` −273, `wornState` −265, `runGraphScene` −240 | −1,765 |
+| `setAll` | +288 |
+| **`wornState` is a proc, not a closure of `startLayout`**: a closure made that proc keep its arguments in an environment off the heap, at every layout started | in the 697 |
+| **A pointer's route reads the event where it is.** `routePointer` and `keysTake` began with `let event = context.event` and `let payload = context.payload`, a copy of a string and a count on a ref, let go again at each of their ways out; they read `context` now. The press a UI over a scene takes (`uiPresses`) is `uiTakes`, called before any scene hears of the event: `routePointer` 1,604 → 1,070, `keysTake` 1,435 → 1,248 | −721 |
+| `uiTakes` | +310 |
+| **A scene asks for a render in one call** (`askRender(due)`): `rhythmMarkDue(x)` and `sendEvent("render", %*{}, eoScene)` stood in eleven places. `runEvent` −158, `runEventInner` −58, `runEventApps` −58, `keysTo` −48 | −322 |
+| `askRender` | +56 |
+| **The scene reader sets a text field in one call** (`text(into, s, i)` for `into = readText(s, i)`: nineteen branches of its `case`s, each a temporary, a check and a sink): `readField` −204, `readSettings` −79, `readOption` −52, `readEdge` −32, `readScene` −31 | −398 |
+| `text` | +34 |
+
+- **Nothing a scene sees changes**: the same statements run in the same
+  order. `context.event` and `context.payload` are set when an
+  `ExecutionContext` is made and by nothing after, so reading them later in
+  a proc reads what the copy held.
+- **The stack under a render**: `setAll`, `askRender`, `uiTakes` and `text`
+  are called and return before any app's code runs (`uiTakes` asks the UI's
+  C where a press is, and runs no handler), and `routePointer`'s and
+  `keysTake`'s frames hold two locals fewer. The test of that name counts
+  what it counted.
+
+Looked at, not built:
+
+- **One way out for the procs that repeat the most cleanup**:
+  `renderEmbeddedScene` writes 49 destructor calls for 19 values and
+  `runEvent` 35 for 16, about 12 bytes a call. 300 bytes each at best, for
+  nesting the two procs of the module that most need reading.
+- **`startLayout`'s other loop** (the carried state, only the keys the new
+  state has not): one site, so a proc for it saves nothing.
+- **The comparisons of `context.event` with a name** (ten in the module):
+  about 20 bytes each as written; an event's `EventId` read once would be a
+  field on every context for 200 bytes.
+- **The closures of `initGraph` and `initInterpretedApp`**: they are the
+  callbacks an app keeps (`reload`, `getDataNode`, `execNode`), and their
+  environments are what they are for.
+
+---
+
 # The error flag a word, and zeroes the compiler can see: −48,336 (2026-12-17)
 
 Two things Nim writes thousands of times in its C, each a few bytes longer
