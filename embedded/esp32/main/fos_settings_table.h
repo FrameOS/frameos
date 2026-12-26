@@ -47,7 +47,10 @@ typedef enum { FOS_SH_NONE = 0, FOS_SH_USB_DISK, FOS_SH_FRONTLIGHT, FOS_SH_AUTO_
 #define FOS_SF_NVS32 (1u << 13)
 
 typedef struct {
-    const char *names; /* console \0 nvs \0 contract \0 frame.json \0 log line, "" = none */
+    /* console \0 nvs \0 contract \0 frame.json \0 log line, "" = none, and a
+     * name the row has already as one byte, which of them (the first is 1):
+     * read through fos_setting_name alone. */
+    const char *names;
     uint16_t offset, size;
     uint8_t type, hook;
     uint16_t flags;

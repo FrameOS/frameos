@@ -1,0 +1,311 @@
+[
+  {
+    "id": "288678f3-847d-5499-9e49-33c09d5a1830",
+    "name": "PhotoPrism",
+    "settings": {
+      "round": true,
+      "category": "Photos",
+      "refreshInterval": 300,
+      "backgroundColor": "#000000",
+      "execution": "interpreted",
+      "windowSize": "800x480",
+      "icon": "M14,6L10.25,11L13.1,14.8L11.5,16C9.81,13.75 7,10 7,10L1,18H23L14,6Z"
+    },
+    "fields": [
+      {
+        "name": "query",
+        "label": "Search",
+        "type": "string",
+        "value": "",
+        "persist": "disk",
+        "access": "public",
+        "placeholder": "album:\"Summer 2024\"",
+        "hint": "Words and PhotoPrism's own filters, as in its search box: album:\"Summer 2024\", person:\"Jane Doe\", label:cat, favorite:true, year:2024. Empty takes the whole library. Photos marked private stay out."
+      },
+      {
+        "name": "order",
+        "label": "Show",
+        "type": "select",
+        "value": "random",
+        "persist": "disk",
+        "access": "public",
+        "options": ["random", "newest"],
+        "hint": "random picks a new photo each time, newest shows the latest photo the search finds."
+      },
+      {
+        "name": "fit",
+        "label": "Fit",
+        "type": "select",
+        "value": "cover",
+        "persist": "disk",
+        "access": "public",
+        "options": ["cover", "contain"],
+        "hint": "cover fills the screen and crops the photo, contain shows the whole photo with bars around it."
+      },
+      {
+        "name": "seconds",
+        "role": "refreshInterval",
+        "label": "Seconds per image",
+        "type": "float",
+        "value": "300",
+        "persist": "disk",
+        "access": "public"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "127ecf58-b48f-5b50-9810-707252a493d7",
+        "type": "event",
+        "position": {
+          "x": -220,
+          "y": 100
+        },
+        "data": {
+          "keyword": "render"
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "c55e1157-245c-5f60-a113-6080f0d4e08d",
+        "type": "app",
+        "position": {
+          "x": 450,
+          "y": 100
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {}
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "926132df-3c86-5bcd-8e72-99f55c254b07",
+        "type": "app",
+        "position": {
+          "x": 420,
+          "y": -80
+        },
+        "data": {
+          "keyword": "photoprism",
+          "config": {},
+          "cache": {
+            "enabled": false
+          }
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "4299f656-8f18-541b-8366-7b98f823681d",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -250
+        },
+        "data": {
+          "keyword": "query"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "a147bf58-0035-5f2b-a962-51832ca1bb3e",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -180
+        },
+        "data": {
+          "keyword": "order"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "0e8e20b0-ba0b-578b-9b17-904dc7d200ca",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -110
+        },
+        "data": {
+          "keyword": "fit"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "c2698760-f669-5ef4-9b62-bfa7334bc681",
+        "type": "app",
+        "position": {
+          "x": 850,
+          "y": 100
+        },
+        "data": {
+          "keyword": "logic/nextSleepDuration",
+          "config": {}
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "22783448-fec7-5d33-811b-96ca8de1b3f2",
+        "type": "state",
+        "position": {
+          "x": 850,
+          "y": -20
+        },
+        "data": {
+          "keyword": "seconds"
+        },
+        "width": 220,
+        "height": 48
+      }
+    ],
+    "edges": [
+      {
+        "id": "358bde40-95c4-5ec2-ad12-bfda3c6b907e",
+        "source": "127ecf58-b48f-5b50-9810-707252a493d7",
+        "sourceHandle": "next",
+        "target": "c55e1157-245c-5f60-a113-6080f0d4e08d",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "55f7112e-be02-5a8a-8094-29319ed54d54",
+        "source": "926132df-3c86-5bcd-8e72-99f55c254b07",
+        "sourceHandle": "fieldOutput",
+        "target": "c55e1157-245c-5f60-a113-6080f0d4e08d",
+        "targetHandle": "fieldInput/image"
+      },
+      {
+        "id": "eef59094-ccbb-52cb-84d5-7f9a81a026a3",
+        "source": "4299f656-8f18-541b-8366-7b98f823681d",
+        "sourceHandle": "fieldOutput",
+        "target": "926132df-3c86-5bcd-8e72-99f55c254b07",
+        "targetHandle": "fieldInput/query"
+      },
+      {
+        "id": "8f820853-83f9-54b1-804c-53bd47daa3e2",
+        "source": "a147bf58-0035-5f2b-a962-51832ca1bb3e",
+        "sourceHandle": "fieldOutput",
+        "target": "926132df-3c86-5bcd-8e72-99f55c254b07",
+        "targetHandle": "fieldInput/order"
+      },
+      {
+        "id": "b0f23365-9294-5b68-b9e8-717b5933d396",
+        "source": "0e8e20b0-ba0b-578b-9b17-904dc7d200ca",
+        "sourceHandle": "fieldOutput",
+        "target": "c55e1157-245c-5f60-a113-6080f0d4e08d",
+        "targetHandle": "fieldInput/placement"
+      },
+      {
+        "id": "641d5cda-e952-510e-9e2b-7c3d1802ac0a",
+        "source": "c55e1157-245c-5f60-a113-6080f0d4e08d",
+        "sourceHandle": "next",
+        "target": "c2698760-f669-5ef4-9b62-bfa7334bc681",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "16ffdaba-9236-5b2b-b8ff-a4b78da2975d",
+        "source": "22783448-fec7-5d33-811b-96ca8de1b3f2",
+        "sourceHandle": "fieldOutput",
+        "target": "c2698760-f669-5ef4-9b62-bfa7334bc681",
+        "targetHandle": "fieldInput/duration"
+      }
+    ],
+    "apps": {
+      "photoprism": {
+        "name": "PhotoPrism",
+        "description": "Photos from a self-hosted PhotoPrism server: at random or the newest, from the whole library or whatever a search finds (an album, a person, a label, favorites).",
+        "category": "data",
+        "version": "1.0.0",
+        "settings": ["photoprism"],
+        "fields": [
+          {
+            "name": "query",
+            "type": "string",
+            "value": "",
+            "label": "Search",
+            "hint": "Words and PhotoPrism's own filters, as in its search box: album:\"Summer 2024\", person:\"Jane Doe\", label:cat, favorite:true, year:2024. Empty takes the whole library.",
+            "placeholder": "e.g. album:\"Summer 2024\""
+          },
+          {
+            "name": "order",
+            "type": "select",
+            "value": "random",
+            "options": ["random", "newest"],
+            "label": "Order",
+            "hint": "random picks a new photo each time; newest shows the latest photo the search finds."
+          },
+          {
+            "name": "showPrivate",
+            "type": "boolean",
+            "value": "false",
+            "label": "Private photos too",
+            "hint": "Photos marked private in PhotoPrism stay out, whatever the search says, unless this is on."
+          },
+          {
+            "name": "size",
+            "type": "select",
+            "value": "auto",
+            "options": ["auto", "fit_720", "fit_1280", "fit_1920", "fit_2048", "fit_2560", "fit_3840"],
+            "label": "Image size",
+            "hint": "PhotoPrism resizes the photo; auto asks for the smallest size that is as big as the frame."
+          },
+          {
+            "name": "metadataStateKey",
+            "type": "string",
+            "value": "",
+            "label": "Metadata state key",
+            "hint": "Stores {source, id, originalFileName, title, caption, place, camera EXIF fields} under this key."
+          },
+          {
+            "name": "saveAssets",
+            "type": "select",
+            "value": "auto",
+            "options": ["auto", "always", "never"],
+            "label": "Save asset",
+            "hint": "Saves the photo to the frame's assets folder. auto follows the frame's setting. ESP32 frames never save."
+          },
+          {
+            "name": "url",
+            "type": "string",
+            "value": "",
+            "label": "Server URL",
+            "placeholder": "https://photos.example.com",
+            "hint": "Your PhotoPrism server, as you open it in a browser: http://192.168.1.20:2342 or https://photos.example.com. Empty reads the service key photoprism.url.",
+            "settingsKey": "photoprism.url"
+          },
+          {
+            "name": "appPassword",
+            "type": "string",
+            "secret": true,
+            "value": "",
+            "label": "App password",
+            "hint": "Made in PhotoPrism under Settings, Account, Apps and Devices. Empty reads the service key photoprism.appPassword. A server in public mode needs none.",
+            "settingsKey": "photoprism.appPassword"
+          }
+        ],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "cache": {
+          "enabled": true,
+          "inputEnabled": true,
+          "durationEnabled": true,
+          "duration": "900"
+        },
+        "origin": "repo/apps/image/photoprism",
+        "sources": {
+          "app.ts": "./PhotoPrism/app.ts",
+          "config.json": "./PhotoPrism/config.json"
+        }
+      }
+    }
+  }
+]

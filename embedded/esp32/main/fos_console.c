@@ -42,6 +42,7 @@
 #include "fos_gauge.h"
 #include "fos_climate.h"
 #include "fos_imu.h"
+#include "fos_json.h"
 #include "fos_motion.h"
 #include "fos_rotation.h"
 #include "fos_touch.h"
@@ -649,7 +650,7 @@ static int set_layout_choice(const char *value)
     if (!own) {
         cJSON *state = cJSON_CreateObject();
         if (state != NULL && cJSON_AddStringToObject(state, "active", value) != NULL &&
-            cJSON_AddNumberToObject(state, SCENE_STATE_FORMAT_KEY, SCENE_STATE_FORMAT) != NULL) {
+            fos_json_add_number(state, SCENE_STATE_FORMAT_KEY, SCENE_STATE_FORMAT) != NULL) {
             json = cJSON_PrintUnformatted(state);
         }
         cJSON_Delete(state);
@@ -2078,12 +2079,12 @@ static int cmd_usb_api(int argc, char **argv)
                 cJSON *net = cJSON_CreateObject();
                 if (!net) break;
                 cJSON_AddStringToObject(net, "ssid", (const char *)records[i].ssid);
-                cJSON_AddNumberToObject(net, "rssi", records[i].rssi);
-                cJSON_AddNumberToObject(net, "channel", records[i].primary);
+                fos_json_add_number(net, "rssi", records[i].rssi);
+                fos_json_add_number(net, "channel", records[i].primary);
                 cJSON_AddStringToObject(net, "auth", auth_mode_name(records[i].authmode));
                 cJSON_AddItemToArray(networks, net);
             }
-            cJSON_AddNumberToObject(msg, "total", total);
+            fos_json_add_number(msg, "total", total);
         }
         char *json = networks ? cJSON_PrintUnformatted(msg) : NULL;
         cJSON_Delete(msg);

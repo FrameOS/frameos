@@ -418,7 +418,9 @@ void fos_display_park_if_idle(int64_t now_us);
  * display's own copy of it: a board a plane renders for has one too) with
  * the panel's own waveform. UINT32_MAX: none is owed (`stock_quiet_ms` 0,
  * the panel's own waveform, a count not there yet), the glass is in no copy,
- * or a refresh runs. */
+ * or a refresh runs. The full refresh a glass is owed for its voltages being
+ * on a while (fos_partial_refresh.h, FOS_VOLTAGES_ON_OWED_US) waits for its
+ * quiet and is drawn the same way, through the same two calls. */
 uint32_t fos_display_stock_wait_ms(int64_t now_us, int64_t last_input_us);
 esp_err_t fos_display_stock_refresh(void);
 /* A block of PSRAM kept for good, NULL when there is none to give. */

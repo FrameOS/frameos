@@ -1,0 +1,10 @@
+{
+  "name": "PhotoPrism",
+  "description": "Photos from your self-hosted PhotoPrism server, at random or the newest: the whole library, or an album, a person, a label or your favorites. Needs the server's address and an app password, saved as the service keys photoprism.url and photoprism.appPassword; a server in public mode needs no password.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 480,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.8"
+}

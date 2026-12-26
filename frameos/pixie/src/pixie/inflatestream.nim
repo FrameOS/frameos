@@ -9,6 +9,19 @@ import common
 ## (https://github.com/guzba/zippy, MIT license) so this module has no
 ## dependency beyond pixie/common. The zlib adler32 trailer is not verified
 ## (the output is not retained to hash); PNG chunk CRCs cover integrity.
+##
+## The ESP32 firmware (`frameosEmbedded`) does not link that machinery: its
+## ROM has an inflater (tinfl, miniz 1.15's), and there every stream of this
+## module goes through it ("The ROM's inflater" below; the image is 4 KB
+## smaller for it, and a stream takes 44 KB of heap where it took 66 KB and
+## 5 KB of stack). The calls and what they hand over are the same. So is
+## what they refuse, but for streams no deflater writes: tinfl inflates a few
+## that this module's own code refuses (a reference back past the first byte
+## of a stream of unknown length reads zeros, a length code deflate gives no
+## meaning is a match of three bytes), and a refusal's words can be the other
+## of the two. `-d:pixieRomInflater` builds that path on a host, over miniz
+## 1.15's own tinfl (tests/tinfl), which is how the tests and the fuzzers run
+## it: tools/run_pixie_tests.sh, tools/run_pixie_fuzzers.sh.
 
 when defined(clang):
   func builtinBitreverse16(v: uint16): uint16 {.importc: "__builtin_bitreverse16", nodecl.}
@@ -107,6 +120,9 @@ const
   # Room for the longest match (258) plus copy64's 13-byte overwrite slack
   inflateMatchRoom = 288
   inflateBufferSize = inflateWindowSize + inflateChunkSize + inflateMatchRoom
+
+  romInflater = defined(frameosEmbedded) or defined(pixieRomInflater)
+    ## The streams are inflated by the ESP32 ROM's tinfl, not by this module.
 
 type
   InflateOnData* = proc (data: openArray[uint8]) {.gcsafe, raises: [PixieError].}
@@ -556,6 +572,130 @@ proc workingBufferLen(asked: int): int =
   if asked > 0 and asked <= inflateWindowSize: asked
   else: inflateBufferSize
 
+when romInflater:
+  # The ROM's inflater.
+  #
+  # tinfl_decompress is a coroutine: it is given what there is of the input
+  # and of the room for output, and returns when either runs out. It keeps
+  # its 11 KB of state (three Huffman tables) where it is told, so this
+  # module's own tables, on the stack, are not made.
+  #
+  # Two ways of calling it, by workingBufferLen as before:
+  # - an output said to be no longer than the window is inflated in a buffer
+  #   of that size, which tinfl is told does not wrap. A preset dictionary
+  #   stands before the output in it, so a reference back into the dictionary
+  #   reads it and one back past it is refused, by tinfl.
+  # - anything else goes through a 32 KB window that wraps: tinfl fills it,
+  #   it is handed over whole, and tinfl fills it again. A reference back
+  #   wraps with it, so a preset dictionary is put at its end, where "before
+  #   the first byte" is. tinfl checks no reference here: one back past the
+  #   stream's first byte (and past the dictionary) reads the window as it
+  #   was made, zeros, where this module's own code refuses the stream.
+  #
+  # The ROM's tinfl is miniz 1.15's, of 2013, and cannot be mended. Three
+  # things it does with a stream no deflater writes, and what is done here:
+  # - A length code of 286 or 287 (the fixed tree has them, RFC 1951 gives
+  #   them no meaning) is a match of no bytes to it, and its copy loop writes
+  #   three bytes before it looks: up to three bytes past the room it was
+  #   given when it stands at its end. So the room has `tinflSpill` bytes
+  #   more than tinfl is told of, and an output that says it went past its
+  #   room is refused. (With room for them the three bytes are a match of
+  #   three, and the stream goes on: this module's own code refuses it.)
+  # - A tree with one code leaves the other bit patterns to mean "literal 0,
+  #   of no bits": such a stream writes zeros for ever and reads nothing. A
+  #   call that filled half a window and took no input is that (32 bits, all
+  #   tinfl holds between calls, are 16 matches at most: 4128 bytes), and is
+  #   refused. Only the window has it: any other room ends.
+  # - Told that no more input follows, it reads zeros past the end. It is
+  #   always told more follows, and when it asks and there is none the stream
+  #   is cut short, which is refused as before.
+  # tests/test_inflate_rom.nim has a stream of each.
+  when not defined(frameosEmbedded):
+    # A host has no ROM: miniz 1.15's tinfl, as its source has it.
+    import std/os
+    const tinflDir = currentSourcePath().parentDir.parentDir.parentDir / "tests" / "tinfl"
+    {.passC: "-I" & quoteShell(tinflDir).}
+    {.compile: tinflDir / "tinfl.c".}
+
+  type TinflState {.importc: "tinfl_decompressor", header: "miniz.h".} = object
+    m_state: uint32
+
+  proc tinfl_decompress(
+    r: ptr TinflState, input: pointer, inputLen: ptr csize_t,
+    outputStart, output: pointer, outputLen: ptr csize_t, flags: uint32
+  ): cint {.importc, header: "miniz.h".}
+
+  const
+    tinflHasMoreInput = 2'u32
+    tinflDoesNotWrap = 4'u32
+    tinflDone = 0
+    tinflNeedsMoreInput = 1
+    tinflHasMoreOutput = 2
+    tinflSpill = 8 # the three bytes a match of none can write past its room
+    tinflStall = inflateWindowSize div 2
+
+  proc nextByte(b: var BitStreamReader): int =
+    ## The stream's next byte, or -1 at its end.
+    while b.pos >= b.len:
+      if not b.advanceSegment():
+        return -1
+    result = b.src[b.pos].int
+    inc b.pos
+
+  proc romInflateStream(
+    onData: InflateOnData,
+    b: var BitStreamReader,
+    bufLen: int,
+    dict: ptr UncheckedArray[uint8],
+    dictLen: int
+  ) =
+    let
+      wraps = workingBufferLen(bufLen) == inflateBufferSize
+      room = if wraps: inflateWindowSize else: bufLen
+      before = if wraps: 0 else: dictLen # the dictionary, before the output
+      stateLen = sizeof(TinflState)
+    # tinfl's state, then the room, in one piece: zeros, as tinfl_init leaves
+    # its state and as an unwritten window has to read.
+    var mem = newString(stateLen + before + room + tinflSpill)
+    let
+      state = cast[ptr TinflState](mem[0].addr)
+      start = cast[ptr UncheckedArray[uint8]](mem[stateLen].addr)
+      flags = tinflHasMoreInput or (if wraps: 0'u32 else: tinflDoesNotWrap)
+    if dictLen > 0:
+      if wraps:
+        let kept = min(dictLen, inflateWindowSize)
+        copyMem(start[inflateWindowSize - kept].addr, dict[dictLen - kept].addr, kept)
+      else:
+        copyMem(start, dict, dictLen)
+    var at = 0 # bytes of output in the room, not handed over yet
+    while true:
+      var
+        inputLen = csize_t(b.len - b.pos)
+        outputLen = csize_t(room - at)
+      let status = tinfl_decompress(
+        state, (if b.src == nil: nil else: b.src[b.pos].addr), inputLen.addr,
+        start, start[before + at].addr, outputLen.addr, flags
+      ).int
+      b.pos += inputLen.int
+      if outputLen.int > room - at:
+        failStream()
+      at += outputLen.int
+      if status == tinflDone:
+        break
+      elif status == tinflNeedsMoreInput:
+        if not b.advanceSegment():
+          failStreamEOF()
+      elif status == tinflHasMoreOutput:
+        if not wraps or (inputLen == 0 and outputLen.int >= tinflStall):
+          # It holds more than it said, or it writes without reading.
+          failStream()
+        onData(toOpenArray(start, 0, at - 1))
+        at = 0
+      else:
+        failStream()
+    if at > 0:
+      onData(toOpenArray(start, before, before + at - 1))
+
 proc inflateStream(
   onData: InflateOnData,
   b: var BitStreamReader,
@@ -563,44 +703,58 @@ proc inflateStream(
   dict: ptr UncheckedArray[uint8] = nil,
   dictLen = 0
 ) =
-  var
-    s = InflateStreamState(
-      buf: newString(workingBufferLen(bufLen)), onData: onData, dict: dict, dictLen: dictLen
-    )
-    finalBlock: bool
-  while not finalBlock:
-    let
-      bfinal = b.readBits(1)
-      btype = b.readBits(2)
+  when romInflater:
+    romInflateStream(onData, b, bufLen, dict, dictLen)
+  else:
+    var
+      s = InflateStreamState(
+        buf: newString(workingBufferLen(bufLen)), onData: onData, dict: dict, dictLen: dictLen
+      )
+      finalBlock: bool
+    while not finalBlock:
+      let
+        bfinal = b.readBits(1)
+        btype = b.readBits(2)
 
-    if bfinal != 0.uint16:
-      finalBlock = true
+      if bfinal != 0.uint16:
+        finalBlock = true
 
-    case btype:
-    of 0: # No compression
-      inflateNoCompressionStream(s, b)
-    of 1: # Compressed with fixed Huffman codes
-      inflateBlockStream(s, b, true)
-    of 2: # Compressed with dynamic Huffman codes
-      inflateBlockStream(s, b, false)
-    else:
-      failPixie("Invalid block header")
+      case btype:
+      of 0: # No compression
+        inflateNoCompressionStream(s, b)
+      of 1: # Compressed with fixed Huffman codes
+        inflateBlockStream(s, b, true)
+      of 2: # Compressed with dynamic Huffman codes
+        inflateBlockStream(s, b, false)
+      else:
+        failPixie("Invalid block header")
 
-  s.finishStream()
+    s.finishStream()
 
 proc uncompressZlibFrom(
   onData: InflateOnData,
   b: var BitStreamReader,
   bufLen = inflateBufferSize
 ) {.raises: [PixieError].} =
+  when romInflater:
+    # Two bytes, and no more: the rest of the input is tinfl's to read.
+    let
+      first = b.nextByte()
+      second = b.nextByte()
+    if first < 0 or second < 0:
+      failStreamEOF()
+    let
+      cmf = first.uint8
+      flg = second.uint8
+  else:
+    let
+      cmf = b.readBits(8).uint8
+      flg = b.readBits(8).uint8
+    if b.bitsBuffered < 0:
+      failStreamEOF()
   let
-    cmf = b.readBits(8).uint8
-    flg = b.readBits(8).uint8
     cm = cmf and 0b00001111
     cinfo = cmf shr 4
-
-  if b.bitsBuffered < 0:
-    failStreamEOF()
 
   if cm != 8: # DEFLATE
     failPixie("Unsupported compression method")

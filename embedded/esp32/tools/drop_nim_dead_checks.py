@@ -93,6 +93,12 @@ DEF_PLAIN = re.compile(
     r"^(?!typedef|struct|union|if|for|while|switch|else|do)"
     r"(?:[A-Za-z_][\w\s\*\(\)]*?[\s\*])([A-Za-z_]\w*)\(([^;{}()]*)\) \{$"
 )
+# What such a definition may start with: an attribute and its arguments, the
+# strings of `optimize("O2", ...)` among them ({.hotLoop.}: a proc so marked
+# was no definition to this pass until 2026-12-26, so the packers, dithers
+# and color fits kept every check, and so did their callers after calling
+# them).
+ATTRIBUTE = re.compile(r'__attribute__\(\((?:[^()"]|"[^"]*"|\((?:[^()"]|"[^"]*")*\))*\)\)\s*')
 CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 CHECK = re.compile(r"^\s*if \(NIM_UNLIKELY\(\*nimErr_\)\) goto \w+;\s*$")
@@ -145,7 +151,7 @@ def definition(line: str) -> str | None:
     m = DEF_MACRO.match(line)
     if m:
         return m.group(1)
-    m = DEF_PLAIN.match(line)
+    m = DEF_PLAIN.match(ATTRIBUTE.sub("", line) if "__attribute__" in line else line)
     return m.group(1) if m else None
 
 

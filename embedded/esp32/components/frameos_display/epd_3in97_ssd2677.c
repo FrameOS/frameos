@@ -112,6 +112,7 @@ bool fos_ssd2677_detect(int sck, int mosi, int cs, int dc, int rst, int busy, in
 
 static bool (*s_read_temperature)(int *celsius) = NULL;
 static bool s_powered = false; /* PON since the last POF */
+static int64_t s_powered_us = 0; /* when, for fos_ssd2677_voltages_on_us */
 static bool s_pending = false; /* a partial update's waveform is running */
 
 /* The pulse waveform (epd_3in97_ssd2677.h). */
@@ -292,6 +293,7 @@ static void ssd_power_on(void)
     if (s_powered) return;
     ssd_command(SSD2677_PON);
     ssd_wait();
+    s_powered_us = esp_timer_get_time();
     s_powered = true;
 }
 
@@ -953,6 +955,11 @@ void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
 void fos_ssd2677_rest(void)
 {
     ssd_power_off();
+}
+
+int64_t fos_ssd2677_voltages_on_us(void)
+{
+    return s_powered ? esp_timer_get_time() - s_powered_us : 0;
 }
 
 void fos_ssd2677_sleep(void)

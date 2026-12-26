@@ -37,6 +37,15 @@ CATEGORIES = {
                ('mem.largest.psram', 'higher', None), ('mem.idle.psram_free', 'higher', None)],
 }
 PERFORMANCE = ('cpu', 'graphics', 'image', 'responsiveness')
+# What every board's benchmark gives. A category is the geometric mean of the
+# metrics a board has (an LCD's animation, a touch board's tap, a panel that
+# packs: some have them, some do not), so one of these missing is no smaller
+# sum of the same thing but another sum: the E1003's Graphics read 20000 for a
+# run whose raster scene never went on the board (a stalled put, 2026-12-26),
+# its UI benchmark alone, and its FrameOS score 2407 for 1887. Such a category
+# has no score, and `unscored` on the row says which metric it lacks.
+EVERY_BOARD = {'bench.cpu.int_ms', 'bench.cpu.float_ms', 'bench.cpu.json_ms', 'bench.cpu.str_ms',
+               'bench.raster.net_ms', 'bench.ui.net_ms', 'bench.image.render_ms'}
 # Compared only with panels of the same colors: a black-and-white threshold
 # and a six-color Spectra dither are not the same work. Their reference key is
 # `<metric>@<panel_colors>`.
@@ -170,12 +179,14 @@ def scores(results=None, reference=None):
         board = g['board']
         row = {'board_id': bid, 'board': board.get('name', bid), 'build': build,
                'runs': sorted(g['runs']), 'channel': next(iter(g['runs'].values()))['channel'],
-               'first_run': min(g['runs']), 'categories': {}, 'values': {}}
+               'first_run': min(g['runs']), 'categories': {}, 'values': {}, 'unscored': {}}
         for cat, metrics in CATEGORIES.items():
-            parts, los, his = [], [], []
+            parts, los, his, lacks = [], [], [], []
             for metric, better, how in metrics:
                 med, lo, hi = metric_value(g['metrics'].get(metric, []))
                 if med is None:
+                    if metric in EVERY_BOARD:
+                        lacks.append(metric)
                     continue
                 v, vlo, vhi = (_norm(x, how, board) for x in (med, lo, hi))
                 row['values'][metric] = {'value': med, 'normalized': v, 'lo': lo, 'hi': hi}
@@ -188,7 +199,9 @@ def scores(results=None, reference=None):
                 parts.append(s)
                 los.append(s_lo or s)
                 his.append(s_hi or s)
-            if parts:
+            if parts and lacks:
+                row['unscored'][cat] = lacks
+            elif parts:
                 row['categories'][cat] = {'score': round(_geomean(parts)), 'lo': round(_geomean(los)),
                                           'hi': round(_geomean(his)), 'metrics': len(parts)}
         perf = [row['categories'].get(c) for c in PERFORMANCE]

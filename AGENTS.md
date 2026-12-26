@@ -817,7 +817,11 @@
 - **Where an object stands is `embedded/esp32/link_order.txt`** (S3): callers
   near what they call, because a `CALL8` is 3 bytes and reaches 512 KB and a
   longer call is 6. A new module needs no line (the file's `*` stands for
-  it). `ci_build_image.sh` prints how many calls a build left long
+  it). It names objects of newlib, cJSON and four ESP-IDF archives too, what
+  FrameOS's code calls from everywhere (`NEAR_ARCHIVES`), but never an
+  object ESP-IDF's own linker script places (its code may belong in IRAM):
+  `optimize` leaves those and `link_order.py verify`, which the build runs,
+  refuses an order that names one. `ci_build_image.sh` prints how many calls a build left long
   (`link_order: ...`); when that climbs, or before a release, run
   `tools/link_order.py optimize --build-dir <build> --out link_order.txt`
   on a finished build and commit the file. Stale costs bytes, never
@@ -837,7 +841,16 @@
   bytes): a new FrameOS component of C that no loop waits on takes
   them too. A command line's `-fno-` holds inside GCC's `optimize("O2")`, so
   a proc marked `{.hotLoop.}` names the five again: one constant,
-  `frameos/hot_loop.nim`, for every module that has such a loop.
+  `frameos/hot_loop.nim`, for every module that has such a loop. In an -O2
+  module, what no loop waits on is marked `{.rarely.}` (pixie's `common.nim`:
+  GCC's `cold`, that proc compiled for size), and in `pixie/paths.nim` that
+  is the rule: a proc added there is marked, or named among the loops in
+  `test_esp32_nim_hot_modules.py` with the profile that says so. Never mark
+  what a loop's proc calls before its loop or in it: the compiler takes a
+  call of a cold proc for one that seldom happens and lays its caller out
+  so. The other way round (a module built for size, its loops
+  `{.hotLoop.}`) is not the same code, and on RISC-V not -O2's at all
+  (the doc's "The rasterizer's setup is built for size").
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
   call or unknown C is never clean), writes a string or a seq let go as one
@@ -859,6 +872,18 @@
   a size known when compiling goes to memset, where GCC drops the dead ones.
   A change to what Nim's output means on the ESP32 is a macro there, never a
   rewrite of the generated files, and `build_nim.sh` checks what it relies on.
+- **The shell reads a cJSON object's field in one call** (`main/fos_json.h`):
+  `fos_json_str` (the text or NULL), `fos_json_number` / `_object` / `_array`
+  (the item or NULL), `fos_json_int`, `fos_json_bool` (1, 0, or -1 for
+  neither), `fos_json_true`, `fos_json_number_in`, never
+  `cJSON_GetObjectItem`, a `cJSON_Is...` and the value written out where it
+  is read (6 bytes a place). A whole number is added with
+  `fos_json_add_number`, which makes the double once for each width: the S3
+  has no double FPU, and a conversion where the number is added is a call (10
+  bytes a place). A place that needs the item for more than one answer (a
+  null and an absent key told apart) keeps cJSON's calls. Off the firmware
+  the helpers are the header's own, so a host test's list of files stays as
+  it is; `tests/test_fos_json.c` holds each to the calls it stands for.
 - A vendored e-paper driver's runs of constant sends, waits and busy waits
   are tables in its own source, read by `DEV_Sequence` on the Pi and the
   ESP32 alike (`frameos/src/drivers/waveshare/README.md` "Sequences";
@@ -873,6 +898,16 @@
   `test_json_text.nim` holds them to what jsony read), and jsony is the Linux
   runtime's reader of `frame.json` alone: nothing the ESP32 links imports it
   (its untyped pieces were 5.7 KB, its typed parse 27).
+- **pixie inflates through the ROM on the ESP32** (`pixie/inflatestream.nim`
+  "The ROM's inflater": tinfl, miniz 1.15's, behind the module's own calls,
+  whose own machinery the firmware does not link). `-d:pixieRomInflater`
+  builds that path on a host over `pixie/tests/tinfl`, and `make test-pixie`
+  and `make fuzz-pixie` run what reads through the inflater both ways
+  (`<test>@rom`): a new test or fuzzer of it joins their `rom_inflater`
+  lists. tinfl writes up to three bytes past the room it is given and can
+  write zeros for ever on a stream no deflater makes
+  (`tests/test_inflate_rom.nim`): a new caller of it leaves the spill room
+  and refuses the stall as `romInflateStream` does.
 - **A failure in the firmware's Nim is one call**, never a
   `raise newException(...)` written out where it happens (about 30 bytes a
   site): `failPixie` in pixie, `failValue` / `failIo`
@@ -897,7 +932,9 @@
   oracle, doc "Tools for the next pass"). A new conversion goes in them and
   their tests. The shell's C calls ROM and IRAM through flash veneers
   (`main/fos_veneers.h`): a file with `IRAM_ATTR` code stays out of it
-  (`test_esp32_veneers.py`). ESP-IDF's archives and libm call ROM and IRAM through
+  (`test_esp32_veneers.py`); what the compiler writes there by itself
+  (`memset`, a 64-bit division, soft-float) goes through the Nim runtime's
+  islands (`tools/veneer_calls.py --rename`). ESP-IDF's archives and libm call ROM and IRAM through
   veneer island d (`tools/veneer_calls.py --idf`), but for every object the
   build's own `sections.ld` puts any code of outside flash.
 - **Two sets of libraries reach the S3's link built elsewhere with DWARF 5
@@ -1576,7 +1613,10 @@
 - A `.tsx` app's `get()` may return JSX as its image. `js_runtime/jsx.nim`
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
-  `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
+  `ui/layout.nim` lays out (block, flex, grid, absolute: where the boxes go
+  is C for every host, `ui/fos_layout.c`, which reads the nodes where they
+  lie, so the head of `UiNodeObj` is `fos_ui_node_t` field for field, and a
+  rule of sizes and places is a case there; Tailwind classes read
   by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as a
   display list** (`ui/display_list.nim`, docs/jsx-ui.md "The display list":
   boxes, glyph runs, pictures, an app's `<svg>` as pixie parses it, between
@@ -1902,7 +1942,16 @@
   that only clears ghosts waits for the idle frame. Whether the ghosts are due
   one is the glass's wear, the pixels flipped per 16x16 tile since the last full
   refresh (`fos_ghost_add`, doc section "The ghosts, counted where they are"),
-  never a count of updates or a timer. Better still, a chore leaves
+  never a count of updates or a timer, but for the voltages': a glass whose
+  driver says how long they have been on in one stretch (the Sticky's SSD2677,
+  which goes muddy under them) is owed a full refresh from 20 s of it,
+  whatever its wear, taken in the first quiet second (the stock refresh's
+  quiet and calls, `fos_display_stock_wait_ms`) and, on a frame that never
+  goes quiet, at 30 s in the place of an update, whoever taps
+  (`FOS_VOLTAGES_ON_OWED_US`, `FOS_VOLTAGES_ON_MOST_US`; a new wait of the
+  render task between pictures runs `stock_refresh_if_quiet` and
+  `fos_display_park_if_idle`, or the voltages stay up through it). Better
+  still, a chore leaves
   the render task: scene state is written by `scene_state_writer_task`
   (`main.c`), a frame that stays awake does its backend round trips (logs,
   picture push, pulls) on `backend_link_task` in `fos_client.c`, which applies

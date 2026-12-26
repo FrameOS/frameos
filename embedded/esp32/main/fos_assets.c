@@ -17,6 +17,7 @@
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
 #include "fos_config.h"
+#include "fos_json.h"
 
 static const char *TAG = "fos_assets";
 
@@ -205,8 +206,8 @@ static bool asset_list_walk(cJSON *assets, char *rel, size_t rel_cap,
             }
             cJSON_AddStringToObject(item, "path", rel);
             bool is_dir = S_ISDIR(st.st_mode);
-            cJSON_AddNumberToObject(item, "size", is_dir ? 0 : (double)st.st_size);
-            cJSON_AddNumberToObject(item, "mtime", (double)st.st_mtime);
+            fos_json_add_number(item, "size", is_dir ? 0 : st.st_size);
+            fos_json_add_number(item, "mtime", st.st_mtime);
             cJSON_AddBoolToObject(item, "is_dir", is_dir);
             cJSON_AddItemToArray(assets, item);
             (*count)++;

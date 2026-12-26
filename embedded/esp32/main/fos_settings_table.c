@@ -25,6 +25,8 @@ const char *fos_setting_name(const fos_setting_t *row, fos_setting_name_t which)
 {
     const char *name = row->names;
     for (int i = 0; i < (int)which; i++) name += strlen(name) + 1;
+    /* A name the row has already is one byte: which of them, the first 1. */
+    if (name[0] > 0 && name[0] <= FOS_SN_DESCRIBE) return fos_setting_name(row, (fos_setting_name_t)(name[0] - 1));
     return name;
 }
 

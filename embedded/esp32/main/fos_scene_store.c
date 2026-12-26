@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "fos_json.h"
 #include "fos_json_guard.h"
 #include "fos_scene_meta.h"
 
@@ -353,19 +354,19 @@ fos_scene_store_err_t fos_scene_store_write_set(const char *path, const char *tm
 
 static const char *entry_id(const cJSON *entry)
 {
-    const cJSON *id = cJSON_GetObjectItem(entry, "id");
-    return cJSON_IsString(id) ? id->valuestring : "";
+    const char *id = fos_json_str(entry, "id");
+    return id ? id : "";
 }
 
 int fos_scene_store_entry_slot(const cJSON *entry)
 {
-    const cJSON *slot = cJSON_GetObjectItem(entry, "slot");
-    return cJSON_IsNumber(slot) && (unsigned)slot->valueint < FOS_SCENE_STORE_SLOTS ? slot->valueint : -1;
+    const int slot = fos_json_int(entry, "slot", -1);
+    return (unsigned)slot < FOS_SCENE_STORE_SLOTS ? slot : -1;
 }
 
 static bool entry_flag(const cJSON *entry, const char *key)
 {
-    return cJSON_IsTrue(cJSON_GetObjectItem(entry, key));
+    return fos_json_true(entry, key);
 }
 
 static cJSON *find_entry(const cJSON *scenes, const char *scene_id)
@@ -395,7 +396,7 @@ static cJSON *parse_index_file(const char *name)
     if (text == NULL) return NULL;
     cJSON *index = cJSON_ParseWithLength(text, len);
     free(text);
-    if (!cJSON_IsArray(cJSON_GetObjectItem(index, "scenes"))) {
+    if (!fos_json_array(index, "scenes")) {
         cJSON_Delete(index);
         return NULL;
     }
@@ -417,7 +418,7 @@ cJSON *fos_scene_store_read_index(void)
             /* An index from before this field: the file itself. */
             fos_scene_store_slot_path(fos_scene_store_entry_slot(entry), path, sizeof(path));
             long size = file_size(path);
-            cJSON_AddNumberToObject(entry, "bytes", size > 0 ? (double)size : 0);
+            fos_json_add_number(entry, "bytes", size > 0 ? size : 0);
         }
     }
     return index;
@@ -481,8 +482,8 @@ static uint32_t content_hash(const char *data, size_t len)
 
 static bool entry_hash_is(const cJSON *entry, uint32_t hash)
 {
-    const cJSON *stored = cJSON_GetObjectItem(entry, "hash");
-    return cJSON_IsNumber(stored) && stored->valuedouble == (double)hash;
+    const cJSON *stored = fos_json_number(entry, "hash");
+    return stored && stored->valuedouble == (double)hash;
 }
 
 /* A scene's icon (`settings.icon`, docs/scene-icons.md) is one SVG path of at
@@ -506,9 +507,8 @@ static bool entry_hash_is(const cJSON *entry, uint32_t hash)
  * are trimmed, and not empty. */
 static void keep_text(cJSON *entry, const cJSON *settings, const char *key, size_t max)
 {
-    const cJSON *value = cJSON_GetObjectItem(settings, key);
-    if (!cJSON_IsString(value)) return;
-    const char *text = value->valuestring;
+    const char *text = fos_json_str(settings, key);
+    if (!text) return;
     size_t start = 0, end = strlen(text);
     while (start < end && strchr(" \t\n\r", text[start])) start++;
     while (end > start && strchr(" \t\n\r", text[end - 1])) end--;
@@ -524,13 +524,13 @@ static void keep_text(cJSON *entry, const cJSON *settings, const char *key, size
 static bool add_origin(cJSON *entry, const char *store, int version)
 {
     if (cJSON_AddStringToObject(entry, "store", store) == NULL) return false;
-    return !store[0] || cJSON_AddNumberToObject(entry, "v", version) != NULL;
+    return !store[0] || fos_json_add_number(entry, "v", version) != NULL;
 }
 
 static void keep_origin(cJSON *entry, const cJSON *scene)
 {
     const cJSON *origin = cJSON_GetObjectItem(scene, "origin");
-    const char *store = cJSON_GetStringValue(cJSON_GetObjectItem(origin, "storeSceneId"));
+    const char *store = fos_json_str(origin, "storeSceneId");
     const cJSON *version = cJSON_GetObjectItem(origin, "version");
     if (store == NULL || strlen(store) >= FOS_STORE_ORIGIN_STORE_LEN) store = "";
     (void)add_origin(entry, store, cJSON_IsString(version) ? atoi(version->valuestring)
@@ -544,15 +544,13 @@ static cJSON *make_entry(const cJSON *scene, int slot, size_t bytes, uint32_t ha
     cJSON *entry = cJSON_CreateObject();
     if (entry == NULL) return NULL;
     cJSON_AddStringToObject(entry, "id", entry_id(scene));
-    const cJSON *name = cJSON_GetObjectItem(scene, "name");
-    if (cJSON_IsString(name) && strlen(name->valuestring) <= NAME_MAX_LEN) {
-        cJSON_AddStringToObject(entry, "name", name->valuestring);
-    }
-    const cJSON *refresh = cJSON_GetObjectItem(scene, "refreshInterval");
-    if (cJSON_IsNumber(refresh)) cJSON_AddNumberToObject(entry, "refreshInterval", refresh->valuedouble);
-    cJSON_AddNumberToObject(entry, "slot", slot);
-    cJSON_AddNumberToObject(entry, "bytes", (double)bytes);
-    cJSON_AddNumberToObject(entry, "hash", (double)hash);
+    const char *name = fos_json_str(scene, "name");
+    if (name && strlen(name) <= NAME_MAX_LEN) cJSON_AddStringToObject(entry, "name", name);
+    const cJSON *refresh = fos_json_number(scene, "refreshInterval");
+    if (refresh) cJSON_AddNumberToObject(entry, "refreshInterval", refresh->valuedouble);
+    fos_json_add_number(entry, "slot", slot);
+    fos_json_add_number(entry, "bytes", bytes);
+    fos_json_add_number(entry, "hash", hash);
     /* A layout (docs/scene-layouts.md) is read by id when a scene names it;
      * it is in no list and never what a frame boots to. */
     const cJSON *settings = cJSON_GetObjectItem(scene, "settings");
@@ -563,9 +561,9 @@ static cJSON *make_entry(const cJSON *scene, int slot, size_t bytes, uint32_t ha
     } else {
         if (entry_flag(scene, "default")) cJSON_AddBoolToObject(entry, "default", true);
         /* "WxH": the size it opens at in a desktop's window (app.frame.scenes). */
-        const cJSON *window = cJSON_GetObjectItem(settings, "windowSize");
-        if (cJSON_IsString(window) && window->valuestring[0] && strlen(window->valuestring) <= WINDOW_SIZE_MAX_LEN) {
-            cJSON_AddStringToObject(entry, "windowSize", window->valuestring);
+        const char *window = fos_json_str(settings, "windowSize");
+        if (window && window[0] && strlen(window) <= WINDOW_SIZE_MAX_LEN) {
+            cJSON_AddStringToObject(entry, "windowSize", window);
         }
         /* Its icon: the switcher's tile and app.frame.scenes, read off the index. */
         keep_text(entry, settings, "icon", ICON_MAX_LEN);
@@ -1030,9 +1028,7 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
     if (err == FOS_SCENE_STORE_OK) {
         const char *default_id = pick_default(scenes);
         if (default_id != NULL) cJSON_AddStringToObject(index, "default", default_id);
-        const cJSON *old_source = cJSON_GetObjectItem(old, "source");
-        const char *source = change->source ? change->source
-                             : cJSON_IsString(old_source) ? old_source->valuestring : NULL;
+        const char *source = change->source ? change->source : fos_json_str(old, "source");
         if (source != NULL) cJSON_AddStringToObject(index, "source", source);
         size_t index_len = 0;
         err = write_index(index, &index_len);
@@ -1047,9 +1043,9 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
         if (err == FOS_SCENE_STORE_ERR_NO_SPACE && change->remove_id != NULL && change->put_count == 0 &&
             change->put_items == NULL && change->order == NULL && !change->replace_all && change->staged == 0) {
             const cJSON *gone = find_entry(old_scenes, change->remove_id);
-            const cJSON *bytes = cJSON_GetObjectItem(gone, "bytes");
+            const cJSON *bytes = fos_json_number(gone, "bytes");
             int slot = fos_scene_store_entry_slot(gone);
-            if (slot >= 0 && cJSON_IsNumber(bytes) && bytes->valuedouble >= 2.0 * (double)index_len) {
+            if (slot >= 0 && bytes && bytes->valuedouble >= 2.0 * (double)index_len) {
                 retire_slot(slot);
                 err = write_index(index, NULL);
             }
@@ -1290,9 +1286,8 @@ static fos_scene_store_err_t store_set(const fos_scene_store_put_t *puts, int co
     if (err == FOS_SCENE_STORE_OK) {
         cJSON *now = fos_scene_store_read_index();
         cJSON *now_ids = index_ids(now, NULL, 0);
-        const cJSON *now_source = cJSON_GetObjectItem(now, "source");
-        bool same_source = source == NULL ||
-                           (cJSON_IsString(now_source) && strcmp(now_source->valuestring, source) == 0);
+        const char *now_source = fos_json_str(now, "source");
+        bool same_source = source == NULL || (now_source && strcmp(now_source, source) == 0);
         bool same_order = now_ids != NULL && cJSON_Compare(now_ids, order, true);
         if (!same_order || !same_source) {
             fos_scene_store_change_t last = {.order = order, .source = source};
@@ -1341,8 +1336,8 @@ char *fos_scene_store_read_scene(const char *scene_id, size_t *out_len)
 
 static size_t entry_bytes(const cJSON *entry)
 {
-    const cJSON *bytes = cJSON_GetObjectItem(entry, "bytes");
-    return cJSON_IsNumber(bytes) && bytes->valueint > 0 ? (size_t)bytes->valueint : 0;
+    const int bytes = fos_json_int(entry, "bytes", 0);
+    return bytes > 0 ? (size_t)bytes : 0;
 }
 
 fos_scene_store_err_t fos_scene_store_stream(const cJSON *index, const fos_scenes_out_t *sink, void *ctx,
@@ -1378,10 +1373,10 @@ fos_scene_store_err_t fos_scene_store_repoint(const char *scene_id, int slot)
 {
     cJSON *index = fos_scene_store_read_index();
     cJSON *entry = find_entry(cJSON_GetObjectItem(index, "scenes"), scene_id);
-    cJSON *slot_item = cJSON_GetObjectItem(entry, "slot");
-    cJSON *bytes_item = cJSON_GetObjectItem(entry, "bytes");
+    cJSON *slot_item = fos_json_number(entry, "slot");
+    cJSON *bytes_item = fos_json_number(entry, "bytes");
     fos_scene_store_err_t err = FOS_SCENE_STORE_ERR_NOT_FOUND;
-    if (cJSON_IsNumber(slot_item) && cJSON_IsNumber(bytes_item)) {
+    if (slot_item && bytes_item) {
         char path[PATH_LEN];
         fos_scene_store_slot_path(slot, path, sizeof(path));
         long size = file_size(path);
@@ -1409,9 +1404,9 @@ fos_scene_store_err_t fos_scene_store_keep_origins(const fos_store_origin_t *row
     fos_scene_store_err_t err = FOS_SCENE_STORE_OK;
     for (int i = 0; i < count && err == FOS_SCENE_STORE_OK; i++) {
         cJSON *entry = find_entry(scenes, rows[i].id);
-        const cJSON *hash = cJSON_GetObjectItem(entry, "hash");
+        const cJSON *hash = fos_json_number(entry, "hash");
         /* Another scene by now, or one the index says it of. */
-        if (!cJSON_IsNumber(hash) || hash->valuedouble != rows[i].hash || cJSON_GetObjectItem(entry, "store")) continue;
+        if (!hash || hash->valuedouble != rows[i].hash || cJSON_GetObjectItem(entry, "store")) continue;
         cJSON_DeleteItemFromObject(entry, "v");
         if (!add_origin(entry, rows[i].store, rows[i].v)) err = FOS_SCENE_STORE_ERR_NO_MEMORY;
         added = true;

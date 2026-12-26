@@ -9,6 +9,7 @@
 #include "cJSON.h"
 
 #include "fos_events_gen.h"
+#include "fos_json.h"
 
 static void upper_copy(char *dst, const char *src, size_t len)
 {
@@ -45,25 +46,25 @@ static size_t bound_labels(const char *event_map_json, const char *wanted, bool 
     const cJSON *rule;
     cJSON_ArrayForEach(rule, rules) {
         if (!cJSON_IsObject(rule)) continue;
-        const cJSON *event = cJSON_GetObjectItem(rule, "event");
-        if (!cJSON_IsString(event) || strcmp(event->valuestring, FOS_EVENT_BUTTON) != 0) continue;
-        const cJSON *match = cJSON_GetObjectItem(rule, "match");
-        if (!cJSON_IsObject(match)) continue;
-        const cJSON *label = cJSON_GetObjectItem(match, "label");
+        const char *event = fos_json_str(rule, "event");
+        if (!event || strcmp(event, FOS_EVENT_BUTTON) != 0) continue;
+        const cJSON *match = fos_json_object(rule, "match");
+        if (!match) continue;
+        const char *label = fos_json_str(match, "label");
         const cJSON *action = cJSON_GetObjectItem(match, "action");
-        if (!cJSON_IsString(label) || !label->valuestring[0]) continue;
+        if (!label || !label[0]) continue;
         /* A rule on this label's wanted press: with no `action` it matches
          * every press of the key, the wanted one included (where that counts). */
         if (cJSON_IsString(action) && strcmp(action->valuestring, wanted) != 0) continue;
         if (action != NULL && !cJSON_IsString(action)) continue;
         if (action == NULL && !any_action) continue;
-        if (label_index(seen, seen_count, label->valuestring) >= 0) continue;
+        if (label_index(seen, seen_count, label) >= 0) continue;
         if (seen_count < sizeof(seen) / sizeof(seen[0])) {
-            upper_copy(seen[seen_count++], label->valuestring, FOS_VOICE_BINDING_LABEL_LEN);
+            upper_copy(seen[seen_count++], label, FOS_VOICE_BINDING_LABEL_LEN);
         }
-        const cJSON *emit = cJSON_GetObjectItem(rule, "emit");
-        if (emit_name && (!cJSON_IsString(emit) || strcmp(emit->valuestring, emit_name) != 0)) continue;
-        if (count < max) upper_copy(labels[count++], label->valuestring, FOS_VOICE_BINDING_LABEL_LEN);
+        const char *emit = fos_json_str(rule, "emit");
+        if (emit_name && (!emit || strcmp(emit, emit_name) != 0)) continue;
+        if (count < max) upper_copy(labels[count++], label, FOS_VOICE_BINDING_LABEL_LEN);
     }
     cJSON_Delete(rules);
     return count;
@@ -89,16 +90,16 @@ size_t fos_voice_binding_double_labels(const char *event_map_json, char labels[]
 
 static const char *text_of(const cJSON *object, const char *key)
 {
-    const cJSON *item = cJSON_GetObjectItem(object, key);
-    return cJSON_IsString(item) ? item->valuestring : "";
+    const char *text = fos_json_str(object, key);
+    return text ? text : "";
 }
 
 /* What a person does to fire `rule`, in a few words; false for a trigger
  * this does not put into words. */
 static bool rule_words(const cJSON *rule, char *out, size_t out_len)
 {
-    const cJSON *match = cJSON_GetObjectItem(rule, "match");
-    if (!cJSON_IsObject(match)) return false;
+    const cJSON *match = fos_json_object(rule, "match");
+    if (!match) return false;
     const char *event = text_of(rule, "event");
     if (strcmp(event, FOS_EVENT_EDGE_SWIPE) == 0) {
         static const char *const edges[][2] = {

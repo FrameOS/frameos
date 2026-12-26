@@ -15,6 +15,13 @@ jobs="${PIXIE_TEST_JOBS:-1}"
 # RGBX canvas on this host; both failed before the fork moved in (2026-11-07).
 skipped=" tests/test_gray8.nim tests/test_rgb565.nim "
 
+# The ESP32 firmware inflates through its ROM's tinfl, not through pixie's own
+# inflater (pixie/inflatestream.nim, "The ROM's inflater"). The tests of the
+# inflater and of what reads through it run a second time as `<test>@rom`,
+# built with -d:pixieRomInflater: the firmware's path, on a host over miniz
+# 1.15's tinfl (tests/tinfl).
+rom_inflater=" tests/test_inflate_dictionary.nim tests/test_inflate_sized.nim tests/test_inflate_rom.nim tests/test_png.nim tests/test_indexed_font_kerning.nim "
+
 logs="$(mktemp -d "${TMPDIR:-/tmp}/pixie-tests.XXXXXX")"
 trap 'rm -rf "$logs"' EXIT
 
@@ -25,6 +32,9 @@ for t in tests/test_*.nim; do
     continue
   fi
   tests+=("$t")
+  if [[ "$rom_inflater" == *" $t "* ]]; then
+    tests+=("$t@rom")
+  fi
 done
 
 # With several tests at once, each build gets a few gcc processes rather than
@@ -34,8 +44,15 @@ parallel_build=0
 export parallel_build
 
 run_one() {
-  local t="$1" log="$2/$(basename "$1" .nim).log"
-  if nim c -d:release --hints:off --parallelBuild:"$parallel_build" -r "$t" >"$log" 2>&1; then
+  local t="${1%@rom}" log="$2/$(basename "$1" .nim).log"
+  local flags=()
+  if [[ "$1" == *@rom ]]; then
+    # A cache and a binary of its own: the plain build of the same file may
+    # be running beside it.
+    log="$2/$(basename "$t" .nim)@rom.log"
+    flags=(-d:pixieRomInflater --nimcache:"$2/cache_$(basename "$t" .nim)_rom" --out:"$2/$(basename "$t" .nim)_rom")
+  fi
+  if nim c -d:release --hints:off --parallelBuild:"$parallel_build" "${flags[@]}" -r "$t" >"$log" 2>&1; then
     echo ok >"$log.status"
   else
     echo failed >"$log.status"
@@ -48,7 +65,7 @@ printf '%s\n' "${tests[@]}" | xargs -P "$jobs" -I{} bash -c 'run_one "$1" "$2"' 
 
 failed=()
 for t in "${tests[@]}"; do
-  log="$logs/$(basename "$t" .nim).log"
+  log="$logs/$(basename "${t%@rom}" .nim)${t##*.nim}.log"
   echo "== $t"
   cat "$log"
   [[ "$(cat "$log.status" 2>/dev/null)" == ok ]] || failed+=("$t")

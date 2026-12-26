@@ -45,6 +45,13 @@ proc runRows*(fn: RowsProc, ctx: pointer, rows, blockRows: int, shared: bool) {.
 # a blend mode nothing draws a frame with), in a module the firmware compiles
 # at -O2 for its loops: GCC compiles a cold function for size. Every other
 # host compiles it as it did.
+#
+# The compiler also takes a call of a cold function for one that seldom
+# happens, in the proc that makes it: a branch that leads to the call is laid
+# out as the unlikely one, and where the call is on every way through, what
+# comes after it is compiled for size too. So a proc that a loop's proc calls
+# on its way to the loop is not marked (paths.nim's `onWholePixels` before
+# `fillWholePixels`' rows), nor one it calls inside the loop.
 const rarelyDecl* = "__attribute__((cold)) $# $#$#"
 when defined(frameosEmbedded):
   {.pragma: rarely, codegenDecl: rarelyDecl.}

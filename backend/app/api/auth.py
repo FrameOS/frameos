@@ -243,13 +243,19 @@ def _bearer_is_api_token(request: Request) -> bool:
     return authorization.startswith("Bearer ") and is_api_token(authorization.split(" ", 1)[1])
 
 
+def request_carries_api_token(request: Request) -> bool:
+    """Whether the caller is an API token and not a browser session: for a
+    route that both may read but that answers a session with more."""
+    return request_api_token(request) is not None or _bearer_is_api_token(request)
+
+
 def require_session_credential(request: Request) -> None:
     """Refuse API tokens on the routes that turn a session into something
     more durable (minting a token, linking the install or an identity to a
     cloud account, the backup recovery code) or change the login itself
     (email, password, whether the password still works): a leaked token must
     not be able to make itself permanent. Usable as a route dependency."""
-    if request_api_token(request) is not None or _bearer_is_api_token(request):
+    if request_carries_api_token(request):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
