@@ -3057,6 +3057,102 @@ Nim core +121; the S3 32 MB image +1,296 and the S31 image +1,456. Its keys,
 touch, IMU, microphones, codec and battery gauge are rows in the generated
 and board tables: no new driver.
 
+## The panel dithers measured for C, and their row without its branches: −1,552 (2026-12-26)
+
+The code that turns a canvas into a panel's inks (`ink_light.nim`,
+`dither_rows.nim`, `dither.nim`, `palette_pack.nim`, `panel_damage.nim`:
+19,918 B of the image's symbols) was to go to C, as the style reader, the
+input rules, the dispatcher and the motion rules went, each a fifth to a
+third smaller. **Measured first, and not ported: the set in C is at most
+0.8 KB smaller**, where a port was to be worth making from 2.5.
+
+Those four dropped what Nim puts around a rule: checks, error paths, strings,
+seqs. These modules have next to none. Their loops have the checks pushed
+off, read `ptr UncheckedArray`, raise nothing and allocate nothing, and what
+Nim writes for them is the C one would write. Objects, the firmware's flags:
+
+| | Nim | the same in C | |
+|---|---:|---:|---:|
+| `ink_light.nim`, statement for statement | 10,212, of which about 330 stay as the Nim side | 9,908 as the component's C is built, 9,387 without the five passes Nim's modules are built without | +26 to −495 |
+| the row loop (`ditherRowOf` and `loadPaletteRow`, each twice), against the Nim below | 2,950 | 2,909 | −41 |
+| `palette_pack.nim`, `panel_damage.nim`, `dither.nim`'s packers | 6,242 | not written: shifts and adds at -O2, their twenty checks in helpers that size a buffer from the caller's numbers | about 0 |
+
+With `ink_light`'s float `min` and `max` kept out of line as well the C is
+9,203, which Nim could do too.
+
+**And `ink_light` in C would not give the same numbers on a board.** Most
+of it is floating point, and its numbers were judged on glass. Nothing in
+the tree sets `-ffp-contract`, so each compiler's default stands: the
+firmware's object has 61 fused multiply-adds today (`madd.s`, `msub.s`), a
+Pi's has them too (111 from an aarch64 gcc at -O3), and an x86-64 host and
+the wasm runtime, which have no such instruction, have none. The same source
+is not the same arithmetic on every host as it is, and the corpus is held
+with a level of slack. The same statements as C fuse 42 on the firmware: gcc
+takes a product by the shape the C happens to have, and Nim's has
+`linear(level) * LightTop` written out twice (`nearest`'s argument) where C
+keeps the value. A port has to copy those shapes product by product, or it
+moves the tables on the boards.
+
+What the measuring found instead is in Nim, two things a port would have
+taken with it.
+
+**A clamp.** The row loop's C prototype was 2,909 B for Nim's 4,070, and not
+for being C. Nim writes `max(lo, min(hi, v))` as
+
+```c
+((lo >= ((hi <= v) ? hi : v)) ? lo : ((hi <= v) ? hi : v))
+```
+
+the inner `min` named twice, and gcc 14 for Xtensa makes no MIN or MAX
+instruction of that, at -Os or at -O2 (a loop of one clamp: 56 B for 50, and
+67 for 56), nor of `if v < 0: 0 elif v > 255: 255 else: v`. At -O2, with
+fifteen clamps a pixel and more, it also threads the paths between them
+apart: the row in light had 111 conditional branches, 88 jumps and no MIN or
+MAX. `clamped` (`dither_rows.nim`) is the same clamp as two `let`s, one `min`
+and one `max`; `clip8`, the error pushed to a neighbour and the lookup of a
+light's number go through it. The values are the same by construction.
+
+**Overflow checks in the turned sixteen-grey pack** (`packGray4Canvas`): 50
+of them, three at each pixel of a 10.3" panel's 2.6 million, on sums that are
+a pixel's place in a buffer that exists. Pushed off for that proc, the
+source saying why. And `start` asks the image for its buffer once, not three
+times (a `case` of the format each).
+
+| | bytes | instructions | conditional branches, jumps |
+|---|---:|---:|---:|
+| `ditherRowOf`, in light (FrameOS Warm) | 2,261 → 1,293 | 866 → 500 | 111, 88 → 36, 22 |
+| `ditherRowOf`, in sRGB numbers (FrameOS Neutral) | 1,260 → 1,108 | 486 → 431 | 56, 29 → 25, 23 |
+| `packGray4Canvas` | 810 → 468 | 302 → 190 | 52, 27 → 16, 10 |
+| `start` | 403 → 345 | 169 → 148 | |
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main 04a716636 | 3,411,808 | 94.65 % |
+| this | 3,410,256 | 94.61 % |
+
+Checked: main's row loop beside the tree's on 90,000 random pictures
+(palettes known, measured and random, with and without a hole; four canvas
+formats; widths 1 to 127; both dithers; packed and not): 360,114 rows, every
+packed byte, index and carried error the same, and 6,086 more rows under
+ASan and UBSan. Main's turned pack beside the tree's on 20,000 pictures, the
+same. The four tests of these modules, plain and under ASan and UBSan. On an
+x86-64 host a 1600x1200 pack to a Spectra 6 is 45.3 → 41.8 ms in FrameOS
+Neutral and 107.9 → 101.1 ms in FrameOS Warm, and a 1404x1872 turned pack
+5.0 → 4.0 ms; an aarch64 gcc's row in light is 1,344 → 773 instructions. No
+board was timed.
+
+Left, with the numbers:
+
+- `photoRow`'s shares as `clamped`: −122 B (534 → 493 instructions), and 5 to
+  7 % slower on the x86-64 host. With no board to say which way an S3 goes,
+  not taken. The clamps of its four lookups are MIN and MAX already.
+- The same clamp is written 96 times as nested `min` and `max` and 270 times
+  as `clamp()` in the runtime and pixie, 50 of them in pixie's -O2 `paths`
+  and `images`, 16 in `asset_colors.nim`: 6 to 11 B each where they are
+  integers, more where gcc threads a loop apart. Not counted further.
+- `packGray4Canvas` still calls `gray4Level` once a pixel (pixie's inline
+  helpers are folded to one copy): speed, not bytes.
+
 ## The link order written again after the three: −2,896 (2026-12-18)
 
 The error flag, the five passes and island d moved most of the image's code,

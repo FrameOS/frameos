@@ -221,6 +221,12 @@ template forEachPaletteDithered*(
             index {.inject.} = rows.indexAt(xx)
           body
 
+# No overflow checks in the turned pack: every sum in it is a pixel's place in
+# the canvas or in the panel buffer, or a tile's end (a side plus 32), and a
+# buffer that exists has fewer pixels than an int counts. Nim wrote 50 of them,
+# three at each pixel of a 10.3" panel's 2.6 million.
+{.push overflowChecks: off.}
+
 proc packGray4Canvas*(image: Image; buf: ptr UncheckedArray[uint8];
     frameWidth, frameHeight, rotate: int): bool =
   ## A 4-bit canvas into a sixteen-grey panel buffer, which has its layout:
@@ -263,6 +269,8 @@ proc packGray4Canvas*(image: Image; buf: ptr UncheckedArray[uint8];
           index += step
           inc i
   true
+
+{.pop.}
 
 template forEachGrayDithered*(
   image: Image, maxLevel: int,
