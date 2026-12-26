@@ -159,6 +159,10 @@ type
       ## A tap with no scene to take it: the buttons of the status screen an
       ## ESP32 with no scene shows (frameos/status_buttons.nim). nil: none.
     log*: proc (entry: JsonNode)
+    secretFields*: proc (): seq[string]
+      ## The names of every field the frame's scenes mark `secret`, whose
+      ## values the log never says (event_log.nim). nil: the ones a payload
+      ## declares itself, alone.
 
   EventLoop* = ref object of RootObj
     host*: EventHost
@@ -393,7 +397,9 @@ proc logEvent(loop: EventLoop, name: string, origin: EventOrigin, payload: JsonN
   entry.put("origin", $origin)
   if not scene.isNil:
     entry.put("sceneId", scene.id.string)
-  loop.log(withEventPayload(entry, name, payload))
+  let secrets = if loop.host.secretFields.isNil or not eventLogsPayload(name): @[]
+                else: loop.host.secretFields()
+  loop.log(withEventPayload(entry, name, payload, secrets))
 
 proc logError(loop: EventLoop, name: string, e: ref Exception) =
   ## A scene's handler threw: the frame goes on.
