@@ -116,7 +116,7 @@ from app.utils.network import (
 from app.utils.embedded_render import NETWORK_POLICY_PUBLIC, RenderQueueFull, preview_network_policy
 from app.utils.asset_headers import INERT_ASSET_CSP, inert_asset_headers
 from app.utils.embedded_scene_import import SCENE_IMPORT_KEY, SceneImportError, read_board_scene
-from app.utils.frame_secrets import TOP_LEVEL_SECRET_KEYS, redact_frame_secrets
+from app.utils.frame_secrets import TOP_LEVEL_SECRET_KEYS, redact_frame_secrets, redact_scene_secrets
 from app.utils.settings_secrets import is_masked_setting_value, resolve_masked_secret
 from app.utils.upload_limits import (
     MAX_ASSET_UPLOAD_BYTES,
@@ -1707,7 +1707,7 @@ async def _log_virtual_scene_event(
     if scene_id:
         line["sceneId"] = scene_id
     if isinstance(payload, dict):
-        line["payload"] = payload
+        line["payload"] = redact_scene_secrets(payload, frame.scenes)
     await log(db, redis, int(frame.id), "webhook", json.dumps(line, separators=(",", ":")))
 
 

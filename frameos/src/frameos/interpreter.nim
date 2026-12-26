@@ -2739,6 +2739,16 @@ proc getInterpretedScenes*(): Table[SceneId, ExportedInterpretedScene] =
 
   return loadedScenes
 
+proc secretSceneFieldNames*(): seq[string] =
+  ## The names of the `secret` fields of the scenes held, deployed and
+  ## uploaded: what the log leaves the values of out (event_log.nim).
+  for scenes in [addr loadedScenes, addr uploadedScenes]:
+    for scene in scenes[].values:
+      if scene.isNil: continue
+      for field in scene.publicStateFields:
+        if not field.isNil and field.secret and field.name notin result:
+          result.add field.name
+
 proc loadedScene*(sceneId: SceneId): ExportedInterpretedScene =
   ## One of the scenes `getInterpretedScenes()` holds, nil for none, asked of
   ## the table where it is: that call hands out a copy of the whole table,
