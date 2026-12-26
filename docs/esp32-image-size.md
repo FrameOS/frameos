@@ -3311,3 +3311,218 @@ On a board (the CrowPanel Advance 7.0", main and this in turn, twice each,
 UI 192 → 192, a JPEG 2,754 → 2,784. The Kitchen sink 361 → 356.
 
 The image is 166,064 bytes over 90 % of the slot (3,244,032).
+
+# The ESP32-S31, by itself (2026-12-26)
+
+Every cut above is the S3's. The ESP-Mosaico's image is RISC-V on ESP-IDF
+6.1.1, in a 4032 KB slot (4,128,768 bytes): on main `04a716636` it was
+3,852,800 bytes, 93.3 % of it, where the S3's was 3,411,808. No S31 is on
+the bench: what follows was measured in builds and read off the linked
+image, and none of it has run on a board.
+
+## Where its bytes are
+
+By the size document's subsystems, the two images of one commit:
+
+| Subsystem | S31 | S3 | S31 − S3 |
+|---|---:|---:|---:|
+| FrameOS core (Nim) | 1,223,486 | 1,180,992 | +42,494 |
+| ESP-IDF misc | 554,146 | 332,324 | +221,822 |
+| QuickJS | 368,314 | 360,728 | +7,586 |
+| fos_* firmware shell (C) | 367,303 | 344,194 | +23,109 |
+| Wi-Fi stack | 363,997 | 291,989 | +72,008 |
+| mbedTLS + certificates | 190,632 | 145,243 | +45,389 |
+| String pool | 174,299 | 161,250 | +13,049 |
+| lwIP / HTTP / WebSocket | 127,996 | 118,196 | +9,800 |
+| Storage | 124,114 | 110,100 | +14,014 |
+| Display drivers (C) | 111,080 | 110,155 | +925 |
+| Nim stdlib | 101,617 | 87,765 | +13,852 |
+| libc / libm | 53,374 | 54,512 | −1,138 |
+
+More than half of the 441 KB between them is not FrameOS's: the chip's
+Bluetooth LE controller is `libble_app.a` and `libbtdm_common.a`, 245,836
+bytes where the S3's `libbtdm_app.a` is 64,867 (a blob, with no option that
+takes linked code out of it); its Wi-Fi libraries are 72 KB more
+(`libnet80211.a` +59,544); Mbed TLS 4's crypto is `libtfpsacrypto.a`,
+113,583 where `libmbedcrypto.a` was 73,247. Nothing of 802.15.4, Thread,
+Ethernet or Wi-Fi over a second chip is linked.
+
+FrameOS's own code is 1 to 7 % bigger than the same code on the S3, which
+has had this document's cuts: the Nim archive's code 1,149,402 against
+1,094,360, the shell's 344,000 against 320,072, QuickJS's 308,600 against
+301,002, the display drivers' 89,574 against 88,500.
+
+What the compiler is told (`compile_commands.json`): `-march=rv32imafcb_zicsr_zifencei_zaamo_zalrsc_zcb_zcmp_zcmt_xesploop_xespv
+-mabi=ilp32f -mno-cm-popret -Os -fno-jump-tables -fno-tree-switch-conversion`.
+
+- **Floats in registers, doubles in ROM.** `ilp32f` is a single-precision
+  FPU; a `double` is soft, and its helpers are the ROM's (`esp32s31.rom.rvfp.ld`):
+  they cost the image calls, not code (`__muldf3` 616 calls, `__adddf3`
+  457, `__subdf3` 392).
+- **Zcb and Zcmp are ESP-IDF's own choice for this chip**, not ours to add
+  or to prove: `components/soc/project_include.cmake` appends
+  `_zcb_zcmp_zcmt` where `soc_caps.h` has `SOC_CPU_HAS_ZC_EXTENSIONS` and no
+  Zcmp workaround, as the S31's does. So a function saves and restores its
+  registers with one 2-byte `cm.push` and one `cm.pop` already (10,951 and
+  13,177 of them in flash), which is what `-msave-restore` does elsewhere
+  with a call. `-mno-cm-popret` is ESP-IDF's as well (its TODO names a
+  compiler bug): 8,343 times a `cm.pop` is followed by a `ret` that
+  `cm.popret` would have held, 16.7 KB that comes back when ESP-IDF lets it.
+  Nothing uses Zcmt's table jumps (the linker has no relaxation that makes
+  them). The toolchain's own libraries (libgcc, libc, libm) are built
+  without any of the three.
+- **A call is 2, 4 or 8 bytes.** `jal` reaches 1 MiB either way and is 4
+  bytes (72,912 in flash; 850 are the 2-byte `c.jal`, which reaches 2 KiB);
+  past that a call stays the `auipc` + `jalr` the compiler wrote, 8 bytes.
+  25,384 calls and 919 tail calls in flash are that long: 12,887 to ROM,
+  8,064 to IRAM, 4,433 to flash more than 1 MiB away (the code is 3.05 MiB
+  from end to end, in the order the link takes its archives).
+- **No padding.** `.flash.text` holds 16 bytes of fill in 3,118,574 (the
+  S3's holds 24,354): `-falign-*` has nothing to give.
+
+`embedded/esp32/tools/fold_identical_code.py` and the cold options below are
+the first two of the S3's steps the S31 gets. What it still goes without:
+`link_order.txt` and the veneers (`fos_veneers.h`, the four islands), which
+are Xtensa in their assembly and in what they read of an object.
+
+**The veneers, measured by a relink and not built.** 21,583 calls leave
+flash for ROM and IRAM. A veneer here is `lui t1` + `jr`, 8 bytes, and a
+call that reaches one is 4 bytes less than it was. A finished build (the
+fold and the cold options in it) was linked again with the calls of its own
+archives renamed as the S3's `veneer_calls.py` renames them (an object with
+IRAM code, one `sections.ld` sends out of flash and the -O2 ones left
+alone; a function whose address the object takes left alone; ESP-IDF's
+Wi-Fi and Bluetooth blobs and the toolchain's libraries not touched) and
+two islands put on the link line, one after the Nim archive and one after
+QuickJS:
+
+| | two islands | and a third, at the start of flash |
+|---|---:|---:|
+| calls renamed in the objects | 12,886 | 14,471 |
+| veneers the link kept | 241 (1,928 bytes) | 364 (2,912 bytes) |
+| calls the linker made short | 11,413 | 12,630 |
+| calls to a veneer left long | 0 | 0 |
+| `.flash.text`, of 3,095,440 | −43,980 | −47,792 |
+
+Every veneer of the first image jumps to the address its target has (read
+off its disassembly, all 241). Left where they were: 3,607 calls in objects
+with IRAM code and 1,219 in -O2 objects. An order that keeps flash's own
+callers near what they call would also get some of the 17.7 KB the 4,433
+are. That is the S31's biggest step left. It sends 12,630 calls through new
+code, `memcpy`, `memset`, `free` and the critical sections among them, and
+where the islands stand has to be a link order of the S31's own: it wants a
+board before it is a build step.
+
+## ESP32-S31: one copy of each identical function, as RISC-V writes a call (−13.4 KB)
+
+`fold_identical_code.py` ran on the S31's archive since its first build and
+found almost nothing: 109 functions in 28 groups, 694 bytes, where the S3's
+run of the same commit folds 723 in 171 groups, 22,135 bytes. Two things it
+read as the Xtensa writes them:
+
+- **Every call was an address taken.** On the Xtensa a call is an `L32R`
+  with a note naming its target, or a `CALL8`. On RISC-V it is a relocation
+  on the `auipc` (`R_RISCV_CALL_PLT`, with an `R_RISCV_RELAX` beside it), a
+  `jal` or a compressed jump, and the tool took any relocation in code it
+  did not know for the function's address being used: 4,647 of the 5,027
+  functions that might fold were held back for it. Now a call, a tail call
+  and a branch are calls; anything else in code that names a function (the
+  `lui` + `addi` or `auipc` + `addi` of its address) still holds it back,
+  and so does a table's entry. 201 are held back.
+- **A branch names a label.** The Xtensa's branches inside a function carry
+  no relocation; RISC-V's do, to a local label (`.L5`), so that the link can
+  shorten code between the two. The tool took a local name for something
+  of its object's own, different in every object. A label in the function's
+  own section is now where it points, an offset, and the notes the linker
+  reads to relax (`R_RISCV_RELAX`, `R_RISCV_ALIGN`) name nothing.
+
+713 functions in 165 groups fold, 17,934 bytes before linking:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (`04a716636`) | 3,852,800 | 93.32 % |
+| this | 3,839,104 | 92.98 % |
+
+The S3's and the C3's builds read their objects as before: the new cases
+are behind the object's machine being RISC-V, and the C3's image has no Nim
+archive to fold.
+
+Checked without the tool's own reading: the image linked *without* the fold
+has every copy at an address of its own, so its disassembly says what each
+is once the linker is done. Of the 878 functions in the 165 groups, 687
+are in that image by name (the rest nothing called), and each of the 538
+copies is, instruction for instruction, its group's first: the same
+operations on the same registers, calls and addresses to the same targets
+(a target that is itself a copy counting as its group), branches to the
+same instruction. `test_esp32_fold_identical_code.py` has a RISC-V object
+written by hand for the cases: a hook that calls, tail-calls and branches
+folds; a callback in a table, a function whose address a `lui` takes, one
+that takes a label's address and one whose branch goes elsewhere do not.
+The -O2 modules, QuickJS and the display drivers are byte for byte what
+they were before linking.
+
+## ESP32-S31: cold code without three passes (−9.2 KB)
+
+The S3's cold Nim modules and its shell are compiled without five -Os
+passes ("Five passes off", above), and `FOS_COLD_OPTIONS` was the S3's
+alone. Each pass off by itself, on the S31's own objects (the 173 Nim
+modules that are not -O2 and the shell's 107 files, compiled again from the
+build's own commands; code before linking):
+
+| off | Nim, of 1,108,482 | the shell, of 372,642 |
+|---|---:|---:|
+| `-fno-forward-propagate` | +128 | +4 |
+| `-fno-tree-tail-merge` | −1,444 | −190 |
+| `-fno-move-loop-invariants` | −3,804 | −1,036 |
+| `-fno-caller-saves` | −2,204 | −1,412 |
+| `-fno-tree-dominator-opts` | +726 | −160 |
+| the five | −6,624 | −2,334 |
+
+Two of the five cost RISC-V bytes in the Nim modules, so the S31's set is
+the other three (the shell's 66 bytes more with all five are not worth a
+second list). The project's CMakeLists.txt sets `FOS_COLD_OPTIONS` again for
+the S31, and the two places that use it take it on either chip:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| the fold | 3,839,104 | 92.98 % |
+| and the three passes off | 3,829,664 | 92.76 % |
+
+7,090 of the 9,440 are the Nim archive's and 2,350 the shell's. The -O2
+modules get none of them (the build stops on a hot module's command that
+has `-fno-move-loop-invariants`, on the S31 now as on the S3), a
+`{.hotLoop.}` proc names all five again, and QuickJS, the display drivers
+and ESP-IDF are compiled as they were: their objects are byte for byte the
+same in both builds. What it costs in speed nobody has measured on this
+chip. On the S3 the same passes have been off the same files since
+2026-12-18, and what slowed there was the loops marked `{.hotLoop.}`, which
+is why they name the passes again.
+
+## ESP32-S31: looked at and left
+
+Each on the S31's own objects as above, the Nim figures over 85 of the 173
+modules (428,474 bytes of code) unless it says otherwise:
+
+- **`-msave-restore`** (`CONFIG_COMPILER_SAVE_RESTORE_LIBCALLS`): +2,032
+  over the 173 modules and +638 in the shell. It replaces a prologue's
+  stores with a call to libgcc's `__riscv_save_N`, and Zcmp's `cm.push` is
+  one 2-byte instruction already. It is for a chip without Zcmp.
+- **`-mcm-popret`**: −7,198 over the 173 modules and −2,324 in the shell at
+  the compiler, and ESP-IDF turns it off for every component. Left to
+  ESP-IDF.
+- **Jump tables** (`-fjump-tables -ftree-switch-conversion`): code −1,350,
+  tables +1,880. A dead end here as on the S3.
+- **`-fno-shrink-wrap`**: −566, and −698 in the shell. Every early return
+  would save the registers the long way first. Not taken: nobody can time
+  it.
+- **`-fno-inline-functions-called-once`** for the whole shell: +1,442. The
+  S3 has it on seven files for their veneers, not for its own sake.
+- **`-msmall-data-limit`** 0 or 64, `-mtune=size`, `-mno-inline-strcmp`
+  and its kin, `-fno-ipa-ra`: 0 bytes.
+- **Every other pass tried costs bytes when off**: `-fno-tree-vrp` +7,691,
+  `-fno-gcse` +7,490, `-fno-split-wide-types` +5,502, `-fno-tree-dse`
+  +4,644, `-fno-thread-jumps` +4,206, `-fno-reorder-blocks` +3,768,
+  `-fno-peephole2` +3,472, `-fno-tree-ter` +3,146,
+  `-fno-optimize-sibling-calls` +1,780, `-fno-ivopts` +1,096.
+- **The link**: `--gc-sections` and the linker's relaxation are on, and
+  866 accesses go through `gp`. Nothing to turn on.

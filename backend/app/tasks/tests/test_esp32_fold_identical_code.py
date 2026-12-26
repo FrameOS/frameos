@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -186,3 +187,184 @@ def test_a_folded_archive_links_and_does_the_same(tmp_path: Path):
         assert kept in symbols_after
     # Folding the folded archive again changes nothing.
     assert tool.fold(archive, "objcopy", "ar", keep=["@shot.nim.c"])[1] == 0
+
+
+# RISC-V (the ESP32-S31 and the C3). There a call is an `auipc` + `jalr` under
+# R_RISCV_CALL_PLT with an R_RISCV_RELAX beside it that names nothing, and a
+# branch inside a function names a local label of its section, because the
+# assembler leaves every distance to the link's relaxation. Read as addresses,
+# those made every called function one whose address is taken and no two
+# functions of different objects the same: 109 functions folded on the
+# ESP32-S31 where the S3 folded 723 (2026-12-26). No RISC-V compiler on the
+# host, so the objects are written here, relocation by relocation as
+# riscv32-esp-elf-gcc writes them.
+
+EM_RISCV = 243
+R_RISCV_32 = 1
+R_RISCV_BRANCH = 16
+R_RISCV_CALL_PLT = 19
+R_RISCV_HI20 = 26
+R_RISCV_LO12_I = 27
+R_RISCV_RVC_JUMP = 45
+R_RISCV_RELAX = 51
+
+
+def riscv_object(functions: dict[str, tuple[bytes, list[tuple]]], data: dict[str, list[str]] | None = None) -> bytes:
+    """A relocatable RISC-V object. `functions`: name -> (code, relocations),
+    each function hidden and alone in `.text.<name>`; a relocation is
+    (offset, type, target), the target a function's or an outside name, an
+    int for a label of the function's own at that offset, or None (RELAX).
+    `data`: section name -> the functions whose addresses it holds."""
+    data = data or {}
+    sections: list[dict] = [dict(name="", type=0, flags=0, body=b"", link=0, info=0, align=0, entsize=0)]
+    # A symbol: name, value, size, info, other, section.
+    local_syms: list[tuple[str, int, int, int, int, int]] = []
+    global_syms: list[tuple[str, int, int, int, int, int]] = []
+    section_of: dict[str, int] = {}
+    for name, (code, _relocs) in functions.items():
+        section_of[name] = len(sections)
+        sections.append(dict(name=f".text.{name}", type=1, flags=0x6, body=code, link=0, info=0, align=2, entsize=0))
+        sections.append(dict(name=f".rela.text.{name}", type=4, flags=0x40, body=b"", link=0, info=section_of[name], align=4, entsize=12))
+        global_syms.append((name, 0, len(code), (1 << 4) | 2, 2, section_of[name]))  # GLOBAL FUNC, HIDDEN
+    data_of: dict[str, int] = {}
+    for name, held in data.items():
+        data_of[name] = len(sections)
+        sections.append(dict(name=name, type=1, flags=0x3, body=b"\0" * 4 * len(held), link=0, info=0, align=4, entsize=0))
+        sections.append(dict(name=f".rela{name}", type=4, flags=0x40, body=b"", link=0, info=data_of[name], align=4, entsize=12))
+    # Local labels first (an ELF symbol table's locals come before its globals).
+    labels: dict[tuple[str, int], int] = {}
+    for name, (_code, relocs) in functions.items():
+        for _off, _typ, target in relocs:
+            if isinstance(target, int) and (name, target) not in labels:
+                labels[(name, target)] = 1 + len(local_syms)
+                local_syms.append((".L0 ", target, 0, 0, 0, section_of[name]))
+    first_global = 1 + len(local_syms)
+    index_of = {sym[0]: first_global + i for i, sym in enumerate(global_syms)}
+
+    def symbol(owner: str, target) -> int:
+        if target is None:
+            return 0
+        if isinstance(target, int):
+            return labels[(owner, target)]
+        if target not in index_of:
+            index_of[target] = first_global + len(global_syms)
+            global_syms.append((target, 0, 0, 1 << 4, 0, 0))  # GLOBAL NOTYPE, undefined
+        return index_of[target]
+
+    for name, (_code, relocs) in functions.items():
+        entries = b"".join(struct.pack("<IIi", off, (symbol(name, target) << 8) | typ, 0) for off, typ, target in relocs)
+        sections[section_of[name] + 1]["body"] = entries
+    for name, held in data.items():
+        entries = b"".join(struct.pack("<IIi", 4 * i, (symbol("", target) << 8) | R_RISCV_32, 0) for i, target in enumerate(held))
+        sections[data_of[name] + 1]["body"] = entries
+
+    strtab = b"\0"
+    symtab = b""
+    for name, value, size, info, other, shndx in [("", 0, 0, 0, 0, 0), *local_syms, *global_syms]:
+        offset = 0
+        if name:
+            offset = len(strtab)
+            strtab += name.encode() + b"\0"
+        symtab += struct.pack("<IIIBBH", offset, value, size, info, other, shndx)
+    symtab_index = len(sections)
+    sections.append(dict(name=".symtab", type=2, flags=0, body=symtab, link=symtab_index + 1, info=first_global, align=4, entsize=16))
+    sections.append(dict(name=".strtab", type=3, flags=0, body=strtab, link=0, info=0, align=1, entsize=0))
+    sections.append(dict(name=".shstrtab", type=3, flags=0, body=b"", link=0, info=0, align=1, entsize=0))
+    for section in sections:
+        if section["type"] == 4:
+            section["link"] = symtab_index
+    shstrtab = b"\0"
+    name_at = []
+    for section in sections:
+        name_at.append(len(shstrtab) if section["name"] else 0)
+        if section["name"]:
+            shstrtab += section["name"].encode() + b"\0"
+    sections[-1]["body"] = shstrtab
+
+    body = b""
+    headers = b""
+    at = 52
+    for section, name_off in zip(sections, name_at):
+        offset = at + len(body)
+        body += section["body"] + b"\0" * (-len(section["body"]) % 4)
+        headers += struct.pack(
+            "<IIIIIIIIII",
+            name_off,
+            section["type"],
+            section["flags"],
+            0,
+            offset if section["type"] else 0,
+            len(section["body"]),
+            section["link"],
+            section["info"],
+            section["align"],
+            section["entsize"],
+        )
+    header = b"\x7fELF" + bytes([1, 1, 1]) + b"\0" * 9
+    header += struct.pack("<HHIIIIIHHHHHH", 1, EM_RISCV, 1, 0, 0, 52 + len(body), 0, 52, 0, 0, 40, len(sections), len(sections) - 1)
+    return header + body + headers
+
+
+# cm.push; mv; call nimRawDispose; beqz to a label of its own; cm.popret:
+# the bytes do not matter to the tool, their sameness does.
+HOOK = bytes(range(0x40, 0x40 + 20))
+HOOK_RELOCS = [(4, R_RISCV_CALL_PLT, "nimRawDispose"), (4, R_RISCV_RELAX, None), (12, R_RISCV_BRANCH, 18), (16, R_RISCV_RVC_JUMP, 18)]
+CALLER = bytes(range(0x80, 0x80 + 12))
+
+
+def caller(hook: str) -> tuple[bytes, list[tuple]]:
+    return CALLER, [(2, R_RISCV_CALL_PLT, hook), (2, R_RISCV_RELAX, None)]
+
+
+def riscv_members() -> list[tuple[str, bytes]]:
+    first = riscv_object(
+        {
+            "eqdestroy___first_u1": (HOOK, HOOK_RELOCS),
+            "eqdestroy___first_u2": (HOOK, HOOK_RELOCS),
+            "add__first_u3": caller("eqdestroy___first_u1"),
+            # The same bytes, the branch to another place of it: not the same function.
+            "eqdestroy___first_u6": (HOOK, [*HOOK_RELOCS[:2], (12, R_RISCV_BRANCH, 14), (16, R_RISCV_RVC_JUMP, 14)]),
+            # A table holds this one's address, and `lui` + `addi` take that one's.
+            "callback__first_u4": (CALLER, []),
+            "passed__first_u7": (CALLER, []),
+            "passes__first_u8": (
+                bytes(8),
+                [(0, R_RISCV_HI20, "passed__first_u7"), (0, R_RISCV_RELAX, None), (4, R_RISCV_LO12_I, "passed__first_u7"), (4, R_RISCV_RELAX, None)],
+            ),
+            # The address of a label of its own (a computed goto's).
+            "labels__first_u9": (HOOK, [*HOOK_RELOCS, (0, R_RISCV_HI20, 18)]),
+        },
+        {".data.NTIv2__first_": ["eqdestroy___first_u2"], ".data.table_first": ["callback__first_u4"]},
+    )
+    second = riscv_object(
+        {
+            "eqdestroy___second_u1": (HOOK, HOOK_RELOCS),
+            "add__second_u3": caller("eqdestroy___second_u1"),
+            "callback__second_u4": (CALLER, []),
+            "passed__second_u7": (CALLER, []),
+            "labels__second_u9": (HOOK, [*HOOK_RELOCS, (0, R_RISCV_HI20, 18)]),
+        },
+        {".data.table_second": ["callback__second_u4"]},
+    )
+    hot = riscv_object({"eqdestroy___hot_u1": (HOOK, HOOK_RELOCS)})
+    return [("@m..@sfirst.nim.c.obj", first), ("@m..@ssecond.nim.c.obj", second), ("@m..@shot.nim.c.obj", hot)]
+
+
+def test_riscv_calls_and_labels_are_read_for_what_they_are():
+    tool = load_tool()
+    groups, candidates, objects = tool.plan(riscv_members(), keep=["@shot.nim.c"])
+    assert all(obj.machine == EM_RISCV for obj in objects)
+    assert "eqdestroy___hot_u1" not in candidates
+    by_first = {group[0]: group for group in groups}
+    # The hook: a call, a note to the linker and two branches to a label of
+    # its own; one copy held by a type descriptor.
+    assert by_first["eqdestroy___first_u1"] == ["eqdestroy___first_u1", "eqdestroy___first_u2", "eqdestroy___second_u1"]
+    # Calls to copies of one function are the same call.
+    assert by_first["add__first_u3"] == ["add__first_u3", "add__second_u3"]
+    # A table's callbacks, a function another takes the address of with
+    # `lui` + `addi` (so its twin in the other object has nothing to fold
+    # with), a function that takes the address of a label of its own, the
+    # hook's bytes with the branch to another place: none of them.
+    assert len(groups) == 2
+    taken = tool.taken_addresses(objects, candidates)
+    assert taken == {"callback__first_u4", "callback__second_u4", "passed__first_u7", "labels__first_u9", "labels__second_u9"}
