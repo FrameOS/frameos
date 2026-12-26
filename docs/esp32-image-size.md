@@ -3114,15 +3114,15 @@ the bytes are IRAM, which is internal RAM (`.iram0.text` 114,071 → 113,779);
 the data sections are byte for byte what they were.
 
 **Is an unmarked object what the assembler would have written?** Held to the
-assembler itself: 80 translation units of this build (QuickJS, lwIP,
-mbedTLS, cJSON, the Nim runtime's C among them) compiled twice with the
-build's compiler and the assembler's own alignment, as the libraries were,
-once with DWARF 5 and once with DWARF 4. The DWARF 5 object, unmarked by the
-tool, is the DWARF 4 one in every section that is loaded, byte for byte, in
-their relocations and in the property table, entry for entry: 68 of
-68 that had a mark (the rest had no function with a local). So
-what the linker reads of an unmarked library is what it reads of the same
-code built the way ESP-IDF builds its own.
+assembler itself: every C file of this build, 1,524 translation units
+(ESP-IDF, lwIP, mbedTLS, QuickJS, the Nim runtime's C, the shell), compiled
+twice with the build's compiler and the assembler's own alignment, as the
+libraries were, once with DWARF 5 and once with DWARF 4. The DWARF 5 object,
+unmarked by the tool, is the DWARF 4 one in every section that is loaded,
+byte for byte, in their relocations and in the property table, entry for
+entry: 1,320 of the 1,320 that had a mark (the other 204 had no function
+with a local, and no mark). So what the linker reads of an unmarked library
+is what it reads of the same code built the way ESP-IDF builds its own.
 
 In the linked images, 757 of the libraries' 1,198 functions disassemble to
 the same instructions in the same order as before, their NOPs and the narrow
