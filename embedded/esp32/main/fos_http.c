@@ -3134,6 +3134,52 @@ static esp_err_t register_logged_route(httpd_handle_t server, const httpd_uri_t 
     return err;
 }
 
+/* Every route, in the order it is registered, which is the order a request
+ * is matched in (a path before the wildcard under it). `ctx` says what the
+ * handler finds in user_ctx: the render callback, the OTA one, or nothing. */
+enum { ROUTE_CTX_NONE, ROUTE_CTX_RENDER, ROUTE_CTX_OTA };
+#define ROUTE_ANY 0xff /* HTTP_ANY, which is no byte */
+static const struct {
+    const char *uri;
+    esp_err_t (*handler)(httpd_req_t *req);
+    uint8_t method;
+    uint8_t ctx;
+} k_routes[] = {
+    {"/", root_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/ping", ping_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/status", status_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/image", preview_bmp_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/state", state_alias_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/states", states_alias_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/getUploadedScenes", uploaded_scenes_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/apps", api_apps_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/frames", frames_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/preview.bmp", preview_bmp_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/setup", setup_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/setup", setup_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/scenes", scenes_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/scene-state", scene_state_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/fonts", fonts_list_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/fonts/*", font_file_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/action/render", action_handler, HTTP_POST, ROUTE_CTX_RENDER},
+    {"/api/action/ota", action_handler, HTTP_POST, ROUTE_CTX_OTA},
+    {"/api/action/restart", restart_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/action/reboot", restart_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/action/scene", scene_select_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/action/commands", commands_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/action/remount-sd", sd_remount_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/action/format-sd", sd_format_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/scenes", scenes_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/action/scenes_sync", scenes_sync_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/uploadScenes", scenes_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/reload", reload_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/event/*", event_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    {"/api/frames/*", frame_api_get_handler, HTTP_GET, ROUTE_CTX_NONE},
+    {"/api/frames/*", frame_api_post_handler, HTTP_POST, ROUTE_CTX_NONE},
+    /* Both methods in one slot: the TLS server registers every route again. */
+    {"/api/adopt", adopt_handler, ROUTE_ANY, ROUTE_CTX_NONE},
+};
+
 static esp_err_t register_routes(httpd_handle_t server, bool portal_mode)
 {
     esp_err_t err = ESP_OK;
@@ -3142,73 +3188,16 @@ static esp_err_t register_routes(httpd_handle_t server, bool portal_mode)
         if (err != ESP_OK) return err; \
     } while (0)
 
-    const httpd_uri_t root = {.uri = "/", .method = HTTP_GET, .handler = root_get_handler};
-    const httpd_uri_t ping = {.uri = "/ping", .method = HTTP_GET, .handler = ping_get_handler};
-    const httpd_uri_t status = {.uri = "/status", .method = HTTP_GET, .handler = status_get_handler};
-    const httpd_uri_t image = {.uri = "/image", .method = HTTP_GET, .handler = preview_bmp_handler};
-    const httpd_uri_t state = {.uri = "/state", .method = HTTP_GET, .handler = state_alias_get_handler};
-    const httpd_uri_t states = {.uri = "/states", .method = HTTP_GET, .handler = states_alias_get_handler};
-    const httpd_uri_t uploaded = {.uri = "/getUploadedScenes", .method = HTTP_GET, .handler = uploaded_scenes_get_handler};
-    const httpd_uri_t api_apps = {.uri = "/api/apps", .method = HTTP_GET, .handler = api_apps_get_handler};
-    const httpd_uri_t api_frames = {.uri = "/api/frames", .method = HTTP_GET, .handler = frames_get_handler};
-    const httpd_uri_t preview = {.uri = "/api/preview.bmp", .method = HTTP_GET, .handler = preview_bmp_handler};
-    const httpd_uri_t setup = {.uri = "/api/setup", .method = HTTP_POST, .handler = setup_post_handler};
-    const httpd_uri_t setup_get = {.uri = "/api/setup", .method = HTTP_GET, .handler = setup_get_handler};
-    const httpd_uri_t scenes_info = {.uri = "/api/scenes", .method = HTTP_GET, .handler = scenes_get_handler};
-    const httpd_uri_t scene_state = {.uri = "/api/scene-state", .method = HTTP_GET, .handler = scene_state_get_handler};
-    const httpd_uri_t api_fonts = {.uri = "/api/fonts", .method = HTTP_GET, .handler = fonts_list_get_handler};
-    const httpd_uri_t api_font_file = {.uri = "/api/fonts/*", .method = HTTP_GET, .handler = font_file_get_handler};
-    REGISTER_ROUTE(root);
-    REGISTER_ROUTE(ping);
-    REGISTER_ROUTE(status);
-    REGISTER_ROUTE(image);
-    REGISTER_ROUTE(state);
-    REGISTER_ROUTE(states);
-    REGISTER_ROUTE(uploaded);
-    REGISTER_ROUTE(api_apps);
-    REGISTER_ROUTE(api_frames);
-    REGISTER_ROUTE(preview);
-    REGISTER_ROUTE(setup);
-    REGISTER_ROUTE(setup_get);
-    REGISTER_ROUTE(scenes_info);
-    REGISTER_ROUTE(scene_state);
-    REGISTER_ROUTE(api_fonts);
-    REGISTER_ROUTE(api_font_file);
-
-    httpd_uri_t render = {.uri = "/api/action/render", .method = HTTP_POST, .handler = action_handler, .user_ctx = s_render_cb};
-    httpd_uri_t ota = {.uri = "/api/action/ota", .method = HTTP_POST, .handler = action_handler, .user_ctx = s_ota_cb};
-    httpd_uri_t action_restart = {.uri = "/api/action/restart", .method = HTTP_POST, .handler = restart_post_handler};
-    httpd_uri_t action_reboot = {.uri = "/api/action/reboot", .method = HTTP_POST, .handler = restart_post_handler};
-    httpd_uri_t scene = {.uri = "/api/action/scene", .method = HTTP_POST, .handler = scene_select_handler};
-    httpd_uri_t commands = {.uri = "/api/action/commands", .method = HTTP_POST, .handler = commands_post_handler};
-    httpd_uri_t remount_sd = {.uri = "/api/action/remount-sd", .method = HTTP_POST, .handler = sd_remount_post_handler};
-    httpd_uri_t format_sd = {.uri = "/api/action/format-sd", .method = HTTP_POST, .handler = sd_format_post_handler};
-    REGISTER_ROUTE(render);
-    REGISTER_ROUTE(ota);
-    REGISTER_ROUTE(action_restart);
-    REGISTER_ROUTE(action_reboot);
-    REGISTER_ROUTE(scene);
-    REGISTER_ROUTE(commands);
-    REGISTER_ROUTE(remount_sd);
-    REGISTER_ROUTE(format_sd);
-
-    httpd_uri_t scenes = {.uri = "/api/scenes", .method = HTTP_POST, .handler = scenes_post_handler};
-    httpd_uri_t scenes_sync = {.uri = "/api/action/scenes_sync", .method = HTTP_POST, .handler = scenes_sync_handler};
-    httpd_uri_t upload_scenes = {.uri = "/uploadScenes", .method = HTTP_POST, .handler = scenes_post_handler};
-    httpd_uri_t reload = {.uri = "/reload", .method = HTTP_POST, .handler = reload_post_handler};
-    httpd_uri_t event = {.uri = "/event/*", .method = HTTP_POST, .handler = event_post_handler};
-    httpd_uri_t frame_api_get = {.uri = "/api/frames/*", .method = HTTP_GET, .handler = frame_api_get_handler};
-    httpd_uri_t frame_api_post = {.uri = "/api/frames/*", .method = HTTP_POST, .handler = frame_api_post_handler};
-    REGISTER_ROUTE(scenes);
-    REGISTER_ROUTE(scenes_sync);
-    REGISTER_ROUTE(upload_scenes);
-    REGISTER_ROUTE(reload);
-    REGISTER_ROUTE(event);
-    REGISTER_ROUTE(frame_api_get);
-    REGISTER_ROUTE(frame_api_post);
-    /* Both methods in one slot: the TLS server registers every route again. */
-    httpd_uri_t adopt = {.uri = "/api/adopt", .method = HTTP_ANY, .handler = adopt_handler};
-    REGISTER_ROUTE(adopt);
+    for (size_t i = 0; i < sizeof(k_routes) / sizeof(k_routes[0]); i++) {
+        httpd_uri_t route = {
+            .uri = k_routes[i].uri,
+            .method = k_routes[i].method == ROUTE_ANY ? HTTP_ANY : (httpd_method_t)k_routes[i].method,
+            .handler = k_routes[i].handler,
+            .user_ctx = k_routes[i].ctx == ROUTE_CTX_RENDER ? (void *)s_render_cb
+                        : k_routes[i].ctx == ROUTE_CTX_OTA ? (void *)s_ota_cb : NULL,
+        };
+        REGISTER_ROUTE(route);
+    }
 
     if (portal_mode) {
         static const char *probes[] = {
