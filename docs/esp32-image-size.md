@@ -5527,3 +5527,54 @@ Looked at and left:
   `MBEDTLS_DHM_C` is off; no switch for it was found.
 - P-521, CCM, deterministic ECDSA and the RSA key exchange stay, as the
   S3's notes above say of each.
+## A failed check says what failed, not the values: −12,912 (2026-12-26)
+
+Nim's index, range and field checks call a raiser with the values that
+failed, so the Defect can say `index 7 not in 0 .. 2`: `raiseIndexError2(i,
+n)` at 2,141 places of the generated C, `raiseRangeErrorI(i, a, b)` at 660
+(three 64-bit numbers, six registers on Xtensa) and `raiseFieldErrorStr(f,
+reprDiscriminant(...))` at 229, where the discriminant's name is made into a
+string first. Loading the arguments is code at every check, and two checks
+of one proc that differ only in them cannot share their raise.
+
+In the firmware the calls go to three procs that take nothing
+(`fosIndexDefect`, `fosRangeDefect`, `fosFieldDefect`, at the end of
+`src/embedded/patched_excpt.nim`): a macro per raiser in `fos_nimbase.h`,
+which has to put `N_NOINLINE`'s name in parentheses, as it does
+`N_INLINE`'s, or Nim's own definition of a raiser is taken for a use of the
+macro. The Defect is the same kind, raised at the same place and caught the
+same way. What goes is the message's detail:
+
+| | as Nim writes it | in the firmware |
+|---|---|---|
+| `s[7]` of three | `index 7 not in 0 .. 2` | `index out of bounds` |
+| 700 into `range[0 .. 9]` | `value out of range: 700 notin 0 .. 9` | `value out of range` |
+| `.a` of a `kB` | `field 'a' is not accessible for type 'Thing' using 'kind = kB'` | `field not accessible for the object's kind` |
+
+The same trade as the assertions' (a failed `assert` says where, not what it
+checked: −20.2 KB, 2026-11-15), and only on the ESP32: a Pi, the browser
+preview and every host test keep Nim's messages.
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| index and range checks | 3,402,080 | 94.38 % |
+| field checks too | 3,398,896 | 94.30 % |
+
+The field check's 3,184 is the part with the most to lose (the field's
+name): it is one `#define` in the header if it is wanted back.
+
+Smaller than it looks from the count: a first guess of 30 KB took every
+check for ten bytes of arguments. Most index checks pass two values that are
+in registers already, and ten modules compiled both ways gave 3,852 of
+507 KB of objects before the build did. Where it went: Nim's `system` −1.7 KB
+(the raisers' own formatting, which nothing calls now), `app_runtime` −0.9,
+pixie's SVG reader −0.8, std/json −0.8, std/tables −0.6.
+
+Checked: `test_esp32_nimbase.py` compiles Nim's declarations, definitions
+and calls with the header, and builds a Nim program as the firmware's Nim is
+built (ORC, goto exceptions, the patched module) whose three checks fail:
+each raises its Defect, is caught by its kind and as a `Defect`, and the
+program goes on. `build_nim.sh` stops when the generated C no longer defines
+the raisers under these names, which would leave the macros matching
+nothing. Not run on a board.

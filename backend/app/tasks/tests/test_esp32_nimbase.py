@@ -32,10 +32,13 @@ NIMBASE = """\
 typedef bool NIM_BOOL;
 typedef uint32_t NU32;
 typedef long NI;
+typedef int64_t NI64;
+typedef uint64_t NU64;
 #define NIM_TRUE true
 #define NIM_FALSE false
 #define NIM_UNLIKELY(x) __builtin_expect(x, 0)
 #define N_INLINE(rettype, name) inline rettype name
+#define N_NOINLINE(rettype, name) rettype __attribute__((__noinline__)) name
 #define N_NIMCALL(rettype, name) rettype name
 #define N_LIB_PRIVATE __attribute__((visibility("hidden")))
 #endif
@@ -168,4 +171,184 @@ def test_nothing_else_of_nims_module_changed(tmp_path: Path):
         "if nimInErrorMode and currException != nil:",
         "inc nimInErrorMode",
         "inc nimInErrorMode",
+    ]
+
+
+# A failed check's raisers, as Nim declares, defines and calls them, and the
+# three the header sends the calls to.
+RAISERS = """\
+#include "nimbase.h"
+#include <stdio.h>
+static int raised, asked;
+N_LIB_PRIVATE N_NOINLINE(void, raiseIndexError2)(NI i_p0, NI n_p1);
+N_LIB_PRIVATE N_NOINLINE(void, raiseIndexError4)(NI l1_p0, NI h1_p1, NI h2_p2);
+N_LIB_PRIVATE N_NOINLINE(void, raiseRangeErrorI)(NI64 i_p0, NI64 a_p1, NI64 b_p2);
+N_LIB_PRIVATE N_NOINLINE(void, raiseRangeErrorU)(NU64 i_p0, NU64 a_p1, NU64 b_p2);
+N_LIB_PRIVATE N_NOINLINE(void, raiseFieldErrorStr)(const char* f_p0, const char* discVal_p1);
+N_LIB_PRIVATE N_NOINLINE(void, raiseIndexError2)(NI i_p0, NI n_p1) {
+\traised += 100000;
+}
+N_LIB_PRIVATE N_NOINLINE(void, raiseIndexError4)(NI l1_p0, NI h1_p1, NI h2_p2) {
+\traised += 100000;
+}
+N_LIB_PRIVATE N_NOINLINE(void, raiseRangeErrorI)(NI64 i_p0, NI64 a_p1, NI64 b_p2) {
+\traised += 100000;
+}
+N_LIB_PRIVATE N_NOINLINE(void, raiseRangeErrorU)(NU64 i_p0, NU64 a_p1, NU64 b_p2) {
+\traised += 100000;
+}
+N_LIB_PRIVATE N_NOINLINE(void, raiseFieldErrorStr)(const char* f_p0, const char* discVal_p1) {
+\traised += 100000;
+}
+N_LIB_PRIVATE N_NOINLINE(void, fosIndexDefect)(void) {
+\traised += 1;
+}
+N_LIB_PRIVATE N_NOINLINE(void, fosRangeDefect)(void) {
+\traised += 100;
+}
+N_LIB_PRIVATE N_NOINLINE(void, fosFieldDefect)(void) {
+\traised += 10000;
+}
+static const char* reprDiscriminant(NI kind) {
+\tasked += 1;
+\treturn "kind";
+}
+int main(void) {
+\tvolatile NI i = 7;
+\tif (i > 3) { raiseIndexError2(i, 3); }
+\tif (i > 3) { raiseIndexError4(i, 0, 3); }
+\tif (i > 3) { raiseRangeErrorI(((NI64)i), ((NI64)0), ((NI64)3)); }
+\tif (i > 3) { raiseRangeErrorU(((NU64)i), ((NU64)0), ((NU64)3)); }
+\tif (i > 3) { raiseFieldErrorStr("field 'x' is not accessible", reprDiscriminant(i)); }
+\tprintf("%d %d\\n", raised, asked);
+\treturn 0;
+}
+"""
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("optimization", ["-O0", "-Os"])
+def test_a_failed_check_raises_without_its_values(tmp_path: Path, optimization: str):
+    (tmp_path / "nimbase.h").write_text(NIMBASE + f'#include "{HEADER}"\n')
+    source = tmp_path / "r.c"
+    source.write_text(RAISERS)
+    binary = tmp_path / "r"
+    compiled = subprocess.run(
+        ["cc", "-std=gnu17", optimization, "-w", str(source), "-o", str(binary)], capture_output=True, text=True
+    )
+    # Nim's own declarations and definitions are still its procs' (a macro
+    # taken there does not compile), and every call went to ours: two index
+    # checks, two range checks, one field check, the discriminant's text never
+    # made.
+    assert compiled.returncode == 0, compiled.stderr
+    assert subprocess.run([str(binary)], capture_output=True, text=True).stdout == "10202 0\n"
+
+
+def test_the_raisers_are_the_ones_the_build_looks_for():
+    header = HEADER.read_text()
+    replaced = dict(re.findall(r"^#define (raise\w+)\(.*\) (fos\w+Defect)\(\)$", header, re.M))
+    assert replaced == {
+        "raiseIndexError2": "fosIndexDefect",
+        "raiseIndexError4": "fosIndexDefect",
+        "raiseRangeErrorI": "fosRangeDefect",
+        "raiseRangeErrorU": "fosRangeDefect",
+        "raiseFieldErrorStr": "fosFieldDefect",
+    }
+    patched = PATCHED.read_text()
+    build = BUILD_NIM.read_text()
+    for ours, kind in (("fosIndexDefect", "IndexDefect"), ("fosRangeDefect", "RangeDefect"), ("fosFieldDefect", "FieldDefect")):
+        # The same Defect as Nim's raiser, so what catches one catches it.
+        assert re.search(rf"proc {ours}\(\) {{\.exportc, noinline\.}} =\n  sysFatal\({kind}, \"", patched)
+        assert f"'{ours})(void)'" in build
+    # The three with the most checks are the ones a renamed raiser would cost.
+    for nims in ("raiseIndexError2", "raiseRangeErrorI", "raiseFieldErrorStr"):
+        assert f"'{nims})(" in build
+
+
+# Nim's own checks, in a program built as the firmware's Nim is (ORC, goto
+# exceptions, the patched excpt, the header at the end of nimbase.h).
+DEFECTS = """\
+type
+  Kind = enum kA, kB
+  Thing = object
+    case kind: Kind
+    of kA: a: int
+    of kB: b: string
+  Small = range[0 .. 9]
+
+proc at(s: seq[int], i: int): int = s[i]
+proc small(x: int): Small = Small(x)
+proc field(t: Thing): int = t.a
+proc slice(s: seq[int], a, b: int): seq[int] = s[a .. b]
+
+template says(kind: typedesc, body: untyped) =
+  try:
+    body
+    echo "nothing raised"
+  except kind as e:
+    echo $kind, ": ", e.msg
+
+var s = @[1, 2, 3]
+var n = 7
+says(IndexDefect): discard at(s, n)
+says(RangeDefect): discard small(n * 100)
+says(FieldDefect): discard field(Thing(kind: kB, b: "x"))
+says(IndexDefect): discard slice(s, 1, n)
+try:
+  discard at(s, n)
+except Defect:
+  echo "caught as a Defect"
+echo at(s, 1), " ", small(n - 2)
+"""
+
+
+@pytest.mark.skipif(shutil.which("nim") is None or shutil.which("cc") is None, reason="no Nim or no C compiler on PATH")
+def test_nims_own_checks_still_raise_and_are_caught(tmp_path: Path):
+    if not re.search(r"Version 2\.2\.", subprocess.run(["nim", "--version"], capture_output=True, text=True).stdout):
+        pytest.skip("another Nim than the firmware's")
+    (tmp_path / "d.nim").write_text(DEFECTS)
+    (tmp_path / "d.nims").write_text(f'patchFile("stdlib", "excpt", "{PATCHED.with_suffix("")}")\n')
+    nimcache = tmp_path / "nimcache"
+    generated = subprocess.run(
+        ["nim", "c", "--hints:off", "--warnings:off", "--mm:orc", "--exceptions:goto", "--threads:off", "-d:release",
+         "--compileOnly", f"--nimcache:{nimcache}", "d.nim"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert generated.returncode == 0, generated.stdout + generated.stderr
+    dump = subprocess.run(
+        ["nim", "--hints:off", "dump", "--dump.format:json", "dummy"], capture_output=True, text=True, cwd=tmp_path
+    )
+    nimbase = (Path(json.loads(dump.stdout)["libpath"]) / "nimbase.h").read_text()
+
+    def run(name: str, header: str) -> str:
+        (nimcache / "nimbase.h").write_text(nimbase + header)
+        binary = tmp_path / name
+        compiled = subprocess.run(
+            ["cc", "-w", "-O1", "-fno-strict-aliasing", "-I", str(nimcache), *sorted(map(str, nimcache.glob("*.c"))),
+             "-o", str(binary), "-lm"],
+            capture_output=True,
+            text=True,
+        )
+        assert compiled.returncode == 0, compiled.stderr
+        return subprocess.run([str(binary)], capture_output=True, text=True).stdout
+
+    # As Nim wrote it, each message has the values that failed.
+    assert run("stock", "").splitlines() == [
+        "IndexDefect: index 7 not in 0 .. 2",
+        "RangeDefect: value out of range: 700 notin 0 .. 9",
+        "FieldDefect: field 'a' is not accessible for type 'Thing' using 'kind = kB'",
+        "IndexDefect: index 3 not in 0 .. 2",
+        "caught as a Defect",
+        "2 5",
+    ]
+    # In the firmware: the same Defect at the same place, caught the same way.
+    assert run("ours", f'#include "{HEADER}"\n').splitlines() == [
+        "IndexDefect: index out of bounds",
+        "RangeDefect: value out of range",
+        "FieldDefect: field not accessible for the object's kind",
+        "IndexDefect: index out of bounds",
+        "caught as a Defect",
+        "2 5",
     ]
