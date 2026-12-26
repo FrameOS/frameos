@@ -27,6 +27,7 @@ import { extractScenesFromZip } from "../../../../src/lib/scene-title";
 import { readSession } from "../../../../src/lib/session";
 import {
   canAccessPrivateScene,
+  canReadYankedVersion,
   canViewPulledScene,
 } from "../../../../src/lib/store-auth";
 import { maxScenesPayloadBytes } from "../../../../src/lib/frames";
@@ -232,7 +233,7 @@ function isValidTimeZone(zone: string): boolean {
 // The scenes.json rules, verbatim: public scenes are open, private ones
 // owner-only (session or the owner's linked client), pulled ones stay
 // visible to their owner and to superadmins; the newest non-yanked version
-// unless one is named.
+// unless one is named, a yanked one by name for those who may read it.
 async function loadStoredScenes(
   db: NonNullable<ReturnType<typeof requireDatabase>["db"]>,
   request: NextRequest,
@@ -284,6 +285,7 @@ async function loadStoredScenes(
       content: storeSceneVersions.content,
       objectKey: storeSceneVersions.objectKey,
       version: storeSceneVersions.version,
+      yankedAt: storeSceneVersions.yankedAt,
     })
     .from(storeSceneVersions)
     .where(
@@ -296,7 +298,17 @@ async function loadStoredScenes(
     )
     .orderBy(desc(storeSceneVersions.version))
     .limit(1);
-  if (!version) {
+  // A yanked version by its number is for whoever may read its files.
+  if (
+    !version ||
+    (version.yankedAt &&
+      !(await canReadYankedVersion(
+        db,
+        request.headers.get("authorization"),
+        scene,
+        version.version,
+      )))
+  ) {
     return { response: jsonError("version_not_found", 404) };
   }
   const content = await readBlob(version);

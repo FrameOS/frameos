@@ -270,6 +270,7 @@ export const maxQueuedRendersPerOwner = 2;
 // /api/scenes/render and the AI chat's render_scene share the bucket.
 export const accountRenderRateLimit = { limit: 60, windowMs: 15 * 60 * 1000 };
 const maxCollectedLogs = 200;
+const maxCollectedLogChars = 8 * 1024;
 const settleMs = 1_500;
 
 export class SceneRenderError extends Error {
@@ -488,11 +489,22 @@ type WorkerResult =
       outOfMemory?: { refusedBytes: number; usedBytes: number };
     };
 
+/**
+ * What a render's worker sees of the server's environment. By default a
+ * worker gets a copy of all of it, the secrets among it, and hands that on to
+ * its HTTP children; a render needs only the extra certificates those trust.
+ */
+export function renderWorkerEnvironment(): Record<string, string> {
+  const certificates = process.env.NODE_EXTRA_CA_CERTS;
+  return certificates ? { NODE_EXTRA_CA_CERTS: certificates } : {};
+}
+
 function runWorker(options: SceneRenderOptions): Promise<SceneRenderResult> {
   const timeoutMs = options.timeoutMs ?? defaultRenderTimeoutMs;
   return new Promise<SceneRenderResult>((resolve, reject) => {
     const worker = new Worker(workerSourceText(), {
       eval: true,
+      env: renderWorkerEnvironment(),
       // No IDBFS, no assets: a plain MEMFS is all a preview needs.
       resourceLimits: { maxOldGenerationSizeMb: 512 },
       workerData: {
@@ -507,6 +519,7 @@ function runWorker(options: SceneRenderOptions): Promise<SceneRenderResult> {
           maxRenderMemoryBytes,
           Math.max(1, Math.floor(options.maxMemoryBytes ?? maxRenderMemoryBytes)),
         ),
+        maxLogChars: maxCollectedLogChars,
         maxLogs: maxCollectedLogs,
         nowMs: typeof options.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : null,
         pack: options.pack ?? null,
@@ -827,7 +840,7 @@ const { pathToFileURL } = require("node:url");
 const logs = [];
 const pushLog = (line) => {
   if (logs.length < workerData.maxLogs) {
-    logs.push(String(line));
+    logs.push(String(line).slice(0, workerData.maxLogChars));
   }
 };
 

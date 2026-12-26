@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { esp32DeviceLimits } from "frameos-wasm";
 import { DITHER_JITTER_DEFAULT_AMP } from "../../../../../frontend/src/utils/assetColors/dither";
 import { SPECTRA6_PALETTE, visiblePalette } from "../../../../../frontend/src/utils/assetColors/devicePalette";
@@ -23,6 +23,7 @@ import {
   rendererVersion,
   renderQueueStateForTests,
   renderScenes,
+  renderWorkerEnvironment,
   SceneRenderError,
 } from "./scene-render";
 
@@ -30,6 +31,17 @@ import {
 // needs the wasm bundle under public/frameos-wasm, which the dev/build
 // scripts copy in; without it (a bare checkout) that test skips rather
 // than fails, the same way the route answers renderer_unavailable.
+
+describe("renderWorkerEnvironment", () => {
+  it("leaves the server's secrets out, and keeps the certificates to trust", () => {
+    vi.stubEnv("DATABASE_URL", "postgres://secret");
+    vi.stubEnv("NODE_EXTRA_CA_CERTS", "/etc/ca.pem");
+    expect(renderWorkerEnvironment()).toEqual({ NODE_EXTRA_CA_CERTS: "/etc/ca.pem" });
+    vi.stubEnv("NODE_EXTRA_CA_CERTS", undefined);
+    expect(renderWorkerEnvironment()).toEqual({});
+    vi.unstubAllEnvs();
+  });
+});
 
 describe("encodePng", () => {
   it("writes a well-formed RGBA PNG", () => {
@@ -374,6 +386,40 @@ describe.skipIf(!rendererAvailable())("renderScenes", () => {
     expect(result.png.subarray(1, 4).toString("ascii")).toBe("PNG");
     expect(result.logs.some((line) => line.includes("initialized"))).toBe(true);
     expect(result.state).toMatchObject({ text: "hi" });
+  }, 60_000);
+
+  it("cuts what a scene logs, a line and all of them", async () => {
+    const config = { category: "data", fields: [], name: "chatty", output: [{ name: "image", type: "image" }] };
+    const source = `export function get() {
+      frameos.log('L'.repeat(1024 * 1024))
+      for (let i = 0; i < 1000; i++) frameos.log('line ' + i)
+      return <div>ok</div>
+    }`;
+    const result = await renderScenes({
+      height: 100,
+      scenes: [
+        {
+          apps: { chatty: { sources: { "app.tsx": source, "config.json": JSON.stringify(config) } } },
+          edges: [
+            { id: "e1", source: "1", sourceHandle: "next", target: "2", targetHandle: "prev" },
+            { id: "e2", source: "3", sourceHandle: "fieldOutput", target: "2", targetHandle: "fieldInput/image" },
+          ],
+          fields: [],
+          id: "chatty",
+          name: "Chatty",
+          nodes: [
+            { data: { keyword: "render" }, id: "1", type: "event" },
+            { data: { config: {}, keyword: "render/image" }, id: "2", type: "app" },
+            { data: { config: {}, keyword: "chatty" }, id: "3", type: "app" },
+          ],
+          settings: { execution: "interpreted" },
+        },
+      ],
+      width: 100,
+    });
+    expect(result.logs.some((line) => line.includes("line 1"))).toBe(true);
+    expect(result.logs.length).toBeLessThanOrEqual(200);
+    expect(Math.max(...result.logs.map((line) => line.length))).toBe(8 * 1024);
   }, 60_000);
 
   // What the frame hub asks for when it renders a virtual frame.
