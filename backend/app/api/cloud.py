@@ -27,6 +27,7 @@ from app.api.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     _should_use_secure_cookie,
     get_current_user,
+    request_carries_api_token,
     require_session_credential,
 )
 from app.database import get_db
@@ -361,11 +362,35 @@ def _reset_link(link: CloudBackendLink, poll_error: str | None = None) -> None:
 _SESSION_ONLY = [Depends(require_session_credential)]
 
 
+# What approves a pending link or feature change on the provider: whoever
+# opens the page and enters the code decides which cloud account the install
+# answers to.
+_APPROVAL_FIELDS = ("user_code", "verification_uri", "verification_uri_complete")
+
+
+def _without_approval_codes(payload: dict) -> dict:
+    """The status as an API token reads it: that a link or a feature change is
+    waiting and until when, never the code that approves it. Starting a link
+    takes a browser session (`_SESSION_ONLY`), and so does finishing one: with
+    the code a token's holder could approve it with a cloud account of their
+    own before the owner does, and keep the install after the token is gone."""
+    for key in ("connection", "upgrade"):
+        pending = payload.get(key)
+        if isinstance(pending, dict):
+            payload[key] = {**pending, **{field: None for field in _APPROVAL_FIELDS}}
+    return payload
+
+
 @api_user.get("/cloud/status", response_model=CloudStatusResponse)
 async def get_cloud_status(
-    db: Session = Depends(get_db), current_user: User | None = Depends(get_current_user)
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_current_user),
 ):
-    return _status_payload(db, current_cloud_backend_link(db), current_user)
+    payload = _status_payload(db, current_cloud_backend_link(db), current_user)
+    if request_carries_api_token(request):
+        return _without_approval_codes(payload)
+    return payload
 
 
 async def _update_provider(data: CloudProviderUpdateRequest, db: Session) -> dict:

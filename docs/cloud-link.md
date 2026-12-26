@@ -669,7 +669,11 @@ reads the first pair to say, in words, whether the cloud can drive this frame
 "Connected".
 
 `connection` is set only while `connecting`; `link` only while `connected`.
-The access token itself is never included.
+The access token itself is never included. On the backend an API token reads
+the same status with `user_code`, `verification_uri` and
+`verification_uri_complete` null, in `connection` and in a pending `upgrade`
+alike: the code is the whole approval, and approving a link is the browser
+session's, as starting one is.
 
 `local_fallback_enabled` is the **effective** answer, not the stored flag:
 turning the admin password off only means anything while cloud login can take
