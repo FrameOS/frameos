@@ -3467,6 +3467,80 @@ calls through island d, and the image grew by 400 bytes (3,408,992): the
 order then names lwIP's objects in the block after FrameOS's own, the block
 grows from 571 to 650 KB, and 403 calls across it go long.
 
+# The SVG reader's keywords are lists, its shapes one way in: −7,696 (2026-12-26)
+
+pixie's `fileformats/svg.nim` was the biggest reader in the image, 58,240
+bytes of it. It reads and draws what it did. Five places where the code was
+bigger than what it does are written shorter, in Nim with its checks on:
+
+| | svg.nim's object |
+|---|---:|
+| A keyword is a word of a list: font sizes and their units, font weights, line caps and joins, font styles, text anchors, baselines, the named entities, a `<text>`'s children | −2,735 |
+| The shapes share one read of their properties and one place that adds the element, and an element's name is read once | −3,887 |
+| A `<text>`'s glyphs are added where they go, not handed back in a seq | −1,749 |
+| A `transform`'s name and numbers are read once for its four functions | −756 |
+| A product of two matrices takes them by address | −1,203 |
+
+Each as it was made, on the module's object as the firmware compiles it:
+74,167 → 63,816 in all, its code −7,687, its constants −852 and its literal
+pools −1,812. A pool names an address once a function and the link keeps one
+of each, so the image's number is the smaller one:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,404,112 | 94.44 % |
+
+- **Keywords.** A `case` of strings is a hash of the value, a jump on it and
+  a comparison with each literal, and a literal is a header, its text and
+  the address of both: about 40 bytes a keyword. `wordIndex("butt round
+  square inherit", value)` is one list and one loop for all of them, and
+  where the words stand in an enum's order (`LineCap`, `LineJoin`,
+  `SvgTextAnchor`, the element names in `SvgTag`) the index is the value. An
+  element's name was compared again for the shapes that can move, for a
+  `<defs>`' children and inside the shapes; `svgTag` reads it once.
+- **Shapes.** `<line>`, `<polyline>`, `<polygon>`, `<rect>`, `<circle>`,
+  `<ellipse>`, `<path>` and `<image>` each read their properties and added
+  their element in a branch of their own, a `<rect>` with a second copy of
+  its properties. `parseSvgNode` reads the properties, `parseSvgShape` gives
+  the path, one line adds it.
+- **Text.** `parseSvgText` handed back a seq of paths with their properties
+  for its one caller to make elements of. It adds them itself.
+- **Transforms.** `matrix(`, `translate(`, `rotate(` and `scale(` each cut
+  their own numbers out of the text and had their own refusal. The name is
+  found in a list and the numbers are split once.
+- **Matrices.** vmath takes a `Mat3` by value: 36 bytes copied for each side
+  of a product, 40 products in the module. Two procs of the module take them
+  by address and make the same product.
+
+**The parse is as fast as it was**, which the first version was not: a list
+is walked where a hash jumped. Main's reader and this one parsing pixie's
+fifteen test drawings turn by turn in one process on the host (built -Os,
+the least of 60 runs each): 7 to 19 % more time a drawing as first written,
+and from 2.4 % less (the tiger) to 5 % more, 0.9 % less over the fifteen,
+with an empty value answered before any walk (most attributes of most
+nodes) and the names of a drawing's many elements first in their list. Not
+timed on a board.
+
+**Held by**: `tests/test_svg_words.nim` (new: the keywords and what is
+refused, transforms by where a square lands, every shape, an `<image>`),
+which passes on main's reader too; and before the change went in, 9,330
+drawings (pixie's fifteen test SVGs and ten written for the purpose, each
+with a byte, an attribute's value, an element's name or a piece of it
+changed) read and drawn by both readers, again over the parse before and
+again with late paths: the same pixels or the same refusal, word for word,
+for every one.
+
+**Looked at, not built:**
+
+- `SvgProperties`' hooks (`=copy` 703, `=destroy` 788, `=sink` 664, `=dup`
+  443 in the image, a field at a time): its plain values as one object inside
+  it would be copied as a block, about −1.1 KB, for thirty accessors over a
+  type the UI's rasterizer reads too.
+- The five entities the markup reader names (`readEntity`): −130 as a list.
+- A `<rect>`'s arithmetic in single precision: it would move a corner by a
+  rounding.
+
 # ESP-IDF's calls through island d: −10,400 (2026-12-18)
 
 What #1210 did for the Nim runtime and QuickJS, done for ESP-IDF's own
