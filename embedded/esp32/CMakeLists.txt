@@ -54,6 +54,32 @@ set(FOS_COLD_OPTIONS
 if(IDF_TARGET STREQUAL "esp32s31")
     idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.lock.esp32s31")
 endif()
+# ESP-IDF's Wi-Fi libraries reach the link as Espressif built them, and the
+# linker cannot shorten their code: tools/relax_prebuilt.py says why, and
+# writes a copy it can. The link takes the copies. add_prebuilt_library is
+# ESP-IDF's function for a library that comes built
+# (tools/cmake/utilities.cmake); CMake keeps a function that is defined again
+# under its name with an underscore. Xtensa only: the mark is its assembler's.
+set(FOS_RELAX_PREBUILT "${CMAKE_CURRENT_LIST_DIR}/tools/relax_prebuilt.py")
+set(FOS_RELAXED_LIBS net80211 pp core coexist)
+if(IDF_TARGET STREQUAL "esp32s3")
+    function(add_prebuilt_library target_name lib_path)
+        if(target_name IN_LIST FOS_RELAXED_LIBS)
+            get_filename_component(lib_path "${lib_path}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+            set(fos_copy "${CMAKE_BINARY_DIR}/fos_relaxed/lib${target_name}.a")
+            idf_build_get_property(fos_python PYTHON)
+            execute_process(
+                COMMAND "${fos_python}" "${FOS_RELAX_PREBUILT}" "${lib_path}" "${fos_copy}"
+                RESULT_VARIABLE fos_relaxed)
+            if(NOT fos_relaxed EQUAL 0)
+                message(FATAL_ERROR "tools/relax_prebuilt.py failed on ${lib_path}")
+            endif()
+            set_property(GLOBAL APPEND PROPERTY FOS_RELAXED "${target_name}")
+            set(lib_path "${fos_copy}")
+        endif()
+        _add_prebuilt_library(${target_name} "${lib_path}" ${ARGN})
+    endfunction()
+endif()
 project(frameos_esp32)
 
 # Code layout on Xtensa (the S3; the C3's RISC-V image is 1.4 MB and has
@@ -85,6 +111,40 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE
         "-Wl,--section-ordering-file=${FOS_LINK_ORDER_LD}")
     set_property(TARGET ${CMAKE_PROJECT_NAME}.elf APPEND PROPERTY LINK_DEPENDS "${FOS_LINK_ORDER_LD}")
+
+    # The copies of the Wi-Fi libraries were made as ESP-IDF named them
+    # (above, before project()). An ESP-IDF that names them another way would
+    # link the originals without a word and give the bytes back.
+    get_property(fos_relaxed GLOBAL PROPERTY FOS_RELAXED)
+    foreach(fos_lib net80211 pp)
+        if(NOT fos_lib IN_LIST fos_relaxed)
+            message(FATAL_ERROR "lib${fos_lib}.a did not come through add_prebuilt_library: see FOS_RELAXED_LIBS")
+        endif()
+    endforeach()
+    # The toolchain's newlib the same way. Its copies stand in a directory
+    # given to the linker with -L, which ld searches before the toolchain's
+    # for every -l whatever its place: the link's own -lc and -lm take them.
+    # The library copied is the one that link would take (the no-rtti
+    # multilib). libm's copy is the one tools/veneer_calls.py renames calls
+    # in, below: this makes it first.
+    foreach(fos_newlib libc.a libm.a)
+        execute_process(
+            COMMAND "${CMAKE_CXX_COMPILER}" "@${CMAKE_BINARY_DIR}/toolchain/cxxflags"
+                    "@${CMAKE_BINARY_DIR}/toolchain/ldflags" -print-file-name=${fos_newlib}
+            OUTPUT_VARIABLE fos_toolchain_lib OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(NOT IS_ABSOLUTE "${fos_toolchain_lib}" OR NOT EXISTS "${fos_toolchain_lib}")
+            message(FATAL_ERROR "the toolchain's ${fos_newlib} was not found (${fos_toolchain_lib})")
+        endif()
+        execute_process(
+            COMMAND "${fos_python}" "${FOS_RELAX_PREBUILT}" "${fos_toolchain_lib}"
+                    "${CMAKE_BINARY_DIR}/fos_veneered/${fos_newlib}"
+            RESULT_VARIABLE fos_relaxed)
+        if(NOT fos_relaxed EQUAL 0)
+            message(FATAL_ERROR "tools/relax_prebuilt.py failed on ${fos_toolchain_lib}")
+        endif()
+    endforeach()
+    target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-L${CMAKE_BINARY_DIR}/fos_veneered")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FOS_RELAX_PREBUILT}")
 
     # The assembler widens 2-byte instructions to 3 so that branch targets
     # land on a word boundary (a taken branch to an instruction that straddles
