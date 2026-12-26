@@ -4012,6 +4012,34 @@ without it (−564 for all of them together, −2,929 for the best of each).
 `fos_mix.c` and `fos_piezo.c` would win 510 more and were left alone, because
 their loops run for every sample.
 
+## base64 as one loop each way: −1,369 (2026-12-26)
+
+Nim's `std/base64` as the firmware has it (`src/embedded/patched/base64.nim`:
+a data URL's picture, a request's or an answer's body and an asset's bytes to
+and from a scene's JavaScript) wrote its encoder out four times and its
+decoder three: the loop over whole groups and each tail, the encoder once for
+the usual alphabet and once for the URL-safe one. One loop each way now takes
+a group of any size, the alphabet picked when it runs: `encode` 1,073 → 181
+bytes, `decode` 959 → 482, by the map of a local build that held this cut and
+the two around it (3,411,808 → 3,404,352 together).
+
+Every answer is the stock module's, its errors too (the invalid character's
+message, and the `IndexDefect` of a text that white space leaves ending inside
+a group): `tests/test_patched_base64_stock.nim` has both modules in one
+program and holds the patched one to `std/base64` on every length to 300 both
+ways, every text to four characters over fifteen that decode tells apart, to
+seven over six of them, and 200,000 random ones (16 million texts with
+`-d:base64Long`, a character longer each). It is not slower: on a host at
+`-Os`, 3 MB are encoded in 6.7 ms where the stock code takes 23.2, and decoded
+in 13.0 where it takes 17.1.
+
+The image's other base64s stay, because each reads its own texts: Mbed TLS's
+(819 bytes: certificates and the WebSocket key, in constant time, no white
+space but a line's end), QuickJS's (2.1 KB: `Uint8Array`'s `toBase64` and
+`fromBase64`, with their own alphabets, options and errors) and
+`fos_minisig.c`'s (175 bytes, a signature's two lines). None could stand in
+for Nim's without changing which texts a scene's `decode` takes.
+
 ## The climate sensor for scenes: +1,088 (2026-12-25)
 
 `frameos.climate()` and `app.frame.climate` (docs/climate.md), the console's
