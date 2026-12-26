@@ -2300,7 +2300,11 @@ proc readNode(s: string, i: var int): DiagramNode =
       source = readText(s, i)
       result.id = mapSourceNodeId(source)
     of "data": result.data = readJson(s, i)
-    of "type", "nodeType", "node_type": text(result.nodeType, s, i)
+    # `type` and no other name for it: it is the one every reader on a plane
+    # knows (what a scene's apps may do is read there, off its app nodes), so
+    # a node that said it was an app under another name was run here and
+    # seen by nobody.
+    of "type": text(result.nodeType, s, i)
     else: skipJson(s, i)
   # The id as the scene wrote it goes on the node's data, as
   # `__frameosSourceNodeId`: the name an error line gives the editor.
@@ -2438,11 +2442,21 @@ proc sceneAppNames(scene: FrameSceneInput) =
 proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
   ## `withFiles`: the apps' files stay in `apps` (sfResident).
   result = FrameSceneInput()
+  var listed = false
   while moreItems(s, i, '}'):
     case readKey(s, i)
     of "id": result.id = readText(s, i).SceneId
     of "name": text(result.name, s, i)
-    of "nodes": result.nodes = readList(s, i, readNode)
+    of "nodes":
+      # `listed`: the list has something in it, a node or not. Such a scene
+      # is its nodes for every reader (scene_app.nim `sceneAppKey`), and one
+      # whose list held only what is no node was its `app` here alone.
+      listed = false
+      result.nodes.setLen(0)
+      if openValue(s, i, '['):
+        while moreItems(s, i, ']'):
+          listed = true
+          if openValue(s, i, '{'): result.nodes.add(readNode(s, i))
     of "edges": result.edges = readList(s, i, readEdge)
     of "apps": result.apps = if withFiles: readJson(s, i) else: readApps(s, i, "")
     of "fields": result.fields = readList(s, i, readField)
@@ -2455,7 +2469,7 @@ proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
     else: skipJson(s, i)
   if result.app.len > 0:
     # A scene with nodes is its nodes, whatever its `app` says.
-    if result.nodes.len == 0: sceneAppNames(result)
+    if not listed: sceneAppNames(result)
     else: result.app = ""
 
 proc appSourcesInObject(s: string, i: var int, sceneId, keyword: string, found: var JsonNode): bool =

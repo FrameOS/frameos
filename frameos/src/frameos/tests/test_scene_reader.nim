@@ -196,7 +196,7 @@ suite "scene reader":
          "event_map": null, "layout": {"sceneId": "l"},
          "settings": {"background_color": "#ff0000", "refresh_interval": 2, "render_scale": 1.5,
            "split_screen_layout": {"x": 1}, "is_layout": true},
-         "nodes": [{"id": "n1", "type": "app", "data": null}, {"id": "n2", "node_type": "code"},
+         "nodes": [{"id": "n1", "type": "app", "data": null}, {"id": "n2", "type": "code"},
            {"id": "n3", "data": {"__frameosSourceNodeId": "kept"}}, {"data": {"keyword": "x"}}],
          "edges": [{"id": "e1", "source": "n1", "target": "n2", "source_handle": "next",
            "target_handle": "prev", "edge_type": "appNodeEdge", "data": {"a": [1, 2.5, "3"]}}],
