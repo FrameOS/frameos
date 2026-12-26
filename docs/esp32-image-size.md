@@ -3383,15 +3383,35 @@ What the compiler is told (`compile_commands.json`): `-march=rv32imafcb_zicsr_zi
 `embedded/esp32/tools/fold_identical_code.py` and the cold options below are
 the first two of the S3's steps the S31 gets. What it still goes without:
 `link_order.txt` and the veneers (`fos_veneers.h`, the four islands), which
-are Xtensa in their assembly and in what they read of an object. Counted on
-the image, not built: 21,583 calls leave flash for ROM and IRAM; without
-the objects that have IRAM code (3,624 calls) and the -O2 ones (1,120),
-FrameOS's own archives make 8,727 of them to 113 targets and ESP-IDF's
-8,112 to 426. A veneer here is 8 bytes and a call through one 4 less than
-it was, so two islands (one within 1 MiB of the Nim archive, the shell and
-QuickJS, one among ESP-IDF's libraries) would be about 62 KB, and an order
-that keeps flash's own callers near what they call some of the 17.7 KB the
-4,433 are. That is the S31's biggest step left, and it wants a board.
+are Xtensa in their assembly and in what they read of an object.
+
+**The veneers, measured by a relink and not built.** 21,583 calls leave
+flash for ROM and IRAM. A veneer here is `lui t1` + `jr`, 8 bytes, and a
+call that reaches one is 4 bytes less than it was. A finished build (the
+fold and the cold options in it) was linked again with the calls of its own
+archives renamed as the S3's `veneer_calls.py` renames them (an object with
+IRAM code, one `sections.ld` sends out of flash and the -O2 ones left
+alone; a function whose address the object takes left alone; ESP-IDF's
+Wi-Fi and Bluetooth blobs and the toolchain's libraries not touched) and
+two islands put on the link line, one after the Nim archive and one after
+QuickJS:
+
+| | two islands | and a third, at the start of flash |
+|---|---:|---:|
+| calls renamed in the objects | 12,886 | 14,471 |
+| veneers the link kept | 241 (1,928 bytes) | 364 (2,912 bytes) |
+| calls the linker made short | 11,413 | 12,630 |
+| calls to a veneer left long | 0 | 0 |
+| `.flash.text`, of 3,095,440 | −43,980 | −47,792 |
+
+Every veneer of the first image jumps to the address its target has (read
+off its disassembly, all 241). Left where they were: 3,607 calls in objects
+with IRAM code and 1,219 in -O2 objects. An order that keeps flash's own
+callers near what they call would also get some of the 17.7 KB the 4,433
+are. That is the S31's biggest step left. It sends 12,630 calls through new
+code, `memcpy`, `memset`, `free` and the critical sections among them, and
+where the islands stand has to be a link order of the S31's own: it wants a
+board before it is a build step.
 
 ## ESP32-S31: one copy of each identical function, as RISC-V writes a call (−13.4 KB)
 
