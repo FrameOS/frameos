@@ -436,6 +436,26 @@ if ! command -v timeout >/dev/null; then
     exit 1
 fi
 
+# The image links libm's names to the functions under their errno wrappers
+# (CMakeLists.txt, FOS_LIBM_NAMES): newlib itself says whether that is still
+# the same numbers, on the toolchain this image was built with.
+LIBM_NAMES_ELF="$BUILD_DIR/libm_names.elf"
+LIBM_NAMES_LOG="$BUILD_DIR/libm_names.log"
+xtensa-esp32s3-elf-gcc -O2 -fno-builtin -specs=sim.elf.specs -specs=sys.qemu.specs \
+    "$SCRIPT_DIR/main/tests/libm_names.c" -o "$LIBM_NAMES_ELF" -lm 2> "$BUILD_DIR/libm_names.link.log" || {
+    cat "$BUILD_DIR/libm_names.link.log" >&2
+    echo "main/tests/libm_names.c did not build against the toolchain's newlib" >&2
+    exit 1
+}
+timeout 300 qemu-system-xtensa -machine esp32s3 -nographic -semihosting \
+    -kernel "$LIBM_NAMES_ELF" > "$LIBM_NAMES_LOG" 2>&1 || true
+grep '^libm_names:' "$LIBM_NAMES_LOG" || true
+if ! grep -Eq '^libm_names: same [0-9]{6,}, different 0\s*$' "$LIBM_NAMES_LOG"; then
+    cat "$LIBM_NAMES_LOG" >&2
+    echo "libm's names are not the functions under them any more: see CMakeLists.txt FOS_LIBM_NAMES" >&2
+    exit 1
+fi
+
 QEMU_LOG="$BUILD_DIR/qemu-smoke.log"
 set +e
 timeout "${QEMU_TIMEOUT_SECONDS}" idf.py -B "$BUILD_DIR" qemu > "$QEMU_LOG" 2>&1

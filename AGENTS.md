@@ -947,6 +947,12 @@
   log say how many objects it changed and why it left the others: read them
   after a new toolchain or ESP-IDF. Our own C is compiled with ESP-IDF's
   `-gdwarf-4`, which leaves no such mark: never plain `-g` on Xtensa.
+- On the S3, libm's `pow`, `sqrt`, `log` and fifteen more are linked to the
+  functions under newlib's errno wrappers (`FOS_LIBM_NAMES` in the project's
+  CMakeLists.txt): code that calls one never reads errno for it. Whether a
+  name and its function are still the same numbers is asked of newlib itself
+  (`main/tests/libm_names.c`, in the firmware job's QEMU leg), and a name
+  added to the list is added to that program (`test_esp32_libm_names.py`).
 
 ## What a waiting ESP32 draws: `docs/idle-power.md`
 
