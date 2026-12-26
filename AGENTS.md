@@ -870,6 +870,9 @@
   it. The error flag the check after every call reads is a word, not a bool
   (`src/embedded/patched_excpt.nim`: a 2-byte load, not 3), and a zeroing of
   a size known when compiling goes to memset, where GCC drops the dead ones.
+  A failed index, range or field check raises its Defect there without the
+  values that failed (`fosIndexDefect` and its two siblings: "index out of
+  bounds", not "index 7 not in 0 .. 2").
   A change to what Nim's output means on the ESP32 is a macro there, never a
   rewrite of the generated files, and `build_nim.sh` checks what it relies on.
 - **The shell reads a cJSON object's field in one call** (`main/fos_json.h`):
