@@ -735,7 +735,8 @@ proc parseEmbedProps(props: string, quiet: var bool): JsonNode =
   ## while it is a boolean: any other value is a field of the scene's.
   result = parseJsonBounded(if props.len > 0: props else: "{}")
   if result.kind != JObject:
-    return newJObject()
+    result = newJObject()
+    return
   let wakes = result{"wakes"}
   quiet = false
   if not wakes.isNil and wakes.kind == JBool:
