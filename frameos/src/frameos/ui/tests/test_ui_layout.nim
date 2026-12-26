@@ -6,6 +6,7 @@ import frameos/ui/tailwind
 import frameos/ui/layout
 import frameos/ui/keyboard
 import frameos/ui/events
+from frameos/events_gen import SceneYieldId
 from frameos/utils/memory import waitingTextDrops
 
 # The UI layout: Tailwind classes read, boxes placed the way a browser places
@@ -2095,3 +2096,27 @@ suite "motion":
     check not half.isNil and half.attr("transform").startsWith("matrix(-1 0 0 -1 ")
     discard layoutUi(tree, 200, 120, UiInput(slow: true), regions, UiMemo())
     check not layoutMotionLive()
+
+suite "an embedded scene's size":
+  proc yieldIn(root: SvgNode): (int, int, int, int) =
+    var regions: seq[UiRegion]
+    let memo = UiMemo()
+    discard layoutUi(root, 480, 800, UiInput(), regions, memo)
+    let holes = memo.seekHoles(UiInput(), yieldReady = true)
+    check holes.count == 1
+    let hole = holes.items[0]
+    (hole.x.int, hole.y.int, hole.w.int, hole.h.int)
+
+  proc slot(classes = ""): SvgNode =
+    result = el("Scene", classes)
+    result.attrs.add(("id", SceneYieldId))
+
+  test "a <yield /> takes the room a block of a set height leaves, as in a flex column":
+    check yieldIn(el("div", "w-full h-full", slot())) == (0, 0, 480, 800)
+    check yieldIn(el("div", "w-full h-full", el("div", "h-[50px]"), slot())) == (0, 50, 480, 750)
+    check yieldIn(el("div", "flex flex-col w-full h-full", el("div", "h-[50px]"), slot())) == (0, 50, 480, 750)
+
+  test "a size it says is kept, and a block as tall as what it holds has no room to give":
+    check yieldIn(el("div", "w-full h-full", slot("h-[100px]"))) == (0, 0, 480, 100)
+    check yieldIn(el("div", "w-full h-full", slot("aspect-video"))) == (0, 0, 480, 270)
+    check yieldIn(el("div", "w-full h-full", el("div", "w-full", slot()))) == (0, 0, 480, 480)
