@@ -44,6 +44,7 @@
 #include "fos_config.h"
 #include "fos_epaper_waveforms_gen.h"
 #include "fos_imu.h"
+#include "fos_json.h"
 #include "fos_rotation.h"
 #include "fos_cpu.h"
 #include "fos_lan_access.h"
@@ -442,11 +443,11 @@ void fos_frame_settings_apply(const char *json)
     char changes[176] = "";
     s_refused[0] = '\0';
 
-    const cJSON *ssid = cJSON_GetObjectItem(root, "wifiSsid");
-    const cJSON *pass = cJSON_GetObjectItem(root, "wifiPassword");
-    const char *new_ssid = cJSON_IsString(ssid) ? ssid->valuestring : config->wifi_ssid;
-    const char *new_pass = cJSON_IsString(pass) ? pass->valuestring : "";
-    if (!cJSON_IsString(ssid) && !cJSON_IsString(pass)) {
+    const char *ssid = fos_json_str(root, "wifiSsid");
+    const char *pass = fos_json_str(root, "wifiPassword");
+    const char *new_ssid = ssid ? ssid : config->wifi_ssid;
+    const char *new_pass = pass ? pass : "";
+    if (!ssid && !pass) {
         /* No network on this Save. */
     } else if (new_ssid[0] && strlen(new_ssid) <= 32 && strlen(new_pass) < sizeof(config->wifi_pass) &&
                (new_pass[0] == '\0' || strlen(new_pass) >= 8)) {
@@ -472,16 +473,16 @@ void fos_frame_settings_apply(const char *json)
 
     /* The rotation and the scale, on a managed frame too: its plane adopts
      * them (docs/scene-settings.md "What a control plane learns"). */
-    const cJSON *rotate = cJSON_GetObjectItem(root, "rotate");
+    const cJSON *rotate = fos_json_number(root, "rotate");
     uint16_t value = 0;
     bool rotated = false;
-    if (cJSON_IsNumber(rotate) && fos_config_normalize_rotate(rotate->valuedouble, &value) && value != config->rotate) {
+    if (rotate && fos_config_normalize_rotate(rotate->valuedouble, &value) && value != config->rotate) {
         config->rotate = value;
         restart = true;
         rotated = true;
     }
-    const cJSON *render_scale = cJSON_GetObjectItem(root, "renderScale");
-    if (cJSON_IsNumber(render_scale) && fos_config_normalize_render_scale(render_scale->valuedouble, &value) &&
+    const cJSON *render_scale = fos_json_number(root, "renderScale");
+    if (render_scale && fos_config_normalize_render_scale(render_scale->valuedouble, &value) &&
         value != config->render_scale_milli) {
         /* Live: fos_client.c hands the runtime the scale on every pass. */
         config->render_scale_milli = value;
@@ -490,21 +491,20 @@ void fos_frame_settings_apply(const char *json)
     /* Auto-rotate: live (fos_rotation.c turns the picture at the next pass);
      * adopted like the rotation. A canvas that is the panel buffer turns
      * only at a boot. */
-    const cJSON *auto_rotate = cJSON_GetObjectItem(root, "autoRotate");
+    const int auto_rotate = fos_json_bool(root, "autoRotate");
     bool turns = false;
-    if (cJSON_IsBool(auto_rotate) && fos_imu_present() && cJSON_IsTrue(auto_rotate) != config->auto_rotate) {
-        config->auto_rotate = cJSON_IsTrue(auto_rotate);
+    if (auto_rotate >= 0 && fos_imu_present() && auto_rotate != config->auto_rotate) {
+        config->auto_rotate = auto_rotate;
         turns = true;
         if (config->auto_rotate && fos_rotation_canvas_bound()) restart = true;
     }
     /* The experimental e-paper waveform (docs/epaper-waveforms.md): one the
      * panel offers, taken by its driver at the display's init, so a restart;
      * adopted by the planes like the rotation. */
-    const cJSON *epaper_waveform = cJSON_GetObjectItem(root, "epaperWaveform");
+    const char *epaper_waveform = fos_json_str(root, "epaperWaveform");
     uint8_t wave_code = 0;
     bool wave = false;
-    if (cJSON_IsString(epaper_waveform) &&
-        fos_config_parse_epaper_waveform(epaper_waveform->valuestring, &wave_code) &&
+    if (epaper_waveform && fos_config_parse_epaper_waveform(epaper_waveform, &wave_code) &&
         (fos_display_waveforms() & (1u << wave_code)) &&
         wave_code != config->epaper_waveform) {
         config->epaper_waveform = wave_code;
@@ -513,12 +513,12 @@ void fos_frame_settings_apply(const char *json)
     }
     /* Its options (docs "Options"), text the driver reads at the same init:
      * kept as typed, but for what would not go into the log line below. */
-    const cJSON *wave_text = cJSON_GetObjectItem(root, "epaperWaveformOptions");
+    const char *wave_text = fos_json_str(root, "epaperWaveformOptions");
     bool wave_options = false;
-    if (cJSON_IsString(wave_text) && fos_display_waveforms() != (1u << EPD_WAVEFORM_STOCK) &&
-        strlen(wave_text->valuestring) < sizeof(config->epaper_waveform_options)) {
+    if (wave_text && fos_display_waveforms() != (1u << EPD_WAVEFORM_STOCK) &&
+        strlen(wave_text) < sizeof(config->epaper_waveform_options)) {
         char text[sizeof(config->epaper_waveform_options)];
-        strlcpy(text, wave_text->valuestring, sizeof(text));
+        strlcpy(text, wave_text, sizeof(text));
         for (char *c = text; *c; c++) {
             if (*c < 0x20 || *c > 0x7E || *c == '"' || *c == '\\') *c = ' ';
         }
@@ -531,38 +531,37 @@ void fos_frame_settings_apply(const char *json)
     /* Tap and click sounds: live (fos_buzzer.c reads it at every click); the
      * planes adopt it like the rotation (the settings:frame line, the
      * hardware report). */
-    const cJSON *click_sounds = cJSON_GetObjectItem(root, "clickSounds");
+    const char *click_sounds = fos_json_str(root, "clickSounds");
     uint8_t mode = 0;
     bool sounds = false;
-    if (cJSON_IsString(click_sounds) && fos_config_parse_click_sounds(click_sounds->valuestring, &mode) &&
+    if (click_sounds && fos_config_parse_click_sounds(click_sounds, &mode) &&
         mode != config->click_sounds) {
         config->click_sounds = mode;
         sounds = true;
     }
     /* How long a tap keeps a deep-sleeping frame up: live (fos_client.c reads
      * it every pass), adopted by the planes like the sounds. */
-    const cJSON *awake_after = cJSON_GetObjectItem(root, "awakeAfterInputSeconds");
+    double number = 0;
     bool awake = false;
-    if (cJSON_IsNumber(awake_after) && awake_after->valuedouble >= 0 && awake_after->valuedouble <= 3600 &&
-        (uint32_t)awake_after->valuedouble != config->awake_after_input_sec) {
-        config->awake_after_input_sec = (uint32_t)awake_after->valuedouble;
+    if (fos_json_number_in(root, "awakeAfterInputSeconds", 0, 3600, &number) &&
+        (uint32_t)number != config->awake_after_input_sec) {
+        config->awake_after_input_sec = (uint32_t)number;
         awake = true;
     }
     /* The moon over a sleeping frame's picture: live (the next sleep draws
      * it or does not), adopted like the time awake. */
-    const cJSON *sleep_mark = cJSON_GetObjectItem(root, "sleepMark");
+    const int sleep_mark = fos_json_bool(root, "sleepMark");
     bool mark = false;
-    if (cJSON_IsBool(sleep_mark) && cJSON_IsTrue(sleep_mark) != config->sleep_mark) {
-        config->sleep_mark = cJSON_IsTrue(sleep_mark);
+    if (sleep_mark >= 0 && sleep_mark != config->sleep_mark) {
+        config->sleep_mark = sleep_mark;
         mark = true;
     }
     /* The glass's brightness: on the glass at once, saved unless a finger is
      * still dragging it (`live`): its lift, or a step, sends it again. */
-    const bool live = cJSON_IsTrue(cJSON_GetObjectItem(root, "live"));
-    const cJSON *bright_pct = cJSON_GetObjectItem(root, "brightness");
+    const bool live = fos_json_true(root, "live");
     bool bright = false;
-    if (cJSON_IsNumber(bright_pct) && bright_pct->valuedouble >= 5 && bright_pct->valuedouble <= 100) {
-        config->brightness = (uint8_t)bright_pct->valuedouble;
+    if (fos_json_number_in(root, "brightness", 5, 100, &number)) {
+        config->brightness = (uint8_t)number;
         fos_client_apply_brightness();
         bright = !live;
     }
@@ -570,52 +569,48 @@ void fos_frame_settings_apply(const char *json)
      * (the `sound:volume` line, fos_sound.c) once the finger lifts. The mute
      * at once. */
     bool level = false;
-    const cJSON *volume = cJSON_GetObjectItem(root, "volume");
-    if (cJSON_IsNumber(volume) && volume->valuedouble >= 0 && volume->valuedouble <= 100) {
-        config->volume = (uint8_t)volume->valuedouble;
+    if (fos_json_number_in(root, "volume", 0, 100, &number)) {
+        config->volume = (uint8_t)number;
         level = !live;
     }
-    const cJSON *muted = cJSON_GetObjectItem(root, "muted");
-    if (cJSON_IsBool(muted) && cJSON_IsTrue(muted) != config->muted) {
-        config->muted = cJSON_IsTrue(muted);
+    const int muted = fos_json_bool(root, "muted");
+    if (muted >= 0 && muted != config->muted) {
+        config->muted = muted;
         level = true;
     }
     /* One source's level and mute on the mixer (kept by its key once the
      * finger lifts), and its Stop (docs/audio.md "The mixer"). */
-    const cJSON *source_level = cJSON_GetObjectItem(root, "sourceLevel");
-    const cJSON *source_key = cJSON_GetObjectItem(source_level, "source");
-    if (cJSON_IsObject(source_level) && cJSON_IsString(source_key) && source_key->valuestring[0]) {
-        const cJSON *to = cJSON_GetObjectItem(source_level, "volume");
-        const cJSON *mute = cJSON_GetObjectItem(source_level, "muted");
+    const cJSON *source_level = fos_json_object(root, "sourceLevel");
+    const char *source_key = fos_json_str(source_level, "source");
+    if (source_key && source_key[0]) {
+        const cJSON *to = fos_json_number(source_level, "volume");
+        const int mute = fos_json_bool(source_level, "muted");
         fos_play_source_t now[4];
         int count = fos_player_sources(now, 4);
         int was = 100;
         bool was_muted = false;
         for (int i = 0; i < count; i++) {
-            if (strcmp(now[i].source, source_key->valuestring) == 0) {
+            if (strcmp(now[i].source, source_key) == 0) {
                 was = now[i].level;
                 was_muted = now[i].level_muted;
             }
         }
-        fos_player_set_level(source_key->valuestring, cJSON_IsNumber(to) ? (int)to->valuedouble : was,
-                             cJSON_IsBool(mute) ? cJSON_IsTrue(mute) : was_muted,
-                             !cJSON_IsTrue(cJSON_GetObjectItem(source_level, "live")));
+        fos_player_set_level(source_key, to ? (int)to->valuedouble : was, mute >= 0 ? mute : was_muted,
+                             !fos_json_true(source_level, "live"));
     }
-    const cJSON *stop_source = cJSON_GetObjectItem(root, "stopSource");
-    if (cJSON_IsString(stop_source)) fos_player_stop(stop_source->valuestring);
+    const char *stop_source = fos_json_str(root, "stopSource");
+    if (stop_source) fos_player_stop(stop_source);
     /* The microphone's switch (off ends a recording, its file whole) and its
      * gain, heard at the next block: said in a `sound:input` line. */
     bool input = false;
-    const cJSON *mic_off = cJSON_GetObjectItem(root, "microphoneOff");
-    if (cJSON_IsBool(mic_off) && cJSON_IsTrue(mic_off) != config->microphone_off) {
-        config->microphone_off = cJSON_IsTrue(mic_off);
+    const int mic_off = fos_json_bool(root, "microphoneOff");
+    if (mic_off >= 0 && mic_off != config->microphone_off) {
+        config->microphone_off = mic_off;
         if (config->microphone_off) fos_record_microphone_off();
         input = true;
     }
-    const cJSON *gain = cJSON_GetObjectItem(root, "inputGain");
-    if (cJSON_IsNumber(gain) && gain->valuedouble >= -12 && gain->valuedouble <= 24 &&
-        (int8_t)gain->valuedouble != config->input_gain) {
-        config->input_gain = (int8_t)gain->valuedouble;
+    if (fos_json_number_in(root, "inputGain", -12, 24, &number) && (int8_t)number != config->input_gain) {
+        config->input_gain = (int8_t)number;
         input = true;
     }
     /* The frontlight, the same way, and the frame's own (no plane adopts
@@ -625,8 +620,8 @@ void fos_frame_settings_apply(const char *json)
     static const char *const lamp_keys[2] = {"frontlight", "frontlightWarmth"};
     uint8_t *lamp_values[2] = {&config->frontlight, &config->frontlight_warmth};
     for (int i = 0; i < 2; i++) {
-        const cJSON *pct = cJSON_GetObjectItem(root, lamp_keys[i]);
-        if (cJSON_IsNumber(pct) && pct->valueint >= 0 && pct->valueint <= 100) {
+        const cJSON *pct = fos_json_number(root, lamp_keys[i]);
+        if (pct && pct->valueint >= 0 && pct->valueint <= 100) {
             const uint8_t last = config->frontlight_last;
             *lamp_values[i] = (uint8_t)pct->valueint;
             fos_frontlight_apply();
@@ -636,12 +631,12 @@ void fos_frame_settings_apply(const char *json)
     }
     /* The clock, in the frame's own time zone, and on the board's battery
      * clock too so the next cold boot starts right. */
-    const cJSON *clock_text = cJSON_GetObjectItem(root, "clock");
+    const char *clock_text = fos_json_str(root, "clock");
     bool clock_changed = false;
-    if (cJSON_IsString(clock_text)) {
+    if (clock_text) {
         struct tm local;
         struct timeval set = {0};
-        if (!fos_rtc_parse_clock(clock_text->valuestring, &local)) {
+        if (!fos_rtc_parse_clock(clock_text, &local)) {
             strlcpy(s_refused, "Write the time as YYYY-MM-DD HH:MM", sizeof(s_refused));
         } else if ((set.tv_sec = mktime(&local)), settimeofday(&set, NULL) == 0) {
             fos_rtc_mark_dirty();
@@ -651,11 +646,10 @@ void fos_frame_settings_apply(const char *json)
     /* The cloud's address, from the Connect page: where Link to cloud goes
      * (fos_cloud_link_server), "" for FrameOS Cloud's own. Only on a frame no
      * plane holds; a link under way starts over against it. */
-    const cJSON *cloud_text = cJSON_GetObjectItem(root, "cloudUrl");
+    const char *typed = fos_json_str(root, "cloudUrl");
     bool cloud = false;
-    if (cJSON_IsString(cloud_text) && !config->backend_url[0] && fos_cloud_state() == FOS_CLOUD_NONE) {
+    if (typed && !config->backend_url[0] && fos_cloud_state() == FOS_CLOUD_NONE) {
         char url[FOS_URL_LEN];
-        const char *typed = cloud_text->valuestring;
         while (*typed == ' ') typed++;
         if (typed[0] && !strstr(typed, "://")) snprintf(url, sizeof(url), "https://%s", typed);
         else strlcpy(url, typed, sizeof(url));
@@ -671,10 +665,10 @@ void fos_frame_settings_apply(const char *json)
     }
     /* Bluetooth on or off, at once (fos_bt_set_enabled). Kept on when the
      * stack cannot start now: it starts at the next boot, and the page says so. */
-    const cJSON *bluetooth = cJSON_GetObjectItem(root, "bluetooth");
+    const int bluetooth = fos_json_bool(root, "bluetooth");
     bool bluetooth_changed = false;
-    if (cJSON_IsBool(bluetooth) && cJSON_IsTrue(bluetooth) != config->bluetooth) {
-        config->bluetooth = cJSON_IsTrue(bluetooth);
+    if (bluetooth >= 0 && bluetooth != config->bluetooth) {
+        config->bluetooth = bluetooth;
         bluetooth_changed = true;
         if (fos_bt_set_enabled(config->bluetooth) != ESP_OK) {
             strlcpy(s_refused, "Not enough memory for Bluetooth now: it starts at the next restart",

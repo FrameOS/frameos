@@ -12,6 +12,7 @@
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_json.h"
 #include "fos_json_guard.h"
 #include "fos_scenes.h"
 #include "fos_settings.h"
@@ -63,14 +64,14 @@ static int post_json(const char *suffix, const char *body, size_t limit, char **
 static void reply_sink(cJSON *msg, void *arg)
 {
     reply_ctx_t *ctx = (reply_ctx_t *)arg;
-    const cJSON *type = cJSON_GetObjectItem(msg, "type");
-    if (ctx->acked || !cJSON_IsString(type) || strcmp(type->valuestring, "ack") != 0) return;
-    bool ok = cJSON_IsTrue(cJSON_GetObjectItem(msg, "ok"));
+    const char *type = fos_json_str(msg, "type");
+    if (ctx->acked || !type || strcmp(type, "ack") != 0) return;
+    bool ok = fos_json_true(msg, "ok");
     cJSON *body = cJSON_CreateObject();
     if (body == NULL) return;
     cJSON_AddBoolToObject(body, "ok", ok);
-    const cJSON *error = cJSON_GetObjectItem(msg, "error");
-    if (!ok && cJSON_IsString(error)) cJSON_AddStringToObject(body, "error", error->valuestring);
+    const char *error = fos_json_str(msg, "error");
+    if (!ok && error) cJSON_AddStringToObject(body, "error", error);
     fos_cloud_add_state_fields(body);
     char *text = cJSON_PrintUnformatted(body);
     cJSON_Delete(body);
@@ -89,13 +90,9 @@ static void reply_sink(cJSON *msg, void *arg)
 
 static bool run_command(cJSON *command)
 {
-    const cJSON *id = cJSON_GetObjectItem(command, "id");
-    const cJSON *type = cJSON_GetObjectItem(command, "type");
-    if (!cJSON_IsString(id) || !id->valuestring[0] || strlen(id->valuestring) > 64 ||
-        !cJSON_IsString(type)) {
-        return false;
-    }
-    reply_ctx_t ctx = {.id = id->valuestring};
+    const char *id = fos_json_str(command, "id");
+    if (!id || !id[0] || strlen(id) > 64 || !fos_json_str(command, "type")) return false;
+    reply_ctx_t ctx = {.id = id};
     fos_client_keep_awake_ms(FOS_COMMANDS_KEEP_AWAKE_MS);
     fos_cloud_dispatch_backend_command(command, reply_sink, &ctx);
     if (!ctx.acked) {
@@ -173,14 +170,13 @@ static cJSON *pull(void)
 
 static bool answer_sync(const cJSON *root)
 {
-    return cJSON_IsTrue(cJSON_GetObjectItem(root, "sync"));
+    return fos_json_true(root, "sync");
 }
 
 /* Whether an answer holds anything to run: commands, or a sync to make. */
 static bool answer_has_work(const cJSON *root, bool reporting)
 {
-    const cJSON *commands = cJSON_GetObjectItem(root, "commands");
-    return (answer_sync(root) && !reporting) || (cJSON_IsArray(commands) && cJSON_GetArraySize(commands) > 0);
+    return (answer_sync(root) && !reporting) || cJSON_GetArraySize(fos_json_array(root, "commands")) > 0;
 }
 
 /* What an answer holds, let go of; the struct itself is the caller's. The
@@ -262,7 +258,7 @@ static bool sync_pass(bool after_forced_pull)
 static bool run_answer(answer_t *answer)
 {
     cJSON *root = answer->root;
-    cJSON *commands = cJSON_GetObjectItem(root, "commands");
+    cJSON *commands = fos_json_array(root, "commands");
     /* A deploy is waiting that this frame's pulls do not hold yet: its set
      * goes in BEFORE the commands. A switch queued behind a scenes push (the
      * editor's preview, the voice chat's show_image) names a scene this frame
@@ -271,7 +267,7 @@ static bool run_answer(answer_t *answer)
      * taken go back with one more pull, so the backend records the deploy on
      * this wake. */
     fos_sync_plan_t plan = fos_sync_plan(answer_sync(root), answer->reporting, answer->fetched, fos_client_link_on());
-    int count = cJSON_IsArray(commands) ? cJSON_GetArraySize(commands) : 0;
+    int count = cJSON_GetArraySize(commands);
     if (plan.fetch_here || plan.take_fetched) fos_client_keep_awake_ms(FOS_COMMANDS_KEEP_AWAKE_MS);
     if (plan.fetch_here) {
         /* Nobody fetched it (a frame about to deep-sleep, the voice relay's

@@ -52,6 +52,10 @@ main/                     boot orchestration + platform modules
   fos_sscanf.c            sscanf and siscanf for the linker's --wrap: cJSON's "%lg" read-back as
                           strtod, tzset's TZ formats by an integer scanner that reads as newlib's,
                           so no newlib scanf engine is linked (host-tested)
+  fos_json.h, fos_json.c  a cJSON object's field in one call (a string's text, a number, a bool,
+                          an object, an array, or "not there") and a whole number added without
+                          a double made where it is added; the header's own functions off the
+                          firmware (host-tested)
   fos_settings.c          backend/cloud settings pull (TLS pair, admin login, service keys, schedule)
   fos_settings_table.c    every scalar setting as one row (settings-store.json, generated into
                           fos_settings_store_gen.h with the contract's ranges): defaults, NVS, the

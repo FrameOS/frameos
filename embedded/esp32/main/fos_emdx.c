@@ -35,6 +35,7 @@
 #include "fos_config.h"
 #include "fos_mdc.h"
 #include "fos_wifi.h"
+#include "fos_json.h"
 #include "frameos_nim.h"
 
 static const char *TAG = "emdx";
@@ -549,9 +550,9 @@ static void read_progress(serve_t *s, const char *body)
     cJSON *root = cJSON_Parse(body);
     if (!root) return;
     const cJSON *image = cJSON_GetObjectItem(root, "current_image_status");
-    const char *status = cJSON_GetStringValue(cJSON_GetObjectItem(image ? image : root, "status"));
-    const char *error = cJSON_GetStringValue(cJSON_GetObjectItem(image ? image : root, "error_message"));
-    if (!error || !*error) error = cJSON_GetStringValue(cJSON_GetObjectItem(root, "error_message"));
+    const char *status = fos_json_str(image ? image : root, "status");
+    const char *error = fos_json_str(image ? image : root, "error_message");
+    if (!error || !*error) error = fos_json_str(root, "error_message");
     if (status) keep_text(status, s->display_status, sizeof(s->display_status));
     if (error && *error) keep_text(error, s->display_error, sizeof(s->display_error));
     cJSON_Delete(root);

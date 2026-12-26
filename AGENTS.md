@@ -858,6 +858,18 @@
   a size known when compiling goes to memset, where GCC drops the dead ones.
   A change to what Nim's output means on the ESP32 is a macro there, never a
   rewrite of the generated files, and `build_nim.sh` checks what it relies on.
+- **The shell reads a cJSON object's field in one call** (`main/fos_json.h`):
+  `fos_json_str` (the text or NULL), `fos_json_number` / `_object` / `_array`
+  (the item or NULL), `fos_json_int`, `fos_json_bool` (1, 0, or -1 for
+  neither), `fos_json_true`, `fos_json_number_in`, never
+  `cJSON_GetObjectItem`, a `cJSON_Is...` and the value written out where it
+  is read (6 bytes a place). A whole number is added with
+  `fos_json_add_number`, which makes the double once for each width: the S3
+  has no double FPU, and a conversion where the number is added is a call (10
+  bytes a place). A place that needs the item for more than one answer (a
+  null and an absent key told apart) keeps cJSON's calls. Off the firmware
+  the helpers are the header's own, so a host test's list of files stays as
+  it is; `tests/test_fos_json.c` holds each to the calls it stands for.
 - A vendored e-paper driver's runs of constant sends, waits and busy waits
   are tables in its own source, read by `DEV_Sequence` on the Pi and the
   ESP32 alike (`frameos/src/drivers/waveshare/README.md` "Sequences";

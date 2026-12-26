@@ -23,6 +23,7 @@
 #include "fos_config.h"
 #include "fos_settings_table.h"
 #include "fos_emdx.h"
+#include "fos_json.h"
 #include "fos_rotation.h"
 #include "fos_mem.h"
 #include "fos_schedule.h"
@@ -116,8 +117,8 @@ static void cache_store(const char *printed, const char *etag, const char *origi
  * JSON is trusted but still checked) or would not fit the slot. */
 bool fos_settings_palette_text(const cJSON *palette, char *out, size_t out_len)
 {
-    const cJSON *colors = cJSON_GetObjectItem(palette, "colors");
-    if (!cJSON_IsArray(colors) || out_len == 0) return false;
+    const cJSON *colors = fos_json_array(palette, "colors");
+    if (!colors || out_len == 0) return false;
     size_t used = 0;
     out[0] = '\0';
     if (cJSON_GetArraySize(colors) == 0) return true;
@@ -261,8 +262,8 @@ static void add_group_name(char *names, size_t size, const char *name)
 
 static void apply_service_settings(const cJSON *root, const char *origin, const char *etag)
 {
-    const cJSON *settings = cJSON_GetObjectItem(root, "settings");
-    if (!cJSON_IsObject(settings)) settings = root;
+    const cJSON *settings = fos_json_object(root, "settings");
+    if (!settings) settings = root;
 
     cJSON *out = cJSON_CreateObject();
     if (out == NULL) return; /* no memory: keep the current copy, retry later */
@@ -485,19 +486,19 @@ static bool settings_pin_usable(const char *key, int pin)
 bool fos_settings_usb_disk(const cJSON *obj, fos_config_t *config, bool camel)
 {
     bool changed = false;
-    const cJSON *folder = cJSON_GetObjectItem(obj, camel ? "usbFolder" : "usb_folder");
-    if (cJSON_IsString(folder)) {
+    const char *folder = fos_json_str(obj, camel ? "usbFolder" : "usb_folder");
+    if (folder) {
         /* "" and "/" are the root; a name a stick cannot hold is refused. */
-        const char *name = strcmp(folder->valuestring, "/") == 0 ? "" : folder->valuestring;
+        const char *name = strcmp(folder, "/") == 0 ? "" : folder;
         if ((!name[0] || fos_usb_volume_name_ok(name)) && strcmp(config->usb_folder, name) != 0) {
             strlcpy(config->usb_folder, name, sizeof(config->usb_folder));
             changed = true;
         }
     }
-    const cJSON *file = cJSON_GetObjectItem(obj, camel ? "usbFile" : "usb_file");
-    if (cJSON_IsString(file) && strlen(file->valuestring) < sizeof(config->usb_file) &&
-        fos_usb_volume_pattern_ok(file->valuestring) && strcmp(config->usb_file, file->valuestring) != 0) {
-        strlcpy(config->usb_file, file->valuestring, sizeof(config->usb_file));
+    const char *file = fos_json_str(obj, camel ? "usbFile" : "usb_file");
+    if (file && strlen(file) < sizeof(config->usb_file) && fos_usb_volume_pattern_ok(file) &&
+        strcmp(config->usb_file, file) != 0) {
+        strlcpy(config->usb_file, file, sizeof(config->usb_file));
         changed = true;
     }
     return changed;
@@ -509,8 +510,8 @@ bool fos_settings_usb_size(const cJSON *obj, fos_config_t *config, bool camel)
     const char *keys[2] = {camel ? "usbWidth" : "usb_width", camel ? "usbHeight" : "usb_height"};
     uint16_t *sides[2] = {&config->usb_width, &config->usb_height};
     for (int i = 0; i < 2; i++) {
-        const cJSON *side = cJSON_GetObjectItem(obj, keys[i]);
-        if (!cJSON_IsNumber(side)) continue;
+        const cJSON *side = fos_json_number(obj, keys[i]);
+        if (!side) continue;
         double px = side->valuedouble;
         if (px != 0 && (px < 64 || px > 8192)) continue;
         if (*sides[i] != (uint16_t)px) {
@@ -537,9 +538,9 @@ static bool apply_frame_settings(const cJSON *frame)
     /* A canvas that is the panel buffer turns only at a boot (main.c). */
     if ((applied & FOS_APPLY_AUTO_ROTATE_ON) && fos_rotation_canvas_bound()) s_restart_after_apply = true;
 
-    const cJSON *render_mode = cJSON_GetObjectItem(frame, "renderMode");
-    if (cJSON_IsString(render_mode)) {
-        fos_render_mode_t mode = strcmp(render_mode->valuestring, "remote") == 0
+    const char *render_mode = fos_json_str(frame, "renderMode");
+    if (render_mode) {
+        fos_render_mode_t mode = strcmp(render_mode, "remote") == 0
                                      ? FOS_RENDER_REMOTE
                                      : FOS_RENDER_LOCAL;
         if (config->render_mode != mode) {
@@ -573,23 +574,22 @@ static bool apply_frame_settings(const cJSON *frame)
      * buttons task binds pins once at boot, hence the restart. Before this
      * the Settings panel's GPIO buttons changed nothing on a provisioned
      * board (E1004, 2026-10-12). */
-    const cJSON *buttons = cJSON_GetObjectItem(frame, "gpioButtons");
-    if (cJSON_IsArray(buttons)) {
+    const cJSON *buttons = fos_json_array(frame, "gpioButtons");
+    if (buttons) {
         char spec[FOS_GPIO_BUTTONS_SPEC_LEN] = "";
         size_t used = 0;
         bool valid = true;
         const cJSON *button = NULL;
         cJSON_ArrayForEach(button, buttons) {
-            const cJSON *pin = cJSON_IsObject(button) ? cJSON_GetObjectItem(button, "pin") : NULL;
-            const cJSON *label = cJSON_IsObject(button) ? cJSON_GetObjectItem(button, "label") : NULL;
-            if (!cJSON_IsNumber(pin) || !cJSON_IsString(label) ||
-                strlen(label->valuestring) >= FOS_GPIO_BUTTON_LABEL_LEN ||
+            const cJSON *pin = cJSON_IsObject(button) ? fos_json_number(button, "pin") : NULL;
+            const char *label = cJSON_IsObject(button) ? fos_json_str(button, "label") : NULL;
+            if (!pin || !label || strlen(label) >= FOS_GPIO_BUTTON_LABEL_LEN ||
                 !settings_pin_usable("gpioButtons", (int)pin->valuedouble)) {
                 valid = false;
                 break;
             }
             int written = snprintf(spec + used, sizeof(spec) - used, "%s%d:%s",
-                                   used ? "\n" : "", (int)pin->valuedouble, label->valuestring);
+                                   used ? "\n" : "", (int)pin->valuedouble, label);
             if (written < 0 || (size_t)written >= sizeof(spec) - used) {
                 valid = false;
                 break;
@@ -614,10 +614,9 @@ static bool apply_frame_settings(const cJSON *frame)
         }
     }
 
-    const cJSON *rotate = cJSON_GetObjectItem(frame, "rotate");
+    const cJSON *rotate = fos_json_number(frame, "rotate");
     uint16_t normalized_rotate = 0;
-    if (cJSON_IsNumber(rotate) &&
-        fos_config_normalize_rotate(rotate->valuedouble, &normalized_rotate) &&
+    if (rotate && fos_config_normalize_rotate(rotate->valuedouble, &normalized_rotate) &&
         config->rotate != normalized_rotate) {
         config->rotate = normalized_rotate;
         /* The Nim runtime sizes the scene canvas at init; a rotation
@@ -626,16 +625,16 @@ static bool apply_frame_settings(const cJSON *frame)
         changed = true;
     }
 
-    const cJSON *time_zone = cJSON_GetObjectItem(frame, "timeZone");
-    if (cJSON_IsString(time_zone) && strlen(time_zone->valuestring) < sizeof(config->time_zone)) {
+    const char *time_zone = fos_json_str(frame, "timeZone");
+    if (time_zone && strlen(time_zone) < sizeof(config->time_zone)) {
         /* The backend sends that zone's tzdata slice next to the name
          * (timeZoneData, fos_tz.h); without one the name is kept and
          * fos_tz_resolve_pending fetches a slice from tz.frameos.net. */
-        const cJSON *data = cJSON_GetObjectItem(frame, "timeZoneData");
-        char *slice = cJSON_IsObject(data) ? cJSON_PrintUnformatted(data) : NULL;
-        bool name_changed = strcmp(config->time_zone, time_zone->valuestring) != 0;
+        const cJSON *data = fos_json_object(frame, "timeZoneData");
+        char *slice = data ? cJSON_PrintUnformatted(data) : NULL;
+        bool name_changed = strcmp(config->time_zone, time_zone) != 0;
         if (name_changed) {
-            strlcpy(config->time_zone, time_zone->valuestring, sizeof(config->time_zone));
+            strlcpy(config->time_zone, time_zone, sizeof(config->time_zone));
             fos_tz_clear();
             changed = true;
         }
@@ -646,11 +645,9 @@ static bool apply_frame_settings(const cJSON *frame)
         free(slice);
     }
 
-    const cJSON *scaling = cJSON_GetObjectItem(frame, "scalingMode");
+    const char *scaling = fos_json_str(frame, "scalingMode");
     char normalized_scaling[16];
-    if (cJSON_IsString(scaling) &&
-        fos_config_normalize_scaling_mode(scaling->valuestring, normalized_scaling,
-                                          sizeof(normalized_scaling)) &&
+    if (scaling && fos_config_normalize_scaling_mode(scaling, normalized_scaling, sizeof(normalized_scaling)) &&
         strcmp(config->scaling_mode, normalized_scaling) != 0) {
         strlcpy(config->scaling_mode, normalized_scaling, sizeof(config->scaling_mode));
         /* Unlike rotate this is a per-decode fallback, not a canvas
@@ -678,8 +675,8 @@ static bool apply_frame_settings(const cJSON *frame)
      * pushed into the Nim runtime every pass like scalingMode, so it applies
      * live. An empty object is the defaults; a block too big for the slot is
      * ignored rather than truncated into something that no longer parses. */
-    const cJSON *colors = cJSON_GetObjectItem(frame, "colors");
-    if (cJSON_IsObject(colors)) {
+    const cJSON *colors = fos_json_object(frame, "colors");
+    if (colors) {
         char *printed = cJSON_GetArraySize(colors) > 0 ? cJSON_PrintUnformatted(colors) : NULL;
         const char *next = printed != NULL ? printed : "";
         if (strlen(next) < sizeof(config->colors) && strcmp(config->colors, next) != 0) {
@@ -692,8 +689,8 @@ static bool apply_frame_settings(const cJSON *frame)
     /* `palette` (the SPA's {colors, name?, colorNames?}): only the colour
      * list is kept, as compact JSON, and pushed into the Nim runtime every
      * pass like `colors`. An empty list hands the panel back its own table. */
-    const cJSON *palette = cJSON_GetObjectItem(frame, "palette");
-    if (cJSON_IsObject(palette)) {
+    const cJSON *palette = fos_json_object(frame, "palette");
+    if (palette) {
         char next[FOS_PALETTE_LEN];
         if (fos_settings_palette_text(palette, next, sizeof(next)) && strcmp(config->palette, next) != 0) {
             strlcpy(config->palette, next, sizeof(config->palette));
@@ -706,8 +703,8 @@ static bool apply_frame_settings(const cJSON *frame)
      * `colors`, so the next press sees it. Present only when the backend
      * holds a map (the board preset's own applies otherwise); an empty list
      * clears it; a list too big for the slot is ignored, not truncated. */
-    const cJSON *event_map = cJSON_GetObjectItem(frame, "eventMap");
-    if (cJSON_IsArray(event_map)) {
+    const cJSON *event_map = fos_json_array(frame, "eventMap");
+    if (event_map) {
         char *printed = cJSON_GetArraySize(event_map) > 0 ? cJSON_PrintUnformatted(event_map) : NULL;
         const char *next = printed != NULL ? printed : "";
         if (strlen(next) < sizeof(config->event_map) && strcmp(config->event_map, next) != 0) {
@@ -723,23 +720,18 @@ static bool apply_frame_settings(const cJSON *frame)
     /* Local admin auth for the frame's own HTTP API. The backend is the
      * source of truth for a backend-managed frame; an enabled flag without
      * both credentials is refused, matching the local POST route. */
-    const cJSON *admin = cJSON_GetObjectItem(frame, "adminAuth");
-    if (cJSON_IsObject(admin)) {
-        const cJSON *enabled = cJSON_GetObjectItem(admin, "enabled");
-        const cJSON *user = cJSON_GetObjectItem(admin, "user");
-        const cJSON *pass = cJSON_GetObjectItem(admin, "pass");
+    const cJSON *admin = fos_json_object(frame, "adminAuth");
+    if (admin) {
+        const int enabled = fos_json_bool(admin, "enabled");
+        const char *user = fos_json_str(admin, "user");
+        const char *pass = fos_json_str(admin, "pass");
         char next_user[FOS_STR_LEN];
         char next_pass[FOS_STR_LEN];
         strlcpy(next_user, config->admin_user, sizeof(next_user));
         strlcpy(next_pass, config->admin_pass, sizeof(next_pass));
-        if (cJSON_IsString(user) && strlen(user->valuestring) < sizeof(next_user)) {
-            strlcpy(next_user, user->valuestring, sizeof(next_user));
-        }
-        if (cJSON_IsString(pass) && strlen(pass->valuestring) < sizeof(next_pass)) {
-            strlcpy(next_pass, pass->valuestring, sizeof(next_pass));
-        }
-        bool next_enabled = cJSON_IsBool(enabled) ? (bool)cJSON_IsTrue(enabled)
-                                                  : config->admin_auth_enabled;
+        if (user && strlen(user) < sizeof(next_user)) strlcpy(next_user, user, sizeof(next_user));
+        if (pass && strlen(pass) < sizeof(next_pass)) strlcpy(next_pass, pass, sizeof(next_pass));
+        bool next_enabled = enabled >= 0 ? (bool)enabled : config->admin_auth_enabled;
         if (next_enabled && (!next_user[0] || !next_pass[0])) {
             ESP_LOGW(TAG, "settings: adminAuth enabled without user+pass; ignored");
         } else if (next_enabled != config->admin_auth_enabled ||
@@ -757,30 +749,27 @@ static bool apply_frame_settings(const cJSON *frame)
      * other way (a PEM does not fit a console line), so this pull is its
      * provisioning path; it persists in NVS (fos_config.c) and the server
      * is (re)started with it after the restart below. */
-    const cJSON *tls = cJSON_GetObjectItem(frame, "tls");
-    if (cJSON_IsObject(tls)) {
+    const cJSON *tls = fos_json_object(frame, "tls");
+    if (tls) {
         bool tls_changed = false;
-        const cJSON *enable = cJSON_GetObjectItem(tls, "enable");
-        if (cJSON_IsBool(enable) && config->tls_enable != (bool)cJSON_IsTrue(enable)) {
-            config->tls_enable = cJSON_IsTrue(enable);
+        const int enable = fos_json_bool(tls, "enable");
+        if (enable >= 0 && config->tls_enable != (bool)enable) {
+            config->tls_enable = enable;
             tls_changed = true;
         }
-        const cJSON *port = cJSON_GetObjectItem(tls, "port");
-        if (cJSON_IsNumber(port) && port->valuedouble >= 1 && port->valuedouble <= 65535 &&
-            config->tls_port != (uint16_t)port->valuedouble) {
-            config->tls_port = (uint16_t)port->valuedouble;
+        double port = 0;
+        if (fos_json_number_in(tls, "port", 1, 65535, &port) && config->tls_port != (uint16_t)port) {
+            config->tls_port = (uint16_t)port;
             tls_changed = true;
         }
-        const cJSON *cert = cJSON_GetObjectItem(tls, "cert");
-        if (cJSON_IsString(cert) && strlen(cert->valuestring) < sizeof(config->tls_server_cert) &&
-            strcmp(config->tls_server_cert, cert->valuestring) != 0) {
-            strlcpy(config->tls_server_cert, cert->valuestring, sizeof(config->tls_server_cert));
+        const char *cert = fos_json_str(tls, "cert");
+        if (cert && strlen(cert) < sizeof(config->tls_server_cert) && strcmp(config->tls_server_cert, cert) != 0) {
+            strlcpy(config->tls_server_cert, cert, sizeof(config->tls_server_cert));
             tls_changed = true;
         }
-        const cJSON *key = cJSON_GetObjectItem(tls, "key");
-        if (cJSON_IsString(key) && strlen(key->valuestring) < sizeof(config->tls_server_key) &&
-            strcmp(config->tls_server_key, key->valuestring) != 0) {
-            strlcpy(config->tls_server_key, key->valuestring, sizeof(config->tls_server_key));
+        const char *key = fos_json_str(tls, "key");
+        if (key && strlen(key) < sizeof(config->tls_server_key) && strcmp(config->tls_server_key, key) != 0) {
+            strlcpy(config->tls_server_key, key, sizeof(config->tls_server_key));
             tls_changed = true;
         }
         if (tls_changed) {
@@ -1001,9 +990,8 @@ static esp_err_t settings_fetch(bool force, fos_settings_fetched_t **out)
         bool revoked = false;
         if (source == SETTINGS_SOURCE_CLOUD && status == 403 && response.body != NULL) {
             cJSON *error_json = cJSON_Parse(response.body);
-            const cJSON *code = cJSON_GetObjectItem(error_json, "error");
-            revoked = cJSON_IsString(code) && code->valuestring &&
-                      strcmp(code->valuestring, "insufficient_scope") == 0;
+            const char *code = fos_json_str(error_json, "error");
+            revoked = code && strcmp(code, "insufficient_scope") == 0;
             cJSON_Delete(error_json);
         }
         fos_http_response_free(&response);
@@ -1079,18 +1067,14 @@ esp_err_t fos_settings_apply(fos_settings_fetched_t *fetched)
     /* The `frame` object and `schedule` are backend-only — the cloud route
      * carries neither (the provider pushes them as set_settings/set_schedule
      * verbs), so these lookups simply miss on a cloud payload. */
-    const cJSON *frame = cJSON_GetObjectItem(root, "frame");
+    const cJSON *frame = fos_json_object(root, "frame");
     /* A copy to diff against for the `applied` line; heap, not stack — the
      * config carries the token buffers. NULL just loses the detail. */
-    fos_config_t *before = cJSON_IsObject(frame) ? malloc(sizeof(*before)) : NULL;
+    fos_config_t *before = frame ? malloc(sizeof(*before)) : NULL;
     if (before) memcpy(before, config, sizeof(*before));
-    bool changed = cJSON_IsObject(frame) ? apply_frame_settings(frame) : false;
-    const cJSON *offset = cJSON_IsObject(frame)
-                              ? cJSON_GetObjectItem(frame, "utcOffsetMinutes")
-                              : NULL;
-    if (cJSON_IsNumber(offset)) {
-        fos_schedule_set_utc_offset_minutes((int)offset->valuedouble);
-    }
+    bool changed = frame ? apply_frame_settings(frame) : false;
+    const cJSON *offset = fos_json_number(frame, "utcOffsetMinutes");
+    if (offset) fos_schedule_set_utc_offset_minutes((int)offset->valuedouble);
     const cJSON *schedule = cJSON_GetObjectItem(root, "schedule");
     if (cJSON_IsObject(schedule)) {
         char *printed = cJSON_PrintUnformatted(schedule);

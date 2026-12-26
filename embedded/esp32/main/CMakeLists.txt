@@ -86,6 +86,7 @@ idf_component_register(
         "fos_emdx.c"
         "fos_url_guard.c"
         "fos_cloud_contract.c"
+        "fos_json.c"
         "fos_json_guard.c"
         "fos_ota.c"
         "fos_ota_download.c"
