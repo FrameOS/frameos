@@ -3118,9 +3118,11 @@ In system.nim's object (32,766 → 25,210): `delete` 4,553 → 841 (18 copies of
 → 2,748, `reset` 1,301 → 144, `add` 2,364 → 1,473, `del` 943 → 361
 (`fosSeqDel`), `insert` 594 → 300 (one of system.nim's own, and
 `fosSeqInsert`); `shrink` 1,931 → 2,413 (it holds what `reset` held); the
-seven shared procs are 569 bytes together. The rest is at the calls, where a
-`delete` no longer converts its index. One `initTable` and one `fosEnlarge`
-lost their twin in the fold (+178).
+seven shared procs are 569 bytes together. One `initTable` and one
+`fosEnlarge` lost their twin in the fold (+178). The rest is at the calls: a
+`delete` no longer converts its index there, and 89 calls came within a
+short call's reach in the new layout (4,925 long ones on main, 4,836 here),
+which the next change of layout may take or give.
 
 **When a caller sees a Defect is part of what a proc is.** With panics off a
 caller checks the error flag only after a call the compiler takes to raise,
@@ -3128,12 +3130,14 @@ and a Defect is not in a proc's effects: `delete` is marked for it in
 system.nim (`systemRaisesDefect`), `del` and `insert` are not, so a caller
 of those raises the RangeDefect of an index below 0 itself, before the call,
 and notices their IndexDefect only at its next check. The first version of
-this had the three alike (the conversion inside, the proc marked) and let go
-of different temporaries on the way out than system.nim's: the same output,
-twice the leaks under AddressSanitizer in a run that raised 9,000 times. So
-`delete` is marked as system.nim's is, and `del` and `insert` are templates
-over procs that are not, with the conversion at the call. A patched stdlib
-proc keeps the mark the stock one has, and its conversions where they were.
+this had the three alike, none marked and the conversion inside: a caller
+ran on past a failed `delete` to its next check, and past an index below 0
+that it used to stop at, and what it made on the way was lost. The same
+output, and 247,856 bytes leaked under AddressSanitizer where system.nim's
+leak 152,830 (the random run below). So `delete` is marked as system.nim's
+is, and `del` and `insert` are templates over procs that are not, with the
+conversion at the call. A patched stdlib proc keeps the mark the stock one
+has, and its conversions where they were.
 
 **Tuples stay off the zero path.** The note under "Seqs" says a tuple's
 `setLen` could zero its new slots without asking. It can, and the image was
@@ -3166,16 +3170,15 @@ object already, called out of line and built at -Os; the ten -O2 modules
 call what they called (pixie's paths.nim has two `del`s, of its coverage
 cache's oldest entry, and `add`s of one seq of numbers to another while a
 path is put together) and their code moved by the few bytes a new layout
-moves it. A `delete` or an `insert` is now one
-`memmove` where it was a loop of moves; a `setLen` that grows looks at up to
-128 bytes of the default before one `memset`. None of them is called per
-pixel or per glyph.
+moves it. A `delete` or an `insert` is now one `memmove` where it was a loop
+of moves; a `setLen` that grows looks at up to 128 bytes of the default
+before one `memset`. None of them is called per pixel or per glyph.
 
 **Left**: what a `delete` or `del` keeps per type (41 bytes where the
-element owns nothing: a shared check would save under 0.4 KB); `shrink`'s loop per type (a destroy passed as a
-pointer needs a thunk per type, which is the loop's size); `==` of an object
-(4,144 bytes in 44 copies: a `memcmp` is wrong for floats and for padding);
-the compiler's hooks.
+element owns nothing: a shared check would save under 0.4 KB); `shrink`'s
+loop per type (a destroy passed as a pointer needs a thunk per type, which
+is the loop's size); `==` of an object (4,144 bytes in 44 copies: a `memcmp`
+is wrong for floats and for padding); the compiler's hooks.
 
 ## The display list (greenfield 4.4), and its cost cut: +41,488 → +26,976 (2026-12-20)
 
