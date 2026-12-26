@@ -146,11 +146,20 @@ type PaletteRows* = object
   memory: pointer
   inInternal: bool
 
+template clamped(value, lo, hi: int): int =
+  ## `value` held to lo .. hi, as one MIN and one MAX instruction on an ESP32.
+  ## Each is a `let` of its own on purpose. Written `max(lo, min(hi, value))`,
+  ## Nim's C names the inner `min` twice and gcc keeps both as branches, as it
+  ## does `if v < lo: lo elif v > hi: hi else: v`; at -O2 it then threads the
+  ## paths between a pixel's clamps apart, and the row in light was 866
+  ## instructions for 500 (docs/esp32-image-size.md, "A clamp in a pixel loop").
+  (let v = value; let under = min(hi, v); max(lo, under))
+
 template clip8(value: int): uint8 =
   ## A template, not an inline proc: the loops are -O2 on the ESP32 and gcc
   ## does not inline an -Os function into them, so as a proc it was fifteen
   ## calls a pixel (the hardware bench, reTerminal E1004, 2026-11-16).
-  (let v = value; if v < 0: 0'u8 elif v > 255: 255'u8 else: v.uint8)
+  uint8(clamped(value, 0, 255))
 
 proc loadPaletteRow[T](job: ptr PaletteRows, row: ptr UncheckedArray[T], ry: int) {.hotLoop.} =
   ## The canvas row as 8-bit RGB. Rows are contiguous within themselves for
@@ -236,9 +245,9 @@ proc ditherRowOf[T](job: ptr PaletteRows, y: int) {.hotLoop.} =
     when T is int16:
       let first = row[rx * 3 + 0].int
       if first < SolidInk: # a solid ink takes no error
-        row[rx * 3 + 0] = int16(max(LightLow, min(LightHigh, first + (er * weight div 16))))
-        row[rx * 3 + 1] = int16(max(LightLow, min(LightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
-        row[rx * 3 + 2] = int16(max(LightLow, min(LightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
+        row[rx * 3 + 0] = int16(clamped(first + (er * weight div 16), LightLow, LightHigh))
+        row[rx * 3 + 1] = int16(clamped(row[rx * 3 + 1].int + (eg * weight div 16), LightLow, LightHigh))
+        row[rx * 3 + 2] = int16(clamped(row[rx * 3 + 2].int + (eb * weight div 16), LightLow, LightHigh))
     else:
       row[rx * 3 + 0] = clip8(row[rx * 3 + 0].int + (er * weight div 16))
       row[rx * 3 + 1] = clip8(row[rx * 3 + 1].int + (eg * weight div 16))
@@ -258,7 +267,7 @@ proc ditherRowOf[T](job: ptr PaletteRows, y: int) {.hotLoop.} =
     # neighbours inherit is measured against the true value, so the mean stays
     # exact (threshold modulation).
     when T is int16:
-      template number(value: int): int = numbers[max(0, min(LightTop, value))].int
+      template number(value: int): int = numbers[clamped(value, 0, LightTop)].int
       let
         solid = imageR >= SolidInk
         jitter = if amp > 0: inkJitterFor(inkRow, xx, amp) else: 0
@@ -351,9 +360,10 @@ proc start*(job: var PaletteRows, image: Image, palette: seq[(int, int, int)], j
   job.height = image.height
   job.mask = ring - 1
   job.format = image.format
-  job.rgbx = cast[ptr UncheckedArray[ColorRGBX]](image.bufferPointer)
-  job.data16 = cast[ptr UncheckedArray[uint16]](image.bufferPointer)
-  job.data8 = cast[ptr UncheckedArray[uint8]](image.bufferPointer)
+  let pixels = image.bufferPointer # once: it is a `case` of the format each time it is written
+  job.rgbx = cast[ptr UncheckedArray[ColorRGBX]](pixels)
+  job.data16 = cast[ptr UncheckedArray[uint16]](pixels)
+  job.data8 = cast[ptr UncheckedArray[uint8]](pixels)
   job.base = image.dataIndex(0, 0)
   job.step = image.dataIndex(0, 1) - job.base
   job.paletteLen = count
