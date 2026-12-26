@@ -3087,6 +3087,44 @@ the size of the list again) and the field checks outside the list (255): both
 are what keeps a reader of bytes the frame did not make safe, the owner's
 call (`docs/greenfield.md` decision 0.1).
 
+## The contract's rules and the settings' names, each written once: −4,416 (2026-12-26)
+
+Two of the tables `generate_cloud_contract.py` writes for the firmware said
+the same thing many times. Each is read by one walker and nothing else, and
+both walkers are pure C whose host tests replay the contract's corpus. The S3
+generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| both tables | 3,407,392 | −4,416 |
+
+- **A `set_settings` rule written many times is one row**
+  (`fos_cloud_contract_gen.h`, walked by `fos_cloud_contract.c`): −2,968. The
+  table had a row for every place the contract writes a rule, 101 of 36
+  bytes: 18 of them "a number from −100 to 100", 10 "a boolean", 7 "a pin".
+  A rule is read only by its index (a setting's, an object's key, an array's
+  items), so a rule written again is the row it was first given: 57 rows, and
+  28 object keys of 36. A row is 16 bytes: each field as wide as what it
+  holds, and the two bounds, a float each in every row, one byte that names a
+  row of the 17 pairs that differ. The generator refuses a contract that
+  outgrows a field and names the field (`C_RULE_FIELD_RANGES`): widen the
+  struct there. A setting's companion is its row's index and a verb's scope
+  one of the three there are, where each was a pointer.
+- **A setting's name is written once in its row**
+  (`fos_settings_store_gen.h`, read by `fos_setting_name` alone): −1,448. A
+  row names its setting five ways in one packed text (console, NVS, contract,
+  frame.json, log line), and 148 of the 430 names were a word the row had
+  already ("sleep_mark" four times): 1,759 of the text's 3,772 bytes. Such a
+  name is one byte that says which of the row's names it is.
+
+Each number is its object's, linked alone, and the two are the image's delta
+to the byte. Looked at and not done: a settings row of 20 bytes for its 28
+(the bounds and the enum's names by index, as the rules' now are: about −400
+after the reader's cost, over 22 places that read a row), and the contract's
+54 setting keys, which the settings rows' contract names repeat (about 700
+bytes of text, in two modules that do not know each other).
+
 ## LittleFS beside SPIFFS: +25,296 (2026-12-22)
 
 The state partition is LittleFS on a board flashed new and stays SPIFFS on
