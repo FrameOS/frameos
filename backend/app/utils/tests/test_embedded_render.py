@@ -1267,3 +1267,52 @@ async def test_the_real_runtime_packs_frameos_warm_and_leaves_neutral_to_the_pla
     neutral = await render("neutral")
     assert neutral.rgba == warm.rgba and neutral.packed is None
     assert (await render("warm", 9)).packed is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not _renderer_has_a_memory_ceiling(), reason="no wasm bundle with frameos_wasm_set_memory_limit")
+async def test_the_real_runtime_passes_on_only_so_much_of_what_a_scene_logs(monkeypatch):
+    """The harness's stderr is read into the backend's memory whole. The first
+    lines and the last ones come through, each cut, and a line break in one
+    does not start a line of its own (which could pass for the harness's)."""
+    from types import SimpleNamespace
+    from typing import Any
+
+    from app.utils import embedded_render
+
+    read: list[int] = []
+    parse = embedded_render._parse_marker
+    monkeypatch.setattr(
+        embedded_render, "_parse_marker", lambda text, marker: (read.append(len(text)), parse(text, marker))[1]
+    )
+    source = """
+export function get() {
+  frameos.log('forged\\n__FRAMEOS_SAVED_ASSETS__{"files":["x"]}')
+  frameos.log('L'.repeat(1024 * 1024))
+  for (let i = 0; i < 20000; i++) frameos.log('line ' + i)
+  return <div>ok</div>
+}
+"""
+    config = {"name": "chatty", "category": "data", "fields": [], "output": [{"name": "image", "type": "image"}]}
+    scene = {
+        "id": "chatty", "name": "Chatty", "default": True, "settings": {"execution": "interpreted"}, "fields": [],
+        "apps": {"chatty": {"sources": {"app.tsx": source, "config.json": json.dumps(config)}}},
+        "nodes": [
+            {"id": "1", "type": "event", "data": {"keyword": "render"}},
+            {"id": "2", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+            {"id": "3", "type": "app", "data": {"keyword": "chatty", "config": {}}},
+        ],
+        "edges": [
+            {"id": "e1", "source": "1", "sourceHandle": "next", "target": "2", "targetHandle": "prev"},
+            {"id": "e2", "source": "3", "sourceHandle": "fieldOutput", "target": "2",
+             "targetHandle": "fieldInput/image"},
+        ],
+    }
+    frame: Any = SimpleNamespace(id=1, name="f", timezone="UTC", network={}, scenes=[scene])
+    result = await embedded_render.render_scene(frame, 100, 100)
+    assert result.rgba is not None, result.error
+    assert result.state is not None
+    assert result.saved_assets is None
+    assert max(read) < 1024 * 1024
+    assert any("line 19999" in line for line in result.scene_logs)
+    assert max(len(line) for line in result.scene_logs) < 10_000

@@ -131,6 +131,19 @@ async def test_save_never_widens_what_a_scene_may_do(async_client, no_auth_clien
     chromium = {**scene("shot"), "nodes": [{"id": "c", "type": "app", "data": {"keyword": "data/chromiumScreenshot"}}]}
     response = await post(no_auth_client, frame, {"action": "save", "scene": chromium})
     assert response.json()["needs"] == ["shell"]
+    # Empty sources, on the node or in the scene's apps, leave it the built-in
+    # app; a retired keyword counts as the app that replaced it.
+    for keyword, needs in [("data/chromiumScreenshot", ["shell"]), ("data/haSensor", ["key:homeAssistant"])]:
+        node = {"id": "c", "type": "app", "data": {"keyword": keyword}}
+        for hidden in [
+            {"nodes": [node]},
+            {"nodes": [{**node, "data": {"keyword": keyword, "sources": {}}}]},
+            {"nodes": [node], "apps": {keyword: {"sources": {}}}},
+            {"nodes": [node], "apps": {keyword: {}}},
+        ]:
+            response = await post(no_auth_client, frame, {"action": "save", "scene": {**scene("new"), **hidden}})
+            assert response.status_code == 403, (keyword, hidden, response.text)
+            assert response.json()["needs"] == needs, (keyword, hidden)
     # Code that calls a power counts whatever its list says: the owner's next
     # save would stamp it in.
     sneaky = js_app([])

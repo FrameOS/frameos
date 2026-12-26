@@ -220,7 +220,12 @@ async def api_embedded_device_voice(
         # The screen digest, before the audio (docs/voice-chat.md "Voice
         # actions"). It comes with seq=99999 so that a plane that does not
         # read it refuses it untouched; one that cannot be read is dropped
-        # and the turn goes on without it.
+        # and the turn goes on without it. A turn sends one, so it has the
+        # turns' budget: a digest starts a session, which is held in memory.
+        if await hit_rate_limit(
+            redis, "embedded_voice_screen", str(frame.id), limit=VOICE_SESSIONS_PER_FRAME_PER_15_MIN, window_seconds=900
+        ):
+            raise HTTPException(status_code=HTTPStatus.TOO_MANY_REQUESTS, detail="Too many voice sessions")
         digest = read_screen(await read_body_limited(request, MAX_SCREEN_BYTES, "Screen digest too large"))
         if digest is not None:
             _sessions.set_screen(int(frame.id), session_id, digest)

@@ -120,11 +120,14 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
     built-in apps its nodes run. The frame gives an app exactly its list, so
     the list is what counts (cloud lib/panel-code-grants.ts)."""
     from app.models.apps import get_app_configs
+    from app.models.frame import scene_declared_setting_groups
+    from app.utils.retired_apps import retired_app_config
 
     permissions: set[str] = set()
     settings: set[str] = set()
     scene = _object(scene)
-    all_sources = [_object(app).get("sources") for app in _object(scene.get("apps")).values()]
+    scene_apps = _object(scene.get("apps"))
+    all_sources = [_object(app).get("sources") for app in scene_apps.values()]
     configs = [_config_of(sources) for sources in all_sources]
     builtins: dict[str, dict] | None = None
     for node in scene_nodes(scene):
@@ -132,17 +135,20 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
         if node.get("type") != "app":
             continue
         data = _object(node.get("data"))
-        if isinstance(data.get("sources"), dict):
+        # Empty sources are none: the frame runs the built-in app then.
+        if isinstance(data.get("sources"), dict) and data["sources"]:
             all_sources.append(data["sources"])
             configs.append(_config_of(data["sources"]))
             continue
         keyword = data.get("keyword")
-        if isinstance(keyword, str) and keyword not in _object(scene.get("apps")):
+        if isinstance(keyword, str) and not _object(_object(scene_apps.get(keyword)).get("sources")):
             if builtins is None:
                 builtins = get_app_configs()
             # Older scenes name a built-in app without its folder.
-            config = builtins.get(keyword) or next(
-                (value for key, value in builtins.items() if key.endswith("/" + keyword)), None
+            config = (
+                builtins.get(keyword)
+                or retired_app_config(keyword)
+                or next((value for key, value in builtins.items() if key.endswith("/" + keyword)), None)
             )
             if config:
                 configs.append(config)
@@ -151,6 +157,10 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
     for config in configs:
         permissions.update(_strings(config.get("permissions")))
         settings.update(_strings(config.get("settings")))
+    # Never less than what the frame's settings are shipped by.
+    settings.update(
+        _strings(list(scene_declared_setting_groups(scene, builtins if builtins is not None else get_app_configs())))
+    )
     return permissions, settings
 
 
