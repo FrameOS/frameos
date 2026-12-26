@@ -22,6 +22,11 @@
 ## with the diffused error clipped away — the highlights are flat. Pulling
 ## the white point down (the editor's Auto preset does it from the photo's
 ## histogram) puts the texture back; the rest is ordinary grading.
+##
+## **The arithmetic is C** (fos_asset_colors.c, one file every host compiles):
+## the sliders on a pixel, the table a linear profile is, the histogram, the
+## end points, and a fitted photo's rows. This module has the sidecar's JSON,
+## the panel's palette, which rectangle is fitted, and what pixie packs.
 
 import std/[json, math, options, os, strutils]
 import pixie
@@ -30,22 +35,23 @@ import ./dither
 import ../panel_shape
 import ../render_probe
 
+const utilsDir = currentSourcePath().rsplit({'/', '\\'}, 1)[0]
+{.passC: "-I" & utilsDir.}
+{.emit: "/*INCLUDESECTION*/\n#include \"fos_asset_colors.h\"\n".} # for the claims below
+{.compile: "fos_asset_colors.c".} # the firmware's CMake has it of its own (components/frameos_nim)
 
 const
   AssetColorSidecarSuffix* = ".frameos.json"
   ## Sidecars are tiny; a bigger file is not one of ours.
   AssetColorSidecarMaxBytes = 65536
-  ## Hue range centres, degrees, in the order the sidecar lists them.
+  ## The hue ranges, in the order the sidecar lists them (their centres:
+  ## fos_asset_colors.c `k_hue_centres`).
   HueRangeNames* = ["red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta"]
-  HueRangeCentres = [0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0]
   ## How far the end points travel at ±100: a white point of 1.4 is what a
   ## Spectra panel's white (luminance 0.74) needs to take a photo's full
-  ## range, which is what the automatic fit asks for.
+  ## range, which is what the automatic fit asks for. The C's
+  ## FOS_COLORS_END_POINT_RANGE.
   EndPointRange* = 0.4
-  # The grey weights the dither uses (utils/dither: toGrayscaleFloat).
-  LumR = 0.21
-  LumG = 0.72
-  LumB = 0.07
 
 type
   ToneRange* = object
@@ -67,6 +73,57 @@ type
     ## The dither palette for this photo, or empty for the panel's own.
     palette*: seq[(int, int, int)]
 
+  CProfile {.importc: "fos_color_profile_t", header: "fos_asset_colors.h".} = object
+    ## A profile's numbers, as the C reads them: an AssetColorProfile as far
+    ## as its palette.
+  FitRows {.importc: "fos_fit_rows_t", header: "fos_asset_colors.h".} = object
+    ## A rectangle of a canvas for the C's row jobs. Its tables are the C's
+    ## own types; here they are addresses.
+    pixels: pointer
+    base, step, width: int
+    histograms, lut, t5, t6: pointer
+    dither: bool
+    breathe: proc() {.cdecl, gcsafe, raises: [].}
+
+# C's own word that the profile here is the C's, number for number: the fields
+# are doubles on both sides, so the places of the first of each kind say it.
+{.emit: ["_Static_assert(offsetof(", AssetColorProfile, ", saturation) == offsetof(fos_color_profile_t, saturation) && ",
+  "offsetof(", AssetColorProfile, ", shadows) == offsetof(fos_color_profile_t, shadows) && ",
+  "offsetof(", AssetColorProfile, ", highlights) == offsetof(fos_color_profile_t, highlights) && ",
+  "offsetof(", AssetColorProfile, ", hues) == offsetof(fos_color_profile_t, hues) && ",
+  "offsetof(", AssetColorProfile, ", palette) == sizeof(fos_color_profile_t) && ",
+  "sizeof(", ToneRange, ") == sizeof(fos_tone_range_t) && sizeof(", HueRange, ") == sizeof(fos_hue_range_t), ",
+  "\"utils/asset_colors.nim and utils/fos_asset_colors.h say different things\");"].}
+
+{.push header: "fos_asset_colors.h", importc, cdecl, gcsafe, raises: [].}
+proc fos_colors_has_adjustments(profile: ptr CProfile): bool
+proc fos_colors_is_linear(profile: ptr CProfile): bool
+proc fos_colors_adjust(profile: ptr CProfile, rgb: ptr float)
+proc fos_colors_adjust_bytes(profile: ptr CProfile, rgb: ptr uint8)
+proc fos_colors_linear_lut(profile: ptr CProfile, lut: ptr uint8)
+proc fos_colors_luminance(r, g, b: float): float
+proc fos_colors_bin(r, g, b: cint): cint
+proc fos_colors_histogram_rows_565(job: pointer, worker, first, last: int32)
+proc fos_colors_histogram_rows_rgbx(job: pointer, worker, first, last: int32)
+proc fos_colors_lut_rows_565(job: pointer, worker, first, last: int32)
+proc fos_colors_lut_rows_rgbx(job: pointer, worker, first, last: int32)
+proc fos_colors_levels(histogram: pointer, total: int, levels: pointer)
+proc fos_colors_palette_range(palette: pointer, count: int, range: ptr float)
+proc fos_colors_end_points(histogram: pointer, total: int, range, ends: ptr float): bool
+proc fos_colors_load_row(pixels: pointer, rgb565: bool, width: int, lut: ptr uint8, colors: pointer)
+proc fos_colors_blur_row(lumas, blurred: pointer, width: int)
+proc fos_colors_sum_rows(sums, ahead, behind, enters, middle, leaves, next: pointer, width: int)
+proc fos_colors_sharpen_row(colors, lumas, sums: pointer, width: int)
+{.pop.}
+{.push header: "fos_asset_colors.h".}
+var # what an RGB565 pixel's 5- and 6-bit levels are as bytes
+  fos_colors_expand5 {.importc, nodecl.}: array[32, uint8]
+  fos_colors_expand6 {.importc, nodecl.}: array[64, uint8]
+{.pop.}
+
+template numbers(profile: AssetColorProfile): ptr CProfile =
+  cast[ptr CProfile](profile.unsafeAddr)
+
 proc sidecarPathFor*(imagePath: string): string =
   imagePath & AssetColorSidecarSuffix
 
@@ -75,16 +132,7 @@ proc isSidecarPath*(path: string): bool =
 
 proc hasAdjustments*(profile: AssetColorProfile): bool =
   ## Whether applying the profile could change a pixel.
-  if profile.exposure != 0 or profile.contrast != 0 or
-      profile.whites != 0 or profile.blacks != 0 or profile.saturation != 0:
-    return true
-  for tone in [profile.shadows, profile.midtones, profile.highlights]:
-    if tone.luminance != 0 or tone.r != 0 or tone.g != 0 or tone.b != 0:
-      return true
-  for hue in profile.hues:
-    if hue.hue != 0 or hue.saturation != 0 or hue.luminance != 0:
-      return true
-  false
+  fos_colors_has_adjustments(profile.numbers)
 
 proc hasPaletteOverride*(profile: AssetColorProfile): bool =
   profile.palette.len > 0
@@ -200,7 +248,8 @@ proc loadAssetColorProfile*(imagePath: string): Option[AssetColorProfile] =
     none(AssetColorProfile)
 
 proc luminance*(r, g, b: float): float {.inline.} =
-  LumR * r + LumG * g + LumB * b
+  ## The grey weights the dither uses (utils/dither: toGrayscaleFloat).
+  fos_colors_luminance(r, g, b)
 
 # ------------------------------------------------- the per-pixel loops
 #
@@ -215,41 +264,19 @@ proc luminance*(r, g, b: float): float {.inline.} =
 # was still ~1.2 µs a pass, because the loop's -O2 kept gcc from inlining the
 # -Os helpers it called (the 565 expand and pack, the bin, three zeroed
 # temporaries), and a raw read of the same canvas took a twentieth of that
-# (the E1004 again, measured on the device). So each format gets a loop of
-# its own over its buffer, with nothing called per pixel (and no -O2 of its
-# own: there is nothing to inline, and it cost flash): a 565 pixel's
-# channels go through 32- and 64-entry tables, and its store through tables
-# of what pixie's own pack (dithered or not) makes of each level, built per
-# fit. A grey canvas keeps the accessors. The bins and the stored pixels are
-# the same as before, bit for bit (test_asset_colors.nim compares them).
-
-static:
-  # The integer bins below are these weights in hundredths.
-  doAssert LumR == 0.21 and LumG == 0.72 and LumB == 0.07
-
-proc tieBin(r, g, b: int): int {.noinline.} =
-  ## A sum ending in .50 is decided by the float sum, whose rounding error
-  ## can put it on either side, exactly as before.
-  max(0, min(255, luminance(r.float, g.float, b.float).round().int))
-
-template binOf(r, g, b: int): int =
-  ## `round(luminance(r, g, b))` on 0 .. 255 channels, in integers: the
-  ## weights are whole hundredths, so the sum is exact.
-  (let hundredths = 21 * r + 72 * g + 7 * b;
-   if hundredths mod 100 != 50: (hundredths + 50) div 100 else: tieBin(r, g, b))
-
-proc expandTable(bits: static int): array[1 shl bits, uint8] =
-  for v in 0 ..< (1 shl bits):
-    result[v] = (if bits == 5: (v shl 3) or (v shr 2) else: (v shl 2) or (v shr 4)).uint8
-
-const
-  Expand5 = expandTable(5)
-  Expand6 = expandTable(6)
+# (the E1004 again, measured on the device). So each format has a loop of
+# its own over its buffer (fos_asset_colors.c), with nothing called per
+# pixel: a 565 pixel's channels go through 32- and 64-entry tables, and its
+# store through tables of what pixie's own pack (dithered or not) makes of
+# each level, built here per fit. A grey canvas keeps the accessors. The bins
+# and the stored pixels are the same as before, bit for bit
+# (test_asset_colors.nim compares them).
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
 proc luminanceBin*(r, g, b: uint8): int =
-  binOf(r.int, g.int, b.int)
+  ## `round(luminance(r, g, b))` on 0 .. 255 channels, in integers.
+  fos_colors_bin(r.cint, g.cint, b.cint)
 
 # The fit's two passes over a drawn rectangle (a histogram, then the table)
 # were 0.75 to 1.45 s of every photo render on the reTerminal E1004, whose
@@ -266,99 +293,39 @@ else:
 
 const fitRowsSharedPixels = 64 * 1024 ## a smaller rectangle is not worth waking the other core for
 
-type FitRowsJob = object
-  data16: ptr UncheckedArray[uint16]
-  rgbx: ptr UncheckedArray[ColorRGBX]
-  base, step: int ## dataIndex(xStart, yStart + r) = base + step * r
-  width: int
-  histograms: ptr array[2, array[256, int]]
-  lut: ptr array[256, uint8]
-  t5: ptr array[16, array[32, uint16]]
-  t6: ptr array[16, array[64, uint16]]
-  dither: bool
+proc breatheRow() {.cdecl, gcsafe, raises: [].} =
+  breathe()
 
-proc histogramRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
-  let job = cast[ptr FitRowsJob](ctx)
-  let px = job.data16
-  {.cast(gcsafe).}:
-    for r in first.int ..< last.int:
-      if worker == 0: breathe()
-      let rowStart = job.base + job.step * r
-      for index in rowStart ..< rowStart + job.width:
-        let p = px[index].int
-        inc job.histograms[worker][binOf(Expand5[p shr 11].int, Expand6[(p shr 5) and 63].int, Expand5[p and 31].int)]
-
-proc histogramRowsRgbx(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
-  let job = cast[ptr FitRowsJob](ctx)
-  let px = job.rgbx
-  for r in first.int ..< last.int:
-    if worker == 0: breathe()
-    let rowStart = job.base + job.step * r
-    for index in rowStart ..< rowStart + job.width:
-      inc job.histograms[worker][binOf(px[index].r.int, px[index].g.int, px[index].b.int)]
+proc runFit(image: Image, rows: RowsProc, job: var FitRows, xStart, yStart, xEnd, yEnd: int) =
+  ## One of the C's row jobs over a rectangle of a 565 or an RGBX canvas.
+  job.pixels = if image.format == pfRgb565: cast[pointer](image.data16) else: cast[pointer](image.data)
+  job.base = image.dataIndex(xStart, yStart)
+  job.step = image.dataIndex(xStart, yStart + 1) - job.base
+  job.width = xEnd - xStart
+  if not renderBreathe.isNil:
+    job.breathe = breatheRow
+  runRows(rows, job.addr, yEnd - yStart, 16, job.width * (yEnd - yStart) >= fitRowsSharedPixels)
 
 proc fitHistogram(image: Image, xStart, yStart, xEnd, yEnd: int,
     histogram: var array[256, int]) =
-  let width = xEnd - xStart
   if image.format in {pfRgb565, pfRgbx}:
     var
       counts: array[2, array[256, int]]
-      job = FitRowsJob(
-        data16: (if image.format == pfRgb565: image.data16 else: nil),
-        rgbx: (if image.format == pfRgbx: image.data else: nil),
-        base: image.dataIndex(xStart, yStart),
-        step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-        width: width, histograms: counts.addr)
-    runRows((if image.format == pfRgb565: histogramRows565 else: histogramRowsRgbx), job.addr,
-      yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
+      job = FitRows(histograms: counts.addr)
+    image.runFit((if image.format == pfRgb565: fos_colors_histogram_rows_565 else: fos_colors_histogram_rows_rgbx),
+      job, xStart, yStart, xEnd, yEnd)
     for level in 0 .. 255:
       histogram[level] += counts[0][level] + counts[1][level]
     return
+  let width = xEnd - xStart
   for y in yStart ..< yEnd:
     breathe()
     let rowStart = image.dataIndex(xStart, y)
-    case image.format
-    of pfRgb565:
-      let px = image.data16
-      for index in rowStart ..< rowStart + width:
-        let p = px[index].int
-        inc histogram[binOf(Expand5[p shr 11].int, Expand6[(p shr 5) and 63].int, Expand5[p and 31].int)]
-    of pfRgbx:
-      let px = image.data
-      for index in rowStart ..< rowStart + width:
-        inc histogram[binOf(px[index].r.int, px[index].g.int, px[index].b.int)]
-    else:
-      for index in rowStart ..< rowStart + width:
-        let p = image.getPixel(index)
-        inc histogram[binOf(p.r.int, p.g.int, p.b.int)]
-
-proc lutRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
-  let job = cast[ptr FitRowsJob](ctx)
-  let
-    px = job.data16
-    dither = job.dither
-  for r in first.int ..< last.int:
-    if worker == 0: breathe()
-    let rowStart = job.base + job.step * r
-    for index in rowStart ..< rowStart + job.width:
-      let
-        p = px[index].int
-        cell = if dither: ((index.uint32 * 0x9E3779B1'u32) shr 28).int else: 0
-      px[index] = (job.t5[cell][p shr 11] shl 11) or (job.t6[cell][(p shr 5) and 63] shl 5) or job.t5[cell][p and 31]
-
-proc lutRowsRgbx(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
-  let job = cast[ptr FitRowsJob](ctx)
-  let px = job.rgbx
-  for r in first.int ..< last.int:
-    if worker == 0: breathe()
-    let rowStart = job.base + job.step * r
-    for index in rowStart ..< rowStart + job.width:
-      px[index].r = job.lut[px[index].r]
-      px[index].g = job.lut[px[index].g]
-      px[index].b = job.lut[px[index].b]
+    for index in rowStart ..< rowStart + width:
+      let p = image.getPixel(index)
+      inc histogram[fos_colors_bin(p.r.cint, p.g.cint, p.b.cint)]
 
 proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int) =
-  let width = xEnd - xStart
   case image.format
   of pfRgb565:
     # What the pack stores for each 5- and 6-bit level, per dither cell (one
@@ -385,101 +352,34 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
         (let c = rgbx(v, v, v, 255);
          if image.ditherStores: rgbxToRgb565Dithered(c, at[cell]) else: rgbxToRgb565(c))
       for v in 0 ..< 32:
-        t5[cell][v] = pack(lut[Expand5[v]]) shr 11
+        t5[cell][v] = pack(lut[fos_colors_expand5[v]]) shr 11
       for v in 0 ..< 64:
-        t6[cell][v] = (pack(lut[Expand6[v]]) shr 5) and 63
-    var job = FitRowsJob(
-      data16: image.data16,
-      base: image.dataIndex(xStart, yStart),
-      step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-      width: width, t5: t5.addr, t6: t6.addr, dither: image.ditherStores)
-    runRows(lutRows565, job.addr, yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
+        t6[cell][v] = (pack(lut[fos_colors_expand6[v]]) shr 5) and 63
+    var job = FitRows(t5: t5.addr, t6: t6.addr, dither: image.ditherStores)
+    image.runFit(fos_colors_lut_rows_565, job, xStart, yStart, xEnd, yEnd)
   of pfRgbx:
-    var lutCopy = lut
-    var job = FitRowsJob(
-      rgbx: image.data,
-      base: image.dataIndex(xStart, yStart),
-      step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-      width: width, lut: lutCopy.addr)
-    runRows(lutRowsRgbx, job.addr, yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
+    var job = FitRows(lut: lut.unsafeAddr)
+    image.runFit(fos_colors_lut_rows_rgbx, job, xStart, yStart, xEnd, yEnd)
   else:
+    let width = xEnd - xStart
     for y in yStart ..< yEnd:
       breathe()
       let rowStart = image.dataIndex(xStart, y)
       for index in rowStart ..< rowStart + width:
-        let p = image.getPixel(index)
-        image.setPixel(index, rgbx(lut[p.r], lut[p.g], lut[p.b], p.a))
+        var p = image.getPixel(index)
+        p.r = lut[p.r]
+        p.g = lut[p.g]
+        p.b = lut[p.b]
+        image.setPixel(index, p)
 
 const
   SharpReach = 4 ## rows and pixels to each side the sharpening looks at
   SharpRows = 2 * SharpReach + 2 ## of brightness kept: what one row more needs
   SharpColors = SharpReach + 1 ## rows of colors kept: the row stored and those ahead of it
 
-proc blurRow(lumas, blurred: ptr UncheckedArray[uint8], width: int) {.gcsafe, raises: [], hotLoop.} =
-  ## Each pixel's mean with four to each side, weighted 1 2 3 4 5 4 3 2 1 (a
-  ## Gaussian of 2 pixels, near enough), by running sums.
-  template at(i: int): int = lumas[max(0, min(width - 1, i))].int
-  var ahead, behind, sum = 0
-  for i in 1 .. 5: ahead += at(i)
-  for i in -4 .. 0: behind += at(i)
-  for i in -4 .. 4: sum += at(i) * (5 - abs(i))
-  for x in 0 ..< width:
-    blurred[x] = uint8((sum * 41943 + (1 shl 19)) shr 20) # a 25th
-    sum += ahead - behind
-    if x >= 4 and x < width - 6:
-      ahead += lumas[x + 6].int - lumas[x + 1].int
-      behind += lumas[x + 1].int - lumas[x - 4].int
-    else:
-      ahead += at(x + 6) - at(x + 1)
-      behind += at(x + 1) - at(x - 4)
-
-proc sharpenRow(colors: ptr UncheckedArray[uint32], lumas: ptr UncheckedArray[uint8],
-    sums: ptr UncheckedArray[int16], width: int) {.gcsafe, raises: [], hotLoop.} =
-  ## Half of what a pixel differs from its surroundings by is added to it, 24
-  ## levels at most: the dither of six inks lost a tenth to a fifth of the
-  ## contrast of leaves and grass, and this is that much. Skin in the shade
-  ## gets twice as much, or a small face there had no eyes; the brighter the
-  ## skin, the less, for it gets rough: about as much as leaves where it is
-  ## as bright as the fit leaves skin (160), none from 200 up.
-  for x in 0 ..< width:
-    let
-      color = colors[x]
-      skin = int(color shr 24)
-      shade = max(0, min(64, 200 - lumas[x].int)) # all of it from 136 down
-      off = max(-1200, min(1200, 25 * lumas[x].int - sums[x].int)) * (255 - skin + (skin * shade shr 5))
-      add = (off * 41 + (1 shl 18)) shr 19 # a 12750th
-    if add != 0:
-      template channel(shift: int): uint32 =
-        max(0, min(255, int((color shr shift) and 255) + add)).uint32 shl shift
-      colors[x] = channel(0) or channel(8) or channel(16)
-
-proc sumRows(sums, ahead, behind: ptr UncheckedArray[int16], enters, middle, leaves: ptr UncheckedArray[uint8],
-    next: ptr UncheckedArray[uint8], width: int) {.gcsafe, raises: [], hotLoop.} =
-  ## The running sums of `blurRow`, down the rows: from row y's to y + 1's.
-  for x in 0 ..< width:
-    ahead[x] += enters[x].int16 - middle[x].int16
-    sums[x] += ahead[x] - behind[x]
-    behind[x] += next[x].int16 - leaves[x].int16
-
-proc loadPhotoRow(image: Image, start, width: int, lut: array[256, uint8],
-    colors: ptr UncheckedArray[uint32]) {.hotLoop.} =
-  if image.format == pfRgb565:
-    let px = image.data16
-    for x in 0 ..< width:
-      let p = px[start + x].int
-      colors[x] = lut[Expand5[p shr 11]].uint32 or (lut[Expand6[(p shr 5) and 63]].uint32 shl 8) or
-        (lut[Expand5[p and 31]].uint32 shl 16)
-  else:
-    let px = image.data
-    var last = 0'u32 # a pixel one sees through takes the last one's: no halo beside it
-    for x in 0 ..< width:
-      let p = px[start + x]
-      if p.a == 255: last = lut[p.r].uint32 or (lut[p.g].uint32 shl 8) or (lut[p.b].uint32 shl 16)
-      colors[x] = last
-
 proc storePhotoRow(image: Image, start, width: int, colors: ptr UncheckedArray[uint32]) {.hotLoop.} =
-  ## What `loadPhotoRow` read, as the canvas stores it. A pixel one sees
-  ## through is left as drawn: it is stored times its alpha.
+  ## What the C's `fos_colors_load_row` read, as the canvas stores it. A pixel
+  ## one sees through is left as drawn: it is stored times its alpha.
   let dither = image.ditherStores
   for x in 0 ..< width:
     let
@@ -493,10 +393,11 @@ proc storePhotoRow(image: Image, start, width: int, colors: ptr UncheckedArray[u
 
 proc applyPhotoLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int, light: ptr InkLight) =
   ## A photo's fit on color inks: the table, what makes it look natural there
-  ## (`photoRow`) and a little sharpening. In place, a row at a time: a row is
-  ## stored once the four below it have been read, so what is kept is a few
-  ## rows (36 bytes a pixel of the width, 43 KB on a 1200 pixel canvas),
-  ## never a second picture.
+  ## (`photoRow`) and a little sharpening (half of what a pixel differs from
+  ## its surroundings by is added to it: the C's `fos_colors_sharpen_row`). In
+  ## place, a row at a time: a row is stored once the four below it have been
+  ## read, so what is kept is a few rows (36 bytes a pixel of the width, 43 KB
+  ## on a 1200 pixel canvas), never a second picture.
   let
     width = xEnd - xStart
     height = yEnd - yStart
@@ -514,16 +415,20 @@ proc applyPhotoLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, y
     cast[ptr UncheckedArray[uint8]](memory[(SharpColors * 4 + 6 + row mod SharpColors) * width].addr)
   template blurredAt(row: int): ptr UncheckedArray[uint8] =
     cast[ptr UncheckedArray[uint8]](memory[(SharpColors * 5 + 6 + max(0, min(height - 1, row)) mod SharpRows) * width].addr)
-  proc read(row: int) =
-    if row < height:
-      image.loadPhotoRow(base + step * row, width, lut, colorsAt(row))
-      light.photoRow(colorsAt(row), lumasAt(row), width)
-      blurRow(lumasAt(row), blurredAt(row), width)
-  for row in 0 ..< SharpReach: read(row)
-  for y in 0 ..< height:
-    breathe()
+  # Row `ahead` is read as row `y`, four above it, is sharpened and stored.
+  for ahead in 0 ..< height + SharpReach:
+    let y = ahead - SharpReach
+    if y >= 0:
+      breathe()
+    if ahead < height:
+      let at = base + step * ahead
+      fos_colors_load_row((if image.format == pfRgb565: cast[pointer](image.data16[at].addr)
+        else: cast[pointer](image.data[at].addr)), image.format == pfRgb565, width, lut[0].unsafeAddr, colorsAt(ahead))
+      light.photoRow(colorsAt(ahead), lumasAt(ahead), width)
+      fos_colors_blur_row(lumasAt(ahead), blurredAt(ahead), width)
+    if y < 0:
+      continue
     if y == 0:
-      read(SharpReach)
       for k in -4 .. 4:
         let row = blurredAt(k)
         for x in 0 ..< width:
@@ -531,27 +436,18 @@ proc applyPhotoLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, y
           if k >= 0: sumsAt(1)[x] += row[x].int16 # rows 0 .. 4: row 5 enters and 0 leaves
           if k <= 0: sumsAt(2)[x] += row[x].int16
     else:
-      # The colors of the row stored last make room for the one read now.
-      read(y + SharpReach)
-      sumRows(sumsAt(0), sumsAt(1), sumsAt(2), blurredAt(y + 4), blurredAt(y - 1), blurredAt(y - 5), blurredAt(y), width)
-    sharpenRow(colorsAt(y), lumasAt(y), sumsAt(0), width)
+      # The colors of the row stored last made room for the one read now.
+      fos_colors_sum_rows(sumsAt(0), sumsAt(1), sumsAt(2), blurredAt(y + 4), blurredAt(y - 1), blurredAt(y - 5),
+        blurredAt(y), width)
+    fos_colors_sharpen_row(colorsAt(y), lumasAt(y), sumsAt(0), width)
     image.storePhotoRow(base + step * y, width, colorsAt(y))
-
-{.pop.}
 
 proc paletteRange*(palette: seq[(int, int, int)]): tuple[lo, hi: float] =
   ## The darkest and brightest luminance a palette can show, 0 .. 1.
-  if palette.len == 0:
-    return (0.0, 1.0)
-  result = (1.0, 0.0)
-  for color in palette:
-    if color[0] >= 999:
-      continue
-    let lum = luminance(color[0].float, color[1].float, color[2].float) / 255.0
-    result.lo = min(result.lo, lum)
-    result.hi = max(result.hi, lum)
-  if result.hi <= result.lo:
-    result = (0.0, 1.0)
+  fos_colors_palette_range((if palette.len > 0: cast[pointer](palette[0].unsafeAddr) else: nil), palette.len,
+    result.lo.addr)
+
+{.pop.}
 
 # ------------------------------------------------------------ panel palette
 
@@ -669,8 +565,15 @@ proc autoFitActive*(): bool =
 
 # ------------------------------------------------------- the automatic fit
 
-proc endPointsOf(histogram: array[256, int], total: int,
-    palette: seq[(int, int, int)]): Option[tuple[whites, blacks: float]]
+proc levelsOf(histogram: array[256, int], total: int): tuple[lo, hi: int] =
+  ## The luminance percentiles 0.5 and 99.5 of `total` pixels.
+  fos_colors_levels(histogram.unsafeAddr, total, result.addr)
+
+proc endPointsOf(histogram: array[256, int], total: int, palette: seq[(int, int, int)],
+    ends: var tuple[whites, blacks: float]): bool =
+  ## autoEndPoints' answer from a histogram of `total` pixels.
+  var range = paletteRange(palette)
+  fos_colors_end_points(histogram.unsafeAddr, total, range.lo.addr, ends.whites.addr)
 
 proc autoEndPoints*(image: Image, x0, y0, width, height: int,
     palette: seq[(int, int, int)]): Option[tuple[whites, blacks: float]] =
@@ -688,46 +591,12 @@ proc autoEndPoints*(image: Image, x0, y0, width, height: int,
     yEnd = min(image.height, y0 + height)
   if xEnd <= xStart or yEnd <= yStart:
     return none(tuple[whites, blacks: float])
-  var histogram: array[256, int]
-  fitHistogram(image, xStart, yStart, xEnd, yEnd, histogram)
-  endPointsOf(histogram, (xEnd - xStart) * (yEnd - yStart), palette)
-
-proc levelsOf(histogram: array[256, int], total: int): tuple[lo, hi: int] =
-  ## The luminance percentiles 0.5 and 99.5 of `total` pixels.
-  let
-    loCount = (total.float * 0.005).int
-    hiCount = (total.float * 0.995).int
   var
-    seen = 0
-    loFound = false
-  result = (0, 255)
-  for level in 0 .. 255:
-    seen += histogram[level]
-    if not loFound and seen > loCount:
-      result.lo = level
-      loFound = true
-    if seen >= hiCount:
-      result.hi = level
-      break
-
-proc endPointsOf(histogram: array[256, int], total: int,
-    palette: seq[(int, int, int)]): Option[tuple[whites, blacks: float]] =
-  ## autoEndPoints' answer from a histogram of `total` pixels.
-  let (lo, hi) = levelsOf(histogram, total)
-  if hi - lo < 3:
-    return none(tuple[whites, blacks: float])
-  let
-    src = (lo: lo.float / 255.0, hi: hi.float / 255.0)
-    dst = paletteRange(palette)
-    scale = (dst.hi - dst.lo) / (src.hi - src.lo)
-    span = 1.0 / scale
-    blackPoint = src.lo - dst.lo / scale
-    whitePoint = blackPoint + span
-  proc clampSlider(value: float): float = max(-100.0, min(100.0, value.round()))
-  some((
-    whites: clampSlider((1.0 - whitePoint) / EndPointRange * 100.0),
-    blacks: clampSlider(-blackPoint / EndPointRange * 100.0),
-  ))
+    histogram: array[256, int]
+    ends: tuple[whites, blacks: float]
+  fitHistogram(image, xStart, yStart, xEnd, yEnd, histogram)
+  if endPointsOf(histogram, (xEnd - xStart) * (yEnd - yStart), palette, ends): some(ends)
+  else: none(tuple[whites, blacks: float])
 
 # ----------------------------------------------------- graded image marks
 #
@@ -776,170 +645,26 @@ proc clearGradedImages*() =
 
 # --------------------------------------------------------------- the maths
 #
-# Mirrored line for line by frontend/src/utils/assetColors/adjust.ts. The
-# order is the order a photographer expects to reason about: exposure, the
-# end points, contrast, the tonal tints, saturation, then the per-hue
-# corrections.
-
-proc clamp01(value: float): float {.inline.} =
-  if value < 0.0: 0.0 elif value > 1.0: 1.0 else: value
-
-proc hueWeights(hue: float): array[8, float] =
-  ## Piecewise-linear interpolation between neighbouring hue centres, so a
-  ## hue between red (0°) and orange (30°) is partly both and the weights
-  ## always sum to one.
-  var h = hue mod 360.0
-  if h < 0: h += 360.0
-  for i in 0 ..< 8:
-    let
-      c0 = HueRangeCentres[i]
-      c1 = if i == 7: 360.0 else: HueRangeCentres[i + 1]
-    if h >= c0 and h < c1:
-      let t = (h - c0) / (c1 - c0)
-      result[i] = 1.0 - t
-      result[if i == 7: 0 else: i + 1] = t
-      return
-
-proc rgbToHsl(r, g, b: float): tuple[h, s, l: float] =
-  let
-    maxC = max(r, max(g, b))
-    minC = min(r, min(g, b))
-    delta = maxC - minC
-  result.l = (maxC + minC) / 2.0
-  if delta <= 0.0:
-    return (0.0, 0.0, result.l)
-  result.s = if result.l > 0.5: delta / (2.0 - maxC - minC) else: delta / (maxC + minC)
-  var h =
-    if maxC == r: (g - b) / delta + (if g < b: 6.0 else: 0.0)
-    elif maxC == g: (b - r) / delta + 2.0
-    else: (r - g) / delta + 4.0
-  h = h * 60.0
-  if h >= 360.0: h -= 360.0
-  result.h = h
-
-proc hueToRgb(p, q, t: float): float =
-  var t = t
-  if t < 0.0: t += 1.0
-  if t > 1.0: t -= 1.0
-  if t < 1.0 / 6.0: return p + (q - p) * 6.0 * t
-  if t < 0.5: return q
-  if t < 2.0 / 3.0: return p + (q - p) * (2.0 / 3.0 - t) * 6.0
-  p
-
-proc hslToRgb(h, s, l: float): tuple[r, g, b: float] =
-  if s <= 0.0:
-    return (l, l, l)
-  let
-    q = if l < 0.5: l * (1.0 + s) else: l + s - l * s
-    p = 2.0 * l - q
-    hk = h / 360.0
-  (hueToRgb(p, q, hk + 1.0 / 3.0), hueToRgb(p, q, hk), hueToRgb(p, q, hk - 1.0 / 3.0))
+# fos_asset_colors.c, mirrored line for line by
+# frontend/src/utils/assetColors/adjust.ts. The order is the order a
+# photographer expects to reason about: exposure, the end points, contrast,
+# the tonal tints, saturation, then the per-hue corrections.
 
 proc adjustPixel*(profile: AssetColorProfile, r0, g0, b0: float): tuple[r, g, b: float] =
   ## One pixel, channels 0 .. 1 in and out.
-  var
-    r = r0
-    g = g0
-    b = b0
-  if profile.exposure != 0:
-    let gain = pow(2.0, profile.exposure)
-    r *= gain
-    g *= gain
-    b *= gain
-  if profile.blacks != 0 or profile.whites != 0:
-    let
-      blackPoint = -profile.blacks / 100.0 * EndPointRange
-      whitePoint = 1.0 - profile.whites / 100.0 * EndPointRange
-      span = max(whitePoint - blackPoint, 0.2)
-    r = (r - blackPoint) / span
-    g = (g - blackPoint) / span
-    b = (b - blackPoint) / span
-  if profile.contrast != 0:
-    let factor = max(1.0 + profile.contrast / 100.0, 0.0)
-    r = (r - 0.5) * factor + 0.5
-    g = (g - 0.5) * factor + 0.5
-    b = (b - 0.5) * factor + 0.5
-  r = clamp01(r)
-  g = clamp01(g)
-  b = clamp01(b)
-  block tones:
-    let
-      lum = luminance(r, g, b)
-      wShadows = (1.0 - lum) * (1.0 - lum)
-      wHighlights = lum * lum
-      wMidtones = 1.0 - wShadows - wHighlights
-    for pair in [(wShadows, profile.shadows), (wMidtones, profile.midtones), (wHighlights, profile.highlights)]:
-      let (weight, tone) = pair
-      if tone.luminance == 0 and tone.r == 0 and tone.g == 0 and tone.b == 0:
-        continue
-      let lift = weight * tone.luminance / 100.0 * 0.5
-      r += lift + weight * tone.r / 100.0 * 0.35
-      g += lift + weight * tone.g / 100.0 * 0.35
-      b += lift + weight * tone.b / 100.0 * 0.35
-    r = clamp01(r)
-    g = clamp01(g)
-    b = clamp01(b)
-  if profile.saturation != 0:
-    let
-      lum = luminance(r, g, b)
-      factor = max(1.0 + profile.saturation / 100.0, 0.0)
-    r = clamp01(lum + (r - lum) * factor)
-    g = clamp01(lum + (g - lum) * factor)
-    b = clamp01(lum + (b - lum) * factor)
-  block hues:
-    var anyHue = false
-    for hue in profile.hues:
-      if hue.hue != 0 or hue.saturation != 0 or hue.luminance != 0:
-        anyHue = true
-        break
-    if not anyHue:
-      break hues
-    let hsl = rgbToHsl(r, g, b)
-    if hsl.s <= 0.001:
-      break hues
-    let weights = hueWeights(hsl.h)
-    var
-      hueShift = 0.0
-      satScale = 0.0
-      lumShift = 0.0
-    for i in 0 ..< 8:
-      if weights[i] == 0.0:
-        continue
-      hueShift += weights[i] * profile.hues[i].hue
-      satScale += weights[i] * profile.hues[i].saturation / 100.0
-      lumShift += weights[i] * profile.hues[i].luminance / 100.0
-    let
-      h = hsl.h + hueShift
-      s = clamp01(hsl.s * max(1.0 + satScale, 0.0))
-      # Luminance moves only coloured pixels: a grey has no hue to belong to.
-      l = clamp01(hsl.l + lumShift * 0.3 * hsl.s)
-    let rgb = hslToRgb(h, s, l)
-    r = clamp01(rgb.r)
-    g = clamp01(rgb.g)
-    b = clamp01(rgb.b)
-  (r, g, b)
+  result = (r0, g0, b0)
+  fos_colors_adjust(profile.numbers, result.r.addr)
 
 proc isLinearProfile*(profile: AssetColorProfile): bool =
   ## Only the per-channel steps (exposure, the end points, contrast): the
   ## same map for every channel, so a 256-entry table replaces the float
   ## pipeline. The automatic fit is always linear.
-  if profile.saturation != 0:
-    return false
-  for tone in [profile.shadows, profile.midtones, profile.highlights]:
-    if tone.luminance != 0 or tone.r != 0 or tone.g != 0 or tone.b != 0:
-      return false
-  for hue in profile.hues:
-    if hue.hue != 0 or hue.saturation != 0 or hue.luminance != 0:
-      return false
-  true
+  fos_colors_is_linear(profile.numbers)
 
 proc linearLut*(profile: AssetColorProfile): array[256, uint8] =
   ## The 8-bit map a linear profile is: `adjustPixel` evaluated once per
   ## level, so the two never disagree.
-  for level in 0 .. 255:
-    let v = level.float / 255.0
-    let adjusted = adjustPixel(profile, v, v, v)
-    result[level] = uint8(max(0.0, min(255.0, (adjusted.r * 255.0).round())))
+  fos_colors_linear_lut(profile.numbers, result[0].addr)
 
 proc applyAssetColors*(image: Image, profile: AssetColorProfile,
     x0 = 0, y0 = 0, width = -1, height = -1) =
@@ -965,14 +690,9 @@ proc applyAssetColors*(image: Image, profile: AssetColorProfile,
   for y in yStart ..< yEnd:
     breathe()
     for x in xStart ..< xEnd:
-      let p = image.unsafe[x, y]
-      let adjusted = adjustPixel(profile, p.r.float / 255.0, p.g.float / 255.0, p.b.float / 255.0)
-      image.unsafe[x, y] = rgbx(
-        uint8(max(0.0, min(255.0, (adjusted.r * 255.0).round()))),
-        uint8(max(0.0, min(255.0, (adjusted.g * 255.0).round()))),
-        uint8(max(0.0, min(255.0, (adjusted.b * 255.0).round()))),
-        p.a,
-      )
+      var p = image.unsafe[x, y]
+      fos_colors_adjust_bytes(profile.numbers, p.r.addr) # r, g, b; alpha as it was
+      image.unsafe[x, y] = p
 
 # ----------------------------------------------------------------- hooks
 
@@ -1068,11 +788,11 @@ proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
           else: # greys have no colors to look after
             applyLut(canvas, lut, r[0], r[1], r[2], r[3])
       return
-    let endPoints = endPointsOf(histogram, total, assetColorsPanelPalette)
-    if endPoints.isSome:
+    var ends: tuple[whites, blacks: float]
+    if endPointsOf(histogram, total, assetColorsPanelPalette, ends):
       var profile = AssetColorProfile()
-      profile.whites = endPoints.get().whites
-      profile.blacks = endPoints.get().blacks
+      profile.whites = ends.whites
+      profile.blacks = ends.blacks
       for r in rects:
         applyAssetColors(canvas, profile, r[0], r[1], r[2] - r[0], r[3] - r[1])
 

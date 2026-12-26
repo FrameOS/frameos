@@ -12,6 +12,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 HOT_LOOP = REPO_ROOT / "frameos" / "src" / "frameos" / "hot_loop.nim"
+# The colour fit's loops are C (docs/esp32-image-size.md, "A color profile's
+# arithmetic in C"), with the same attribute written out.
+COLORS_C = REPO_ROOT / "frameos" / "src" / "frameos" / "utils" / "fos_asset_colors.c"
 CMAKE = REPO_ROOT / "embedded" / "esp32" / "CMakeLists.txt"
 SRC = REPO_ROOT / "frameos" / "src"
 
@@ -45,3 +48,18 @@ def test_every_hot_loop_uses_the_one_attribute():
         text = path.read_text()
         assert "{.pragma: hotLoop, codegenDecl: hotLoopDecl.}" in text, f"{path}: its own hotLoop attribute"
         assert "import hotLoopDecl" in text, path
+
+
+def test_the_color_fits_loops_in_c_take_the_same_attribute():
+    text = COLORS_C.read_text()
+    decl = re.search(r"#ifdef ESP_PLATFORM\n#define FOS_HOT(.*?)#else", text, re.DOTALL)
+    assert decl is not None, "fos_asset_colors.c: FOS_HOT not found"
+    attribute = decl.group(1)
+    assert '"O2"' in attribute
+    for name in cold_passes():
+        assert f'"{name}"' in attribute, f"fos_asset_colors.c: FOS_HOT does not turn {name} back on"
+    # Every loop over a rectangle's or a row's pixels has it.
+    loops = re.findall(r"^(FOS_HOT )?void (fos_colors_\w+_rows?(?:_\w+)?)\(", text, re.MULTILINE)
+    assert len(loops) >= 8, loops
+    for hot, name in loops:
+        assert hot, f"{name} is a loop over pixels without FOS_HOT"

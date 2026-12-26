@@ -2282,8 +2282,9 @@
 - A photo may carry a `<image>.frameos.json` sidecar (exposure, white point,
   tonal tints, per-hue HSL, an optional
   dither palette). `frameos/src/frameos/utils/asset_colors.nim` applies it on
-  every runtime; `frontend/src/utils/assetColors/` previews it with a port of
-  the panel dither. The two are pinned to the same parity vectors
+  every runtime, its arithmetic in C beside it (`fos_asset_colors.c`, one
+  file for every host); `frontend/src/utils/assetColors/` previews it with a
+  port of the panel dither. The two are pinned to the same parity vectors
   (`test_asset_colors.nim`, `shared-spa/asset-colors.test.ts`): change the
   arithmetic on one side and the other, and refresh both vectors. The name
   is deliberately not dot-prefixed (device write paths refuse hidden names).

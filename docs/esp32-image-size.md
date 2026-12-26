@@ -3734,6 +3734,118 @@ ESP32's image links the same two sets of libraries for its chip. And the
 libraries built with `-gdwarf-4` upstream would make this step print
 `0 objects unmarked` and cost nothing.
 
+## A color profile's arithmetic in C: −3,104 (2026-12-26)
+
+What a photo's sidecar and the frame's own fit do to a pixel is arithmetic on
+doubles, and an ESP32-S3 has no instruction for one: each sum, product and
+comparison is a call into the ROM, 342 of them in
+`frameos/utils/asset_colors.nim`, 20,440 bytes of the image. The arithmetic
+is C now, `fos_asset_colors.c` beside the module, one file for every host (a
+Pi, the wasm runtime and the tests through the module's `{.compile.}`, the
+firmware through the component's CMake): the sliders on one pixel, the table
+a linear profile is, the histogram and its ties, the end points of a fit,
+and a fitted photo's rows (read, blur, sum, sharpen). The Nim module is its
+thin side and keeps the rest as it was: the sidecar's JSON, the palette,
+which rectangle is fitted, the tables pixie's packers fill, the calls into
+`ink_light.nim`. The C reads a profile's 41 numbers where the Nim object
+lies (the build compares the two layouts), a row is a pointer and a width,
+and nothing else crosses.
+
+Local builds of the 8 MB S3 image, against main 04a716636:
+
+| | Bytes | |
+|---|---:|---:|
+| main | 3,411,808 | 94.65 % |
+| The arithmetic in C | 3,408,704 | −3,104 |
+| With the new object in the link order (not in this change) | 3,408,048 | −656 |
+
+`asset_colors.nim` 20,440 → 11,629 and `fos_asset_colors.c.obj` 5,626; the
+module's calls for a double 342 → 176. Where the bytes were:
+
+| | Before | After |
+|---|---:|---:|
+| The sliders on one pixel, the linear table | 4,179 | 3,269 |
+| A picture's pixels through the sliders | 2,133 | 907 |
+| Whether a profile does anything, and whether it is linear | 466 | 94 |
+| The end points | 1,656 | 1,349 |
+| The histogram and the table's rows | 3,351 | 3,066 |
+| A fitted photo's rows | 1,849 | 1,842 |
+| The rest of the module | 6,806 | 6,728 |
+
+- `max`, `min`, a clamp and `!= 0` on a double were a call each. The C reads
+  them off the bits (`clamp01`, `nonzero`, `level_of`), with the answer the
+  comparison gives for every double there is, a NaN, an infinity and −0.0
+  among them. Whether a profile does anything was 41 such calls.
+- A picture's pixels went to doubles and back where pixie reads and writes a
+  pixel of any format, written out there; it is one function of 78 bytes.
+
+**The same numbers.** The C does the Nim's operations in the Nim's order and
+width, and before the Nim went a differential test held the one to the other
+(the oracle a copy of main's module, so the test is not in the tree):
+184,922,021 comparisons, none different. The sliders on a pixel bit for bit,
+through 12,000 profiles (in range, at their ends, linear only, one tonal or
+hue range alone, and any double at all: NaNs, infinities, −0.0, denormals; a
+NaN was held to be a NaN, not to its sign and payload) and each of the 41
+numbers alone, 1.5 million pixels; the histogram bin of every one of the
+16,777,216 colors; the end points of 60,000 histograms and palettes; each
+row loop on the same bytes at widths 0 to 39 and on to 700; and 16,200
+pictures through a profile and through both fits, in RGBX, RGB565 with and
+without the dither, 8-bit and 4-bit grey. The same test at a third of the
+length ran under AddressSanitizer and UBSan, and `test_asset_colors.nim`
+(the parity vectors the editor's port shares) passes as it was.
+
+**No multiply-add is fused**, in the file itself (`#pragma STDC FP_CONTRACT
+OFF` for clang, `optimize("fp-contract=off")` for GCC), because no build
+says so on a command line: there is no `-ffp-contract` and no `-ffast-math`
+in the tree. On x86-64, in the firmware (soft doubles) and in wasm nothing
+could be fused before either. On aarch64 the Nim could: GCC 16 at -O3 fused
+56 multiply-adds in the old module's C, 32 of them in `adjustPixel`, so a
+Pi or an Android frame could differ from the editor's port in a double's
+last bit. The C fuses none anywhere. How much that was, estimated on x86-64
+with FMA turned on (no ARM run): of 8,000,000 pixels through 4,000 profiles
+no byte differs, of 256,000 linear table entries none, and of the 167,806
+colors whose luminance ends in .50, 15,720 fall in the neighbouring
+histogram bin when the sum is fused.
+
+**Not slower, as far as a host and the generated code say; no board was
+timed.** Instructions per pixel in each loop's body on the S3, the Nim's
+`{.hotLoop.}` against the C under the same `optimize("O2")`: the histogram
+35 → 32 (RGB565) and 27 → 25 (RGBX), the table 25 → 23 and 16 → 13, a
+photo's row read 23 and 18 as before, the blur 35 as before, the sum byte
+for byte the same, the sharpening 27 where there is nothing to add (with no
+taken jump now) and about 49 → 45 where there is. No loop body calls for a
+double, before or after. On x86-64 (GCC -O3 both, CPU time, the best of 40,
+four runs on a busy machine) the C takes 74 to 104 % of the Nim's time over
+21 cases, 48 to 61 % for the sharpening, and 95 to 112 % for a photo's row
+read in RGBX, whose loop is the same instructions on both sides there, as it
+is on the S3.
+
+Two things GCC does that the file is written around:
+
+- Its `optimize("fp-contract=off")` pragma is an `optimize` of its own for
+  every function after it, and a loop's `optimize("O2")` did not win against
+  it where the loop had an array parameter (`const uint8_t lut[256]`): that
+  loop was compiled for size. The loops stand before the pragma, the
+  floating point after it. `test_esp32_hot_loops.py` holds each row loop to
+  the attribute.
+- At -O2 it worked a sharpened pixel's three channels out before asking
+  whether there is anything to add (17 instructions a pixel more than the
+  Nim's): the test is said to be likely, and so is a histogram bin that is
+  no tie.
+
+**Owed to the link order.** `link_order.txt`'s `*` stands for Nim modules,
+so the new object stands where the linker puts it, 2.2 MB from its caller:
+its 167 calls for a double go to the ROM the long way and the calls into it
+are long. Named after `asset_colors.nim` it is −656 more (measured, the
+table's last row); the next `link_order.py optimize` writes that line.
+
+**Looked at, left alone:** the 565 tables a linear profile is applied
+through (`applyLut`, 870) and a photo's row store (`storePhotoRow`, 413) are
+pixie's packers called per entry, whose rule is pixie's; `lightFitLut` (504)
+is the Warm dither's and reads `ink_light.nim`; the sidecar's JSON (about
+4 KB) is JSON, which does not shrink in C. The image's cold options
+(`FOS_COLD_OPTIONS`) on this file would be 67 bytes.
+
 ## The Waveshare ESP32-S3-Touch-AMOLED-2.06 (2026-12-21)
 
 The preset (#1475), a watch: its CO5300 AMOLED is the AMOLED 1.75's QSPI
