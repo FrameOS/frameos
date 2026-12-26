@@ -381,7 +381,8 @@ suite "video planes":
       while nowSeconds() < deadline and player.state != "ended":
         discard player.take(200, 100, vfContain, nil, spot)
         settlePlanes(true)
-        inc renders
+        if showsSoFar() > 0:
+          inc renders # not the asking while ffmpeg starts, long on a loaded machine
         let wait = player.nextFrameIn()
         sleep(int(clamp(if wait < 0: 0.05 else: wait, 0.01, 1.0) * 1000))
       check player.state == "ended"

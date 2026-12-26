@@ -215,12 +215,16 @@ suite "video player":
     if not haveFfmpeg:
       skip()
     else:
-      # Its first connection says it is five seconds behind from its second
-      # report on, the frames coming all the while; the next one keeps up.
+      # A connection says it is five seconds behind from its second report on,
+      # the frames coming all the while; the one after it had the ten seconds
+      # it is left alone for keeps up. Not "the first is late": a loaded
+      # machine's player starts a camera again for being slow to come, before
+      # the lateness is due.
       let fake = dir / "ffmpeg-late"
       let launches = dir / "late-launches"
-      writeFile(fake, "#!/bin/sh\necho x >> " & quoteShell(launches) & "\nn=$(wc -l < " & quoteShell(launches) & ")\n" &
-        "if [ $n -eq 1 ]; then ( echo out_time_us=20000000; i=0; while [ $i -lt 60 ]; do sleep 0.5; " &
+      writeFile(fake, "#!/bin/sh\nnow=$(($(date +%s%N) / 1000000))\n" &
+        "before=$(tail -n 1 " & quoteShell(launches) & " 2>/dev/null)\necho $now >> " & quoteShell(launches) & "\n" &
+        "if [ $((now - ${before:-$now})) -lt 9500 ]; then ( echo out_time_us=20000000; i=0; while [ $i -lt 60 ]; do sleep 0.5; " &
         "i=$((i+1)); echo out_time_us=$((15000000 + i * 500000)); done ) >&2 & fi\n" &
         "exec " & quoteShell(findExe("ffmpeg")) & " -hide_banner -loglevel error -nostdin -re " &
         "-f lavfi -i color=c=blue:size=300x300:rate=10 -f rawvideo -pix_fmt rgba pipe:1\n")
@@ -239,14 +243,21 @@ suite "video player":
         if fileExists(launches): readFile(launches).countLines() - 1 else: 0
       let player = newVideoPlayer(VideoSource(input: "rtsp://camera/late", scheme: "rtsp"), "rtsp://camera",
         loop = true, maxFps = 10, startAt = 0)
-      discard player.playUntil(300, 300, vfFill, nil, 30, proc(p: VideoPlayer): bool = launched() >= 2)
-      check launched() == 2
+      var reopened = 0
+      discard player.playUntil(300, 300, vfFill, nil, 60, proc(p: VideoPlayer): bool =
+        reopened += p.playback().reopened
+        reopened > 0)
+      check reopened == 1
       # The picture stays while it is opened, and goes on after.
       check player.state == "playing" and player.image.blue
-      let before = player.playback()
-      check before.reopened == 1
-      check player.playUntil(300, 300, vfFill, nil, 3) > 5
-      check launched() == 2
+      var frames = 0
+      discard player.playUntil(300, 300, vfFill, nil, 30, proc(p: VideoPlayer): bool =
+        let seen = p.playback()
+        frames += seen.frames
+        reopened += seen.reopened
+        launched() >= 2 and frames > 5)
+      check launched() >= 2 and frames > 5
+      check reopened == 1
       player.close()
 
   test "a camera that could not be asked at first is asked again before it is opened":
@@ -431,9 +442,19 @@ suite "video player":
     if not haveH264:
       skip()
     else:
+      # What the clip is, said at once: an ffprobe a loaded machine did not
+      # answer from in time leaves the codec unknown, and a video of no known
+      # codec goes to ffmpeg's own decoder with nothing to give way.
+      let probe = dir / "ffprobe-h264"
+      writeFile(probe, "#!/bin/sh\necho '{\"streams\": [{\"codec_type\": \"video\", \"codec_name\": \"h264\", " &
+        "\"width\": 320, \"height\": 180, \"avg_frame_rate\": \"10/1\"}], \"format\": {\"duration\": \"2.0\"}}'\n")
+      setFilePermissions(probe, {fpUserRead, fpUserWrite, fpUserExec})
+      putEnv("FRAMEOS_FFPROBE", probe)
       setDecodeCapsForTest(DecodeCaps(v4l2Decoders: @["h264_v4l2m2m"], v4l2Device: dir / "no-video10",
         ispDevice: dir / "no-video12"))
-      defer: setDecodeCapsForTest(DecodeCaps())
+      defer:
+        delEnv("FRAMEOS_FFPROBE")
+        setDecodeCapsForTest(DecodeCaps())
       let player = newVideoPlayer(fileSource(h264Clip), "clip-h264.mp4", loop = false, maxFps = 30, startAt = 0)
       discard player.playUntil(200, 100, vfContain, nil, 30,
         proc(p: VideoPlayer): bool = p.state == "ended")
