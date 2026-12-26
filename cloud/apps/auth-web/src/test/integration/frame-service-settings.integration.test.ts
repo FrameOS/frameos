@@ -9,7 +9,7 @@
 // the queue would outlive the account setting that spawned it. Nothing in
 // this suite may ever put one there.
 import { generateKeyPairSync } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { zipSync } from "fflate";
 import { NextRequest } from "next/server";
 import {
@@ -37,7 +37,7 @@ import { GET as pullServiceSettings } from "../../../app/api/frames/[frameId]/se
 import { POST as setServiceSettingsEnabled } from "../../../app/api/frames/[frameId]/service-settings/enabled/route";
 import { POST as saveAccountSettings } from "../../../app/api/settings/route";
 import { linkedClientScopes } from "../../lib/backend-auth";
-import { frameServiceSettingsScope } from "../../lib/frames";
+import { buildScenesPayloadForFrame, frameServiceSettingsScope } from "../../lib/frames";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { createSession, sessionCookieName } from "../../lib/session";
 
@@ -384,6 +384,72 @@ describe("service-settings delivery to a cloud-managed frame", () => {
       groups: [],
       settings: {},
     });
+  });
+
+  it("stamps the queued push with what each scene was granted, not what it declares", async () => {
+    // The keys reach a frame as one set; `origin.settings` on each pushed
+    // scene is what keeps one scene from reading what another was given.
+    const frame = await activeFrame();
+    await db
+      .update(frames)
+      .set({ frameosVersion: "2026.12.8" })
+      .where(eq(frames.id, frame.frame_id));
+    const granted = await createStoreScene(frame.accountId, "data/unsplash");
+    // Slugs are unique, and this helper's is made of the keyword.
+    await db
+      .update(storeScenes)
+      .set({ slug: "granted-scene" })
+      .where(eq(storeScenes.id, granted.id));
+    const other = await createStoreScene(frame.accountId, "data/unsplash");
+    const push = async (scenes: { scene_id: string; settings_groups?: string[] }[]) => {
+      const response = await assignFrameScenes(
+        postJson(`/api/frames/${frame.frame_id}/scenes`, { scenes }, { origin: baseUrl }),
+        routeParams(frame.frame_id),
+      );
+      expect(response.status).toBe(200);
+      const [command] = await db
+        .select({ payload: frameCommands.payload })
+        .from(frameCommands)
+        .where(
+          and(
+            eq(frameCommands.frameId, frame.frame_id),
+            eq(frameCommands.type, "set_scenes"),
+            eq(frameCommands.status, "pending"),
+          ),
+        );
+      const pushed = command?.payload as {
+        checksum: string;
+        scenes: { id: string; origin: { settings?: string[] } }[];
+      };
+      // What was queued is what the rows say, or the hub sends it all again.
+      const rebuilt = await buildScenesPayloadForFrame(db, frame.frame_id);
+      expect("checksum" in rebuilt && rebuilt.checksum).toBe(pushed.checksum);
+      return Object.fromEntries(pushed.scenes.map((scene) => [scene.id, scene.origin.settings]));
+    };
+
+    // A new scene nobody granted anything, beside one that was.
+    expect(
+      await push([{ scene_id: granted.id, settings_groups: ["unsplash", "openAI"] }, { scene_id: other.id }]),
+    ).toEqual({ [granted.id]: ["unsplash"], [other.id]: [] });
+    // Both kept by a save that names no groups, and by an explicit empty list.
+    expect(await push([{ scene_id: other.id }, { scene_id: granted.id }])).toEqual({
+      [granted.id]: ["unsplash"],
+      [other.id]: [],
+    });
+    expect(await push([{ scene_id: granted.id }, { scene_id: other.id, settings_groups: [] }])).toEqual({
+      [granted.id]: ["unsplash"],
+      [other.id]: [],
+    });
+    // Taken away again.
+    expect(await push([{ scene_id: granted.id, settings_groups: [] }])).toEqual({ [granted.id]: [] });
+
+    // A row from before grants existed keeps all it declares until the owner
+    // posts a list.
+    await db
+      .update(frameSceneAssignments)
+      .set({ grantedSettingsGroups: null })
+      .where(eq(frameSceneAssignments.frameId, frame.frame_id));
+    expect(await push([{ scene_id: granted.id }])).toEqual({ [granted.id]: ["unsplash"] });
   });
 
   it("serves a pre-grant assignment everything it declares until the owner saves a list", async () => {

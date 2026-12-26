@@ -155,19 +155,29 @@ export function resolveGrantedSettingsGroups({
   existing?: { grantedSettingsGroups: unknown } | undefined;
   explicit?: readonly string[] | undefined;
 }): string[] | null {
-  if (explicit !== undefined) {
-    return normalizeSettingsGroups(explicit).filter((group) =>
+  return (
+    requestedSettingsGroups({ existing, explicit })?.filter((group) =>
       declared.includes(group),
-    );
+    ) ?? null
+  );
+}
+
+// The same before the version is open and its declaration known: what the row
+// is written with, for the payload built from it.
+function requestedSettingsGroups({
+  existing,
+  explicit,
+}: {
+  existing?: { grantedSettingsGroups: unknown } | undefined;
+  explicit?: readonly string[] | undefined;
+}): string[] | null {
+  if (explicit !== undefined) {
+    return normalizeSettingsGroups(explicit);
   }
   if (!existing) {
     return [];
   }
-  const kept = readServiceSettingGroups(existing.grantedSettingsGroups);
-  if (kept === undefined) {
-    return null;
-  }
-  return kept.filter((group) => declared.includes(group));
+  return readServiceSettingGroups(existing.grantedSettingsGroups) ?? null;
 }
 
 // Public scene-state values that ride along with an activation: a handful of
@@ -579,6 +589,14 @@ export async function assignScenesToFrame(
               entry.layouts !== undefined
                 ? entry.layouts
                 : sceneLayoutsOf(existingByScene.get(entry.sceneId)?.layouts),
+            // The grant too: the builder stamps it onto each scene
+            // (`origin.settings`), and a row without one reads as "all it
+            // declares". It keeps to what the version declares by itself;
+            // the row is narrowed to that below.
+            grantedSettingsGroups: requestedSettingsGroups({
+              existing: existingByScene.get(entry.sceneId),
+              explicit: entry.settingsGroups,
+            }),
           })),
         );
       }
