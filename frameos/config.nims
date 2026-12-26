@@ -74,7 +74,8 @@ elif defined(frameosEmbedded):
   patchFile("chroma", "names", "src/embedded/patched_chroma_names")
 
   # std/tables copies its probe loop and rehash into the image once per
-  # Table[K, V] pair (47 of them); these two share them (fos_table_probe.nim).
+  # Table[K, V] pair (47 of them); these two share them, and where a put's
+  # value goes (fos_table_probe.nim).
   patchFile("stdlib", "hashcommon", "src/embedded/patched_hashcommon")
   patchFile("stdlib", "tableimpl", "src/embedded/patched_tableimpl")
 
