@@ -4234,6 +4234,130 @@ own (2,300 of those at a label, where they are needed), and the rest follow
 calls that do raise: `failedAssertAt` 490, `failPixie` 464, std/json's `{}`
 233, a cyclic ref's destructor.
 
+## The shell reads a cJSON field in one call: −1,360 (2026-12-26)
+
+The C in `main/` reads and builds JSON with cJSON, and a field was read in
+three steps written out where it happened: `cJSON_GetObjectItem`, a
+`cJSON_IsString` (or `IsNumber`, `IsObject`, `IsArray`, `IsBool`, `IsTrue`),
+then the value. Its 20 files that use cJSON found an item in 249 places and
+asked its kind in 279. `main/fos_json.h` has those steps once for each kind,
+made of cJSON's own calls, so an answer is what the written-out code gave: a
+missing key, a NULL object and a value of another kind are all "not there".
+
+| | |
+|---|---|
+| `fos_json_str` | a string field's text, or NULL |
+| `fos_json_number`, `fos_json_object`, `fos_json_array` | the item when it is one, or NULL |
+| `fos_json_int(object, key, fallback)` | a number's `valueint`, or the fallback |
+| `fos_json_bool` | 1 or 0, and -1 for what is neither |
+| `fos_json_true` | `cJSON_IsTrue` of the field |
+| `fos_json_number_in(object, key, lo, hi, &out)` | a number within the two, compared as the doubles they are |
+| `fos_json_add_number(object, key, value)` | `cJSON_AddNumberToObject` for a whole number |
+
+The last one is the writing side. `cJSON_AddNumberToObject` takes a double
+and the S3 has no double FPU, so each place that added an `int`, a
+`uint32_t`, a `size_t` or an `int64_t` first called libgcc for the double
+(`__floatsidf`, `__floatunsidf`, `__floatdidf`: 114 such calls in the
+shell). `fos_json_add_number` picks by the value's own type (`_Generic`) one
+of three functions that take the integer and make the double once; a
+`double`, a `float` and a `uint64_t` go to cJSON as they did, so what is
+written is what `cJSON_AddNumberToObject(object, key, value)` writes.
+
+Three more shapes went with them: a message of the cloud link sent and let go
+(`ws_send_json`, `cJSON_Delete`: 16 places, now `ws_send_and_free`), the
+head of an asset verb's answer (its id where it has one, its type: 7 places,
+`asset_message`), and in the frame document of the HTTP API an object made
+and added with the one call cJSON has for it (`cJSON_AddObjectToObject`,
+`cJSON_AddArrayToObject`: 15 places that wrote `cJSON_CreateObject` and
+`cJSON_AddItemToObject`).
+
+The S3 generic image, against main 04a716636. The first and the last row are
+whole builds; the steps between are the build's own link run again with the
+objects changed so far, which gave a whole build's size to the byte both
+times the two were compared. The last column is the same objects linked with
+the helpers' object beside `fos_cloud.c.obj` (below):
+
+| | Image | Δ | helpers in reach |
+|---|---:|---:|---:|
+| main | 3,411,808 (94.65 %) | | |
+| a field read in one call (184 places in 14 files) | 3,411,232 | −576 | −1,136 |
+| a whole number added without a double at the place (73) | 3,410,688 | −544 | −736 |
+| a message sent and let go, an asset answer's head (23) | 3,410,592 | −96 | |
+| the frame document's objects added as they are made (15) | 3,410,448 (94.62 %) | −144 | −256 for the two |
+| | | **−1,360** | −2,128 |
+
+Still written out where they are: 77 `cJSON_GetObjectItem` (of 249), 90
+questions of a kind (of 279), 8 `cJSON_AddNumberToObject` (of 81) and 49
+calls for a double (of 114).
+
+By file, the code and literals of each object as the build compiles it:
+`fos_cloud` −1,215, `fos_http` −694, `fos_frame_settings` −624,
+`fos_settings` −492, `fos_scene_store` −295, `fos_scenes` −236, `fos_voice`
+−168, `fos_commands` −111, `fos_voice_binding` −90, `fos_schedule` −79,
+`fos_store` −76, `fos_console` −49, `fos_emdx` −30, `fos_assets` −25,
+`fos_ota` −9, `fos_sound` +1, and the helpers themselves +496: −3,696. An
+object is assembled with every call long (6 bytes and a 4-byte literal for
+each function called), and the linker makes the ones in reach 3 bytes, so
+the image moves by about a third of what the objects do.
+
+**A new object stands out of reach of half its callers.**
+`link_order.txt` does not name `fos_json.c.obj`, so it stands where the
+file's `*` puts it, after everything ordered: 470 to 630 KB from `fos_http`,
+`fos_scenes`, `fos_frame_settings`, `fos_store`, `fos_voice`,
+`fos_voice_binding`, `fos_schedule` and `fos_console`, whose calls to it
+stay 6 bytes and a literal, and in reach of `fos_cloud`, `fos_settings`,
+`fos_scene_store`, `fos_commands` and the rest. Linked with it beside
+`fos_cloud.c.obj` the same objects are 3,409,680 bytes, 768 fewer: what the
+file gives once it is written again from a finished build. The build's own
+count says the same: 200 calls between functions in flash fewer (87,875 →
+87,675) and 149 more of them long (4,925 → 5,074). The file is not touched
+here (stale costs bytes, never correctness), and the bodies were not put in
+one of the callers to get there: where an object stands is the link order's
+to say.
+
+**What a place is worth**, with the helpers in reach and their own 496
+bytes paid: a field read 6 bytes (3 as built), a whole number added 10 (7).
+The reads were estimated at 2 to 3 KB by counting a call as the 10 bytes it
+is in an object.
+
+Off the firmware the helpers are the header's own (`static inline` without
+`ESP_PLATFORM`): the host tests of `fos_scene_store.c`,
+`fos_voice_binding.c` and `fos_sound.c` are built from fixed lists of files,
+and need no new one.
+
+Two things are not what they were, neither one a document's bytes. Where an
+empty object was made inside the call that added it, the written-out code
+leaked it when the add found no memory, and cJSON's own call lets it go. And
+a string item whose text is NULL, which no parse makes, is no string to any
+reader now: some places asked that already (`&& item->valuestring`), the
+others would have read through it.
+
+Left as written:
+
+- a place that needs the item for more than one answer: a `payload`, a
+  `schedule` or its `events` that is an object, a null or absent, a
+  `renderScale` that is null or a number, a store `version` that is a string
+  or a number, `show` (anything but false), the frame API's bools that may
+  be numbers (`json_bool_item`);
+- `ws_handle_set_settings`' own items and `fos_settings_table.c`,
+  `fos_cloud_contract.c` and `fos_config_parse.c` (the settings table's
+  walks, with tests that read them), `fos_client.c`'s one read;
+- lines a test reads as text (`cJSON_GetObjectItem(root, "scopes")`, the
+  pushed scene's `scene_id` and `state`, a patch's `checksum`);
+- a number that is a double already (`renderScale`, `refreshInterval`), a
+  `uint64_t` (`capacityBytes`) and an asset's `size` chosen from two widths;
+- `ws_ack(id, false, "...")` and `ws_ack(id, true, NULL)` as two functions
+  of fewer arguments: 72 places, about 0.15 KB, and no JSON.
+
+Checked: `tests/test_fos_json.c` holds each reader to the calls it stands
+for over a field of every kind (and no field, and no object), and each
+width's add to `cJSON_AddNumberToObject` of the same value, the text printed
+and both numbers kept, at the ends of every integer type the shell adds
+(945 checks; `test_esp32_json.py` builds it where there is an ESP-IDF
+checkout, as `test_esp32_sound.py` does its own). The scene store's host
+test prints what it printed on main to the byte, and the voice binding's and
+the sound's pass, each built with its own command line. Not run on a board.
+
 ## A string or a seq let go is one call: −21,888 with the link order (2026-12-25)
 
 Where a string or a seq of plain values goes out of scope Nim writes

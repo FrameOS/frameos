@@ -41,6 +41,7 @@
 #include "fos_codec.h"
 #include "fos_gauge.h"
 #include "fos_imu.h"
+#include "fos_json.h"
 #include "fos_touch.h"
 #include "fos_client.h"
 #include "fos_i2c.h"
@@ -489,8 +490,8 @@ esp_err_t fos_http_store_uploaded_scenes_payload(const char *body, size_t len)
     }
 
     if (root != NULL && cJSON_IsObject(root)) {
-        cJSON *scenes = cJSON_GetObjectItem(root, "scenes");
-        if (cJSON_IsArray(scenes)) {
+        cJSON *scenes = fos_json_array(root, "scenes");
+        if (scenes) {
             owned_payload = cJSON_PrintUnformatted(scenes);
             if (!owned_payload) {
                 cJSON_Delete(root);
@@ -500,14 +501,14 @@ esp_err_t fos_http_store_uploaded_scenes_payload(const char *body, size_t len)
             payload_len = strlen(owned_payload);
         }
 
-        cJSON *scene_id = cJSON_GetObjectItem(root, "sceneId");
-        if (cJSON_IsString(scene_id) && scene_id->valuestring && scene_id->valuestring[0]) {
-            if (strlen(scene_id->valuestring) >= sizeof(requested_scene_id)) {
+        const char *scene_id = fos_json_str(root, "sceneId");
+        if (scene_id && scene_id[0]) {
+            if (strlen(scene_id) >= sizeof(requested_scene_id)) {
                 if (owned_payload) cJSON_free(owned_payload);
                 cJSON_Delete(root);
                 return ESP_ERR_INVALID_ARG;
             }
-            strlcpy(requested_scene_id, scene_id->valuestring, sizeof(requested_scene_id));
+            strlcpy(requested_scene_id, scene_id, sizeof(requested_scene_id));
         }
     }
 
@@ -605,13 +606,13 @@ static esp_err_t setup_get_handler(httpd_req_t *req)
     }
     cJSON_AddStringToObject(root, "backend", config->backend_url);
     cJSON_AddBoolToObject(root, "tlsEnable", config->tls_enable);
-    cJSON_AddNumberToObject(root, "tlsPort", config->tls_port);
+    fos_json_add_number(root, "tlsPort", config->tls_port);
     cJSON_AddBoolToObject(root, "tlsMissing",
                           config->tls_enable && (!config->tls_server_cert[0] || !config->tls_server_key[0]));
     cJSON_AddBoolToObject(root, "adminAuthConfigured", admin_auth_configured(config));
     cJSON_AddBoolToObject(root, "adminAuth", config->admin_auth_enabled);
     cJSON_AddStringToObject(root, "adminUser", config->admin_user);
-    cJSON_AddNumberToObject(root, "frameId", config->frame_id);
+    fos_json_add_number(root, "frameId", config->frame_id);
     cJSON_AddStringToObject(root, "panel", config->panel);
     cJSON *panels = cJSON_AddArrayToObject(root, "panels");
     for (size_t i = 0; panels && i < fos_display_panel_count(); i++) {
@@ -636,7 +637,7 @@ static esp_err_t setup_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "assetsPath", config->assets_path);
     cJSON_AddBoolToObject(root, "sdEnable", config->assets_sd.enabled);
     cJSON_AddStringToObject(root, "sdPins", sd_pins);
-    cJSON_AddNumberToObject(root, "sdFreq", config->assets_sd.max_freq_khz);
+    fos_json_add_number(root, "sdFreq", config->assets_sd.max_freq_khz);
     cJSON_AddBoolToObject(root, "sdAutoformat", config->assets_sd.autoformat);
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -1522,16 +1523,16 @@ static cJSON *frame_api_frame_json(void)
     int width = fos_display_present() ? fos_display_width() : 800;
     int height = fos_display_present() ? fos_display_height() : 480;
 
-    cJSON_AddNumberToObject(frame, "id", config->frame_id);
-    cJSON_AddNumberToObject(frame, "project_id", 0);
+    fos_json_add_number(frame, "id", config->frame_id);
+    fos_json_add_number(frame, "project_id", 0);
     cJSON_AddStringToObject(frame, "name", config->hostname[0] ? config->hostname : fallback_name);
     cJSON_AddStringToObject(frame, "mode", "embedded");
     cJSON_AddStringToObject(frame, "frame_host", fos_wifi_ip());
-    cJSON_AddNumberToObject(frame, "frame_port", 80);
+    fos_json_add_number(frame, "frame_port", 80);
     cJSON_AddStringToObject(frame, "frame_access_key", "");
     cJSON_AddStringToObject(frame, "frame_access", "private");
 
-    cJSON *admin = cJSON_CreateObject();
+    cJSON *admin = cJSON_AddObjectToObject(frame, "frame_admin_auth");
     cJSON_AddBoolToObject(admin, "enabled", config->admin_auth_enabled);
     cJSON_AddStringToObject(admin, "user", config->admin_user);
     /* Write-only fields (docs/api-triality.md): the admin password, the TLS
@@ -1541,51 +1542,46 @@ static cJSON *frame_api_frame_json(void)
      * a captured request; the backend keeps its own copy and treats "" from
      * the device as "unchanged" (frame_sync.py). */
     cJSON_AddStringToObject(admin, "pass", "");
-    cJSON_AddItemToObject(frame, "frame_admin_auth", admin);
 
-    cJSON *https = cJSON_CreateObject();
+    cJSON *https = cJSON_AddObjectToObject(frame, "https_proxy");
     cJSON_AddBoolToObject(https, "enable", config->tls_enable);
-    cJSON_AddNumberToObject(https, "port", config->tls_port ? config->tls_port : 8443);
+    fos_json_add_number(https, "port", config->tls_port ? config->tls_port : 8443);
     cJSON_AddBoolToObject(https, "expose_only_port", true);
-    cJSON *certs = cJSON_CreateObject();
+    cJSON *certs = cJSON_AddObjectToObject(https, "certs");
     cJSON_AddStringToObject(certs, "server", config->tls_server_cert);
     cJSON_AddStringToObject(certs, "server_key", "");
     cJSON_AddStringToObject(certs, "client_ca", "");
-    cJSON_AddItemToObject(https, "certs", certs);
     cJSON_AddNullToObject(https, "server_cert_not_valid_after");
     cJSON_AddNullToObject(https, "client_ca_cert_not_valid_after");
-    cJSON_AddItemToObject(frame, "https_proxy", https);
 
     cJSON_AddStringToObject(frame, "ssh_user", "");
     cJSON_AddStringToObject(frame, "ssh_pass", "");
-    cJSON_AddNumberToObject(frame, "ssh_port", 22);
-    cJSON_AddItemToObject(frame, "ssh_keys", cJSON_CreateArray());
+    fos_json_add_number(frame, "ssh_port", 22);
+    cJSON_AddArrayToObject(frame, "ssh_keys");
     cJSON_AddStringToObject(frame, "server_host", config->backend_url);
-    cJSON_AddNumberToObject(frame, "server_port", 0);
+    fos_json_add_number(frame, "server_port", 0);
     cJSON_AddStringToObject(frame, "server_api_key", "");
     cJSON_AddBoolToObject(frame, "server_send_logs", config->server_send_logs);
     cJSON_AddStringToObject(frame, "status", "online");
     cJSON_AddBoolToObject(frame, "archived", false);
     cJSON_AddNullToObject(frame, "version");
-    cJSON_AddNumberToObject(frame, "width", width);
-    cJSON_AddNumberToObject(frame, "height", height);
+    fos_json_add_number(frame, "width", width);
+    fos_json_add_number(frame, "height", height);
     cJSON_AddStringToObject(frame, "device", device);
 
-    cJSON *device_config = cJSON_CreateObject();
-    cJSON_AddStringToObject(device_config, "renderMode",
+    cJSON_AddStringToObject(cJSON_AddObjectToObject(frame, "device_config"), "renderMode",
                             config->render_mode == FOS_RENDER_REMOTE ? "remote" : "local");
-    cJSON_AddItemToObject(frame, "device_config", device_config);
 
     cJSON_AddNullToObject(frame, "color");
     cJSON_AddNullToObject(frame, "timezone");
     cJSON_AddNullToObject(frame, "timezone_updater");
-    cJSON_AddNumberToObject(frame, "metrics_interval", 60);
-    cJSON_AddNumberToObject(frame, "max_http_response_bytes", config->max_http_response_bytes);
+    fos_json_add_number(frame, "metrics_interval", 60);
+    fos_json_add_number(frame, "max_http_response_bytes", config->max_http_response_bytes);
     cJSON_AddStringToObject(frame, "scaling_mode", config->scaling_mode);
     /* Thousandths in the config; 0 = automatic. */
     cJSON_AddNumberToObject(frame, "render_scale", config->render_scale_milli / 1000.0);
     cJSON_AddBoolToObject(frame, "frame_settings_on_screen", config->frame_settings_on_screen);
-    cJSON_AddNumberToObject(frame, "rotate", fos_config()->rotate);
+    fos_json_add_number(frame, "rotate", fos_config()->rotate);
     cJSON_AddStringToObject(frame, "flip", "");
     cJSON_AddItemToObject(frame, "scenes", frame_api_stored_scenes_json());
     cJSON_AddBoolToObject(frame, "debug", false);
@@ -1596,32 +1592,28 @@ static cJSON *frame_api_frame_json(void)
     cJSON_AddStringToObject(frame, "upload_fonts", "");
     cJSON_AddNullToObject(frame, "reboot");
 
-    cJSON *schedule = cJSON_CreateObject();
-    cJSON_AddItemToObject(schedule, "events", cJSON_CreateArray());
-    cJSON_AddItemToObject(frame, "schedule", schedule);
+    cJSON_AddArrayToObject(cJSON_AddObjectToObject(frame, "schedule"), "events");
 
-    cJSON *buttons = cJSON_CreateArray();
+    cJSON *buttons = cJSON_AddArrayToObject(frame, "gpio_buttons");
     for (size_t i = 0; i < config->gpio_button_count; i++) {
         cJSON *button = cJSON_CreateObject();
-        cJSON_AddNumberToObject(button, "pin", config->gpio_buttons[i].pin);
+        fos_json_add_number(button, "pin", config->gpio_buttons[i].pin);
         cJSON_AddStringToObject(button, "label", config->gpio_buttons[i].label);
         cJSON_AddItemToArray(buttons, button);
     }
-    cJSON_AddItemToObject(frame, "gpio_buttons", buttons);
 
-    cJSON *network = cJSON_CreateObject();
+    cJSON *network = cJSON_AddObjectToObject(frame, "network");
     cJSON_AddStringToObject(network, "wifiSSID", config->wifi_ssid);
     cJSON_AddStringToObject(network, "wifiPassword", "");
-    cJSON_AddItemToObject(frame, "network", network);
 
-    cJSON_AddItemToObject(frame, "agent", cJSON_CreateObject());
-    cJSON_AddItemToObject(frame, "mountpoints", cJSON_CreateObject());
-    cJSON_AddItemToObject(frame, "error_behavior", cJSON_CreateObject());
-    cJSON_AddItemToObject(frame, "palette", cJSON_CreateObject());
+    cJSON_AddObjectToObject(frame, "agent");
+    cJSON_AddObjectToObject(frame, "mountpoints");
+    cJSON_AddObjectToObject(frame, "error_behavior");
+    cJSON_AddObjectToObject(frame, "palette");
     cJSON_AddNullToObject(frame, "buildroot");
-    cJSON_AddItemToObject(frame, "embedded", cJSON_CreateObject());
+    cJSON_AddObjectToObject(frame, "embedded");
     cJSON_AddNullToObject(frame, "rpios");
-    cJSON_AddItemToObject(frame, "terminal_history", cJSON_CreateArray());
+    cJSON_AddArrayToObject(frame, "terminal_history");
     cJSON_AddNullToObject(frame, "last_successful_deploy");
     cJSON_AddNullToObject(frame, "last_successful_deploy_at");
     return frame;
@@ -1671,9 +1663,9 @@ static bool json_bool_item(const cJSON *item, bool fallback)
 
 static bool json_copy_string_item(const cJSON *object, const char *key, char *out, size_t out_len)
 {
-    const cJSON *item = cJSON_GetObjectItem(object, key);
-    if (!cJSON_IsString(item) || !item->valuestring) return false;
-    strlcpy(out, item->valuestring, out_len);
+    const char *text = fos_json_str(object, key);
+    if (!text) return false;
+    strlcpy(out, text, out_len);
     return true;
 }
 
@@ -1684,16 +1676,16 @@ static bool json_copy_string_item(const cJSON *object, const char *key, char *ou
  * console / portal with `set wifi`). */
 static bool json_copy_secret_item(const cJSON *object, const char *key, char *out, size_t out_len)
 {
-    const cJSON *item = cJSON_GetObjectItem(object, key);
-    if (!cJSON_IsString(item) || !item->valuestring || !item->valuestring[0]) return false;
-    strlcpy(out, item->valuestring, out_len);
+    const char *text = fos_json_str(object, key);
+    if (!text || !text[0]) return false;
+    strlcpy(out, text, out_len);
     return true;
 }
 
 static bool json_u32_item(const cJSON *object, const char *key, uint32_t *out)
 {
-    const cJSON *item = cJSON_GetObjectItem(object, key);
-    if (!cJSON_IsNumber(item) || item->valuedouble < 0) return false;
+    const cJSON *item = fos_json_number(object, key);
+    if (!item || item->valuedouble < 0) return false;
     *out = (uint32_t)item->valuedouble;
     return true;
 }
@@ -1705,20 +1697,18 @@ static bool json_u32_item(const cJSON *object, const char *key, uint32_t *out)
  * guess from the port. */
 static void update_backend_url_from_frame_payload(fos_config_t *config, const cJSON *root)
 {
-    const cJSON *server_host = cJSON_GetObjectItem(root, "server_host");
-    if (!cJSON_IsString(server_host) || !server_host->valuestring || !server_host->valuestring[0]) return;
+    const char *host = fos_json_str(root, "server_host");
+    if (!host || !host[0]) return;
 
-    if (strstr(server_host->valuestring, "://")) {
-        strlcpy(config->backend_url, server_host->valuestring, sizeof(config->backend_url));
+    if (strstr(host, "://")) {
+        strlcpy(config->backend_url, host, sizeof(config->backend_url));
         return;
     }
 
     uint32_t port = 8989;
     json_u32_item(root, "server_port", &port);
-    const cJSON *server_scheme = cJSON_GetObjectItem(root, "server_scheme");
-    bool tls = cJSON_IsString(server_scheme) && server_scheme->valuestring &&
-               strcasecmp(server_scheme->valuestring, "https") == 0;
-    const char *host = server_host->valuestring;
+    const char *server_scheme = fos_json_str(root, "server_scheme");
+    bool tls = server_scheme && strcasecmp(server_scheme, "https") == 0;
     bool ipv6 = strchr(host, ':') != NULL && host[0] != '[';
     snprintf(config->backend_url, sizeof(config->backend_url), "%s://%s%s%s:%lu",
              tls ? "https" : "http", ipv6 ? "[" : "", host, ipv6 ? "]" : "", (unsigned long)port);
@@ -1759,22 +1749,19 @@ static esp_err_t frame_update_post_handler(httpd_req_t *req)
     const cJSON *send_logs = cJSON_GetObjectItem(root, "server_send_logs");
     if (send_logs != NULL) config->server_send_logs = json_bool_item(send_logs, config->server_send_logs);
 
-    const cJSON *network = cJSON_GetObjectItem(root, "network");
-    if (cJSON_IsObject(network)) {
+    const cJSON *network = fos_json_object(root, "network");
+    if (network) {
         json_copy_string_item(network, "wifiSSID", config->wifi_ssid, sizeof(config->wifi_ssid));
         json_copy_secret_item(network, "wifiPassword", config->wifi_pass, sizeof(config->wifi_pass));
     }
 
-    const cJSON *device_config = cJSON_GetObjectItem(root, "device_config");
-    if (cJSON_IsObject(device_config)) {
-        const cJSON *render_mode = cJSON_GetObjectItem(device_config, "renderMode");
-        if (cJSON_IsString(render_mode) && render_mode->valuestring) {
-            config->render_mode = strcmp(render_mode->valuestring, "remote") == 0 ? FOS_RENDER_REMOTE : FOS_RENDER_LOCAL;
-        }
+    const char *render_mode = fos_json_str(fos_json_object(root, "device_config"), "renderMode");
+    if (render_mode) {
+        config->render_mode = strcmp(render_mode, "remote") == 0 ? FOS_RENDER_REMOTE : FOS_RENDER_LOCAL;
     }
 
-    const cJSON *admin = cJSON_GetObjectItem(root, "frame_admin_auth");
-    if (cJSON_IsObject(admin)) {
+    const cJSON *admin = fos_json_object(root, "frame_admin_auth");
+    if (admin) {
         bool next_enabled = config->admin_auth_enabled;
         const cJSON *enabled = cJSON_GetObjectItem(admin, "enabled");
         if (enabled != NULL) next_enabled = json_bool_item(enabled, next_enabled);
@@ -1794,23 +1781,23 @@ static esp_err_t frame_update_post_handler(httpd_req_t *req)
         strlcpy(config->admin_pass, next_pass, sizeof(config->admin_pass));
     }
 
-    const cJSON *https = cJSON_GetObjectItem(root, "https_proxy");
-    if (cJSON_IsObject(https)) {
+    const cJSON *https = fos_json_object(root, "https_proxy");
+    if (https) {
         const cJSON *enabled = cJSON_GetObjectItem(https, "enable");
         if (enabled != NULL) config->tls_enable = json_bool_item(enabled, config->tls_enable);
         if (json_u32_item(https, "port", &value) && value >= 1 && value <= 65535) {
             config->tls_port = (uint16_t)value;
         }
-        const cJSON *certs = cJSON_GetObjectItem(https, "certs");
-        if (cJSON_IsObject(certs)) {
+        const cJSON *certs = fos_json_object(https, "certs");
+        if (certs) {
             json_copy_string_item(certs, "server", config->tls_server_cert, sizeof(config->tls_server_cert));
             json_copy_secret_item(certs, "server_key", config->tls_server_key, sizeof(config->tls_server_key));
         }
     }
 
     bool scenes_updated = false;
-    const cJSON *scenes = cJSON_GetObjectItem(root, "scenes");
-    if (cJSON_IsArray(scenes)) {
+    const cJSON *scenes = fos_json_array(root, "scenes");
+    if (scenes) {
         char *scenes_json = cJSON_PrintUnformatted((cJSON *)scenes);
         if (!scenes_json) {
             cJSON_Delete(root);
@@ -1834,8 +1821,8 @@ static esp_err_t frame_update_post_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
     }
 
-    const cJSON *next_action = cJSON_GetObjectItem(root, "next_action");
-    bool render = scenes_updated || (cJSON_IsString(next_action) && strcmp(next_action->valuestring, "render") == 0);
+    const char *next_action = fos_json_str(root, "next_action");
+    bool render = scenes_updated || (next_action && strcmp(next_action, "render") == 0);
     log_http_command(req, "frameUpdate", strlen(body ? body : ""));
     cJSON_Delete(root);
     free(body);
@@ -2119,9 +2106,9 @@ static esp_err_t adopt_get(httpd_req_t *req)
     cJSON_AddStringToObject(root, "version", esp_app_get_description()->version);
     cJSON_AddStringToObject(root, "panel", config->panel);
     cJSON_AddStringToObject(root, "hardwarePreset", config->hardware_preset);
-    cJSON_AddNumberToObject(root, "width", fos_display_width());
-    cJSON_AddNumberToObject(root, "height", fos_display_height());
-    cJSON_AddNumberToObject(root, "rotate", config->rotate);
+    fos_json_add_number(root, "width", fos_display_width());
+    fos_json_add_number(root, "height", fos_display_height());
+    fos_json_add_number(root, "rotate", config->rotate);
     esp_err_t err = send_cjson_response(req, root);
     cJSON_Delete(root);
     return err;
@@ -2134,27 +2121,26 @@ static esp_err_t adopt_post(httpd_req_t *req)
     cJSON *root = NULL;
     if (read_request_body(req, 1024, false, &body) == ESP_OK) root = cJSON_Parse(body);
     free(body);
-    const cJSON *code = cJSON_GetObjectItem(root, "code");
-    const cJSON *backend = cJSON_GetObjectItem(root, "backend");
-    const cJSON *api_key = cJSON_GetObjectItem(root, "apiKey");
-    const cJSON *send_logs = cJSON_GetObjectItem(root, "sendLogs");
+    const char *code = fos_json_str(root, "code");
+    const char *backend = fos_json_str(root, "backend");
+    const char *api_key = fos_json_str(root, "apiKey");
+    const int send_logs = fos_json_bool(root, "sendLogs");
     uint32_t frame_id = 0;
     char origin[FOS_URL_LEN];
     const char *status = "400 Bad Request";
     const char *error = NULL;
     /* The body first: a malformed one costs no attempt. */
-    if (!cJSON_IsString(backend) || strncasecmp(backend->valuestring, "http", 4) != 0 ||
-        !fos_url_origin(backend->valuestring, origin, sizeof(origin)) ||
-        origin[strcspn(origin, " \"\\")] != '\0' || !cJSON_IsString(api_key) || !api_key->valuestring[0] ||
-        strlen(api_key->valuestring) >= sizeof(config->api_key) || !json_u32_item(root, "frameId", &frame_id) ||
+    if (!backend || strncasecmp(backend, "http", 4) != 0 || !fos_url_origin(backend, origin, sizeof(origin)) ||
+        origin[strcspn(origin, " \"\\")] != '\0' || !api_key || !api_key[0] ||
+        strlen(api_key) >= sizeof(config->api_key) || !json_u32_item(root, "frameId", &frame_id) ||
         frame_id == 0) {
         error = "invalid_request";
     } else if (config->backend_url[0] || fos_cloud_state() == FOS_CLOUD_ENROLLED) {
         status = "409 Conflict";
         error = "managed";
     } else {
-        fos_lan_access_result_t result = fos_lan_access_consume(
-            cJSON_IsString(code) ? code->valuestring : NULL, fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_ADOPT);
+        fos_lan_access_result_t result =
+            fos_lan_access_consume(code, fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_ADOPT);
         if (result != FOS_LAN_ACCESS_OK) {
             /* In fos_lan_access_result_t order, from CODE_REQUIRED on. */
             static const char *const statuses[] = {"400 Bad Request", "410 Gone", "403 Forbidden", "403 Forbidden",
@@ -2172,9 +2158,9 @@ static esp_err_t adopt_post(httpd_req_t *req)
     strlcpy(old_key, config->api_key, sizeof(old_key));
     const bool old_send_logs = config->server_send_logs;
     strlcpy(config->backend_url, origin, sizeof(config->backend_url));
-    strlcpy(config->api_key, api_key->valuestring, sizeof(config->api_key));
+    strlcpy(config->api_key, api_key, sizeof(config->api_key));
     config->frame_id = frame_id;
-    if (cJSON_IsBool(send_logs)) config->server_send_logs = cJSON_IsTrue(send_logs);
+    if (send_logs >= 0) config->server_send_logs = send_logs;
     cJSON_Delete(root);
     if (fos_config_save() != ESP_OK) {
         config->backend_url[0] = '\0';
@@ -2396,7 +2382,7 @@ static esp_err_t fonts_list_get_handler(httpd_req_t *req)
     if (builtin) {
         cJSON_AddStringToObject(builtin, "file", "");
         cJSON_AddStringToObject(builtin, "name", "Ubuntu-Regular");
-        cJSON_AddNumberToObject(builtin, "weight", 400);
+        fos_json_add_number(builtin, "weight", 400);
         cJSON_AddStringToObject(builtin, "weight_title", "Regular");
         cJSON_AddBoolToObject(builtin, "italic", false);
         cJSON_AddItemToArray(fonts, builtin);
@@ -2420,7 +2406,7 @@ static esp_err_t fonts_list_get_handler(httpd_req_t *req)
                 if (len > 4) name[len - 4] = '\0'; /* strip .ttf for the label */
                 cJSON_AddStringToObject(item, "file", entry->d_name);
                 cJSON_AddStringToObject(item, "name", name);
-                cJSON_AddNumberToObject(item, "weight", 400);
+                fos_json_add_number(item, "weight", 400);
                 cJSON_AddStringToObject(item, "weight_title", "Regular");
                 cJSON_AddBoolToObject(item, "italic",
                                       font_contains_ci(entry->d_name, "italic"));

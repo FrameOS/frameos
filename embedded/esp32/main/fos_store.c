@@ -46,6 +46,7 @@
 #include "fos_backend_http.h"
 #include "fos_client.h"
 #include "fos_cloud.h"
+#include "fos_json.h"
 #include "fos_config.h"
 #include "fos_js_io.h"
 #include "fos_mem.h"
@@ -237,8 +238,8 @@ char *fos_store_json(const char *asker)
 
 static void copy_arg(const cJSON *args, const char *key, char *out, size_t len)
 {
-    const cJSON *value = cJSON_GetObjectItem(args, key);
-    if (cJSON_IsString(value)) snprintf(out, len, "%s", value->valuestring);
+    const char *value = fos_json_str(args, key);
+    if (value) snprintf(out, len, "%s", value);
 }
 
 /* A store scene's id goes into a URL path: a UUID (as both planes check it)
@@ -414,9 +415,9 @@ static const char *ask_plane(const char *url, const char *auth, bool backend, co
         /* The plane's own word (its letters alone, as fos_code.c reads
          * one), else one for its status: a 404 with no word of the plane's
          * is a plane from before the route. */
-        const cJSON *code = cJSON_GetObjectItem(answer, "error");
+        const char *code = fos_json_str(answer, "error");
         size_t n = 0;
-        for (const char *c = cJSON_IsString(code) ? code->valuestring : ""; *c && n < sizeof(refused) - 1; c++) {
+        for (const char *c = code ? code : ""; *c && n < sizeof(refused) - 1; c++) {
             if (isalnum((unsigned char)*c) || *c == '_') refused[n++] = *c;
         }
         refused[n] = '\0';
@@ -430,8 +431,8 @@ static const char *ask_plane(const char *url, const char *auth, bool backend, co
     if (error != NULL) log_refusal(action, error, res.status, err, tries);
     copy_arg(answer, "status", status, status_len);
     copy_arg(answer, "scene_id", shown, shown_len);
-    const cJSON *list = cJSON_GetObjectItem(answer, "updates");
-    char *updates = error == NULL && cJSON_IsArray(list) ? cJSON_PrintUnformatted(list) : NULL;
+    const cJSON *list = fos_json_array(answer, "updates");
+    char *updates = error == NULL && list ? cJSON_PrintUnformatted(list) : NULL;
     if (updates != NULL) {
         lock();
         if (S->updates == NULL || strcmp(S->updates, updates) != 0) {
@@ -466,18 +467,17 @@ static bool scan_origins(void)
     bool learned = false;
     const cJSON *entry = NULL;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItem(index, "scenes")) {
-        const cJSON *id = cJSON_GetObjectItem(entry, "id");
-        const cJSON *hash = cJSON_GetObjectItem(entry, "hash");
-        if (found == NULL || count >= FOS_SCENE_STORE_SCENES || !cJSON_IsString(id)) continue;
+        const char *id = fos_json_str(entry, "id");
+        const cJSON *hash = fos_json_number(entry, "hash");
+        if (found == NULL || count >= FOS_SCENE_STORE_SCENES || !id) continue;
         origin_t *row = &found[count];
-        snprintf(row->id, sizeof(row->id), "%s", id->valuestring);
-        row->hash = cJSON_IsNumber(hash) ? hash->valuedouble : -1;
+        snprintf(row->id, sizeof(row->id), "%s", id);
+        row->hash = hash ? hash->valuedouble : -1;
         row->store[0] = '\0';
-        const char *store = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "store"));
+        const char *store = fos_json_str(entry, "store");
         if (store != NULL) {
             snprintf(row->store, sizeof(row->store), "%s", store);
-            const cJSON *version = cJSON_GetObjectItem(entry, "v");
-            row->v = cJSON_IsNumber(version) ? version->valueint : 0;
+            row->v = fos_json_int(entry, "v", 0);
             count++;
             continue;
         }

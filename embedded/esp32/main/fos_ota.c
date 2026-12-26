@@ -32,6 +32,7 @@
 #include "fos_cloud.h"
 #include "fos_config.h"
 #include "fos_http.h"
+#include "fos_json.h"
 #include "fos_minisig.h"
 #include "fos_netguard.h"
 #include "fos_ota_download.h"
@@ -471,20 +472,19 @@ static esp_err_t ota_fetch_manifest(const ota_source_t *src, ota_manifest_t *out
         ota_log(src, "error", "manifest-unparseable");
         return ESP_FAIL;
     }
-    const cJSON *version = cJSON_GetObjectItem(root, "version");
-    const cJSON *minisig = cJSON_GetObjectItem(root, "minisig");
-    const cJSON *download = cJSON_GetObjectItem(root, "downloadUrl");
-    const cJSON *size_item = cJSON_GetObjectItem(root, "size");
+    const char *version = fos_json_str(root, "version");
+    const char *minisig = fos_json_str(root, "minisig");
+    const char *download = fos_json_str(root, "downloadUrl");
+    const cJSON *size_item = fos_json_number(root, "size");
     /* Both planes always send `size`: the slot check, the resume and the
      * length checks of every response read it. */
-    if (!cJSON_IsString(version) || !cJSON_IsString(minisig) || !cJSON_IsString(download) ||
-        strlen(version->valuestring) >= sizeof(out->version) ||
-        !cJSON_IsNumber(size_item) || size_item->valuedouble < 1) {
+    if (!version || !minisig || !download || strlen(version) >= sizeof(out->version) || !size_item ||
+        size_item->valuedouble < 1) {
         cJSON_Delete(root);
         ota_log(src, "error", "manifest-incomplete");
         return ESP_FAIL;
     }
-    strlcpy(out->version, version->valuestring, sizeof(out->version));
+    strlcpy(out->version, version, sizeof(out->version));
 
     /* Same image → nothing to do. Release versions have no v prefix. */
     const char *running = esp_app_get_description()->version;
@@ -513,7 +513,7 @@ static esp_err_t ota_fetch_manifest(const ota_source_t *src, ota_manifest_t *out
     /* base64(ED + keyid8 + sig64) over the image bytes (fos_minisig.c,
      * host-tested); checked against the download in ota_download_verify. */
     const char *sig_why = NULL;
-    if (!fos_minisig_parse(minisig->valuestring, FOS_OTA_SIGNING_KEY_ID, out->sig, &sig_why)) {
+    if (!fos_minisig_parse(minisig, FOS_OTA_SIGNING_KEY_ID, out->sig, &sig_why)) {
         ESP_LOGW(TAG, "ota (%s): signature rejected: %s", src->plane, sig_why ? sig_why : "invalid");
         cJSON_Delete(root);
         ota_log(src, "error", "bad-signature-format");
@@ -529,7 +529,7 @@ static esp_err_t ota_fetch_manifest(const ota_source_t *src, ota_manifest_t *out
      * platform (fos_minisig_verify_binding, host-tested against a real
      * release signature). Decided before a byte of the image is downloaded. */
     char signed_as[FOS_MINISIG_COMMENT_MAX];
-    if (!fos_minisig_verify_binding(minisig->valuestring, out->sig, FOS_OTA_SIGNING_PUBKEY,
+    if (!fos_minisig_verify_binding(minisig, out->sig, FOS_OTA_SIGNING_PUBKEY,
                                     out->version, fos_ota_platform(), signed_as, &sig_why)) {
         ESP_LOGE(TAG, "ota (%s): signature is not for %s on %s: %s%s%s — refused", src->plane,
                  out->version, fos_ota_platform(), sig_why ? sig_why : "invalid",
@@ -540,11 +540,10 @@ static esp_err_t ota_fetch_manifest(const ota_source_t *src, ota_manifest_t *out
                                   : "signature-rejected");
         return ESP_FAIL;
     }
-    if (download->valuestring[0] == '/') {
-        snprintf(out->download_url, sizeof(out->download_url), "%s%s", src->base_url,
-                 download->valuestring);
+    if (download[0] == '/') {
+        snprintf(out->download_url, sizeof(out->download_url), "%s%s", src->base_url, download);
     } else {
-        strlcpy(out->download_url, download->valuestring, sizeof(out->download_url));
+        strlcpy(out->download_url, download, sizeof(out->download_url));
     }
     out->size = (size_t)size_item->valuedouble;
     cJSON_Delete(root);
