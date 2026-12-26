@@ -376,7 +376,47 @@ const killTimer = setTimeout(() => {
 }, HARD_TIMEOUT_MS)
 killTimer.unref()
 
+// What a scene and its runtime log goes to stderr, which the backend reads
+// into its memory: a scene that logs in a loop wrote gigabytes there. The
+// first MAX_LOG_LINES are passed on, each cut to MAX_LOG_LINE_CHARS, and the
+// newest are kept to be written at the end (writeLastLogs), since the last
+// lines are what says why a render failed. A line stays one line: the backend
+// finds its own (`__FRAMEOS_…`) by how a line starts.
+const LINE_BREAKS = /[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+/g
+const MAX_LOG_LINES = 1000
+const MAX_LAST_LOG_LINES = 200
+const MAX_LOG_LINE_CHARS = 8 * 1024
+let logLines = 0
+const lastLogs = []
+function writeLog(prefix, line) {
+  let text = String(line)
+  if (text.length > MAX_LOG_LINE_CHARS) {
+    text = text.slice(0, MAX_LOG_LINE_CHARS) + '…'
+  }
+  text = text.replace(LINE_BREAKS, ' ')
+  logLines += 1
+  if (logLines <= MAX_LOG_LINES) {
+    process.stderr.write(`${prefix} ${text}\n`)
+    return
+  }
+  lastLogs.push(`${prefix} ${text}\n`)
+  // Cut in halves: a shift() a line is slow in the loop this is for.
+  if (lastLogs.length >= 2 * MAX_LAST_LOG_LINES) {
+    lastLogs.splice(0, lastLogs.length - MAX_LAST_LOG_LINES)
+  }
+}
+function writeLastLogs() {
+  const kept = lastLogs.splice(0).slice(-MAX_LAST_LOG_LINES)
+  const dropped = logLines - MAX_LOG_LINES - kept.length
+  if (dropped > 0) {
+    process.stderr.write(`embedded_wasm_render: ${dropped} log lines left out\n`)
+  }
+  logLines = 0
+  kept.forEach((line) => process.stderr.write(line))
+}
+
 function fail(message) {
+  writeLastLogs()
   process.stderr.write(`embedded_wasm_render: ${message}\n`)
   process.exit(1)
 }
@@ -420,9 +460,9 @@ const { default: createFrameOS } = await import(
 
 const Module = await createFrameOS({
   wasmBinary,
-  print: (line) => process.stderr.write(`[frameos] ${line}\n`),
-  printErr: (line) => process.stderr.write(`[frameos] ${line}\n`),
-  onFrameosLog: (line) => process.stderr.write(`[scene] ${line}\n`),
+  print: (line) => writeLog('[frameos]', line),
+  printErr: (line) => writeLog('[frameos]', line),
+  onFrameosLog: (line) => writeLog('[scene]', line),
 })
 
 const call = (name, ret, argTypes, args) => Module.ccall(name, ret, argTypes, args)
@@ -782,6 +822,7 @@ const rc = call('frameos_wasm_render', 'number', [], [])
 // 3: an allocation was refused under the device ceiling. The longjmp out of
 // it leaks what the render held, as on the device (which then restarts).
 if (rc === 3) {
+  writeLastLogs()
   process.stderr.write('__FRAMEOS_OUT_OF_MEMORY__' + JSON.stringify({
     refusedBytes: memoryStat('frameos_wasm_memory_failed'),
     usedBytes: memoryStat('frameos_wasm_memory_used'),
@@ -797,6 +838,7 @@ if (len !== outWidth * outHeight * 4) {
   fail(`unexpected buffer size ${len} for ${outWidth}x${outHeight}`)
 }
 
+writeLastLogs()
 writeBackSavedAssets()
 
 // FrameOS Warm (the frame's `colors.dither`): the runtime packs the picture for

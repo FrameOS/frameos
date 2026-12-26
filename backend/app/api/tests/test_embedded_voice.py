@@ -1279,6 +1279,31 @@ async def test_a_screen_digest_rides_ahead_of_the_audio_and_an_old_frames_seq_st
 
 
 @pytest.mark.asyncio
+async def test_a_frame_sends_as_many_screens_as_it_may_have_turns(async_client, no_auth_client, db, redis):
+    from app.api.embedded_voice import voice_sessions
+    from app.utils.voice_chat import VOICE_SESSIONS_PER_FRAME_PER_15_MIN
+
+    frame = await voice_frame(async_client, db)
+    held = len(voice_sessions())
+    for n in range(VOICE_SESSIONS_PER_FRAME_PER_15_MIN):
+        response = await no_auth_client.post(
+            screen_url(frame, f"{SESSION[:-2]}{n:02d}"), content=json.dumps(SCREEN), headers=auth(frame)
+        )
+        assert response.status_code == 202, response.text
+    response = await no_auth_client.post(
+        screen_url(frame, f"{SESSION[:-2]}zz"), content=json.dumps(SCREEN), headers=auth(frame)
+    )
+    assert response.status_code == 429
+    assert len(voice_sessions()) == held + VOICE_SESSIONS_PER_FRAME_PER_15_MIN
+    # The turns' own budget is untouched by the digests.
+    response = await no_auth_client.post(url(frame, 0), content=SECOND_OF_SPEECH, headers={**auth(frame), **PCM_HEADERS})
+    assert response.status_code == 202
+    for n in range(VOICE_SESSIONS_PER_FRAME_PER_15_MIN):
+        voice_sessions().take(int(frame.id), f"{SESSION[:-2]}{n:02d}")
+    voice_sessions().take(int(frame.id), SESSION)
+
+
+@pytest.mark.asyncio
 async def test_a_voice_action_is_done_by_the_frame_with_no_chat_turn(
     async_client, no_auth_client, db, redis, heard, decider, monkeypatch
 ):
