@@ -78,7 +78,13 @@ over the boards benched on **2026.11.12** of that metric, normalized as below,
 frozen in `scoring.REFERENCE` (the five ESP32 boards, 2026-11-19/20;
 `bench.py scores --reference 2026.11.12` prints it again). A category is the **geometric mean** of the
 scores of the metrics a board has; a board without touch has no tap score,
-an LCD has no dither, and neither is counted as zero.
+an LCD has no dither, and neither is counted as zero. What every board's
+benchmark gives is another matter (`scoring.EVERY_BOARD`: the four CPU
+times, the raster and UI scenes, the photo's decode): a run without one of
+those did not run that benchmark, so its category has no score, and with it
+neither has the FrameOS score. The table says which (`— (no raster)`). The
+E1003's Graphics read 20000 for a run whose raster scene never went on the
+board, its UI benchmark alone (2026-12-26).
 
 | category | metrics | normalized |
 |---|---|---|
