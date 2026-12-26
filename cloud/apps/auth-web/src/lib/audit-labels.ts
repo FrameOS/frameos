@@ -4,6 +4,7 @@
 
 export const eventLabels: Record<string, string> = {
   "account.data_exported": "Account data exported",
+  "account.email_verification_failed": "Email confirmation refused (wrong password)",
   "account.email_verified": "Email address verified",
   "account.password_changed": "Password changed",
   "account.password_reset": "Password reset completed",

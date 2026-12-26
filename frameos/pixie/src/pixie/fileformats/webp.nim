@@ -2875,9 +2875,7 @@ proc checkWebpDecodeBudget(info: WebpInfo, extraBytes: int64) =
   ## the compressed body, and any full-size RGBA output it is about to build.
   let planBytes = webpDecodePlanBytes(info) + extraBytes
   if overDecodeBudget(planBytes):
-    failPixie("WebP decode of " & $info.width & "x" & $info.height & " needs " &
-      $(planBytes div 1024) & "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget")
+    failOverDecodeBudget("WebP", info.width, info.height, planBytes)
 
 proc decodeWebp*(data: string): Image {.raises: [PixieError].} =
   ## Decodes a WebP image.

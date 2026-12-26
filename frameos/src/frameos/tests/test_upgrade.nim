@@ -478,6 +478,96 @@ suite "staging refuses to unpack onto a full disk":
     # 32-bit devices: a 60 MB archive against a 3 GB card must not overflow.
     check releaseSpaceShortfall(60_000_000, 3_000_000_000'i64) == 0
 
+suite "the staged archive root installs, and the directory root removes after":
+  # install-release as root: the archive is the unprivileged runtime's, in a
+  # directory of its own, and root deletes that directory when it is done.
+  setup:
+    let root = getTempDir() / ("frameos-staged-archive-" & $getCurrentProcessId())
+    removeDir(root)
+    createDir(root)
+    putEnv("FRAMEOS_DIR", root / "frameos")
+    let staging = privilegedStagingDir(root / "frameos")
+    createDir(staging / "frameos-upgrade-1")
+    let archive = staging / "frameos-upgrade-1" / "frameos.tar.gz"
+    writeFile(archive, "archive")
+    createDir(root / "outside" / "inner")
+    writeFile(root / "outside" / "keep", "kept")
+
+  teardown:
+    delEnv("FRAMEOS_DIR")
+    removeDir(root)
+
+  test "only a file in a directory of the staging directory is taken":
+    check stagedArchiveDir(archive) == staging / "frameos-upgrade-1"
+    check stagedArchiveInsideStagingDir(archive)
+    check not stagedArchiveInsideStagingDir(staging / "frameos-upgrade-1" / "missing.tar.gz")
+
+    # Deeper is refused: root could not reach the directory to remove from
+    # one the runtime cannot replace.
+    createDir(staging / "a" / "b")
+    writeFile(staging / "a" / "b" / "frameos.tar.gz", "archive")
+    check not stagedArchiveInsideStagingDir(staging / "a" / "b" / "frameos.tar.gz")
+    writeFile(staging / "loose.tar.gz", "archive")
+    check not stagedArchiveInsideStagingDir(staging / "loose.tar.gz")
+    writeFile(root / "elsewhere.tar.gz", "archive")
+    check not stagedArchiveInsideStagingDir(root / "elsewhere.tar.gz")
+
+    # The path is taken as written: nothing in it is resolved for the check
+    # that the kernel would resolve another way.
+    # (Written out as text: `/` would tidy these before the check saw them.)
+    for shaped in [
+      staging & "/frameos-upgrade-1/./frameos.tar.gz",
+      staging & "/a/../frameos-upgrade-1/frameos.tar.gz",
+      staging & "//frameos-upgrade-1/frameos.tar.gz",
+      staging & "/frameos-upgrade-1//frameos.tar.gz",
+      staging & "/../staging/frameos-upgrade-1/frameos.tar.gz",
+      staging & "/../frameos.tar.gz",
+      staging & "/frameos-upgrade-1/",
+      staging & "/frameos-upgrade-1/..",
+      staging,
+      "",
+    ]:
+      check stagedArchiveDir(shaped) == ""
+      check not stagedArchiveInsideStagingDir(shaped)
+
+    # A link at the directory or at the file is refused.
+    createSymlink(staging / "frameos-upgrade-1", staging / "linked")
+    check not stagedArchiveInsideStagingDir(staging / "linked" / "frameos.tar.gz")
+    createSymlink(archive, staging / "frameos-upgrade-1" / "link.tar.gz")
+    check not stagedArchiveInsideStagingDir(staging / "frameos-upgrade-1" / "link.tar.gz")
+
+  test "the directory goes, with its links as names":
+    createDir(staging / "frameos-upgrade-1" / "sub")
+    createSymlink(root / "outside", staging / "frameos-upgrade-1" / "sub" / "out")
+    createSymlink(root / "outside", staging / "frameos-upgrade-1" / "out")
+    createDir(staging / "frameos-upgrade-2")
+    removeStagedArchiveDir(archive)
+    check not dirExists(staging / "frameos-upgrade-1")
+    check dirExists(staging / "frameos-upgrade-2")
+    check readFile(root / "outside" / "keep") == "kept"
+    check dirExists(root / "outside" / "inner")
+    removeStagedArchiveDir(archive) # gone already: no error
+
+  test "a directory that became a link since the check is not followed":
+    # What the runtime can do between root's check and root's delete.
+    moveDir(staging / "frameos-upgrade-1", staging / "aside")
+    createSymlink(root / "outside", staging / "frameos-upgrade-1")
+    expect IOError:
+      removeStagedArchiveDir(archive)
+    check readFile(root / "outside" / "keep") == "kept"
+    check dirExists(root / "outside" / "inner")
+    check symlinkExists(staging / "frameos-upgrade-1")
+
+  test "a path of another shape removes nothing":
+    createDir(staging / "a" / "b")
+    writeFile(staging / "a" / "b" / "frameos.tar.gz", "archive")
+    removeStagedArchiveDir(staging / "a" / "b" / "frameos.tar.gz")
+    removeStagedArchiveDir(root / "outside" / "keep")
+    removeStagedArchiveDir(staging / "frameos-upgrade-1")
+    check fileExists(staging / "a" / "b" / "frameos.tar.gz")
+    check fileExists(archive)
+    check readFile(root / "outside" / "keep") == "kept"
+
 suite "staging verifies the signature before anything runs":
   # The crypto itself is covered above (wrong key, tampered bytes, malformed
   # sigs) and the transport in test_http_client — but neither pins the WIRING:

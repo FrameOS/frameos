@@ -145,6 +145,10 @@ proc pruneReleases*(installDir: string, remoteInstallDir = "", neededBytes = -1'
   ## `neededBytes` < 0 means "room for the next upgrade", measured from the
   ## current release. A directory that cannot be removed (not root on a
   ## root-owned release) is logged and skipped; nothing here raises.
+  ## Root runs this (`frameos setup`, install-release) over release roots a
+  ## Buildroot runtime can add entries to, so that delete follows no link and
+  ## stays in the tree it opened (removeDirNoFollow). The remote install's
+  ## releases are root's alone.
   proc note(message: string) =
     if not log.isNil:
       log(message)
@@ -163,7 +167,7 @@ proc pruneReleases*(installDir: string, remoteInstallDir = "", neededBytes = -1'
   let remoteCurrent = if remoteInstallDir.len > 0: currentReleaseName(remoteInstallDir) else: ""
   for name in plan:
     try:
-      removeDir(releasesDir / name)
+      removeDirNoFollow(releasesDir / name)
       result.add(name)
     except CatchableError as error:
       note("FrameOS releases: could not remove " & name & ": " & error.msg)

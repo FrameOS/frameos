@@ -36,6 +36,12 @@ block:
   doAssert animatedGif.frames.len == 36
   doAssert animatedGif.intervals.len == animatedGif.frames.len
 
+  # A still picture of it is its first frame, and the others are not read.
+  let still = decodeGif(
+    readFile("tests/fileformats/gif/newtons_cradle.gif"), firstFrameOnly = true)
+  doAssert still.frames.len == 1
+  doAssert still.frames[0].diff(animatedGif.frames[0])[0] == 0
+
 block:
   var data = readFile("tests/fileformats/gif/3x5.gif")
   data[12] = char(49) # Pixel aspect ratio is advisory and can be ignored.

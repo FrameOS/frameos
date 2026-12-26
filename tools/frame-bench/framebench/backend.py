@@ -41,8 +41,8 @@ class Backend:
         except Exception:
             return False
 
-    def frames(self) -> list[dict]:
-        return self._req('/frames')['frames']
+    def frames(self, timeout=60) -> list[dict]:
+        return self._req('/frames', timeout=timeout)['frames']
 
     def frame(self, fid: int) -> dict:
         return self._req(f'/frames/{fid}')['frame']

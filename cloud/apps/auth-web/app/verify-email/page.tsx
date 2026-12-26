@@ -10,7 +10,9 @@ type VerifyEmailPageProps = {
 
 // Rendering this page spends nothing: the token in the link is only consumed
 // by the button's POST (/api/auth/verify-email), so a mail provider's link
-// scanner cannot verify an address on the recipient's behalf.
+// scanner cannot verify an address on the recipient's behalf. The POST takes
+// the account's password too, so neither can somebody who was sent a link
+// for an account they did not make.
 export default async function VerifyEmailPage({
   searchParams,
 }: VerifyEmailPageProps) {
@@ -18,7 +20,7 @@ export default async function VerifyEmailPage({
   const rawToken = Array.isArray(params.token) ? params.token[0] : params.token;
   const token = rawToken?.trim();
   // Set by the signup (or the sign-in that resent the link) the visitor came
-  // from; the sign-in after verifying continues there.
+  // from; confirming signs in and continues there.
   const returnTo = safeAuthReturnPath(
     Array.isArray(params.return_to) ? params.return_to[0] : params.return_to,
   );
@@ -29,11 +31,11 @@ export default async function VerifyEmailPage({
   if (token) {
     return (
       <AuthCard
-        copy="Press the button to confirm this is your email address."
+        copy="Enter the password you chose when you created your account. That confirms this is your email address and signs you in."
         eyebrow="Email verification"
         title="Confirm your email"
       >
-        <VerifyEmailForm loginHref={loginHref} token={token} />
+        <VerifyEmailForm loginHref={loginHref} returnTo={returnTo} token={token} />
       </AuthCard>
     );
   }

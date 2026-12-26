@@ -3,6 +3,7 @@ import std/[algorithm, base64, json, monotimes, options, os, sequtils, streams, 
 from std/posix import Stat, stat, errno, ENOENT, ENOTDIR
 import frameos/utils/memory
 import frameos/utils/json_depth
+import frameos/utils/json_fields
 import pixie
 import pixie/fileformats/svg
 
@@ -335,7 +336,7 @@ type
     stateView: JsonView
     frameView: FrameView
 
-  JsAppEvalEnv = ref object
+  JsAppEvalEnvObj = object
     ctx: ptr JSContext ## where the call runs
     runtime: JsAppRuntime
     owner: AppRoot
@@ -343,11 +344,22 @@ type
     context: ExecutionContext
     contextImageJson: JsonNode
 
+  JsAppEvalEnvRef = ref JsAppEvalEnvObj
+    ## One entry into an app, held by the call that made it (withAppEnv) for
+    ## as long as it runs.
+
+  JsAppEvalEnv = ptr JsAppEvalEnvObj
+    ## The same as a native and its helpers read it: borrowed, never held.
+    ## The entry outlives every native called in it (`currentEnv` holds it,
+    ## or the `previousEnv` of an app this one ran), so none of them counts a
+    ## reference: as a ref, each native let it go again at every one of its
+    ## exits, 154 calls and their checks (docs/esp32-image-size.md).
+
 const AppStringify: cstring = "__frameosAppStringify"
   ## What an app's values are read through (runtime.jsValueToJson): the
   ## scene's own keeps no undefined.
 
-var currentEnv: JsAppEvalEnv
+var currentEnv: JsAppEvalEnvRef
   ## The app call in progress, the innermost: whose bridge the natives are.
   ## Every interpreter is entered from one thread, and a scene's apps share
   ## its context, so the call says which app is talking, never the context.
@@ -382,23 +394,37 @@ proc buildValuesView(e: JsAppEvalEnv, view: var JsonView, node: JsonNode, slot: 
 proc buildFrameView(e: JsAppEvalEnv)
 proc setAppView(runtime: JsAppRuntime, ctx: ptr JSContext, name: cstring, view: JSValue): bool
 
-template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
+template borrowed(e: JsAppEvalEnvRef): JsAppEvalEnv = cast[JsAppEvalEnv](e)
+
+proc enterApp(jsCtx: ptr JSContext, runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode,
+    context: ExecutionContext): JsAppEvalEnvRef {.noinline.} =
+  ## An entry into an app begins: the bridge's env for it is made and is the
+  ## current one. The env it takes the place of comes back, for `leaveApp`.
+  result = currentEnv
+  currentEnv = JsAppEvalEnvRef(ctx: jsCtx, runtime: runtime, owner: owner, configJson: configJson,
+    context: context)
+
+proc leaveApp(previousEnv: JsAppEvalEnvRef) {.noinline.} =
+  currentEnv = previousEnv
+  if not previousEnv.isNil:
+    # The call this one ran inside may read what this one changed.
+    try: syncAppViews(borrowed(previousEnv))
+    except CatchableError: discard
+
+template withAppEnv(jsCtx: ptr JSContext, runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode,
+    context: ExecutionContext, body: untyped) =
   ## The bridge's env for one entry into an app. One app can run another
   ## (a node's get() runs a node), so the caller's env comes back after.
   ## The app's `app.config`, `app.state` and `app.frame` are brought up to
-  ## date on the way in (syncAppViews).
-  let previousEnv = currentEnv
-  currentEnv = e
-  currentEnv.ctx = jsCtx
+  ## date on the way in (syncAppViews). The two ends are procs: written out
+  ## at each entry they were the env made and two references moved, six
+  ## times over (docs/esp32-image-size.md).
+  let previousEnv = enterApp(jsCtx, runtime, owner, configJson, context)
   try:
-    syncAppViews(currentEnv)
+    syncAppViews(borrowed(currentEnv))
     body
   finally:
-    currentEnv = previousEnv
-    if not previousEnv.isNil:
-      # The call this one ran inside may read what this one changed.
-      try: syncAppViews(previousEnv)
-      except CatchableError: discard
+    leaveApp(previousEnv)
 
 const MotionFrameSeconds* = 1.0 / 30
   ## How soon a UI with motion under way asks to be drawn again (docs/jsx-ui.md
@@ -784,7 +810,7 @@ proc jsFetchMaxBytes(e: JsAppEvalEnv): int =
 proc env(ctx: ptr JSContext): JsAppEvalEnv =
   ## The call in progress, when it is in `ctx` (a promise job of another
   ## scene's realm, run at this call's checkpoint, gets nothing).
-  if not currentEnv.isNil and currentEnv.ctx == ctx: currentEnv else: nil
+  if not currentEnv.isNil and currentEnv.ctx == ctx: borrowed(currentEnv) else: nil
 
 proc callTimeZone(ctx: ptr JSContext): string {.nimcall, raises: [].} =
   ## The zone `format()` and the other time helpers answer in while an app
@@ -815,6 +841,20 @@ proc optionsArg(ctx: ptr JSContext, options: JSValue): JsonNode =
     discard
   if result.isNil or result.kind != JObject:
     result = newJObject()
+
+proc logFailed(owner: AppRoot, what: string, op = "", redact = false) {.noinline.} =
+  ## "<what><op> failed: " and the error being handled, in the log: what a
+  ## native's `except` says, in one proc. It reads the error itself: an
+  ## `except ... as err` at each of them was a reference taken and let go at
+  ## every exit of the handler, around the same concatenation
+  ## (docs/esp32-image-size.md). `redact`: no URL past its origin
+  ## (redactedUrlsIn).
+  let msg = getCurrentExceptionMsg()
+  frameos_apps.logError(owner, what & op & " failed: " & (if redact: redactedUrlsIn(msg) else: msg))
+
+proc intoId(options: JsonNode): int {.noinline.} =
+  ## `into`: a picture of the app's own to decode into (offerBox), by its id.
+  options{"into", "id"}.getInt(0)
 
 proc jsOptionInt(ctx: ptr JSContext, options: JSValueConst, name: cstring, default: int): int =
   ## A whole number off an options object; `default` for anything else.
@@ -864,11 +904,11 @@ proc jsAppLog(ctx: ptr JSContext, level: JSValue, args: JSValue): JSValue {.nimc
     let payload = appValueToJson(ctx, args)
     if payload.kind == JObject:
       var logPayload = payload
-      logPayload["event"] = %*("jsApp:" & lvl)
+      logPayload.put("event", "jsApp:" & lvl)
       if not logPayload.hasKey("nodeId"):
-        logPayload["nodeId"] = %* e.owner.nodeId.int
+        logPayload.put("nodeId", e.owner.nodeId.int)
       if not logPayload.hasKey("nodeName"):
-        logPayload["nodeName"] = %* e.owner.nodeName
+        logPayload.put("nodeName", e.owner.nodeName)
       e.owner.scene.logger.log(logPayload)
     else:
       # console.warn: a log line that says so, since the logger has no level of its own for it.
@@ -910,8 +950,8 @@ proc dispatchFromScene*(scene: FrameScene, eventName: string, payload: JsonNode,
     of dvRefused:
       discard
   if reason.len > 0:
-    scene.logger.log(%*{"event": "interpreter:dispatch:ignored", "sceneId": scene.id.string, "nodeId": nodeId,
-      "eventName": eventName, "reason": reason, "budget": dispatchBudgetTotalNow()})
+    scene.logger.log(objectOf({"event": "interpreter:dispatch:ignored", "sceneId": scene.id.string, "nodeId": nodeId,
+      "eventName": eventName, "reason": reason, "budget": dispatchBudgetTotalNow()}))
 
 proc treeWake() {.cdecl.} =
   ## A component's state, or a signal it read, was set outside a render
@@ -919,7 +959,7 @@ proc treeWake() {.cdecl.} =
   ## comes anyway. Anywhere else (a timer, a fetch's answer, onEvent) the app
   ## asks for one here, as `setState` does in React, and that render runs the
   ## marked components alone.
-  let e = currentEnv
+  let e = borrowed(currentEnv)
   if handlerRunning or e.isNil or e.owner.scene.isNil:
     return
   let target = uiTarget(e.owner.scene.id.string, e.owner.nodeId.int, create = false)
@@ -939,8 +979,8 @@ proc jsDispatch(ctx: ptr JSContext, event: JSValue, payload: JSValue): JSValue {
     try:
       dispatchFromScene(e.owner.scene, toNimString(ctx, event), appValueToJson(ctx, payload),
         e.owner.nodeId.int, e.context.event)
-    except CatchableError as error:
-      frameos_apps.logError(e.owner, "frameos.dispatch failed: " & error.msg)
+    except CatchableError:
+      logFailed(e.owner, "frameos.dispatch")
   return jsUndefSentinel(ctx)
 
 proc storeAsker(e: JsAppEvalEnv): string =
@@ -1017,14 +1057,14 @@ proc storeChooseLayout(asker, argsJson: string) =
   ## it only once something else drew (the browser preview's Try, 2026-11-25).
   var id = ""
   try:
-    id = parseJson(argsJson){"id"}.getStr()
+    id = parseJson(argsJson).strAt("id")
   except CatchableError:
     return
   if id == chosenLayout():
     return
   chooseLayout(id)
   if asker.len > 0:
-    sendEvent("setCurrentScene", %*{"sceneId": asker}, eoScene)
+    sendEvent("setCurrentScene", objectOf({"sceneId": asker}), eoScene)
   sendEvent("render", newJObject(), eoScene)
 
 proc jsStoreAction(ctx: ptr JSContext, action: JSValue, argsJson: JSValue): JSValue {.nimcall.} =
@@ -1036,19 +1076,19 @@ proc jsStoreAction(ctx: ptr JSContext, action: JSValue, argsJson: JSValue): JSVa
   ## off). `layout` is no host's: it is the frame's choice, made here.
   let e = env(ctx)
   let act = sceneStoreAction
+  var started = false
   if act.isNil or e == nil:
-    return nimBoolToJS(ctx, false)
-  if not e.runtime.storeGrant:
+    discard
+  elif not e.runtime.storeGrant:
     frameos_apps.logError(e.owner, "frameos.storeAction: this app's permissions do not include store")
-    return nimBoolToJS(ctx, false)
-  if storeFacts(storeAsker(e)).len == 0:
-    return nimBoolToJS(ctx, false)
-  let what = toNimString(ctx, action)
-  if what == "layout":
-    storeChooseLayout(storeAsker(e), toNimString(ctx, argsJson))
-    return nimBoolToJS(ctx, true)
-  act(storeAsker(e), what, toNimString(ctx, argsJson))
-  nimBoolToJS(ctx, true)
+  elif storeFacts(storeAsker(e)).len > 0:
+    let what = toNimString(ctx, action)
+    if what == "layout":
+      storeChooseLayout(storeAsker(e), toNimString(ctx, argsJson))
+    else:
+      act(storeAsker(e), what, toNimString(ctx, argsJson))
+    started = true
+  nimBoolToJS(ctx, started)
 
 proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.} =
   ## `frameos.frame(op, arg)` (docs/terminal.md): the frame page's facts and
@@ -1223,28 +1263,29 @@ proc jsRemember(ctx: ptr JSContext, key: JSValue, valueJson: JSValue): JSValue {
   ## Keep a JSON value for this node across renders and interpreter restarts.
   ## null or undefined forgets the key. False when it would not fit.
   let e = env(ctx)
-  if e == nil or e.runtime.isNil:
-    return nimBoolToJS(ctx, false)
-  let memoryKey = toNimString(ctx, key)
-  if memoryKey.len == 0:
-    return nimBoolToJS(ctx, false)
-  let valueStr = toNimString(ctx, valueJson)
-  let runtime = e.runtime
-  let previous = runtime.memory.getOrDefault(memoryKey, "")
-  if valueStr.len == 0 or valueStr == "null":
-    if runtime.memory.hasKey(memoryKey):
-      runtime.memoryBytes -= memoryKey.len + previous.len
-      runtime.memory.del(memoryKey)
-    return nimBoolToJS(ctx, true)
-  let replaced = if runtime.memory.hasKey(memoryKey): memoryKey.len + previous.len else: 0
-  let after = runtime.memoryBytes - replaced + memoryKey.len + valueStr.len
-  if after > JsAppMemoryMaxBytes:
-    frameos_apps.logError(e.owner, "frameos.remember(\"" & memoryKey & "\") refused: " & $after &
-      " bytes would exceed this node's " & $JsAppMemoryMaxBytes & " byte limit")
-    return nimBoolToJS(ctx, false)
-  runtime.memory[memoryKey] = valueStr
-  runtime.memoryBytes = after
-  nimBoolToJS(ctx, true)
+  var kept = false
+  if e != nil and not e.runtime.isNil:
+    let memoryKey = toNimString(ctx, key)
+    if memoryKey.len > 0:
+      let valueStr = toNimString(ctx, valueJson)
+      let runtime = e.runtime
+      let previous = runtime.memory.getOrDefault(memoryKey, "")
+      if valueStr.len == 0 or valueStr == "null":
+        if runtime.memory.hasKey(memoryKey):
+          runtime.memoryBytes -= memoryKey.len + previous.len
+          runtime.memory.del(memoryKey)
+        kept = true
+      else:
+        let replaced = if runtime.memory.hasKey(memoryKey): memoryKey.len + previous.len else: 0
+        let after = runtime.memoryBytes - replaced + memoryKey.len + valueStr.len
+        if after > JsAppMemoryMaxBytes:
+          frameos_apps.logError(e.owner, "frameos.remember(\"" & memoryKey & "\") refused: " & $after &
+            " bytes would exceed this node's " & $JsAppMemoryMaxBytes & " byte limit")
+        else:
+          runtime.memory[memoryKey] = valueStr
+          runtime.memoryBytes = after
+          kept = true
+  nimBoolToJS(ctx, kept)
 
 proc jsRecall(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
   ## The JSON text `jsRemember` kept under the key, "" when there is none.
@@ -1278,9 +1319,9 @@ proc jsFetchText(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
           failIo("HTTP " & $code)
         return nimStringToJS(ctx, body)
     return nimStringToJS(ctx, boundedGetContent(urlStr, maxBytes = jsFetchMaxBytes(e)))
-  except CatchableError as err:
+  except CatchableError:
     if e != nil:
-      frameos_apps.logError(e.owner, "JS app fetchText failed: " & redactedUrlsIn(err.msg))
+      logFailed(e.owner, "JS app fetchText", redact = true)
     return nimStringToJS(ctx, "")
 
 proc jsFetchJson(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
@@ -1308,9 +1349,9 @@ proc jsFetchJson(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
         parse(body.cstring, body.len)
         return parsed
     boundedGetWhole(urlStr, parse, maxBytes = jsFetchMaxBytes(e))
-  except CatchableError as err:
+  except CatchableError:
     if e != nil:
-      frameos_apps.logError(e.owner, "JS app fetchJson failed: " & redactedUrlsIn(err.msg))
+      logFailed(e.owner, "JS app fetchJson", redact = true)
   parsed
 
 proc storeTransientImageJson(runtime: JsAppRuntime, image: Image): JsonNode
@@ -1484,7 +1525,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
   ## at each occurrence, findLimit of them, findLength bytes each) and, for a
   ## non-2xx status, the first KB of the body so the error stays readable.
   let e = env(ctx)
-  var response = %*{"status": 0}
+  var response = objectOf({"status": 0})
   var resBody = ""
   var hasBody = false
 
@@ -1492,16 +1533,16 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
   var options = optionsArg(ctx, optionsJson)
 
   try:
-    var body = options{"body"}.getStr("")
-    if options{"bodyBase64"}.getStr("").len > 0:
+    var body = options.strAt("body")
+    if options.strAt("bodyBase64").len > 0:
       body = decode(options["bodyBase64"].getStr())
     let bodyAsset = options{"bodyAsset"}
     if not bodyAsset.isNil and bodyAsset.kind == JObject:
       # An asset's bytes, base64, where the marker is: a picture uploaded
       # without ever being a JS string.
-      let marker = bodyAsset{"marker"}.getStr()
+      let marker = bodyAsset.strAt("marker")
       let at = if marker.len > 0: body.find(marker) else: -1
-      let full = if e != nil: resolveAssetPath(e, bodyAsset{"path"}.getStr()) else: ""
+      let full = if e != nil: resolveAssetPath(e, bodyAsset.strAt("path")) else: ""
       if at < 0 or full.len == 0 or not fileExists(full) or getFileSize(full) > jsAssetReadMaxBytes(e):
         failValue("bodyAsset: no such asset, or no marker in the body")
       body.delete(at ..< at + marker.len)
@@ -1510,9 +1551,9 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
     # The scene's own ceiling for this request, then the run's wall-clock
     # deadline (run_budget.nim): a 600 s tarpit used to hold the render
     # thread until the systemd watchdog fired.
-    let timeoutMs = capToRenderDeadline(clamp(options{"timeoutMs"}.getInt(DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
+    let timeoutMs = capToRenderDeadline(clamp(options.intAt("timeoutMs", DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
     let maxSeconds = capToRenderDeadline(int(max(DefaultFetchMaxSeconds, timeoutMs.float / 1000.0 + 30.0) * 1000)).float / 1000.0
-    let httpMethod = options{"method"}.getStr("GET").toUpperAscii()
+    let httpMethod = options.strAt("method", "GET").toUpperAscii()
     var code = 0
     var answered = false
     var resHeaders = ""
@@ -1540,30 +1581,30 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
         if not res.headers.isNil:
           for name, value in res.headers.pairs:
             resHeaders.add(name & ": " & value & "\n")
-    response["status"] = %*code
-    response["headers"] = %resHeaders
+    response.put("status", code)
+    response.put("headers", resHeaders)
     let saveField = options{"saveBase64Field"}
     if code >= 200 and code < 300 and not saveField.isNil and saveField.kind == JObject and e != nil:
       # The base64 text of one JSON string field, decoded into an asset, and
       # that field left empty in the body the app gets.
-      let span = jsonStringFieldSpan(resBody, saveField{"field"}.getStr())
-      let path = saveField{"path"}.getStr()
+      let span = jsonStringFieldSpan(resBody, saveField.strAt("field"))
+      let path = saveField.strAt("path")
       let full = if span.start >= 0: assetWriteTarget(e, "httpRequest", path, (span.stop - span.start) * 3 div 4) else: ""
       let written = if full.len > 0: writeBase64Span(resBody, span.start, span.stop, full) else: -1
       if written > 0:
         resBody.delete(span.start ..< span.stop)
-        response["saved"] = %*{"path": path, "bytes": written}
+        response.put("saved", objectOf({"path": path, "bytes": written}))
       else:
-        response["saveError"] = %*(if span.start < 0: "no such field in the reply" else: "could not write the asset")
-    let find = options{"find"}.getStr("")
+        response.put("saveError", if span.start < 0: "no such field in the reply" else: "could not write the asset")
+    let find = options.strAt("find")
     if find.len > 0:
-      let length = clamp(options{"findLength"}.getInt(JsHttpFindDefaultLength), 1, JsHttpFindMaxLength)
-      let limit = clamp(options{"findLimit"}.getInt(JsHttpFindDefaultLimit), 1, JsHttpFindMaxLimit)
-      response["found"] = findSnippets(resBody, find, length, limit)
+      let length = clamp(options.intAt("findLength", JsHttpFindDefaultLength), 1, JsHttpFindMaxLength)
+      let limit = clamp(options.intAt("findLimit", JsHttpFindDefaultLimit), 1, JsHttpFindMaxLimit)
+      response.put("found", findSnippets(resBody, find, length, limit))
       if code < 200 or code >= 300:
-        response["body"] = %*resBody[0 ..< utf8Boundary(resBody, JsHttpFindErrorBodyBytes)]
-    elif options{"base64"}.getBool(false):
-      response["bodyBase64"] = %*encode(resBody)
+        response.put("body", resBody[0 ..< utf8Boundary(resBody, JsHttpFindErrorBodyBytes)])
+    elif options.flagAt("base64"):
+      response.put("bodyBase64", encode(resBody))
     else:
       hasBody = true
   except CatchableError as err:
@@ -1572,7 +1613,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
     # and anything else that quotes one is cut down here, before the text
     # reaches the log or an app that draws it.
     let message = redactedUrlsIn(err.msg)
-    response["error"] = %*message
+    response.put("error", message)
     hasBody = false
     if e != nil:
       frameos_apps.logError(e.owner, "JS app httpRequest failed: " & message)
@@ -1709,9 +1750,9 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
           (bytes <= contiguous and
             bytes + (if spare: keptSpareBytes(w, h) else: KeptDecodeBytes) <= decodeHeadroomBytes()):
         if dropped > 0 or step > 0:
-          frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
+          frameos_apps.log(owner, objectOf({"event": "js:keptImages", "dropped": dropped,
             "reason": "no room", "width": w, "height": h, "askedWidth": width,
-            "askedHeight": height})
+            "askedHeight": height}))
         result = if like.isNil: newImage(w, h) else: newImageLike(like, w, h)
         if not like.isNil:
           result.ditherStores = like.ditherStores # as a decode into the canvas
@@ -1723,9 +1764,9 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       inc dropped
   # (A node's cache asks at every render, and draws the photo either way.)
   if not spare:
-    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
+    frameos_apps.log(owner, objectOf({"event": "js:keptImages", "refused": "no room",
       "width": width, "height": height, "dropped": dropped,
-      "contiguousBytes": availableRenderBytes(), "headroomBytes": decodeHeadroomBytes()})
+      "contiguousBytes": availableRenderBytes(), "headroomBytes": decodeHeadroomBytes()}))
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,
@@ -1823,10 +1864,10 @@ else:
     if not e.context.isNil and e.context.event == "render":
       result = newImage(e.owner.contextImageWidth(e.context), e.owner.contextImageHeight(e.context))
 
-proc drawingFailed(e: JsAppEvalEnv, call: string, err: ref CatchableError) {.noinline.} =
+proc drawingFailed(e: JsAppEvalEnv, call: string) {.noinline.} =
   ## What a drawing call of `frameos` could not do, in the log: one proc for
   ## them all (each site was the same two concatenations and a call).
-  frameos_apps.logError(e.owner, "frameos." & call & " failed: " & err.msg)
+  logFailed(e.owner, "frameos.", call)
 
 proc roomSize(e: JsAppEvalEnv, width, height: float32): tuple[w, h: int] {.noinline.} =
   ## A size an app asked for, in the panel's pixels; what it left out is the
@@ -1939,7 +1980,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   ## fetchImage's work (jsFetchImage above), also for an `<img src>` fetched
   ## in the render (js_async.nim urlImage): `keep` as the
   ## option (`forceKeep`). The answer as JSON.
-  var response = %*{"image": newJNull()}
+  var response = objectOf({"image": newJNull()})
   # The canvas, when the picture goes in a box of it (`offerBox`).
   var boxed: Image
   # `redirect` (a graph's, core.js `bring`): the answer says where the
@@ -1948,18 +1989,18 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   when defined(testing):
     if fetchRedirectHook != nil and options.hasKey("redirect"):
       let url = fetchRedirectHook(urlStr)
-      if url.len > 0: response["url"] = %url
+      if url.len > 0: response.put("url", url)
   try:
     let headers = requestHeaders(options)
 
     let owner = e.owner
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
-    let keep = forceKeep or options{"keep"}.getBool(false)
-    let spare = options{"spare"}.getBool(false)
+    let keep = forceKeep or options.flagAt("keep")
+    let spare = options.flagAt("spare")
     # `into`: a picture of the app's own to decode into (offerBox).
-    var into = if keep: 0 else: options{"into"}{"id"}.getInt(0)
-    if not keep and options{"fit"}.getStr() in OwnFits:
+    var into = if keep: 0 else: intoId(options)
+    if not keep and options.strAt("fit") in OwnFits:
       boxed = e.offerBox(boxOf(options), into)
       if boxed.isNil and into != 0:
         # No picture of the app's own: as without `into`.
@@ -1971,7 +2012,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     # `fit` of a picture that is not kept: the app places it in what it is
     # drawn on (the target offered) itself, in the consumer's stead. A scene
     # that is one app has no image node to say cover or contain.
-    let ownFit = options{"fit"}.getStr()
+    let ownFit = options.strAt("fit")
     let fitted = not keep and offeredWidth > 0 and ownFit in OwnFits
     if fitted: context.decodeTargetScalingMode = ownFit
     # The canvas offered, which the download takes whether it decodes into
@@ -1993,13 +2034,13 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     var downloaded: tuple[image: Image, data: string]
     var drawn: DrawnRect # where a picture decoded apart was put in its box
     let
-      keepWidth = options{"width"}.getInt(0)
-      keepHeight = options{"height"}.getInt(0)
+      keepWidth = options.intAt("width")
+      keepHeight = options.intAt("height")
     # `whole` with a size: the picture in its own shape, decoded no larger
     # than still covers that size, as loadAssetImage's: what a view that
     # moves over a photo is cut from (the bounds render/zoomPan asked its
     # producer for), kept or not. It is the bounded download below.
-    let whole = options{"whole"}.getBool(false) and keepWidth > 0 and keepHeight > 0
+    let whole = options.flagAt("whole") and keepWidth > 0 and keepHeight > 0
     if keep and not whole:
       if keepWidth > 0 and keepHeight > 0:
         # The canvas's format where one is about (RGB565 on an LCD), so
@@ -2009,7 +2050,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
           like =
             if not context.isNil and not context.decodeTargetImage.isNil: context.decodeTargetImage
             else: context.contextImage()
-          fit = scaledDecodeFit(options{"fit"}.getStr("cover"))
+          fit = scaledDecodeFit(options.strAt("fit", "cover"))
         block sized:
           when defined(testing):
             # The download seam for a picture kept at a size, as below. As a
@@ -2051,7 +2092,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
         maxBytes = maxBytes, headers = headers)
     if downloaded.image.isNil:
       if not boxed.isNil: context.decodeTargetImage = nil
-      response["error"] = %*"the response was not an image this frame can decode"
+      response.put("error", "the response was not an image this frame can decode")
       return response
 
     # A claimed target is the canvas on the ESP32: a mark an earlier image
@@ -2098,35 +2139,35 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       # Explicit sliders stand; the consumer's automatic fit skips this one.
       markImageGraded(downloaded.image)
 
-    response["image"] =
+    response.put("image",
       if keep: e.runtime.storeKeptImageJson(owner, downloaded.image)
       elif into != 0 and not boxed.isNil: options["into"] # the app's own picture, by the ref it gave
-      else: e.runtime.storeTransientImageJson(downloaded.image)
-    response["width"] = %*downloaded.image.width
-    response["height"] = %*downloaded.image.height
+      else: e.runtime.storeTransientImageJson(downloaded.image))
+    response.put("width", downloaded.image.width)
+    response.put("height", downloaded.image.height)
 
     let save = options{"saveAsset"}
     if not save.isNil and save.kind == JObject and downloaded.data.len > 0:
-      let mode = save{"mode"}.getStr("auto")
+      let mode = save.strAt("mode", "auto")
       if mode == "auto" or mode == "always":
-        let saved = owner.saveAsset(save{"name"}.getStr("image"),
-          sanitizedAssetExtension(save{"extension"}.getStr("")), downloaded.data, mode == "auto")
+        let saved = owner.saveAsset(save.strAt("name", "image"),
+          sanitizedAssetExtension(save.strAt("extension")), downloaded.data, mode == "auto")
         if saved.len > 0:
-          response["savedAs"] = %*saved
+          response.put("savedAs", saved)
 
-    if options{"exif"}.getBool(false) and downloaded.data.len > 0:
+    if options.flagAt("exif") and downloaded.data.len > 0:
       var metadata = %*{}
       let exifTool = getExifMetadataFromData(downloaded.data)
       if exifTool.isSome:
-        metadata["exif"] = exifTool.get()
+        metadata.put("exif", exifTool.get())
       mergeParsedExif(metadata, downloaded.data)
       for key in ["exif", "exifSummary"]:
         if metadata.hasKey(key):
-          response[key] = metadata[key]
+          response.put(key, metadata[key])
   except CatchableError as err:
     # As in httpRequest: no URL past its origin in the text an app may draw.
     let message = redactedUrlsIn(err.msg)
-    response["error"] = %*message
+    response.put("error", message)
     # No room for a picture to keep is no error of the fetch: the app asked
     # whether there was, is told, and goes on without (the refusal is logged
     # where it was made, js:keptImages).
@@ -2134,7 +2175,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
     if not boxed.isNil: e.context.decodeTargetImage = nil
   when defined(frameosEmbedded):
-    if streamedFrom.len > 0 and options.hasKey("redirect"): response["url"] = %streamedFrom
+    if streamedFrom.len > 0 and options.hasKey("redirect"): response.put("url", streamedFrom)
   response
 
 proc attrFloat(node: SvgNode, name: string): float32 =
@@ -2157,14 +2198,12 @@ proc frameStorages*(): JsonNode =
   ## the name to show it by, the assets folder (`storage` "assets", the
   ## default) first. The internal storage is listed only where it is not the
   ## assets folder itself: an ESP32 with no card uses it for both.
-  if storageInternalPath.len > 0 and storageCardMounted:
-    %*[{"id": "assets", "name": "TF card"}, {"id": "internal", "name": "Internal storage"}]
-  elif storageInternalPath.len > 0:
-    %*[{"id": "internal", "name": "Internal storage"}]
-  elif storageCardMounted:
-    %*[{"id": "assets", "name": "TF card"}]
-  else:
-    %*[{"id": "assets", "name": "Internal storage"}]
+  result = newJArray()
+  let internal = storageInternalPath.len > 0
+  if storageCardMounted or not internal:
+    result.add objectOf({"id": "assets", "name": (if storageCardMounted: "TF card" else: "Internal storage")})
+  if internal:
+    result.add objectOf({"id": "internal", "name": "Internal storage"})
 
 proc assetsRoot(e: JsAppEvalEnv, storage = ""): string =
   ## The sandbox root for this app's asset calls: the frame-wide assets
@@ -2360,40 +2399,40 @@ type AssetOptions = object
   pixels, mask: RawPixels
 
 proc rawPixelsOf(pixels: JsonNode): RawPixels =
-  result = RawPixels(width: pixels{"width"}.getInt(0), height: pixels{"height"}.getInt(0),
-    colors: pixels{"colors"}.getInt(1), bits: pixels{"bits"}.getInt(8),
-    predictor: pixels{"predictor"}.getInt(1), invert: pixels{"invert"}.getBool(false))
+  result = RawPixels(width: pixels.intAt("width"), height: pixels.intAt("height"),
+    colors: pixels.intAt("colors", 1), bits: pixels.intAt("bits", 8),
+    predictor: pixels.intAt("predictor", 1), invert: pixels.flagAt("invert"))
   # The palette as RGB bytes, written in hex (six digits an entry).
-  let hex = pixels{"palette"}.getStr()
+  let hex = pixels.strAt("palette")
   for i in countup(0, hex.len - 2, 2):
     try: result.palette.add char(parseHexInt(hex[i .. i + 1]))
     except ValueError: break
 
 proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} =
   let options = optionsArg(ctx, data)
-  result.storage = options{"storage"}.getStr()
-  result.entry = options{"entry"}.getStr()
-  result.background = options{"background"}.getStr()
-  result.shallow = options{"shallow"}.getBool(false)
-  result.strict = options{"strict"}.getBool(false)
-  result.text = options{"text"}.getBool(false)
-  result.keep = options{"keep"}.getBool(false)
-  result.spare = options{"spare"}.getBool(false)
-  result.whole = options{"whole"}.getBool(false)
-  let fit = options{"fit"}.getStr()
+  result.storage = options.strAt("storage")
+  result.entry = options.strAt("entry")
+  result.background = options.strAt("background")
+  result.shallow = options.flagAt("shallow")
+  result.strict = options.flagAt("strict")
+  result.text = options.flagAt("text")
+  result.keep = options.flagAt("keep")
+  result.spare = options.flagAt("spare")
+  result.whole = options.flagAt("whole")
+  let fit = options.strAt("fit")
   if isDecodeFit(fit): result.fit = fit
-  result.exif = options{"exif"}.getBool(false)
-  result.offset = options{"offset"}.getInt(0)
+  result.exif = options.flagAt("exif")
+  result.offset = options.intAt("offset")
   let length = options{"length"}
   if not length.isNil and length.kind == JInt:
     result.hasLength = true
     result.length = length.getInt()
-  result.width = options{"width"}.getInt(0)
-  result.height = options{"height"}.getInt(0)
+  result.width = options.intAt("width")
+  result.height = options.intAt("height")
   result.box = boxOf(options)
-  result.into = options{"into"}{"id"}.getInt(0)
-  result.inflate = options{"inflate"}.getBool(false)
-  result.bytes = options{"bytes"}.getBool(false)
+  result.into = intoId(options)
+  result.inflate = options.flagAt("inflate")
+  result.bytes = options.flagAt("bytes")
   let pixels = options{"pixels"}
   if not pixels.isNil and pixels.kind == JObject:
     result.hasPixels = true
@@ -2402,9 +2441,9 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   let mask = options{"mask"}
   if not mask.isNil and mask.kind == JObject and mask{"pixels"}.kind == JObject:
     result.hasMask = true
-    result.maskOffset = mask{"offset"}.getInt(0)
-    result.maskLength = mask{"length"}.getInt(high(int32).int)
-    result.maskInflate = mask{"inflate"}.getBool(false)
+    result.maskOffset = mask.intAt("offset")
+    result.maskLength = mask.intAt("length", high(int32).int)
+    result.maskInflate = mask.flagAt("inflate")
     result.mask = rawPixelsOf(mask{"pixels"})
 
 proc assetStorage(ctx: ptr JSContext, data: JSValue): string {.noinline.} =
@@ -2476,66 +2515,83 @@ proc assetsList(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSVa
     arr.add(newJString(file))
   jsonToJS(ctx, arr)
 
-proc assetsRead(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSValue): JSValue =
-  let options = assetOptions(ctx, data)
-  let full = resolveAssetPath(e, pathStr, storage = options.storage)
-  if full.len == 0 or not fileExists(full):
-    return jsNull(ctx)
-  let offset = max(0, options.offset)
+type SliceRead = enum
+  srNone ## nothing to answer with: null
+  srEmpty ## a slice past the end of the file: ""
+  srRead
+
+proc assetSlice(e: JsAppEvalEnv, pathStr, full: string, options: AssetOptions, offset: int,
+    contents: var string): SliceRead =
+  ## The bytes readAsset asked for, into `contents`. A proc of its own with
+  ## one way out: in assetsRead each of its nine was the options, the path
+  ## and the bytes let go again (docs/esp32-image-size.md).
   let readMax = jsAssetReadMaxBytes(e)
-  # text: the bytes as a string (UTF-8, without the halves of characters
-  # a slice cuts at its ends) instead of base64.
-  var contents: string
   if options.entry.len > 0:
     # One member of a ZIP (an EPUB's chapter), inflated a window at a
     # time: only the slice asked for is ever held.
     try:
       contents = readZipEntry(full, options.entry, offset,
         if options.hasLength: options.length else: -1, readMax)
+      result = srRead
     except ZipEntryTooBig as error:
       logAssetSliceTooBig(e, pathStr & " entry " & options.entry, error.size, readMax)
-      return jsNull(ctx)
     except ZipEntryError:
       # Not a ZIP, no such member, a damaged one: null, as for a file
       # that is not there. What the file is is the app's to say (a
       # library shows "not an EPUB" on the book), not the frame's log.
-      return jsNull(ctx)
+      discard
   elif options.inflate:
     # A compressed stream inside the file (a PDF's FlateDecode): the
     # slice inflated, never more than the read limit of it held.
     let length = if options.hasLength: options.length else: int(getFileSize(full)) - offset
     try:
       contents = readFileSlice(full, offset, length, true, readMax)
+      result = srRead
     except FileSliceTooBig:
       logAssetSliceTooBig(e, pathStr & " inflated", readMax + 1, readMax)
-      return jsNull(ctx)
     except FileSliceError:
-      return jsNull(ctx)
+      discard
   else:
     let fileSize = int(getFileSize(full))
     var length = if options.hasLength: options.length else: fileSize - offset
     length = min(length, fileSize - offset)
-    if length <= 0:
-      return nimStringToJS(ctx, "")
-    if length > readMax:
-      logAssetSliceTooBig(e, pathStr, length, readMax)
-      return jsNull(ctx)
     var file: File
-    if not file.open(full):
-      return jsNull(ctx)
-    defer: file.close()
-    file.setFilePos(offset)
-    contents = newString(length)
-    let bytesRead = file.readBuffer(addr contents[0], length)
-    contents.setLen(bytesRead)
-  if options.bytes:
+    if length <= 0:
+      result = srEmpty
+    elif length > readMax:
+      logAssetSliceTooBig(e, pathStr, length, readMax)
+    elif file.open(full):
+      try:
+        file.setFilePos(offset)
+        contents = newString(length)
+        let bytesRead = file.readBuffer(addr contents[0], length)
+        contents.setLen(bytesRead)
+        result = srRead
+      finally:
+        file.close()
+
+proc assetsRead(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSValue): JSValue =
+  let options = assetOptions(ctx, data)
+  let full = resolveAssetPath(e, pathStr, storage = options.storage)
+  let offset = max(0, options.offset)
+  # text: the bytes as a string (UTF-8, without the halves of characters
+  # a slice cuts at its ends) instead of base64.
+  var contents: string
+  let got =
+    if full.len == 0 or not fileExists(full): srNone
+    else: assetSlice(e, pathStr, full, options, offset, contents)
+  if got == srNone:
+    result = jsNull(ctx)
+  elif got == srEmpty:
+    result = nimStringToJS(ctx, "")
+  elif options.bytes:
     # bytes: a Uint8Array of them, for a parser that reads binary.
     var args = [JS_NewArrayBufferCopy(ctx, contents.cstring, contents.len.csize_t),
       JS_NewInt32(ctx, 0), JS_NewInt32(ctx, contents.len.int32)]
     result = JS_NewTypedArray(ctx, 3, addr args[0], 2) # JS_TYPED_ARRAY_UINT8
     JS_FreeValue(ctx, args[0])
-    return result
-  nimStringToJS(ctx, if options.text: utf8Whole(contents, offset > 0) else: encode(contents))
+  else:
+    result = nimStringToJS(ctx, if options.text: utf8Whole(contents, offset > 0) else: encode(contents))
 
 proc assetPicture(e: JsAppEvalEnv, options: AssetOptions): Image =
   ## A picture of that size in the canvas's format, as fetchImage's kept
@@ -2723,7 +2779,7 @@ proc assetsImage(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSV
     if options.keep: e.runtime.storeKeptImageJson(e.owner, image)
     elif options.into != 0 and image == e.runtime.images.getOrDefault(options.into, nil):
       # The app's own picture (`into`), by the ref it holds it by.
-      %*{"__frameosType": "imageRef", "id": options.into, "width": image.width, "height": image.height}
+      objectOf({"__frameosType": "imageRef", "id": options.into, "width": image.width, "height": image.height})
     else: e.runtime.storeTransientImageJson(image)
   # `exif`: the photo's EXIF beside the picture, as fetchImage's.
   if options.exif and answer.kind == JObject:
@@ -2747,13 +2803,15 @@ proc jsAssets(ctx: ptr JSContext, op: JSValue, path: JSValue, data: JSValue): JS
   let opStr = toNimString(ctx, op)
   let pathStr = toNimString(ctx, path)
 
+  # One way out of each op, and of the proc: a `return` in here let go of
+  # every text above it again.
   try:
     case opStr
     of "list":
-      return assetsList(ctx, e, pathStr, data)
+      result = assetsList(ctx, e, pathStr, data)
     of "exists":
       let full = resolveAssetPath(e, pathStr, storage = assetStorage(ctx, data))
-      return nimBoolToJS(ctx, full.len > 0 and fileExists(full))
+      result = nimBoolToJS(ctx, full.len > 0 and fileExists(full))
     of "size":
       let storage = assetStorage(ctx, data)
       when defined(frameosEmbedded):
@@ -2764,51 +2822,53 @@ proc jsAssets(ctx: ptr JSContext, op: JSValue, path: JSValue, data: JSValue): JS
         let
           anywhere = anyFolderPath(e, pathStr, storage)
           full = if anywhere.len > 0: anywhere else: resolveAssetPath(e, pathStr, storage = storage)
-      if full.len == 0 or not fileExists(full):
-        return nimIntToJS(ctx, -1)
-      return nimFloatToJS(ctx, getFileSize(full).float)
+      result =
+        if full.len == 0 or not fileExists(full): nimIntToJS(ctx, -1)
+        else: nimFloatToJS(ctx, getFileSize(full).float)
     of "read":
-      return assetsRead(ctx, e, pathStr, data)
+      result = assetsRead(ctx, e, pathStr, data)
     of "write", "append", "writeText", "appendText":
       # writeText / appendText: the string itself as UTF-8 ({text: true}),
       # else the bytes the base64 says.
       let raw = toNimStringLen(ctx, data)
       let append = opStr[0] == 'a'
-      return nimBoolToJS(ctx, writeAssetFile(e, (if append: "appendAsset" else: "writeAsset"), pathStr,
+      result = nimBoolToJS(ctx, writeAssetFile(e, (if append: "appendAsset" else: "writeAsset"), pathStr,
         (if opStr.endsWith("Text"): raw else: decode(raw)), append))
     of "delete":
       let storage = assetStorage(ctx, data)
       let full = resolveAssetPath(e, pathStr, write = true, storage = storage)
+      var gone = false
       if full.len == 0:
-        return nimBoolToJS(ctx, false)
-      if fileExists(full):
+        discard
+      elif fileExists(full):
         removeFile(full)
-        return nimBoolToJS(ctx, true)
-      # A folder, when it is empty: rmdir refuses one with anything in it
-      # (an ESP32's flash storage, whose folders are name prefixes, too:
-      # fos_assets_flash.c fv_rmdir). Never the root, never recursive.
-      return nimBoolToJS(ctx, dirExists(full) and full != assetsRoot(e, storage) and
-        c_rmdir(full.cstring) == 0)
+        gone = true
+      else:
+        # A folder, when it is empty: rmdir refuses one with anything in it
+        # (an ESP32's flash storage, whose folders are name prefixes, too:
+        # fos_assets_flash.c fv_rmdir). Never the root, never recursive.
+        gone = dirExists(full) and full != assetsRoot(e, storage) and c_rmdir(full.cstring) == 0
+      result = nimBoolToJS(ctx, gone)
     of "mkdir":
       # One folder in a folder that is there: an ESP32's mkdir of a parent
       # above its assets mount fails, so there is no `-p`. A name the listing
       # would hide (".cache", "@eaDir") is refused, as the device's own write
       # paths refuse dot names. False when it was there already.
       let full = resolveAssetPath(e, pathStr, write = true, storage = assetStorage(ctx, data))
+      var made = false
       if full.len == 0 or not assetFolderPathOk(pathStr):
         frameos_apps.logError(e.owner, "JS app makeAssetFolder" & AssetPathRefused & pathStr)
-        return nimBoolToJS(ctx, false)
-      return nimBoolToJS(ctx, not existsOrCreateDir(full))
+      else:
+        made = not existsOrCreateDir(full)
+      result = nimBoolToJS(ctx, made)
     of "image":
-      return assetsImage(ctx, e, pathStr, data)
+      result = assetsImage(ctx, e, pathStr, data)
     else:
       frameos_apps.logError(e.owner, "JS app assets: unknown operation: " & opStr)
-      return jsUndefSentinel(ctx)
-  except CatchableError as err:
-    frameos_apps.logError(e.owner, "JS app assets " & opStr & " failed: " & err.msg)
-    if opStr in ["list", "size", "read", "image"]:
-      return jsNull(ctx)
-    return nimBoolToJS(ctx, false)
+      result = jsUndefSentinel(ctx)
+  except CatchableError:
+    logFailed(e.owner, "JS app assets ", opStr)
+    result = if opStr in ["list", "size", "read", "image"]: jsNull(ctx) else: nimBoolToJS(ctx, false)
 
 when not defined(frameosEmbedded):
   proc jsTransfer(ctx: ptr JSContext, op: JSValue, argsJson: JSValue): JSValue {.nimcall.} =
@@ -2836,7 +2896,7 @@ when not defined(frameosEmbedded):
           discard
         let
           rel = given{if upload: "dir" else: "path"}.getStr().strip(chars = {'/'})
-          storage = given{"storage"}.getStr()
+          storage = given.strAt("storage")
         if upload and e.runtime.assetGrant == agRead:
           answer = "!this app's permissions do not include assets-write"
         else:
@@ -2892,14 +2952,14 @@ proc registerJsStream(scene: string, stream: Stream, lines: LineReader = nil, sp
     jsStreamsGlobal.del(oldest)
   inc jsNextStreamId
   jsStreamsGlobal[jsNextStreamId] = JsStream(stream: stream, lines: lines, spool: spool, scene: scene)
-  return %*{"__frameosType": "streamRef", "id": jsNextStreamId}
+  return objectOf({"__frameosType": "streamRef", "id": jsNextStreamId})
 
 proc jsStreamOf(scene: string, id: int): bool =
   ## Whether `id` is a stream an app of `scene` opened.
   id != 0 and jsStreamsGlobal.hasKey(id) and jsStreamsGlobal[id].scene == scene
 
 proc jsStreamById(scene: string, options: JsonNode): Stream =
-  let id = options{"id"}.getInt(0)
+  let id = options.intAt("id")
   if jsStreamOf(scene, id):
     return jsStreamsGlobal[id].stream
   return nil
@@ -2950,9 +3010,9 @@ proc closeFetchedStreams(runtime: JsAppRuntime) {.raises: [].} =
   runtime.fetchedStreamIds.setLen(0)
 
 proc lineOptions(options: JsonNode): LineOptions =
-  result.unfold = options{"unfold"}.getBool(false)
-  result.trim = options{"trim"}.getBool(false)
-  result.maxLength = max(0, options{"maxLength"}.getInt(0))
+  result.unfold = options.flagAt("unfold")
+  result.trim = options.flagAt("trim")
+  result.maxLength = max(0, options.intAt("maxLength"))
   let only = options{"only"}
   if not only.isNil and only.kind == JArray:
     for item in only.elems:
@@ -2973,24 +3033,26 @@ proc jsOpenLines(ctx: ptr JSContext, text: JSValue, optionsJson: JSValue): JSVal
     var reference: JsonNode = nil
     if source.isNil or source.kind == JNull:
       reference = registerJsStream(scene, newStringStream(toNimString(ctx, text)))
-    elif source{"spool"}.getStr("").len > 0:
-      let field = source{"spool"}.getStr()
-      if not e.runtime.spoolFields.hasKey(field):
-        return jsNull(ctx)
-      let spool = e.runtime.spoolFields[field]
-      reference = registerJsStream(scene, newStream(spool), spool = spool)
+    elif source.strAt("spool").len > 0:
+      let field = source.strAt("spool")
+      if e.runtime.spoolFields.hasKey(field):
+        let spool = e.runtime.spoolFields[field]
+        reference = registerJsStream(scene, newStream(spool), spool = spool)
     else:
-      let id = source{"id"}.getInt(0)
-      if not jsStreamOf(scene, id):
-        return jsNull(ctx)
-      reference = %*{"__frameosType": "streamRef", "id": id}
-    let id = reference{"id"}.getInt()
-    jsStreamsGlobal[id].lines = newLineReader(jsStreamsGlobal[id].stream, lineOptions(options))
-    e.runtime.lineStreamIds.add(id)
-    return jsonToJS(ctx, reference)
-  except CatchableError as err:
-    frameos_apps.logError(e.owner, "JS app openLines failed: " & err.msg)
-    return jsNull(ctx)
+      let id = source.intAt("id")
+      if jsStreamOf(scene, id):
+        reference = objectOf({"__frameosType": "streamRef", "id": id})
+    if reference.isNil:
+      # No such field, no such stream of this scene's.
+      result = jsNull(ctx)
+    else:
+      let id = reference.intAt("id")
+      jsStreamsGlobal[id].lines = newLineReader(jsStreamsGlobal[id].stream, lineOptions(options))
+      e.runtime.lineStreamIds.add(id)
+      result = jsonToJS(ctx, reference)
+  except CatchableError:
+    logFailed(e.owner, "JS app openLines")
+    result = jsNull(ctx)
 
 proc jsNextLine(ctx: ptr JSContext, id: JSValue): JSValue {.nimcall.} =
   ## The next line, or null at the end. Called once per line of a feed.
@@ -2999,12 +3061,12 @@ proc jsNextLine(ctx: ptr JSContext, id: JSValue): JSValue {.nimcall.} =
   if e == nil or not jsStreamOf(e.runtime.sceneId, streamId) or jsStreamsGlobal[streamId].lines.isNil:
     return jsNull(ctx)
   var line = ""
+  var got = false
   try:
-    if jsStreamsGlobal[streamId].lines.nextLine(line):
-      return nimStringToJS(ctx, line)
-  except CatchableError as err:
-    frameos_apps.logError(e.owner, "JS app nextLine failed: " & err.msg)
-  return jsNull(ctx)
+    got = jsStreamsGlobal[streamId].lines.nextLine(line)
+  except CatchableError:
+    logFailed(e.owner, "JS app nextLine")
+  if got: nimStringToJS(ctx, line) else: jsNull(ctx)
 
 proc jsNextBlock(ctx: ptr JSContext, id: JSValue, stop: JSValue): JSValue {.nimcall.} =
   ## The lines up to the next one starting with `stop`, or null at the end.
@@ -3016,12 +3078,12 @@ proc jsNextBlock(ctx: ptr JSContext, id: JSValue, stop: JSValue): JSValue {.nimc
   if e == nil or not jsStreamOf(e.runtime.sceneId, streamId) or jsStreamsGlobal[streamId].lines.isNil:
     return jsNull(ctx)
   var text = ""
+  var got = false
   try:
-    if jsStreamsGlobal[streamId].lines.nextBlock(stopAt, text):
-      return nimStringToJS(ctx, text)
-  except CatchableError as err:
-    frameos_apps.logError(e.owner, "JS app nextBlock failed: " & err.msg)
-  return jsNull(ctx)
+    got = jsStreamsGlobal[streamId].lines.nextBlock(stopAt, text)
+  except CatchableError:
+    logFailed(e.owner, "JS app nextBlock")
+  if got: nimStringToJS(ctx, text) else: jsNull(ctx)
 
 proc jsTimeZoneInfo(ctx: ptr JSContext, name: JSValue): JSValue {.nimcall.} =
   ## {name, changes: [start, offset, ...]}: the zone's canonical name and its
@@ -3037,36 +3099,33 @@ proc jsTimeZoneInfo(ctx: ptr JSContext, name: JSValue): JSValue {.nimcall.} =
       for change in findDstChanges(zone):
         changes.add(%change.start.float)
         changes.add(%change.offset.int)
-  return jsonToJS(ctx, %*{"name": canonical, "changes": changes})
+  return jsonToJS(ctx, objectOf({"name": canonical, "changes": changes}))
 
 proc streamOpenAsset(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
-  let pathStr = options{"path"}.getStr("")
-  let mode = options{"mode"}.getStr("r")
+  let pathStr = options.strAt("path")
+  let mode = options.strAt("mode", "r")
   let full = resolveAssetPath(e, pathStr, write = mode != "r")
+  # No stream, for whatever reason, is null: one way out.
+  var stream: Stream
   if full.len == 0:
     frameos_apps.logError(e.owner, "JS app openAssetStream" & AssetPathRefused & pathStr)
-    return jsNull(ctx)
-  var stream: Stream
-  if mode == "r":
-    if not fileExists(full):
-      return jsNull(ctx)
-    stream = newFileStream(full, fmRead)
+  elif mode == "r":
+    if fileExists(full):
+      stream = newFileStream(full, fmRead)
   elif mode in ["w", "a"]:
     createDir(full.parentDir())
     let freeDiskSpace = getAvailableDiskSpace(full.parentDir())
     if freeDiskSpace != -1 and freeDiskSpace < 100 * 1024 * 1024:
       frameos_apps.logError(e.owner, "JS app openAssetStream: low disk space: " & pathStr)
-      return jsNull(ctx)
-    stream = newFileStream(full, if mode == "a": fmAppend else: fmWrite)
+    else:
+      stream = newFileStream(full, if mode == "a": fmAppend else: fmWrite)
   else:
     frameos_apps.logError(e.owner, "JS app openAssetStream: unknown mode: " & mode)
-    return jsNull(ctx)
-  if stream.isNil:
-    return jsNull(ctx)
-  jsonToJS(ctx, registerJsStream(e.runtime.sceneId, stream))
+  if stream.isNil: jsNull(ctx)
+  else: jsonToJS(ctx, registerJsStream(e.runtime.sceneId, stream))
 
 proc streamCreate(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
-  let bytes = decode(options{"base64"}.getStr(""))
+  let bytes = decode(options.strAt("base64"))
   if stringStreamBytes(e.runtime.sceneId) + bytes.len > MaxStringStreamBytes:
     frameos_apps.logError(e.owner, "JS app createStream: this scene's streams hold too much already")
     return jsNull(ctx)
@@ -3098,7 +3157,7 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
   ## (`streamRewind`) the next render. null for a request that failed,
   ## logged as fetchText's is. A body in a file, or one over the threshold
   ## that found no storage, is said in the log (`spool`).
-  let url = options{"url"}.getStr("")
+  let url = options.strAt("url")
   if url.len == 0:
     return jsNull(ctx)
   let headers = requestHeaders(options)
@@ -3119,7 +3178,7 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
         spoolDir = e.owner.spoolDir(),
         spoolName = "fetchStream-" & $(jsNextStreamId + 1) & ".tmp")
     if body.isFileBacked() or (threshold > 0 and body.len > threshold):
-      e.owner.log(%*{"event": "spool", "bytes": body.len, "tier": (if body.isFileBacked(): "storage" else: "memory")})
+      e.owner.log(objectOf({"event": "spool", "bytes": body.len, "tier": (if body.isFileBacked(): "storage" else: "memory")}))
     # The oldest goes for the newest: closed already or not, it is this app's no more.
     while e.runtime.fetchedStreamIds.len >= MaxFetchedStreams:
       discard closeJsStream(e.runtime.sceneId, e.runtime.fetchedStreamIds[0])
@@ -3128,23 +3187,23 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
     let id = reference["id"].getInt()
     jsStreamsGlobal[id].kept = true
     e.runtime.fetchedStreamIds.add(id)
-    return jsonToJS(ctx, reference)
-  except CatchableError as err:
-    frameos_apps.logError(e.owner, "JS app fetchStream failed: " & redactedUrlsIn(err.msg))
-    return jsNull(ctx)
+    result = jsonToJS(ctx, reference)
+  except CatchableError:
+    logFailed(e.owner, "JS app fetchStream", redact = true)
+    result = jsNull(ctx)
 
 proc streamRead(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
   let stream = jsStreamById(e.runtime.sceneId, options)
   if stream.isNil:
     return jsNull(ctx)
-  let length = clamp(options{"length"}.getInt(DefaultJsStreamChunkBytes), 1, jsAssetReadMaxBytes(e))
+  let length = clamp(options.intAt("length", DefaultJsStreamChunkBytes), 1, jsAssetReadMaxBytes(e))
   nimStringToJS(ctx, encode(stream.readStr(length)))
 
 proc streamWrite(e: JsAppEvalEnv, options: JsonNode): bool =
   let stream = jsStreamById(e.runtime.sceneId, options)
   if stream.isNil:
     return false
-  let bytes = decode(options{"base64"}.getStr(""))
+  let bytes = decode(options.strAt("base64"))
   if stream of StringStream and stringStreamBytes(e.runtime.sceneId) + bytes.len > MaxStringStreamBytes:
     frameos_apps.logError(e.owner, "JS app streamWrite: this scene's streams hold too much already")
     return false
@@ -3152,7 +3211,7 @@ proc streamWrite(e: JsAppEvalEnv, options: JsonNode): bool =
   true
 
 proc streamRewind(scene: string, options: JsonNode): bool =
-  let id = options{"id"}.getInt(0)
+  let id = options.intAt("id")
   if not jsStreamOf(scene, id):
     return false
   if jsStreamsGlobal[id].lines.isNil:
@@ -3178,30 +3237,28 @@ proc jsStreams(ctx: ptr JSContext, op: JSValue, optionsJson: JSValue): JSValue {
   try:
     case opStr
     of "openAsset":
-      return streamOpenAsset(ctx, e, options)
+      result = streamOpenAsset(ctx, e, options)
     of "create":
-      return streamCreate(ctx, e, options)
+      result = streamCreate(ctx, e, options)
     of "fetch":
-      return streamFetch(ctx, e, options)
+      result = streamFetch(ctx, e, options)
     of "read":
-      return streamRead(ctx, e, options)
+      result = streamRead(ctx, e, options)
     of "write":
-      return nimBoolToJS(ctx, streamWrite(e, options))
+      result = nimBoolToJS(ctx, streamWrite(e, options))
     of "atEnd":
       let stream = jsStreamById(e.runtime.sceneId, options)
-      return nimBoolToJS(ctx, stream.isNil or stream.atEnd())
+      result = nimBoolToJS(ctx, stream.isNil or stream.atEnd())
     of "rewind":
-      return nimBoolToJS(ctx, streamRewind(e.runtime.sceneId, options))
+      result = nimBoolToJS(ctx, streamRewind(e.runtime.sceneId, options))
     of "close":
-      return nimBoolToJS(ctx, closeJsStream(e.runtime.sceneId, options{"id"}.getInt(0)))
+      result = nimBoolToJS(ctx, closeJsStream(e.runtime.sceneId, options.intAt("id")))
     else:
       frameos_apps.logError(e.owner, "JS app streams: unknown operation: " & opStr)
-      return jsUndefSentinel(ctx)
-  except CatchableError as err:
-    frameos_apps.logError(e.owner, "JS app streams " & opStr & " failed: " & err.msg)
-    if opStr in ["write", "close", "rewind", "atEnd"]:
-      return nimBoolToJS(ctx, false)
-    return jsNull(ctx)
+      result = jsUndefSentinel(ctx)
+  except CatchableError:
+    logFailed(e.owner, "JS app streams ", opStr)
+    result = if opStr in ["write", "close", "rewind", "atEnd"]: nimBoolToJS(ctx, false) else: jsNull(ctx)
 
 proc settingAt(e: JsAppEvalEnv, path: openArray[string]): JsonNode =
   ## The service setting at `path`, its namespace first; nil for none, and for
@@ -3241,23 +3298,18 @@ proc jsGetSetting(ctx: ptr JSContext, pathArg: JSValue): JSValue {.nimcall.} =
   ## with the keys typed on the frame over it.
   ## Only what the app declares (settingAt).
   let e = env(ctx)
-  if e == nil:
-    return jsUndefSentinel(ctx)
-
-  var path: JsonNode
-  try:
-    path = appValueToJson(ctx, pathArg)
-  except CatchableError:
-    return jsUndefSentinel(ctx)
-  if path.isNil or path.kind != JArray or path.len == 0:
-    return jsUndefSentinel(ctx)
-
-  var parts: seq[string]
-  for part in path.items: parts.add part.getStr()
-  let node = e.settingAt(parts)
-  if node.isNil:
-    return jsUndefSentinel(ctx)
-  return jsonToJS(ctx, node)
+  var node: JsonNode
+  if e != nil:
+    var path: JsonNode
+    try:
+      path = appValueToJson(ctx, pathArg)
+    except CatchableError:
+      path = nil
+    if not path.isNil and path.kind == JArray and path.len > 0:
+      var parts: seq[string]
+      for part in path.items: parts.add part.getStr()
+      node = e.settingAt(parts)
+  if node.isNil: jsUndefSentinel(ctx) else: jsonToJS(ctx, node)
 
 proc jsGetAppMeta(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
@@ -3993,8 +4045,8 @@ when not defined(frameosEmbedded):
         continue
       var memory = newJObject()
       for key, value in app.runtime.memory:
-        memory[key] = newJString(value)
-      result.add %*{"sceneId": app.appSceneId(), "nodeId": app.nodeId.int, "memory": memory}
+        memory.put(key, value)
+      result.add objectOf({"sceneId": app.appSceneId(), "nodeId": app.nodeId.int, "memory": memory})
 
   proc restoreKeptAppMemory*(entries: JsonNode): int =
     ## What `keptAppMemory` handed out in the last process: applied to a live
@@ -4008,7 +4060,7 @@ when not defined(frameosEmbedded):
       if entry.kind != JObject:
         continue
       let
-        sceneId = entry{"sceneId"}.getStr()
+        sceneId = entry.strAt("sceneId")
         nodeId = entry{"nodeId"}
         memory = entry{"memory"}
       if sceneId.len == 0 or nodeId.isNil or nodeId.kind != JInt or memory.isNil or memory.kind != JObject:
@@ -4186,38 +4238,38 @@ proc jsAppModuleLoader(ctx: ptr JSContext, moduleName: cstring, opaque: pointer)
   ## QuickJS calls this for every `import` the app's modules make. Modules are
   ## the app's own files and nothing else: there is no package registry on a
   ## frame, so a bare specifier fails the same way a missing file does.
+  ## nil with an error thrown for what cannot be loaded: one way out.
   var name = $moduleName
   try:
     let (runtime, file) = moduleOwner(ctx, name)
     if runtime.isNil:
       discard JS_ThrowReferenceError(ctx, "could not load module '%s'", name.cstring)
-      return nil
-    name = file
-    runtime.haveSources()
-    let resolved = resolveAppModule(runtime.sources, name)
-    if resolved.len == 0:
-      discard JS_ThrowReferenceError(ctx, "%s",
-        ("Cannot import '" & name & "': it is not one of this app's files. Import the app's own " &
-         "files with a relative path (./helper, ./data.json); npm packages are not available.").cstring)
-      return nil
-    if resolved.endsWith(".json"):
-      return loadAppJsonModule(ctx, runtime.modulePrefix & resolved, runtime.appFile(resolved))
-    return loadAppScriptModule(ctx, runtime, resolved)
+    else:
+      name = file
+      runtime.haveSources()
+      let resolved = resolveAppModule(runtime.sources, name)
+      if resolved.len == 0:
+        discard JS_ThrowReferenceError(ctx, "%s",
+          ("Cannot import '" & name & "': it is not one of this app's files. Import the app's own " &
+           "files with a relative path (./helper, ./data.json); npm packages are not available.").cstring)
+      elif resolved.endsWith(".json"):
+        result = loadAppJsonModule(ctx, runtime.modulePrefix & resolved, runtime.appFile(resolved))
+      else:
+        result = loadAppScriptModule(ctx, runtime, resolved)
   except CatchableError as error:
     discard JS_ThrowInternalError(ctx, "%s", ("Could not load module '" & name & "': " & error.msg).cstring)
-    return nil
 
 proc storeImageJson(runtime: JsAppRuntime, image: Image): JsonNode =
   if image.isNil:
     return newJNull()
   inc runtime.nextImageId
   runtime.images[runtime.nextImageId] = image
-  return %*{
+  return objectOf({
     "__frameosType": "imageRef",
     "id": runtime.nextImageId,
     "width": image.width,
     "height": image.height
-  }
+  })
 
 proc storeTransientImageJson(runtime: JsAppRuntime, image: Image): JsonNode =
   result = runtime.storeImageJson(image)
@@ -4260,8 +4312,8 @@ proc noteKept(runtime: JsAppRuntime, owner: AppRoot, id: int) =
     runtime.keptImageIds.delete(0)
     inc dropped
   if dropped > 0:
-    frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
-      "limit": runtime.keptImageIds.len})
+    frameos_apps.log(owner, objectOf({"event": "js:keptImages", "dropped": dropped,
+      "limit": runtime.keptImageIds.len}))
 
 proc storeKeptImageJson(runtime: JsAppRuntime, owner: AppRoot, image: Image): JsonNode =
   result = runtime.storeImageJson(image)
@@ -4297,8 +4349,8 @@ proc keepMadeImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
       return false
   if runsAsEmbedded() and image.byteSize > KeptAsMadeBytes and
       availableRenderHeadroomBytes() < KeptAsMadeBytes:
-    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
-      "width": image.width, "height": image.height, "headroomBytes": availableRenderHeadroomBytes()})
+    frameos_apps.log(owner, objectOf({"event": "js:keptImages", "refused": "no room",
+      "width": image.width, "height": image.height, "headroomBytes": availableRenderHeadroomBytes()}))
     return false
   runtime.transientImageIds.delete(at)
   runtime.noteKept(owner, id)
@@ -4344,77 +4396,78 @@ proc jsCanvas(ctx: ptr JSContext, key: JSValue, optionsJson: JSValue): JSValue {
   ## or again when the size changed. The same picture every render while
   ## the interpreter lives; `fresh` says it was just made, so the app draws
   ## its record into it again.
+  ## One way out (every return is every live local's cleanup written out
+  ## again): `made` is what the app gets, null without one.
   let e = env(ctx)
-  if e == nil:
-    return jsNull(ctx)
-  let name = toNimString(ctx, key)
-  if name.len == 0:
-    # No key: the canvas of this render, which the app paints itself and
-    # hands back (or leaves under the UI it returns). The background it is
-    # owed is painted now; a picture the app places in it is fitted into the
-    # panel's range where it is placed, and nothing after (fitPlaced).
-    let canvas = e.appCanvas()
-    if canvas.isNil:
-      return jsNull(ctx)
-    e.context.fitByApp = true
-    return jsonToJS(ctx, e.runtime.storeTransientImageJson(canvas))
-  let
-    width = jsOptionInt(ctx, optionsJson, "width", 0)
-    height = jsOptionInt(ctx, optionsJson, "height", 0)
-  if width <= 0 or height <= 0 or width * height > 4096 * 4096:
-    frameos_apps.logError(e.owner, "frameos.canvas needs a width and a height")
-    return jsNull(ctx)
-  let runtime = e.runtime
-  var
-    id = 0
-    fresh = false
-  for canvas in runtime.canvases:
-    if canvas.key == name:
-      let image = runtime.images.getOrDefault(canvas.id, nil)
-      if not image.isNil and image.width == width and image.height == height:
-        id = canvas.id
-  if id == 0:
-    try:
-      for i in countdown(runtime.canvases.high, 0):
-        if runtime.canvases[i].key == name or
-            (runtime.canvases.len >= MaxCanvases and i == 0):
-          unregisterCanvas(runtime.images.getOrDefault(runtime.canvases[i].id, nil))
-          runtime.images.del(runtime.canvases[i].id)
-          runtime.canvases.delete(i)
-      let like = pictureFormatLike(e.context)
-      # One buffer the size of the canvas, asked for first: on an ESP32 one
-      # that does not fit is an out-of-memory abort, not an exception, and
-      # four in a row restart the frame. A panel-sized canvas on the
-      # reTerminal E1004 (1200x1600 RGB565, 3.84 MB) is more than the board
-      # has beside its own (Sketchbook, Touch test, Handwriting notes: the UX
-      # bench, 2026-11-27). Without the room the app gets null, which it
-      # already draws without (docs/scene-guide.md).
-      let bytes = imageBytes(if like.isNil: pfRgbx else: like.format, width, height)
-      if not roomForImage(bytes):
-        frameos_apps.logError(e.owner, "frameos.canvas: no room for a " & $width & "x" & $height &
-          " canvas (" & $bytes & " bytes)")
-      else:
-        let image = if like.isNil: newImage(width, height) else: newImageLike(like, width, height)
-        if not like.isNil:
-          image.ditherStores = like.ditherStores
-        let color = jsOptionString(ctx, optionsJson, "color")
-        image.fill(parseHtmlColor(if color.len > 0: color else: "#ffffff").rgbx)
-        inc runtime.nextImageId
-        id = runtime.nextImageId
-        runtime.images[id] = image
-        runtime.canvases.add((name, id))
-        discard registerCanvas(image)
-        fresh = true
-    except CatchableError as err:
-      e.drawingFailed("canvas", err)
-      id = 0
-    # No room, or the canvas failed: one way out for both (every return is
-    # every live local's cleanup written out again).
-    if id == 0:
-      return jsNull(ctx)
-  let log = canvasLogOf(runtime.images[id])
-  jsonToJS(ctx, %*{"__frameosType": "imageRef", "id": id, "width": width, "height": height,
-    "canvas": name, "version": (if log.isNil: 0 else: log.version), "fresh": fresh})
+  var made: JsonNode
+  if e != nil:
+    let name = toNimString(ctx, key)
+    let keyed = name.len > 0
+    let
+      width = if keyed: jsOptionInt(ctx, optionsJson, "width", 0) else: 0
+      height = if keyed: jsOptionInt(ctx, optionsJson, "height", 0) else: 0
+    if not keyed:
+      # No key: the canvas of this render, which the app paints itself and
+      # hands back (or leaves under the UI it returns). The background it is
+      # owed is painted now; a picture the app places in it is fitted into the
+      # panel's range where it is placed, and nothing after (fitPlaced).
+      let canvas = e.appCanvas()
+      if not canvas.isNil:
+        e.context.fitByApp = true
+        made = e.runtime.storeTransientImageJson(canvas)
+    elif width <= 0 or height <= 0 or width * height > 4096 * 4096:
+      frameos_apps.logError(e.owner, "frameos.canvas needs a width and a height")
+    else:
+      let runtime = e.runtime
+      var
+        id = 0
+        fresh = false
+      for canvas in runtime.canvases:
+        if canvas.key == name:
+          let image = runtime.images.getOrDefault(canvas.id, nil)
+          if not image.isNil and image.width == width and image.height == height:
+            id = canvas.id
+      if id == 0:
+        try:
+          for i in countdown(runtime.canvases.high, 0):
+            if runtime.canvases[i].key == name or
+                (runtime.canvases.len >= MaxCanvases and i == 0):
+              unregisterCanvas(runtime.images.getOrDefault(runtime.canvases[i].id, nil))
+              runtime.images.del(runtime.canvases[i].id)
+              runtime.canvases.delete(i)
+          let like = pictureFormatLike(e.context)
+          # One buffer the size of the canvas, asked for first: on an ESP32 one
+          # that does not fit is an out-of-memory abort, not an exception, and
+          # four in a row restart the frame. A panel-sized canvas on the
+          # reTerminal E1004 (1200x1600 RGB565, 3.84 MB) is more than the board
+          # has beside its own (Sketchbook, Touch test, Handwriting notes: the UX
+          # bench, 2026-11-27). Without the room the app gets null, which it
+          # already draws without (docs/scene-guide.md).
+          let bytes = imageBytes(if like.isNil: pfRgbx else: like.format, width, height)
+          if not roomForImage(bytes):
+            frameos_apps.logError(e.owner, "frameos.canvas: no room for a " & $width & "x" & $height &
+              " canvas (" & $bytes & " bytes)")
+          else:
+            let image = if like.isNil: newImage(width, height) else: newImageLike(like, width, height)
+            if not like.isNil:
+              image.ditherStores = like.ditherStores
+            let color = jsOptionString(ctx, optionsJson, "color")
+            image.fill(parseHtmlColor(if color.len > 0: color else: "#ffffff").rgbx)
+            inc runtime.nextImageId
+            id = runtime.nextImageId
+            runtime.images[id] = image
+            runtime.canvases.add((name, id))
+            discard registerCanvas(image)
+            fresh = true
+        except CatchableError:
+          e.drawingFailed("canvas")
+          id = 0
+      # No room, or the canvas failed: null for both.
+      if id != 0:
+        let log = canvasLogOf(runtime.images[id])
+        made = objectOf({"__frameosType": "imageRef", "id": id, "width": width, "height": height,
+          "canvas": name, "version": (if log.isNil: 0 else: log.version), "fresh": fresh})
+  if made.isNil: jsNull(ctx) else: jsonToJS(ctx, made)
 
 type DrawTarget = tuple[base, image: Image, own: bool, x, y: int]
 
@@ -4561,6 +4614,7 @@ proc paintDraw(e: JsAppEvalEnv, ctx: ptr JSContext, a1, content, o: JSValueConst
   try:
     let size = [("width", $image.width), ("height", $image.height)]
     var node: SvgNode
+    var asUi = false # a UI, drawn as its display list
     if not jsIsObject(content):
       let markup = valueText(ctx, content)
       node = svgRoot(if markup.strip().startsWith("<svg"): markup
@@ -4581,36 +4635,36 @@ proc paintDraw(e: JsAppEvalEnv, ctx: ptr JSContext, a1, content, o: JSValueConst
           y0 = clamp(floor(painted.y).int, 0, image.height)
           x1 = clamp(ceil(painted.x + painted.w).int, 0, image.width)
           y1 = clamp(ceil(painted.y + painted.h).int, 0, image.height)
-        if x1 <= x0 or y1 <= y0:
-          return nimBoolToJS(ctx, true)
-        var placed: Placed
-        list.renderInto(image.view(x0, y0, x1 - x0, y1 - y0), x0, y0, placed, image.width, image.height)
-        target.drewIn(x0, y0, x1 - x0, y1 - y0)
-        if target.own and optFlag(ctx, o, "autoFit", false):
-          e.fitPlaced(image)
-        return nimBoolToJS(ctx, true)
+        asUi = true
+        if x1 > x0 and y1 > y0:
+          var placed: Placed
+          list.renderInto(image.view(x0, y0, x1 - x0, y1 - y0), x0, y0, placed, image.width, image.height)
+          target.drewIn(x0, y0, x1 - x0, y1 - y0)
+          if target.own and optFlag(ctx, o, "autoFit", false):
+            e.fitPlaced(image)
       elif node.tag != "svg":
         node = SvgNode(tag: "svg", attrs: @size, children: @[node])
-    if node.attr("viewBox").len == 0 and node.attr("width").len == 0:
-      for (name, value) in size:
-        node.setAttr(name, value)
-    let
-      drawn = parseSvg(node, image.width, image.height, lateData = true) # drawn once, below
-      nothing = parseSvg(SvgNode(tag: "svg", attrs: @size), image.width, image.height)
-      box = damage(nothing, drawn, image.width, image.height)
-    if box.w <= 0 or box.h <= 0:
-      return nimBoolToJS(ctx, true)
-    if box.full or (box.w == image.width and box.h == image.height):
-      drawn.renderInto(image)
-    else:
-      drawn.renderInto(image.view(box.x, box.y, box.w, box.h), box.x, box.y)
-    target.drewIn(box.x, box.y, box.w, box.h)
-    if target.own and optFlag(ctx, o, "autoFit", false):
-      e.fitPlaced(image)
-    return nimBoolToJS(ctx, true)
-  except CatchableError as err:
-    e.drawingFailed("draw", err)
-    return nimBoolToJS(ctx, false)
+    if not asUi:
+      if node.attr("viewBox").len == 0 and node.attr("width").len == 0:
+        for (name, value) in size:
+          node.setAttr(name, value)
+      let
+        drawn = parseSvg(node, image.width, image.height, lateData = true) # drawn once, below
+        nothing = parseSvg(SvgNode(tag: "svg", attrs: @size), image.width, image.height)
+        box = damage(nothing, drawn, image.width, image.height)
+      if box.w > 0 and box.h > 0:
+        if box.full or (box.w == image.width and box.h == image.height):
+          drawn.renderInto(image)
+        else:
+          drawn.renderInto(image.view(box.x, box.y, box.w, box.h), box.x, box.y)
+        target.drewIn(box.x, box.y, box.w, box.h)
+        if target.own and optFlag(ctx, o, "autoFit", false):
+          e.fitPlaced(image)
+    # Drawn, or nothing of it to draw: true, and one way out for both.
+    result = nimBoolToJS(ctx, true)
+  except CatchableError:
+    e.drawingFailed("draw")
+    result = nimBoolToJS(ctx, false)
 
 proc paintText(e: JsAppEvalEnv, ctx: ptr JSContext, a1, a2: JSValueConst): JSValue =
   ## `frameos.text(target, {text, box, ...})`: text drawn into a target (the
@@ -4661,21 +4715,22 @@ proc paintText(e: JsAppEvalEnv, ctx: ptr JSContext, a1, a2: JSValueConst): JSVal
     if image.isNil:
       let scale = e.runtime.jsxScale(e.owner)
       let size = e.roomSize(b[2] * scale + 0.5, b[3] * scale + 0.5)
-      return jsonToJS(ctx, e.runtime.storeTransientImageJson(e.runtime.textLayouts.textPicture(opts,
+      result = jsonToJS(ctx, e.runtime.storeTransientImageJson(e.runtime.textLayouts.textPicture(opts,
         size.w, size.h, offsetX, offsetY, MaxTextLayouts)))
-    # A round panel's whole canvas: the text keeps inside the circle, as the
-    # Text app's does (not in a box, which is a room of its own); on glass
-    # with rounded corners, clear of them, on the canvas or a room of it that
-    # reaches them (apps.canvasCorners, as the Text app).
-    let whole = target.own and image.width == config.renderWidth() and image.height == config.renderHeight()
-    let round = whole and panelIsRound(config.device)
-    let corners = if target.own: frameos_apps.canvasCorners(config, image) else: 0
-    if not e.runtime.textLayouts.drawTextIn(image, opts, offsetX, offsetY, round, MaxTextLayouts, corners).isNil:
-      target.drewIn(0, 0, image.width, image.height)
-    return nimBoolToJS(ctx, true)
-  except CatchableError as err:
-    e.drawingFailed("text", err)
-    return nimBoolToJS(ctx, false)
+    else:
+      # A round panel's whole canvas: the text keeps inside the circle, as the
+      # Text app's does (not in a box, which is a room of its own); on glass
+      # with rounded corners, clear of them, on the canvas or a room of it that
+      # reaches them (apps.canvasCorners, as the Text app).
+      let whole = target.own and image.width == config.renderWidth() and image.height == config.renderHeight()
+      let round = whole and panelIsRound(config.device)
+      let corners = if target.own: frameos_apps.canvasCorners(config, image) else: 0
+      if not e.runtime.textLayouts.drawTextIn(image, opts, offsetX, offsetY, round, MaxTextLayouts, corners).isNil:
+        target.drewIn(0, 0, image.width, image.height)
+      result = nimBoolToJS(ctx, true)
+  except CatchableError:
+    e.drawingFailed("text")
+    result = nimBoolToJS(ctx, false)
 
 proc paintSplitBox(e: JsAppEvalEnv, ctx: ptr JSContext, o: JSValueConst): JSValue =
   ## `frameos.splitBox({box, rows, columns, gap, margin, widthRatios,
@@ -4707,10 +4762,10 @@ proc paintSplitBox(e: JsAppEvalEnv, ctx: ptr JSContext, o: JSValueConst): JSValu
     for cell in splitCells(width, height, grid, nodeRenderScale(e.owner.scene, e.owner.frameConfig)):
       cells.add %*[(left + cell.x).float / scale, (top + cell.y).float / scale, cell.w.float / scale,
         cell.h.float / scale]
-    return jsonToJS(ctx, cells)
-  except CatchableError as err:
-    e.drawingFailed("splitBox", err)
-    return jsNull(ctx)
+    result = jsonToJS(ctx, cells)
+  except CatchableError:
+    e.drawingFailed("splitBox")
+    result = jsNull(ctx)
 
 proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValueConst): JSValue =
   ## `frameos.placeImage(target, picture, {part, box, fit, offsetX, offsetY,
@@ -4762,6 +4817,7 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
   readNums(ctx, o, Nums, n)
   let autoFit = optFlag(ctx, o, "autoFit", true)
   let pixelated = optFlag(ctx, o, "pixelated", false)
+  var failed = false
   if w[0].len > 0:
     try:
       if not given:
@@ -4769,9 +4825,9 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
       let blend = blendOf(w[1])
       if not autoFit: scaleAndDrawImage(into, source, w[0], n[0].int, n[1].int, blend)
       else: placeImage(into, source, e.owner.scene, w[0], n[0].int, n[1].int, blend)
-    except CatchableError as err:
-      e.drawingFailed("placeImage", err)
-      return jsNull(ctx)
+    except CatchableError:
+      e.drawingFailed("placeImage")
+      failed = true
   else:
     if r[2] <= 0 or r[3] <= 0:
       r[0] = 0
@@ -4780,10 +4836,13 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
       r[3] = source.height.float32
     drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float, pixelated)
     if not given and autoFit and not isImageGraded(source): e.fitPlaced(into, source = source)
-  if given:
+  if failed:
+    jsNull(ctx)
+  elif given:
     target.drewIn(0, 0, into.width, into.height)
-    return JS_DupValue(ctx, a1)
-  jsonToJS(ctx, e.runtime.storeTransientImageJson(target.base))
+    JS_DupValue(ctx, a1)
+  else:
+    jsonToJS(ctx, e.runtime.storeTransientImageJson(target.base))
 
 proc paintPicture(e: JsAppEvalEnv, ctx: ptr JSContext, call: PaintCall, a1, a2: JSValueConst): JSValue =
   ## `frameos.picture({width, height, color, opacity})`: a picture of this
@@ -4797,16 +4856,18 @@ proc paintPicture(e: JsAppEvalEnv, ctx: ptr JSContext, call: PaintCall, a1, a2: 
   ## rotatedImage) and made clearer (the Opacity app's).
   try:
     var image: Image
+    var none = false # no such picture to copy
     if call == pcCopyImage:
       let source = e.runtime.images.getOrDefault(refId(ctx, a1), nil)
       if source.isNil:
-        return jsNull(ctx)
-      const Nums: array[2, NumOption] = [("rotate".cstring, 0'f32), ("opacity", 1)]
-      var n: array[2, float32]
-      readNums(ctx, a2, Nums, n)
-      image = if n[0] != 0: rotatedImage(source, n[0]) else: source.copy()
-      if n[1] != 1:
-        applyOpacity(image, n[1])
+        none = true
+      else:
+        const Nums: array[2, NumOption] = [("rotate".cstring, 0'f32), ("opacity", 1)]
+        var n: array[2, float32]
+        readNums(ctx, a2, Nums, n)
+        image = if n[0] != 0: rotatedImage(source, n[0]) else: source.copy()
+        if n[1] != 1:
+          applyOpacity(image, n[1])
     else:
       # No color is one at no opacity: a clear picture.
       const Nums: array[3, NumOption] = [("width".cstring, 0'f32), ("height", 0), ("opacity", 1)]
@@ -4817,10 +4878,10 @@ proc paintPicture(e: JsAppEvalEnv, ctx: ptr JSContext, call: PaintCall, a1, a2: 
         size = e.roomSize(n[0], n[1])
       image = filledImage(size.w, size.h, parseHtmlColor(if color.len > 0: color else: "#000"),
         if color.len > 0: n[2] else: 0)
-    return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
-  except CatchableError as err:
-    e.drawingFailed(if call == pcCopyImage: "copyImage" else: "picture", err)
-    return jsNull(ctx)
+    result = if none: jsNull(ctx) else: jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
+  except CatchableError:
+    e.drawingFailed(if call == pcCopyImage: "copyImage" else: "picture")
+    result = jsNull(ctx)
 
 proc paintQrImage(e: JsAppEvalEnv, ctx: ptr JSContext, text, o: JSValueConst): JSValue =
   ## `frameos.qrImage(text, {size, module, padding, color, background,
@@ -4850,12 +4911,12 @@ proc paintQrImage(e: JsAppEvalEnv, ctx: ptr JSContext, text, o: JSValueConst): J
         else: valueText(ctx, text)
       image = qrPicture(code, if n[0] != 0: n[0] elif n[1] != 0: n[1] else: 4, n[0] == 0, n[2].int,
         parseHtmlColor(w[1]), parseHtmlColor(w[2]), n[3], n[4], n[5])
-    return jsonToJS(ctx,
+    result = jsonToJS(ctx,
       if optFlag(ctx, o, "keep", false): e.runtime.storeKeptImageJson(e.owner, image)
       else: e.runtime.storeTransientImageJson(image))
-  except CatchableError as err:
-    e.drawingFailed("qrImage", err)
-    return jsNull(ctx)
+  except CatchableError:
+    e.drawingFailed("qrImage")
+    result = jsNull(ctx)
 
 {.push boundChecks: off, rangeChecks: off.} # each index read after its length; `n` checked by hand
 proc jsPaint(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
@@ -4899,8 +4960,8 @@ proc jsPaint(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
         target.image.fill(parseHtmlColor(if color.len > 0: color else: "#ffffff").rgbx)
       target.drewIn(0, 0, target.image.width, target.image.height)
       nimBoolToJS(ctx, true)
-    except CatchableError as err:
-      e.drawingFailed(if call == pcFade: "fade" else: "clear", err)
+    except CatchableError:
+      e.drawingFailed(if call == pcFade: "fade" else: "clear")
       nimBoolToJS(ctx, false)
   of pcText: e.paintText(ctx, a1, a2)
   of pcSplitBox: e.paintSplitBox(ctx, a1)
@@ -5011,7 +5072,7 @@ proc clearTransientImages(runtime: JsAppRuntime) =
 proc imageRefId(node: JsonNode): Option[int] =
   if node.isNil or node.kind != JObject:
     return none(int)
-  if node{"__frameosType"}.getStr() != "imageRef":
+  if node.strAt("__frameosType") != "imageRef":
     return none(int)
   if not node.hasKey("id") or node["id"].kind != JInt:
     return none(int)
@@ -5084,11 +5145,11 @@ proc hasJsAppSource*(sources: JsonNode): bool =
 proc outputTypeFromConfig(config: JsonNode): string =
   if config.isNil or config.kind != JObject:
     return ""
-  if config{"category"}.getStr().toLowerAscii() == "render":
+  if config.strAt("category").toLowerAscii() == "render":
     return "image"
   let output = config{"output"}
   if not output.isNil and output.kind == JArray and output.len > 0:
-    return output[0]{"type"}.getStr()
+    return output[0].strAt("type")
   return ""
 
 proc runtimeConfigFromNode(config: JsonNode, nodeConfig: JsonNode): JsonNode =
@@ -5099,8 +5160,8 @@ proc runtimeConfigFromNode(config: JsonNode, nodeConfig: JsonNode): JsonNode =
     for field in fields.items:
       if field.kind != JObject:
         continue
-      let name = field{"name"}.getStr()
-      let fieldType = field{"type"}.getStr()
+      let name = field.strAt("name")
+      let fieldType = field.strAt("type")
       if name.len == 0:
         continue
       # One name may be declared more than once, each behind its own showIf
@@ -5111,17 +5172,11 @@ proc runtimeConfigFromNode(config: JsonNode, nodeConfig: JsonNode): JsonNode =
       if fieldType.len > 0:
         fieldTypes[name] = fieldType
       if field.hasKey("value"):
-        if fieldType.len > 0:
-          result[name] = typedJson(field["value"], fieldType)
-        else:
-          result[name] = field["value"]
+        result.put(name, if fieldType.len > 0: typedJson(field["value"], fieldType) else: field["value"])
 
   if not nodeConfig.isNil and nodeConfig.kind == JObject:
     for key, value in nodeConfig.pairs:
-      if fieldTypes.hasKey(key):
-        result[key] = typedJson(value, fieldTypes[key])
-      else:
-        result[key] = value
+      result.put(key, if fieldTypes.hasKey(key): typedJson(value, fieldTypes[key]) else: value)
 
 proc configFromSources*(sources: JsonNode): JsonNode =
   ## The app's config.json, when it is one: strict JSON and an object
@@ -5184,7 +5239,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   if source.len == 0:
     failValue("Missing JavaScript app source for keyword: " & keyword)
   let config = if config.isNil: configFromSources(sources) else: config
-  let category = config{"category"}.getStr().toLowerAscii()
+  let category = config.strAt("category").toLowerAscii()
   let outputType = outputTypeFromConfig(config)
   let grants = grantsFromConfig(config)
   let runtime = newJsAppRuntime(category, outputType, source, settingsKeysFromConfig(config),
@@ -5202,13 +5257,13 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     for field in fields.elems:
       let capabilities = if field.kind == JObject: field{"capabilities"} else: nil
       if not capabilities.isNil and capabilities.kind == JObject and capabilities.hasKey("byteIter"):
-        byteIterFields.add(field{"name"}.getStr(""))
-      let link = field{"settingsKey"}.getStr()
+        byteIterFields.add(field.strAt("name"))
+      let link = field.strAt("settingsKey")
       if link.len > 0:
-        runtime.settingsFields.add((field{"name"}.getStr(), link))
+        runtime.settingsFields.add((field.strAt("name"), link))
   let app = DynamicJsApp(
     nodeId: node.id,
-    nodeName: node.data{"name"}.getStr(keyword),
+    nodeName: node.data.strAt("name", keyword),
     appKeyword: keyword,
     scene: scene,
     frameConfig: scene.frameConfig,
@@ -5272,7 +5327,7 @@ proc setDynamicJsAppField*(app: AppRoot, field: string, value: Value) =
     # string on the same edge still arrives as a string, which openLines reads
     # the same way.
     dynamicApp.runtime.spoolFields[field] = value.sp
-    nextValue = %*{"__frameosType": "streamRef", "spool": field}
+    nextValue = objectOf({"__frameosType": "streamRef", "spool": field})
   else:
     dynamicApp.runtime.spoolFields.del(field)
     nextValue = dynamicApp.runtime.jsAppValueToJson(value)
@@ -5906,21 +5961,23 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   runtime.ready = true
 
 proc defaultImageWidth(owner: AppRoot, context: ExecutionContext, spec: JsonNode): int =
-  if spec.kind == JObject and spec.hasKey("width"):
+  ## The width a picture is made at: what `spec` says, else the canvas's of
+  ## this render, else the frame's. `spec` nil where there is none to ask.
+  if not spec.isNil and spec.kind == JObject and spec.hasKey("width"):
     return fieldInt(spec["width"]).int
   if context.hasImage and not context.image.isNil:
     return context.image.width
   return frameos_apps.renderWidth(owner.frameConfig)
 
 proc defaultImageHeight(owner: AppRoot, context: ExecutionContext, spec: JsonNode): int =
-  if spec.kind == JObject and spec.hasKey("height"):
+  if not spec.isNil and spec.kind == JObject and spec.hasKey("height"):
     return fieldInt(spec["height"]).int
   if context.hasImage and not context.image.isNil:
     return context.image.height
   return frameos_apps.renderHeight(owner.frameConfig)
 
 proc colorWithOpacity(spec: JsonNode): Color =
-  var color = parseHtmlColor(spec{"color"}.getStr("#000000"))
+  var color = parseHtmlColor(spec.strAt("color", "#000000"))
   let rawOpacity =
     if spec.hasKey("opacity") and spec["opacity"].kind != JNull:
       fieldFloat(spec["opacity"])
@@ -5944,35 +6001,29 @@ proc svgStretchesOnto*(fit: string, requestedWidth, requestedHeight, offeredWidt
     requestedWidth.int64 * offeredHeight.int64 == offeredWidth.int64 * requestedHeight.int64
   else: false
 
-proc drawInto(svg: SvgNode, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderSvgIntoTarget(svg, target, owed)
+# What an app's picture is drawn from: a UI's display list where there is
+# one, else its own `<svg>`. One proc for both and these two to tell them
+# apart: as a generic over the two, svgIntoOfferedTarget was in the image
+# twice, 1.5 KB each (docs/esp32-image-size.md).
 
-proc drawInto(list: DisplayList, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderListIntoTarget(list, target, owed)
+proc drawOnto(svg: SvgNode, list: DisplayList, target: Image, owed: var Option[Color], frame = false,
+    wholeFrame = false): bool {.noinline.} =
+  ## Into `target`, over what is there. `frame`: as the panel's frame, which
+  ## repaints only what changed where that holds (utils/svg_frames.nim).
+  if frame:
+    if list.isNil: renderSvgFrame(svg, target, owed, wholeFrame) else: renderListFrame(list, target, owed, wholeFrame)
+  elif list.isNil: renderSvgIntoTarget(svg, target, owed)
+  else: renderListIntoTarget(list, target, owed)
 
-proc drawInto(svg: SvgNode, target: Image): bool {.inline.} =
-  renderSvgIntoTarget(svg, target)
+proc drawIntoWithDegrade(svg: SvgNode, list: DisplayList, target: Image, owed: var Option[Color]): bool {.noinline.} =
+  if list.isNil: renderSvgIntoTargetWithDegrade(svg, target, owed)
+  else: renderListIntoTargetWithDegrade(list, target, owed)
 
-proc drawInto(list: DisplayList, target: Image): bool {.inline.} =
-  renderListIntoTarget(list, target)
-
-proc drawIntoWithDegrade(svg: SvgNode, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderSvgIntoTargetWithDegrade(svg, target, owed)
-
-proc drawIntoWithDegrade(list: DisplayList, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderListIntoTargetWithDegrade(list, target, owed)
-
-proc drawFrame(svg: SvgNode, target: Image, owed: var Option[Color], wholeFrame: bool): bool {.inline.} =
-  renderSvgFrame(svg, target, owed, wholeFrame)
-
-proc drawFrame(list: DisplayList, target: Image, owed: var Option[Color], wholeFrame: bool): bool {.inline.} =
-  renderListFrame(list, target, owed, wholeFrame)
-
-proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: ExecutionContext, svg: T,
+proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNode, list: DisplayList,
     requestedWidth, requestedHeight: int): Image =
-  ## Rasterizes an SVG, or a UI's display list, into the target the scene
-  ## offered this node, when there is one of the size the scene asked for;
-  ## nil when the caller should rasterize standalone.
+  ## Rasterizes an SVG, or a UI's display list (`list`, when there is one),
+  ## into the target the scene offered this node, when there is one of the
+  ## size the scene asked for; nil when the caller should rasterize standalone.
   ##
   ## Paint the cell directly first. The target is the cell of the live
   ## canvas or the chain's scratch — it exists already, so rendering into it
@@ -5990,33 +6041,45 @@ proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: Exe
   ## raster, then half and a quarter of it, each stretched onto the target.
   ## Soft beats tiny, and the render:degraded line says which frames are soft.
   let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
-  if svg.isNil or offeredWidth <= 0 or offeredHeight <= 0:
+  if (svg.isNil and list.isNil) or offeredWidth <= 0 or offeredHeight <= 0:
     return nil
-  if (offeredWidth != requestedWidth or offeredHeight != requestedHeight) and
-      svgStretchesOnto(context.decodeTargetScalingMode, requestedWidth, requestedHeight,
-        offeredWidth, offeredHeight):
-    # Asked for at another size, and placed so that the picture is that size
-    # stretched onto the offer: drawn at the offer's size, it is the same
-    # picture (the SVG's root scaled as vectors, sharper even), with nothing
-    # allocated for it. An app that draws at `app.frame.width` in a window or
-    # a split's cell is the case: a Big typographic clock in a Windows 98
-    # window asked for 800x480 RGBX, 1.5 MB, that the reTerminal E1002 did not
-    # have, and aborted out of memory (2026-11-16).
-    let (target, _) = owner.takeDecodeTarget(context, deferBackground = true)
-    if target.isNil:
-      return nil
-    var owed = takeOwedBackground(context, target)
-    var rendered = svg.drawInto(target, owed)
-    if drawDropped:
-      return target
-    if not rendered and releaseRenderMemory():
-      rendered = svg.drawInto(target, owed)
-    if not rendered:
-      rendered = svg.drawIntoWithDegrade(target, owed)
-    if owed.isSome:
-      payBackground(target, owed.get())
-    return if rendered: target else: nil
-  if offeredWidth != requestedWidth or offeredHeight != requestedHeight:
+  let sized = offeredWidth == requestedWidth and offeredHeight == requestedHeight
+  if sized or svgStretchesOnto(context.decodeTargetScalingMode, requestedWidth, requestedHeight,
+      offeredWidth, offeredHeight):
+    # A target of the size asked for, or (not `sized`) asked for at another
+    # size and placed so that the picture is that size stretched onto the
+    # offer: drawn at the offer's size, it is the same picture (the SVG's root
+    # scaled as vectors, sharper even), with nothing allocated for it. An app
+    # that draws at `app.frame.width` in a window or a split's cell is the
+    # case: a Big typographic clock in a Windows 98 window asked for 800x480
+    # RGBX, 1.5 MB, that the reTerminal E1002 did not have, and aborted out of
+    # memory (2026-11-16).
+    #
+    # The live canvas may still owe the scene's background: an SVG that begins
+    # with a full-canvas opaque rect waives it (a whole pass over the canvas
+    # saved), any other pays it first (renderSvgIntoTarget).
+    let target = owner.takeDecodeTarget(context, deferBackground = true).image
+    if not target.isNil:
+      var owed = takeOwedBackground(context, target)
+      # At the size asked for, an LCD's buffer that only this SVG draws
+      # repaints just what changed (utils/svg_frames.nim); anything else, and
+      # a refusal there, as before.
+      var rendered = drawOnto(svg, list, target, owed, sized, context.wholeFrame)
+      if drawDropped:
+        # Given up for a press (imageFromJsx): nothing to draw again.
+        result = target
+      else:
+        if not rendered and releaseRenderMemory():
+          # A kept interpreter held what the fill needed: it goes, the frame stays.
+          rendered = drawOnto(svg, list, target, owed, sized, context.wholeFrame)
+        if not rendered:
+          rendered = drawIntoWithDegrade(svg, list, target, owed)
+        if owed.isSome:
+          # Nothing could be drawn: the consumer paints over a background.
+          payBackground(target, owed.get())
+        if rendered:
+          result = target
+  else:
     # An offer of some other size (a cell that was scaled): only a
     # raster of exactly that size can claim it.
     # The bound walks the PSRAM heap on an ESP32, so it is worked out only
@@ -6024,152 +6087,122 @@ proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: Exe
     # a target of the requested size.
     let (rasterWidth, rasterHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
     if offeredWidth == rasterWidth and offeredHeight == rasterHeight:
-      let (target, _) = owner.takeDecodeTarget(context)
-      if not target.isNil and svg.drawInto(target):
-        return target
-    return nil
-  # The live canvas may still owe the scene's background: an SVG that begins
-  # with a full-canvas opaque rect waives it (a whole pass over the canvas
-  # saved), any other pays it first (renderSvgIntoTarget).
-  let (target, _) = owner.takeDecodeTarget(context, deferBackground = true)
-  if target.isNil:
-    return nil
-  var owed = takeOwedBackground(context, target)
-  # An LCD's buffer that only this SVG draws repaints just what changed
-  # (utils/svg_frames.nim); anything else, and a refusal there, as before.
-  var rendered = svg.drawFrame(target, owed, context.wholeFrame)
-  if drawDropped:
-    # Given up for a press (imageFromJsx): nothing to draw again.
-    return target
-  if not rendered and releaseRenderMemory():
-    # A kept interpreter held what the fill needed: it goes, the frame stays.
-    rendered = svg.drawFrame(target, owed, context.wholeFrame)
-  if not rendered:
-    rendered = svg.drawIntoWithDegrade(target, owed)
-  if owed.isSome:
-    # Nothing could be drawn: the consumer paints over a background.
-    payBackground(target, owed.get())
-  if rendered:
-    return target
-  nil
+      let target = owner.takeDecodeTarget(context).image
+      var owed = none(Color)
+      if not target.isNil and drawOnto(svg, list, target, owed):
+        result = target
 
 proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, spec: JsonNode): Image =
+  ## What an app handed back as its picture, as an Image; nil for what is
+  ## none. One way out: a `return` at each kind let go of every local of the
+  ## proc again (docs/esp32-image-size.md).
   if spec.isNil or spec.kind == JNull:
-    return nil
-
-  if spec.kind == JString:
+    discard
+  elif spec.kind == JString:
     var data = spec.getStr()
     if data.startsWith("data:"):
-      return decodeDataUrl(data)
-    if data.startsWith("<svg") or data.startsWith("<?xml") or data.contains("<svg"):
-      let requestedWidth = defaultImageWidth(owner, context, %*{})
-      let requestedHeight = defaultImageHeight(owner, context, %*{})
+      result = decodeDataUrl(data)
+    elif data.startsWith("<svg") or data.startsWith("<?xml") or data.contains("<svg"):
+      let requestedWidth = defaultImageWidth(owner, context, nil)
+      let requestedHeight = defaultImageHeight(owner, context, nil)
       let root = svgRoot(data)
-      let degraded = svgIntoOfferedTarget(owner, context, root, requestedWidth, requestedHeight)
-      if not degraded.isNil:
-        return degraded
-      let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
-      let image = decodeSvgWithFallback(root, svgWidth, svgHeight)
-      if image.isSome:
-        return image.get()
-      # Bounded by the SVG's declared size (decodeImageWithDisplayBounds
-      # parses it), never rasterized at whatever viewBox it asks for.
-      return decodeImageWithDisplayBounds(data)
-    return decodeImageWithDisplayBounds(data)
-
-  if spec.kind == JObject and spec{"type"}.getStr() == "image":
+      result = svgIntoOfferedTarget(owner, context, root, nil, requestedWidth, requestedHeight)
+      if result.isNil:
+        let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
+        let image = decodeSvgWithFallback(root, svgWidth, svgHeight)
+        result =
+          if image.isSome: image.get()
+          # Bounded by the SVG's declared size (decodeImageWithDisplayBounds
+          # parses it), never rasterized at whatever viewBox it asks for.
+          else: decodeImageWithDisplayBounds(data)
+    else:
+      result = decodeImageWithDisplayBounds(data)
+  elif spec.kind == JObject and spec.strAt("type") == "image":
     let props = spec{"props"}
     if props.kind == JObject:
       var imageSpec = props
-      imageSpec["__frameosType"] = %* "image"
-      return imageFromSpec(runtime, owner, context, imageSpec)
-    return nil
-
-  let kind = spec{"__frameosType"}.getStr()
-  case kind
-  of "imageRef":
-    let id = spec{"id"}.getInt()
-    if runtime.images.hasKey(id):
-      return runtime.images[id]
-    return nil
-  of "image":
-    if spec.hasKey("svg"):
-      when defined(memProbe): memProbe("    svg decode src=" & $spec["svg"].getStr().len & "B BEFORE")
-      # The spec's width/height are scene-requested: bounded like a decode.
-      let requestedWidth = defaultImageWidth(owner, context, spec)
-      let requestedHeight = defaultImageHeight(owner, context, spec)
-      # The same `intoTarget` handshake as the plain-canvas branch below: an
-      # SVG panel is the common shape for a JS render app, and rasterizing it
-      # into the target the scene offered is what keeps a full-size second
-      # image off the heap.
-      # Rasterize into whatever target was offered, including the live canvas.
-      #
-      # On a target the chain owns (freshly transparent) this is bit-identical
-      # to rendering standalone and drawing the result. On the live canvas it
-      # is equal only in exact arithmetic: compositing each path onto existing
-      # content rounds differently at every path than compositing onto
-      # transparency does before one final blend. Source-over is associative,
-      # 8-bit is not, and a six-colour dither turns a one-unit nudge near a
-      # threshold into a flipped cell.
-      #
-      # Measured on a 7.3" PhotoPainter, that difference is 2.8% of pixels, of
-      # which 5,417 flip one way and 5,415 flip back — the grain rearranges and
-      # the mean colour over the changed area is identical. Weighed against
-      # 1.48MB of PSRAM and 5.2s per render on a frame with ~6.6MB free, the
-      # call was to take the memory (docs/value-pipeline.md).
-      # `.str`, not getStr: the markup is not copied on its way to the parser.
-      let svgNode = spec["svg"]
-      let root = if svgNode.kind == JString: svgRoot(svgNode.str) else: nil
-      let intoTarget = svgIntoOfferedTarget(owner, context, root, requestedWidth, requestedHeight)
-      if not intoTarget.isNil:
-        when defined(memProbe): memProbe("    svg decode AFTER (into target)")
-        return intoTarget
-      let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
-      let image = decodeSvgWithFallback(root, svgWidth, svgHeight)
-      when defined(memProbe): memProbe("    svg decode AFTER")
-      if image.isSome:
-        return image.get()
-      let reason = svgDecodeError(spec["svg"].getStr(), svgWidth, svgHeight)
-      frameos_apps.logError(owner, "JS app returned an SVG that failed to render: " &
-        (if reason.len > 0: reason else: "unknown error") & " — check for unescaped & < > \" in text, unsupported tags (defs, use, image, filter, mask, clipPath, style, radialGradient) and gradients without gradientUnits=\"userSpaceOnUse\"")
-      return nil
-    if spec.hasKey("dataUrl"):
-      return decodeDataUrl(spec["dataUrl"].getStr())
-    if spec.hasKey("base64"):
-      var decoded = spec["base64"].getStr().decode()
-      # decodeImageWithDisplayBounds bounds an SVG by its declared size too.
-      return decodeImageWithDisplayBounds(decoded)
-    let (width, height) = boundedRequestedDimensions(
-      defaultImageWidth(owner, context, spec), defaultImageHeight(owner, context, spec))
-    # The consumer's half of `intoTarget`, for a JS app that asked for a plain
-    # canvas: when the scene offered this node a target of exactly the size
-    # we were about to allocate, draw into that instead. The JS drawing calls
-    # composite onto it exactly as they would onto a fresh canvas that was
-    # afterwards drawn over the same pixels — which is why this is sound, and
-    # why it is limited to this branch. An SVG, a data URL or an
-    # explicitly-sized image is a different picture, and leaves the target
-    # unclaimed for the interpreter to discard.
-    var image: Image = nil
-    let hasFill = spec.hasKey("color")
-    var fillColor: Color
-    if hasFill:
-      fillColor = colorWithOpacity(spec)
-    # A fill is a SET, not a composite: on the live render canvas it is only
-    # what a canvas of its own would have given when the color is opaque
-    # — a semi-transparent fill would replace the scene's pixels where the
-    # materialized path composites over them.
-    let fillSafe = not hasFill or fillColor.a >= 1.0
-    let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
-    if fillSafe and offeredWidth == width and offeredHeight == height:
-      let (target, _) = owner.takeDecodeTarget(context)
-      image = target
-    if image.isNil:
-      image = newImage(width, height)
-    if hasFill:
-      image.fill(fillColor)
-    return image
+      imageSpec.put("__frameosType", "image")
+      result = imageFromSpec(runtime, owner, context, imageSpec)
   else:
-    return nil
+    case spec.strAt("__frameosType")
+    of "imageRef":
+      result = runtime.images.getOrDefault(spec.intAt("id"), nil)
+    of "image":
+      if spec.hasKey("svg"):
+        when defined(memProbe): memProbe("    svg decode src=" & $spec["svg"].getStr().len & "B BEFORE")
+        # The spec's width/height are scene-requested: bounded like a decode.
+        let requestedWidth = defaultImageWidth(owner, context, spec)
+        let requestedHeight = defaultImageHeight(owner, context, spec)
+        # The same `intoTarget` handshake as the plain-canvas branch below: an
+        # SVG panel is the common shape for a JS render app, and rasterizing it
+        # into the target the scene offered is what keeps a full-size second
+        # image off the heap.
+        # Rasterize into whatever target was offered, including the live canvas.
+        #
+        # On a target the chain owns (freshly transparent) this is bit-identical
+        # to rendering standalone and drawing the result. On the live canvas it
+        # is equal only in exact arithmetic: compositing each path onto existing
+        # content rounds differently at every path than compositing onto
+        # transparency does before one final blend. Source-over is associative,
+        # 8-bit is not, and a six-colour dither turns a one-unit nudge near a
+        # threshold into a flipped cell.
+        #
+        # Measured on a 7.3" PhotoPainter, that difference is 2.8% of pixels, of
+        # which 5,417 flip one way and 5,415 flip back — the grain rearranges and
+        # the mean colour over the changed area is identical. Weighed against
+        # 1.48MB of PSRAM and 5.2s per render on a frame with ~6.6MB free, the
+        # call was to take the memory (docs/value-pipeline.md).
+        # `.str`, not getStr: the markup is not copied on its way to the parser.
+        let svgNode = spec["svg"]
+        let root = if svgNode.kind == JString: svgRoot(svgNode.str) else: nil
+        result = svgIntoOfferedTarget(owner, context, root, nil, requestedWidth, requestedHeight)
+        if not result.isNil:
+          when defined(memProbe): memProbe("    svg decode AFTER (into target)")
+        else:
+          let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
+          let image = decodeSvgWithFallback(root, svgWidth, svgHeight)
+          when defined(memProbe): memProbe("    svg decode AFTER")
+          if image.isSome:
+            result = image.get()
+          else:
+            let reason = svgDecodeError(spec["svg"].getStr(), svgWidth, svgHeight)
+            frameos_apps.logError(owner, "JS app returned an SVG that failed to render: " &
+              (if reason.len > 0: reason else: "unknown error") & " — check for unescaped & < > \" in text, unsupported tags (defs, use, image, filter, mask, clipPath, style, radialGradient) and gradients without gradientUnits=\"userSpaceOnUse\"")
+      elif spec.hasKey("dataUrl"):
+        result = decodeDataUrl(spec["dataUrl"].getStr())
+      elif spec.hasKey("base64"):
+        var decoded = spec["base64"].getStr().decode()
+        # decodeImageWithDisplayBounds bounds an SVG by its declared size too.
+        result = decodeImageWithDisplayBounds(decoded)
+      else:
+        let (width, height) = boundedRequestedDimensions(
+          defaultImageWidth(owner, context, spec), defaultImageHeight(owner, context, spec))
+        # The consumer's half of `intoTarget`, for a JS app that asked for a plain
+        # canvas: when the scene offered this node a target of exactly the size
+        # we were about to allocate, draw into that instead. The JS drawing calls
+        # composite onto it exactly as they would onto a fresh canvas that was
+        # afterwards drawn over the same pixels — which is why this is sound, and
+        # why it is limited to this branch. An SVG, a data URL or an
+        # explicitly-sized image is a different picture, and leaves the target
+        # unclaimed for the interpreter to discard.
+        let hasFill = spec.hasKey("color")
+        var fillColor: Color
+        if hasFill:
+          fillColor = colorWithOpacity(spec)
+        # A fill is a SET, not a composite: on the live render canvas it is only
+        # what a canvas of its own would have given when the color is opaque
+        # — a semi-transparent fill would replace the scene's pixels where the
+        # materialized path composites over them.
+        let fillSafe = not hasFill or fillColor.a >= 1.0
+        let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
+        if fillSafe and offeredWidth == width and offeredHeight == height:
+          result = owner.takeDecodeTarget(context).image
+        if result.isNil:
+          result = newImage(width, height)
+        if hasFill:
+          result.fill(fillColor)
+    else:
+      discard
 
 proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: string,
     event: JsonNode, hit: UiHit) =
@@ -6219,8 +6252,8 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
       let at = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
       if at.isNil or not at.inMotion:
         forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
-    withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson,
-        context: ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1))):
+    withAppEnv(ctx, runtime, owner, configJson,
+        ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1)):
       handlerRunning = true
       returned = JS_Call(ctx, fn, jsUndefined(ctx), 1, addr e)
       handlerRunning = false
@@ -6422,8 +6455,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
   ## stretches the root to the target as vectors. An app's own `<svg>` was
   ## made for the size the app was told, so it is stretched the same way.
   let
-    requestedWidth = defaultImageWidth(owner, context, %*{})
-    requestedHeight = defaultImageHeight(owner, context, %*{})
+    requestedWidth = defaultImageWidth(owner, context, nil)
+    requestedHeight = defaultImageHeight(owner, context, nil)
     scale = runtime.jsxScale(owner)
     layoutWidth = scaledLength(requestedWidth, scale)
     layoutHeight = scaledLength(requestedHeight, scale)
@@ -6515,8 +6548,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
         JS_FreeValue(ctx, entry)
         var state = 0
         var fresh = laidOut
-        withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: runtime.liveConfig,
-            context: context)):
+        withAppEnv(ctx, runtime, owner, runtime.liveConfig, context):
           runtime.setRefs(ctx, tree, target)
           state = treeAfterLayout(ctx, tree, addr runtime.images, addr runtime.jsxMemo, fresh)
         JS_FreeValue(ctx, tree)
@@ -6643,9 +6675,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       drawDropAsked = renderDropAsked
     try:
       probe(phDraw):
-        intoTarget =
-          if list.isNil: svgIntoOfferedTarget(owner, context, svg, requestedWidth, requestedHeight)
-          else: svgIntoOfferedTarget(owner, context, list, requestedWidth, requestedHeight)
+        intoTarget = svgIntoOfferedTarget(owner, context, svg, list, requestedWidth, requestedHeight)
     finally:
       drawDropAsked = nil
     if drawDropped:
@@ -6653,6 +6683,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       renderDropped = true
       lastRenderDropped = true
       rhythmPassDropped()
+  # One way out from here on: a `return` is every local above let go again,
+  # and the `defer`'s body with them.
   if not intoTarget.isNil:
     if intoTarget.width == requestedWidth and intoTarget.height == requestedHeight:
       let
@@ -6667,20 +6699,21 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       if regions.len > 0 or not target.isNil:
         probe(phRegions):
           runtime.keepUiRegions(owner, sceneId, regions, localX, localY, regionScale)
-    return intoTarget
-  let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
-  let image = if list.isNil: decodeSvgWithFallback(svg, svgWidth, svgHeight)
-              else: decodeListWithFallback(list, svgWidth, svgHeight)
-  if image.isSome:
-    let (canvasWidth, canvasHeight) =
-      if context.hasImage and not context.image.isNil: (context.image.width, context.image.height)
-      else: (frameos_apps.renderWidth(owner.frameConfig), frameos_apps.renderHeight(owner.frameConfig))
-    if svgWidth == canvasWidth and svgHeight == canvasHeight and (regions.len > 0 or not target.isNil):
-      runtime.keepUiRegions(owner, sceneId, regions, 0, 0, regionScale)
-    return image.get()
-  frameos_apps.logError(owner, "JS app returned JSX that failed to render: " &
-    (if list.isNil: svgDecodeError(svg, svgWidth, svgHeight) else: "no room to draw its UI"))
-  nil
+    result = intoTarget
+  else:
+    let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
+    let image = if list.isNil: decodeSvgWithFallback(svg, svgWidth, svgHeight)
+                else: decodeListWithFallback(list, svgWidth, svgHeight)
+    if image.isSome:
+      let (canvasWidth, canvasHeight) =
+        if context.hasImage and not context.image.isNil: (context.image.width, context.image.height)
+        else: (frameos_apps.renderWidth(owner.frameConfig), frameos_apps.renderHeight(owner.frameConfig))
+      if svgWidth == canvasWidth and svgHeight == canvasHeight and (regions.len > 0 or not target.isNil):
+        runtime.keepUiRegions(owner, sceneId, regions, 0, 0, regionScale)
+      result = image.get()
+    else:
+      frameos_apps.logError(owner, "JS app returned JSX that failed to render: " &
+        (if list.isNil: svgDecodeError(svg, svgWidth, svgHeight) else: "no room to draw its UI"))
 
 {.pop.}
 
@@ -6704,18 +6737,18 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     gotOther(T, if expectedType.len > 0: valueFromJsonByType(newJNull(), expectedType) else: VNone())
 
   if payload.kind == JObject:
-    case payload{"__frameosType"}.getStr()
+    case payload.strAt("__frameosType")
     of "imageRef", "image":
       gotPicture(T, imageFromSpec(runtime, owner, context, payload))
     of "node":
-      gotOther(T, VNode(NodeId(payload{"nodeId"}.getInt())))
+      gotOther(T, VNode(NodeId(payload.intAt("nodeId"))))
     of "scene":
-      gotOther(T, VScene(SceneId(payload{"sceneId"}.getStr())))
+      gotOther(T, VScene(SceneId(payload.strAt("sceneId"))))
     of "color":
-      gotOther(T, VColor(parseHtmlColor(payload{"color"}.getStr("#000000"))))
+      gotOther(T, VColor(parseHtmlColor(payload.strAt("color", "#000000"))))
     else:
       discard
-    if payload{"type"}.getStr() == "image":
+    if payload.strAt("type") == "image":
       gotPicture(T, imageFromSpec(runtime, owner, context, payload))
 
   if expectedType == "image":
@@ -6770,7 +6803,7 @@ proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   result = jsValueToJson(ctx, rest, AppStringify)
   if result.kind != JObject:
     return nil
-  result["svg"] = %toNimStringLen(ctx, svg)
+  result.put("svg", toNimStringLen(ctx, svg))
 
 proc readPalette(ctx: ptr JSContext, value: JSValueConst, palette: var PixelPalette): int =
   ## A palette of 0xRRGGBB numbers, an Array or a Uint32Array, into all 256
@@ -6849,8 +6882,8 @@ proc imageFromPixels(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCo
     JS_FreeValue(ctx, paletteValue)
     JS_FreeValue(ctx, cellsValue)
   let
-    frameWidth = defaultImageWidth(owner, context, %*{})
-    frameHeight = defaultImageHeight(owner, context, %*{})
+    frameWidth = defaultImageWidth(owner, context, nil)
+    frameHeight = defaultImageHeight(owner, context, nil)
     # At a render scale above 1 (render_scale.nim) a .tsx app sized its grid
     # for the canvas it was told, the panel over the scale: a cell is the
     # scale's square of the panel, so the grid covers the panel as the rest of
@@ -6938,12 +6971,12 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string,
   let message = runtime.appText(details.message)
   frameos_apps.logError(owner, &"JS app {fnName} failed: " & message)
   if details.stack.len > 0:
-    frameos_apps.log(owner, %*{
+    frameos_apps.log(owner, objectOf({
       "event": "jsApp:error",
       "nodeId": owner.nodeId.int,
       "nodeName": owner.nodeName,
       "stack": runtime.appText(details.stack)
-    })
+    }))
   raise newException(JsAppError, message)
 
 proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
@@ -6961,7 +6994,7 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
   # The components run where they stand and their outputs read in one go
   # (jsx.nim treeRead): what get() and the reading take, one phase.
   var root: SvgNode
-  withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+  withAppEnv(ctx, runtime, owner, configJson, context):
     probe(phGet):
       result = treeRead(ctx, tree, element, addr runtime.images, addr runtime.jsxMemo, root)
   if result in [0, 2]:
@@ -7118,9 +7151,9 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
   defer:
     if asRoot:
       JS_FreeValue(ctx, tree)
-  withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+  withAppEnv(ctx, runtime, owner, configJson, context):
     try:
-      contextArgs(ctx, currentEnv, args)
+      contextArgs(ctx, borrowed(currentEnv), args)
       probe(phGet):
         if asRoot:
           above = treeEnter(ctx, tree)
@@ -7165,7 +7198,7 @@ proc callAppGlobalForText*(runtime: JsAppRuntime, owner: AppRoot, configJson: Js
   let ctx = runtime.js.context
   runtime.midCall:
     var payload: JSValue
-    withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+    withAppEnv(ctx, runtime, owner, configJson, context):
       payload = callGlobalFunction(ctx, fnName, [])
     defer: JS_FreeValue(ctx, payload)
     if JS_IsException(payload) != 0:

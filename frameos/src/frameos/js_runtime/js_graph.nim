@@ -175,9 +175,9 @@ proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramN
       # Local Image's reach: a folder anywhere on the frame. Its node's
       # alone: the keyword on a node of another kind runs no Local Image.
       for node in graph.nodes:
-        if node.nodeType == "app" and node.data{"keyword"}.getStr() == "data/localImage": all.add %"files"
+        if node.nodeType == "app" and node.data.strAt("keyword") == "data/localImage": all.add %"files"
     if all.len > 0: config[name] = all
-  result = initDynamicJsApp(node.data{"keyword"}.getStr("graph"), node, scene, sources, reload, config)
+  result = initDynamicJsApp(node.data.strAt("keyword", "graph"), node, scene, sources, reload, config)
   let runtime = DynamicJsApp(result).runtime
   runtime.category = "data"
   runtime.outputType = "image"
@@ -263,8 +263,8 @@ proc runGraphScenes*(app: AppRoot, context: ExecutionContext) =
       graphSceneRunner(scene, it.id, it.state, it.cell)
       if it.cell.image != it.room: it.room.draw(it.cell.image)
     except CatchableError as error:
-      scene.logger.log(%*{"event": "runEventInterpreted:error", "sceneId": scene.id.string,
-        "contextEvent": context.event, "nodeId": it.id.int, "error": error.msg})
+      scene.logger.log(objectOf({"event": "runEventInterpreted:error", "sceneId": scene.id.string,
+        "contextEvent": context.event, "nodeId": it.id.int, "error": error.msg}))
     context.nextSleep = it.cell.nextSleep
 
 proc forgetGraphScenes*(app: AppRoot) =
@@ -299,10 +299,10 @@ proc graphLog(e: JsAppEvalEnv, ctx: ptr JSContext, payload: JSValueConst) =
   ## A log line about a node: whose scene it is, the app's own file names in
   ## its error and stack.
   let line = appValueToJson(ctx, payload)
-  line["sceneId"] = %e.owner.scene.id.string
+  line.put("sceneId", e.owner.scene.id.string)
   for name in ["error", "stacktrace"]:
     let text = line{name}.getStr()
-    if text.len > 0: line[name] = %describeJsError(e.runtime.appText(text))
+    if text.len > 0: line.put(name, describeJsError(e.runtime.appText(text)))
   e.owner.scene.logger.log(line)
 
 proc zoneAt(ctx: ptr JSContext, at: float, what: int): JSValue =

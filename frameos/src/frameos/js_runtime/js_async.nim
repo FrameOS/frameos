@@ -140,7 +140,7 @@ const
   StreamMaxSeconds = 120
 
 proc streamPieceBytes(options: JsonNode): int =
-  clamp(options{"chunkBytes"}.getInt(StreamPieceBytes), 2048, 65536)
+  clamp(options.intAt("chunkBytes", StreamPieceBytes), 2048, 65536)
 
 proc streamHeaders(options: JsonNode): seq[SimpleHttpHeader] =
   ## A streamed request's headers: it asks for gzip, which is inflated as it
@@ -239,13 +239,14 @@ when jsAsyncOn:
   proc sliceMs(): int =
     if jsAsyncSliceMs > 0: jsAsyncSliceMs else: JsAsyncSliceMs
 
-  proc asyncEnv(wait: AsyncWait): JsAppEvalEnv =
+  proc asyncConfig(wait: AsyncWait): JsonNode =
     # The newest config, not the one of the call that started the wait: a
     # loop in init() sees a field the scene changed since.
-    let config = if wait.runtime.liveConfig.isNil: wait.configJson else: wait.runtime.liveConfig
-    JsAppEvalEnv(runtime: wait.runtime, owner: wait.owner, configJson: config,
-      context: ExecutionContext(scene: wait.owner.scene, event: AsyncEvent, payload: %*{},
-        hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1))
+    if wait.runtime.liveConfig.isNil: wait.configJson else: wait.runtime.liveConfig
+
+  proc asyncContext(wait: AsyncWait): ExecutionContext =
+    ExecutionContext(scene: wait.owner.scene, event: AsyncEvent, payload: %*{},
+      hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
 
   proc alive(wait: AsyncWait): bool =
     not wait.runtime.isNil and wait.runtime.ready and wait.runtime.js.context == wait.ctx
@@ -266,9 +267,9 @@ when jsAsyncOn:
   proc fetchRequest(e: JsAppEvalEnv, url: string, options: JsonNode): JsIoRequest =
     ## `fetch`'s init, for the I/O: no render deadline caps it (no render
     ## waits for it), the scene's own response ceiling does.
-    result = JsIoRequest(url: url, httpMethod: options{"method"}.getStr("GET").toUpperAscii(),
-      body: options{"body"}.getStr(""), maxBytes: jsFetchMaxBytes(e), headers: requestHeaders(options))
-    result.timeoutMs = clamp(options{"timeoutMs"}.getInt(DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs)
+    result = JsIoRequest(url: url, httpMethod: options.strAt("method", "GET").toUpperAscii(),
+      body: options.strAt("body"), maxBytes: jsFetchMaxBytes(e), headers: requestHeaders(options))
+    result.timeoutMs = clamp(options.intAt("timeoutMs", DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs)
     result.maxSeconds = max(DefaultFetchMaxSeconds, result.timeoutMs.float / 1000.0 + 30.0)
 
   proc imageRequest(owner: AppRoot, url: string, width, height: int): JsIoRequest =
@@ -431,7 +432,7 @@ when jsAsyncOn:
     runtime.midCall:
       let armedHere = runtime.js.armDeadline(sliceMs())
       try:
-        withAppEnv(ctx, asyncEnv(wait)):
+        withAppEnv(ctx, runtime, wait.owner, asyncConfig(wait), asyncContext(wait)):
           let value = callGlobalFunction(ctx, fnName, args)
           if JS_IsException(value) != 0:
             frameos_apps.logError(wait.owner, "async code failed: " &
@@ -665,11 +666,11 @@ else:
     try:
       let
         options = optionsArg(ctx, optionsJson)
-        httpMethod = options{"method"}.getStr("GET").toUpperAscii()
-        body = options{"body"}.getStr("")
+        httpMethod = options.strAt("method", "GET").toUpperAscii()
+        body = options.strAt("body")
         headers = streamHeaders(options)
         pieceBytes = streamPieceBytes(options)
-        timeoutMs = capToRenderDeadline(clamp(options{"timeoutMs"}.getInt(DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
+        timeoutMs = capToRenderDeadline(clamp(options.intAt("timeoutMs", DefaultFetchTimeoutMs), 1000, JsHttpMaxTimeoutMs))
       call.text.slim = slimAsked(options)
       var
         resBody = ""
@@ -862,17 +863,17 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
           owePicture(owner, url)
       let decodeStarted = if timed: getMonoTime() else: MonoTime()
     if now:
-      let e = JsAppEvalEnv(runtime: runtime, owner: owner, context: context)
-      let answer = fetchImageJson(e, url, %*{"width": width, "height": height, "fit": fitName(fit)},
+      let e = JsAppEvalEnvRef(runtime: runtime, owner: owner, context: context)
+      let answer = fetchImageJson(borrowed(e), url, objectOf({"width": width, "height": height, "fit": fitName(fit)}),
         forceKeep = true)
       let image = answer{"image"}
       var entry = UrlImage(url: url, width: width, height: height, fit: fit, state: uiFailed, at: getMonoTime(),
         drawn: runtime.urlPass)
       if not image.isNil and image.kind == JObject:
         entry.state = uiReady
-        entry.id = image{"id"}.getInt()
+        entry.id = image.intAt("id")
       else:
-        urlImageFailed(owner, url, answer{"error"}.getStr())
+        urlImageFailed(owner, url, answer.strAt("error"))
       runtime.rememberUrlImage(entry)
       when defined(frameosWasm):
         if timed:

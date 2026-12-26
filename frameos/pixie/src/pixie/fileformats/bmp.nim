@@ -130,10 +130,7 @@ proc parseBmpHeader(
 
 proc checkDecodeBudget(header: BmpHeader, planBytes: int64) =
   if overDecodeBudget(planBytes):
-    failPixie("BMP decode of " & $header.width & "x" & $header.height &
-      " needs " & $(planBytes div 1024) &
-      "K of decode buffers, over the " &
-      $(decodeBudgetBytes() div 1024) & "K memory budget")
+    failOverDecodeBudget("BMP", header.width, header.height, planBytes)
 
 proc checkFullDecodeBudget(header: BmpHeader) =
   ## A full decode holds the whole pixel seq plus one row of RGBX pixels.

@@ -67,6 +67,37 @@ export async function completeFirstFactor(
   return { kind: "session", token };
 }
 
+// The JSON answer to a first factor that checked out, for a form that reads
+// `redirect`: the session cookie and where the visitor was headed, or, with a
+// second factor enrolled, no session yet: the pending token rides an httpOnly
+// cookie to /login/verify, which finishes the sign-in once a passkey,
+// authenticator code or recovery code checks out. The password login and the
+// email confirmation (which takes the password too) both end here.
+export function firstFactorResponse(
+  outcome: FirstFactorOutcome,
+  returnTo: string | undefined,
+) {
+  if (outcome.kind === "second_factor") {
+    const response = NextResponse.json({
+      ok: true,
+      redirect: "/login/verify",
+      second_factor_required: true,
+    });
+    response.cookies.set(
+      pendingSignInCookieName,
+      outcome.pendingToken,
+      pendingSignInCookieOptions(),
+    );
+    return response;
+  }
+  const response = NextResponse.json({
+    ok: true,
+    redirect: returnTo ?? defaultSignInRedirect,
+  });
+  response.cookies.set(sessionCookieName, outcome.token, sessionCookieOptions());
+  return response;
+}
+
 // A sign-in whose proof is a recent session of the same account (POST
 // /api/auth/link after the visitor signed in to it another way): that
 // session already passed the second factor, so none is asked again, and the

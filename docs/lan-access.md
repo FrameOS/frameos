@@ -63,9 +63,10 @@ check is on the resolved address, every redirect hop is checked again, and the
 connect goes to the address that was checked: the Pi's client connects by
 address, and the ESP32 pins the connect through lwIP's resolve hook
 (`fos_netguard_pin_t`), so a DNS-rebinding name that answers public and then
-private cannot slip through. Apps that hand a URL to a child process (the
-screenshot and camera apps) pass the same check and are pinned to the checked
-address (`frameos/spawn_guard.nim`). Pi: `isPrivateNetworkAddress` /
+private cannot slip through. What hands a URL to a child process (a video's
+and a sound's ffmpeg) passes the same check, is pinned to the checked address
+(`frameos/spawn_guard.nim`), and the child is held at every connect it makes
+after that ("A child process" below). Pi: `isPrivateNetworkAddress` /
 `enforceLocalNetworkPolicy` in `frameos/utils/http_client.nim`. ESP32:
 `fos_netguard.c`, enforced in `frameos_nim_glue.c`. Keep the two classifiers
 in step.
@@ -82,6 +83,61 @@ Local network access is off for this frame, so homeassistant.local (192.168.1.5)
 The prefix `Local network access is off for this frame` is what the SPA's logs
 panel matches to offer a "Turn on local network access" link. A name that does
 not resolve is not a block; it fails as `could not resolve <host>`.
+
+## A child process
+
+A video or a sound from the network is read by ffmpeg, a program of its own
+(`docs/video.md`), and what that opens after its first request the runtime
+never sees: an HTTP or an RTSP redirect, a name it resolves itself. ffmpeg
+follows a redirect wherever it leads and has no option against it, in any
+version. So while the block is on, a child that is given a scene's URL is
+started through the runtime's own binary,
+
+```
+frameos net-guard --reach <address>:<port> -- ffmpeg ...
+```
+
+which holds the program at the kernel and then becomes it
+(`frameos/net_guard.nim`): the same process, pipes and signals, so whatever
+starts, reads and stops a video does so as before. A seccomp filter hands
+each connect, and each datagram that names an address, to a supervisor
+(`frameos/net_guard/fos_net_guard.c`), which puts the address to the rule
+above (`isPrivateNetworkAddress`, the one copy of it) and lets the call go on
+or fails it with `EACCES`. A held child reaches
+
+- the address its URL was checked against, on that port (`--reach`: the
+  provider's own endpoint may be a private one),
+- port 53 of the frame's own resolvers (`/etc/resolv.conf`; a home's resolver
+  is its router): it resolves the names a redirect sends it to,
+- and whatever a scene's own request may reach.
+
+Anything else is refused, and the video or the sound fails with the sentence
+above, naming the address. A redirect to a public address is followed.
+
+- **With the block off nothing of this runs**: the child is started as it
+  always was (`guardedCommand` hands back the command it was given), and so
+  is one that plays a file.
+- **Where the kernel cannot hold a child, none is started** for a URL (it
+  takes seccomp's user notification with "go on", Linux 5.5; a container that
+  listens on seccomp itself is in the way too). The video fails with `Local
+  network access is off for this frame, and this system cannot hold a video
+  or a sound from the network to that`, and turning local network access on
+  plays it. Files play either way.
+- **It holds a trusted program that untrusted data steers** (a URL, a
+  redirect, a DNS answer), not hostile code: the kernel reads the address
+  again after the supervisor did, so code that rewrites it in between gets
+  past. Code running in the child has the frame's user already.
+- **A resolver's port 53 is open to a held child** whatever it sends there:
+  a redirect can point an HTTP request at it, which a DNS server drops.
+- Not on an Android frame, whose app plays and follows no redirect off the
+  host the runtime checked (`StreamSource.java`, docs/audio.md "A stream
+  through the frame's network rules"), and not the ESP32, which starts no
+  programs.
+
+A new program the runtime starts with a scene's URL is started through
+`guardedCommand` with the target's `reach` (`spawn_guard.nim`);
+`test_video_guard.nim` reads the video and sound modules for a child that is
+not, and plays through a redirect with a real ffmpeg.
 
 ## Turning it on: the code on the panel
 

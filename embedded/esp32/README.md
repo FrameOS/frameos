@@ -278,9 +278,9 @@ Four chip targets build from this project:
   (`partitions_ota_16mb.csv`: 4032 KB OTA slots, the first build 93.2 % full),
   on ESP-IDF 6.1.1 (see Toolchain; `sdkconfig.defaults.esp32s31` is its
   overlay, newlib kept over 6.x's Picolibc for `fos_printf.c` /
-  `fos_sscanf.c`). Its size report has totals only: IDF 6.1's
-  `esp_idf_size` writes no `--format json`, the per-archive table the S3's
-  report reads.
+  `fos_sscanf.c`). Its size report has the S3's tables: IDF 6.1's
+  `esp_idf_size` writes no `--format json`, so `tools/firmware_size.py`
+  reads its `json2` into the same shape.
 
   **Its USB-C is the chip's USB OTG port**, not a USB-Serial/JTAG and not a
   USB-UART bridge. The firmware's console there is a CDC-ACM device

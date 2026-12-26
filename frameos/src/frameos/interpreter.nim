@@ -1,4 +1,5 @@
 import frameos/utils/failing
+import frameos/utils/json_fields
 import frameos/types
 import frameos/values
 import frameos/spool
@@ -86,36 +87,35 @@ proc appSourcesFromSceneFiles(scene: FrameScene, keyword: string): JsonNode =
   ## The app's files ({file: text}) read now from where its scene's JSON
   ## lives; nil when they are not there. Nothing of them stays: an
   ## interpreter compiles them and lets them go (app_runtime.ensureReady).
-  if not (scene of InterpretedFrameScene):
-    return nil
-  # Only for an app the scene names (a built-in one is in no file).
-  let interpreted = InterpretedFrameScene(scene)
-  let source = interpreted.source
-  if source.isNil or interpreted.apps.isNil or interpreted.apps.kind != JObject or
-      not interpreted.apps.hasKey(keyword):
-    return nil
-  let files = source.files
-  try:
-    case files.kind
-    of sfResident:
-      return nil
-    of sfJson:
-      when not defined(frameosEmbedded):
-        if sceneFilesText.path != files.path:
-          let raw = readFile(files.path)
-          let text = if files.path.endsWith(".gz"): uncompress(raw) else: raw
-          if sceneInitDepth == 0:
-            return appSourcesInJson(text, scene.id.string, keyword)
-          sceneFilesText = (files.path, text)
-        return appSourcesInJson(sceneFilesText.text, scene.id.string, keyword)
-    of sfHost:
-      if not sceneFileReader.isNil:
-        return appSourcesInJson(sceneFileReader(scene.id), scene.id.string, keyword)
-    of sfSystem:
-      if not systemAppSources.isNil:
-        return systemAppSources(scene.id.string, keyword)
-  except CatchableError:
-    return nil
+  ## One way out on a device: a `return` is every local let go again.
+  if scene of InterpretedFrameScene:
+    # Only for an app the scene names (a built-in one is in no file).
+    let interpreted = InterpretedFrameScene(scene)
+    let source = interpreted.source
+    if not (source.isNil or interpreted.apps.isNil or interpreted.apps.kind != JObject or
+        not interpreted.apps.hasKey(keyword)):
+      let files = source.files
+      try:
+        case files.kind
+        of sfResident:
+          discard
+        of sfJson:
+          when not defined(frameosEmbedded):
+            if sceneFilesText.path != files.path:
+              let raw = readFile(files.path)
+              let text = if files.path.endsWith(".gz"): uncompress(raw) else: raw
+              if sceneInitDepth == 0:
+                return appSourcesInJson(text, scene.id.string, keyword)
+              sceneFilesText = (files.path, text)
+            return appSourcesInJson(sceneFilesText.text, scene.id.string, keyword)
+        of sfHost:
+          if not sceneFileReader.isNil:
+            result = appSourcesInJson(sceneFileReader(scene.id), scene.id.string, keyword)
+        of sfSystem:
+          if not systemAppSources.isNil:
+            result = systemAppSources(scene.id.string, keyword)
+      except CatchableError:
+        result = nil
 
 proc appSourcesFor(scene: FrameScene, node: DiagramNode, keyword: string): JsonNode =
   ## Where an app's files are, in order: the node's own (an inline app), the
@@ -368,8 +368,14 @@ proc runSceneNodeRender(parent: FrameScene, child: FrameScene,
   rhythmAfterRun(child, decision, given, context.image, context.nextSleep)
   context.nextSleep = parentSleep
 
+proc askRender(origin = eoScene) {.noinline.} =
+  ## A render asked of the dispatcher. One call: written out where it is asked
+  ## for it was a new object, the send and the object let go, twelve times
+  ## (docs/esp32-image-size.md, "app_runtime, written shorter").
+  sendEvent("render", newJObject(), origin)
+
 proc logScene(scene: FrameScene, event, key, value: string) =
-  scene.logger.log(%*{"event": event, "sceneId": scene.id.string, key: value})
+  scene.logger.log(objectOf({"event": event, "sceneId": scene.id.string, key: value}))
 
 proc renderContext(scene: FrameScene, image: Image, parent: ExecutionContext): ExecutionContext =
   ExecutionContext(scene: scene, image: image, hasImage: true, event: "render",
@@ -571,9 +577,9 @@ proc ensureBuiltInLayout(self: FrameScene): FrameScene =
   ## A built-in scene wears the layout of the scene it was opened from
   ## (event_loop.nim hands it over in `state.layout`), or the frame's choice.
   let own = self.state{"layout"}
-  let ownId = own{"sceneId"}.getStr()
+  let ownId = own.strAt("sceneId")
   # Safe mode's settings panel (event_loop.nim): no layout, whatever is chosen.
-  let wanted = if self.state{"noLayout"}.getBool(): "" else: layoutFor(ownId)
+  let wanted = if self.state.flagAt("noLayout"): "" else: layoutFor(ownId)
   if not self.wornLayout.isNil and self.wornLayout.id.string != wanted:
     keepOpenScenes(self.wornLayout)
     dropLayout(self.wornLayout)
@@ -621,10 +627,10 @@ proc routePointer(self: InterpretedFrameScene, context: ExecutionContext): bool 
   let
     payload = context.payload
     event = context.event
-    pid = payload{"pointerId"}.getInt(0)
+    pid = payload.intAt("pointerId")
     # A gesture goes where it began. No position: -1 is on no slot.
-    x = payload{"startX"}.getFloat(payload{"x"}.getFloat(-1))
-    y = payload{"startY"}.getFloat(payload{"y"}.getFloat(-1))
+    x = payload.numAt("startX", payload.numAt("x", -1))
+    y = payload.numAt("startY", payload.numAt("y", -1))
     lifted = event == "pointerUp" or event == "pointerCancel"
     held = not self.capturedChild.isNil and self.capturedPointer == pid and (lifted or event == "pointerMove")
   # A press the layout's own UI holds (a bar or a title bar dragged over the
@@ -679,7 +685,7 @@ proc routePointer(self: InterpretedFrameScene, context: ExecutionContext): bool 
   # focus on the press its button has.
   if not held and uiSceneHandler(self.id.string, event, payload):
     rhythmMarkDue(self)
-    sendEvent("render", %*{}, eoScene)
+    askRender()
   if event == "wheel" and wheelScrolled:
     # Scrolled in a window behind, or a built-in scene's: drawn anew, due or
     # not (a window behind waits for nobody otherwise).
@@ -876,8 +882,8 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
     if not room:
       if not r.embedRefused:
         r.embedRefused = true
-        owner.logger.log(%*{"event": "scene:embed:noMemory", "sceneId": owner.id.string,
-          "embedded": sceneId, "bytes": bytes})
+        owner.logger.log(objectOf({"event": "scene:embed:noMemory", "sceneId": owner.id.string,
+          "embedded": sceneId, "bytes": bytes}))
       r.embedRefusedBytes = bytes
       return nil
     r.embedRefused = false
@@ -972,18 +978,18 @@ proc profileEnd(scene: InterpretedFrameScene, nodeId: NodeId, context: Execution
   let nodeType = scene.namesOf(nodeId)[1]
   markRuntimeCheckpoint("node:done", currentSceneId = scene.id.string, contextEvent = context.event,
     nodeId = nodeId.int, nodeType = nodeType, keyword = entry.keyword)
-  var profile = %*{"event": "interpreter:node:profile", "sceneId": scene.id.string,
+  var profile = objectOf({"event": "interpreter:node:profile", "sceneId": scene.id.string,
     "nodeId": nodeId.int, "nodeType": nodeType, "keyword": entry.keyword, "dataNode": asData,
-    "durationMs": (epochTime() - entry.startedAt) * 1000.0}
+    "durationMs": (epochTime() - entry.startedAt) * 1000.0})
   if asData:
-    profile["valueKind"] = %"fkImage"
-    profile["valueBytes"] = %(if picture.isNil: 0 else: picture.byteSize)
+    profile.put("valueKind", "fkImage")
+    profile.put("valueBytes", if picture.isNil: 0 else: picture.byteSize)
     if not picture.isNil:
-      profile["valueWidth"] = %picture.width
-      profile["valueHeight"] = %picture.height
+      profile.put("valueWidth", picture.width)
+      profile.put("valueHeight", picture.height)
   let after = renderMemoryInUse()
   if entry.memoryBefore.known and after.known:
-    profile["heapDeltaBytes"] = %(after.bytes - entry.memoryBefore.bytes)
+    profile.put("heapDeltaBytes", after.bytes - entry.memoryBefore.bytes)
   scene.logger.log(profile)
 
 
@@ -1020,7 +1026,7 @@ proc anInterval(scene: FrameScene, key: string, value: JsonNode): JsonNode {.noi
 
 proc startChildScene(scene: InterpretedFrameScene, node: DiagramNode) =
   ## A scene node's scene, made when the scene that holds it starts.
-  let id = node.data{"keyword"}.getStr().SceneId
+  let id = node.data.strAt("keyword").SceneId
   let exported = resolveSceneExport(id)
   if exported.isNil:
     raise newException(Exception, "Scene node references unknown scene id: " & id.string)
@@ -1041,7 +1047,7 @@ proc graphSources(scene: InterpretedFrameScene, graph: GraphApp): JsonNode =
   for i, own in graph.own:
     if own.same < i: read[i] = read[own.same]
     else:
-      let keyword = own.node.data{"keyword"}.getStr()
+      let keyword = own.node.data.strAt("keyword")
       read[i] = appSourcesFor(scene, own.node, keyword)
       if not hasJsAppSource(read[i]): read[i] = retiredAppSources(keyword)
       if read[i].isNil: read[i] = newJObject()
@@ -1061,7 +1067,7 @@ proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene)
   var named = exported.nodes[0]
   var rank = 0
   for node in exported.nodes:
-    let keyword = node.data{"keyword"}.getStr()
+    let keyword = node.data.strAt("keyword")
     case node.nodeType
     of "app":
       let inline = hasJsAppSource(node.data{"sources"})
@@ -1071,7 +1077,7 @@ proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene)
         var n = 1
         var same = graph.own.len
         for i in countdown(graph.own.high, 0):
-          if graph.own[i].node.data{"keyword"}.getStr() == keyword:
+          if graph.own[i].node.data.strAt("keyword") == keyword:
             inc n
             if not inline and not hasJsAppSource(graph.own[i].node.data{"sources"}): same = i
         graph.own.add GraphOwnApp(node: node, draws: isRetiredRenderApp(keyword), same: same,
@@ -1195,8 +1201,8 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     # (With no node it has nothing in it: it draws its background.)
     scene.initGraph(exportedScene)
 
-  logger.log(%*{"event": "initInterpretedDone", "sceneId": sceneId.string, "nodes": exportedScene.nodes.len,
-      "apps": ord(not scene.app.isNil)})
+  logger.log(objectOf({"event": "initInterpretedDone", "sceneId": sceneId.string, "nodes": exportedScene.nodes.len,
+      "apps": ord(not scene.app.isNil)}))
 
   # "init" fires here, once per scene instance and after its apps exist.
   if scene.listensFor("init"):
@@ -1248,12 +1254,12 @@ proc applyPublicStateFromPayload(scene: InterpretedFrameScene, payload: JsonNode
 proc errorLine(scene: FrameScene, event: string, nodeId: NodeId, e: ref Exception): JsonNode =
   ## An error's log line: `nodeId` is how the editor puts it on its node
   ## (frameRuntimeErrors.ts).
-  %*{"event": event, "sceneId": scene.id, "nodeId": nodeId.int, "error": $e.msg,
-    "stacktrace": e.getStackTrace()}
+  objectOf({"event": event, "sceneId": scene.id.string, "nodeId": nodeId.int, "error": $e.msg,
+    "stacktrace": e.getStackTrace()})
 
 proc logListenerError(scene: FrameScene, event: string, nodeId: NodeId, e: ref Exception) =
   let line = scene.errorLine("runEventInterpreted:error", nodeId, e)
-  line["contextEvent"] = %event
+  line.put("contextEvent", event)
   scene.logger.log(line)
 
 proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
@@ -1290,8 +1296,8 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
       if scene.profiles.len > 0 and scene.profiles[^1].nodeId == appId:
         discard scene.profiles.pop()
       let line = scene.errorLine("interpreter:setField:error", imageId, e)
-      line["input"] = %"image"
-      line["producer"] = %appId.int
+      line.put("input", "image")
+      line.put("producer", appId.int)
       scene.logger.log(line)
       paintPendingBackground(context)
       renderErrorInto(canvas, canvas.width, canvas.height, e.msg)
@@ -1563,7 +1569,7 @@ proc runEventApps(scene: InterpretedFrameScene, context: ExecutionContext) =
         # way back for a list a layout stands in for (runEvent).
         keysClaimed = true
       rhythmMarkDue(scene)
-      sendEvent("render", %*{}, eoScene)
+      askRender()
   except Exception as e:
     scene.logListenerError(context.event, scene.appNode, e)
 
@@ -1607,7 +1613,7 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
     if context.payload.hasKey("state") and context.payload["state"].kind == JObject:
       applyPublicStateFromPayload(scene, context.payload["state"])
     if context.payload.hasKey("render"):
-      sendEvent("render", %*{}, eoSystem)
+      askRender(eoSystem)
   of "setCurrentScene":
     if context.payload.hasKey("state") and context.payload["state"].kind == JObject:
       applyPublicStateFromPayload(scene, context.payload["state"])
@@ -1628,16 +1634,16 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
     # what the pointer is over, a field's text or a scroll is a new picture.
     if not routePointer(scene, context) and dispatchUiEvent(self.id.string, context.event, context.payload):
       rhythmMarkDue(self)
-      sendEvent("render", %*{}, eoScene)
+      askRender()
   of "uiAction":
     # An element pressed, typed into or scrolled by its key (voice, the
     # preview, the API): no position to route, the target names its UI.
     # On the settings' UI while the page is withheld: nobody (`pageWithheld`,
     # for a scene that names it from outside).
-    if not (framePageWithheld and SceneSettingsId in context.payload{"target"}.getStr()) and
+    if not (framePageWithheld and SceneSettingsId in context.payload.strAt("target")) and
         dispatchUiEvent(self.id.string, context.event, context.payload):
       rhythmMarkDue(self)
-      sendEvent("render", %*{}, eoScene)
+      askRender()
   else:
     block:
       # Keys for a field and the wheel.
@@ -1649,7 +1655,7 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
         if (not routePointer(scene, context) or not wheelScrolled) and
             dispatchUiEvent(self.id.string, context.event, context.payload):
           rhythmMarkDue(self)
-          sendEvent("render", %*{}, eoScene)
+          askRender()
       elif context.event in ["keyDown", "textInput"]:
         # Due, as for a tap: the scene's own `render` asks for no fresh pass,
         # so a scene drawn into a layout's <yield />, a window or a split
@@ -1659,7 +1665,7 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
         if not (uiKeyTaken and context.event == "keyDown") and
             dispatchUiEvent(self.id.string, context.event, context.payload):
           rhythmMarkDue(self)
-          sendEvent("render", %*{}, eoScene)
+          askRender()
       else:
         uiSceneEvent(self.id.string)
 
@@ -1679,7 +1685,7 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
     # Left open in a desktop's window, or not (docs/scene-layouts.md
     # "Windows"): what the app says in its `away`, for the layouts'
     # `keptOpen`.
-    builtInAway(self.id.string, scene.state{"away"}.getBool())
+    builtInAway(self.id.string, scene.state.flagAt("away"))
   # A render in which nothing drew still shows the background.
   paintPendingBackground(context)
 
@@ -1841,10 +1847,10 @@ proc keysTake(self, layout: FrameScene, context: ExecutionContext): bool =
     return false
   let
     event = context.event
-    pid = payload{"pointerId"}.getInt(0) + 1
+    pid = payload.intAt("pointerId") + 1
     # A gesture goes where it began.
-    x = payload{"startX"}.getFloat(payload{"x"}.getFloat(-1)).float32
-    y = payload{"startY"}.getFloat(payload{"y"}.getFloat(-1)).float32
+    x = payload.numAt("startX", payload.numAt("x", -1)).float32
+    y = payload.numAt("startY", payload.numAt("y", -1)).float32
     follows = event in ["pointerMove", "pointerUp", "pointerCancel"]
     lifted = event in ["pointerUp", "pointerCancel"]
     onBar = k.grip > 0 and y < k.y + k.grip and onKeys(x, y)
@@ -1861,9 +1867,9 @@ proc keysTake(self, layout: FrameScene, context: ExecutionContext): bool =
     keysPointer = 0
   if gripPointer == pid:
     if event == "pointerMove":
-      keysAt = [payload{"x"}.getFloat().float32 - gripFrom[0], payload{"y"}.getFloat().float32 - gripFrom[1]]
+      keysAt = [payload.numAt("x").float32 - gripFrom[0], payload.numAt("y").float32 - gripFrom[1]]
       keysMoved = true
-      sendEvent("render", %*{}, eoScene)
+      askRender()
     elif lifted:
       gripPointer = 0
     return true
@@ -1873,7 +1879,7 @@ proc keysTake(self, layout: FrameScene, context: ExecutionContext): bool =
   if owner.ownRun.isNil:
     if dispatchUiEvent(owner.id.string, event, inner, keysOnly = true):
       rhythmMarkDue(owner)
-      sendEvent("render", %*{}, eoScene)
+      askRender()
   else:
     # A built-in scene's form: its own run hit-tests it.
     rhythmMarkDue(owner)
@@ -1921,7 +1927,7 @@ proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
     rhythmMarkDue(self)
     if not layout.isNil:
       rhythmMarkDue(layout)
-    sendEvent("render", %*{}, eoScene)
+    askRender()
 
 proc runEvent*(self: FrameScene, context: ExecutionContext) =
   ## Every run of a scene — a render, an event, a child scene's init — enters
@@ -1965,7 +1971,7 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
       rhythmMarkDue(self)
       if not layout.isNil:
         rhythmMarkDue(layout)
-      sendEvent("render", %*{}, eoScene)
+      askRender()
       return
     # The frame's scene, before any UI hears a key or a button: is it the
     # keys'? A built-in scene walks its own (its highlight, its form).
@@ -1996,8 +2002,8 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         if uiKeysFor([layout.id.string], context.event, context.payload) or
             press and uiKeys([layout.id.string], "Tab") and uiKeys([layout.id.string], "Enter"):
           rhythmMarkDue(layout)
-          sendEvent("render", %*{}, eoScene)
-      elif context.event == evBack and not context.payload{"stay"}.getBool():
+          askRender()
+      elif context.event == evBack and not context.payload.flagAt("stay"):
         # (`stay`, a Home key: with nothing to leave it does nothing.)
         runEventInner(self, context)
       return
@@ -2069,7 +2075,7 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         # layout's when the target names it, else the scene's. Run on both,
         # words were typed twice and a toggle came back to where it was.
         let element = context.event == evUiAction
-        let layouts = element and context.payload{"target"}.getStr().endsWith(":" & layout.id.string)
+        let layouts = element and context.payload.strAt("target").endsWith(":" & layout.id.string)
         if not layouts:
           runEventInner(self, context)
         # What is said to the scene's state is the scene's alone.
@@ -2097,7 +2103,7 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
       setDispatchBudget(0)
 
 proc runBuiltIn(self: FrameScene, context: ExecutionContext): bool =
-  if self == yieldScene or self.state{"noLayout"}.getBool() or layoutFor(self.state{"layout", "sceneId"}.getStr()).len == 0:
+  if self == yieldScene or self.state.flagAt("noLayout") or layoutFor(self.state{"layout", "sceneId"}.getStr()).len == 0:
     return false
   runEvent(self, context)
   true
@@ -2536,7 +2542,7 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     icon: settings.icon,
     category: settings.category,
     opens: settings.opens,
-    layoutSceneId: scene.layout{"sceneId"}.getStr().SceneId,
+    layoutSceneId: scene.layout.strAt("sceneId").SceneId,
     layoutState: scene.layout{"state"},
     # Fields without an explicit access default to public for interpreted
     # scenes to keep older scenes.json exports controllable.

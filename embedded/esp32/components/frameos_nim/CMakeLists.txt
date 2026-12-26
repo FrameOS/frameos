@@ -81,8 +81,9 @@ if(NIM_GENERATED_SRCS)
         endforeach()
         if(is_hot)
             set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FRAMEOS_NIM_HOT_OPTIONS}")
-        elseif(CONFIG_IDF_TARGET_ESP32S3 AND FOS_COLD_OPTIONS)
-            # The S3's cold modules without five passes that cost them bytes
+        elseif((CONFIG_IDF_TARGET_ESP32S3 OR CONFIG_IDF_TARGET_ESP32S31) AND FOS_COLD_OPTIONS)
+            # The cold modules without the -Os passes that cost them bytes:
+            # five on the S3, three of them on the ESP32-S31
             # (FOS_COLD_OPTIONS, the project's CMakeLists.txt).
             set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FOS_COLD_OPTIONS}")
         endif()

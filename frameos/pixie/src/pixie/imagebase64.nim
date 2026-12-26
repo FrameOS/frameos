@@ -25,7 +25,7 @@ proc decodeImageData(data: string): Image {.raises: [PixieError].} =
   ):
     newImage(parseSvg(data))
   elif data.len > 6 and data.readStr(0, 6) in gifSignatures:
-    newImage(decodeGif(data))
+    decodeGifImage(data)
   else:
     when not defined(pixieNoQoi):
       if data.len > (14 + 8) and data.readStr(0, 4) == qoiSignature:
