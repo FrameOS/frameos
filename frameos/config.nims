@@ -103,6 +103,11 @@ elif defined(frameosEmbedded):
   # (The file keeps the module's name: callers write `base64.encode`.)
   patchFile("stdlib", "base64", "src/embedded/patched/base64")
 
+  # `parseJson(text)` reads the text where it is, not through a StringStream,
+  # std/lexbase's buffer and std/parsejson's procs: the same tree and the
+  # same errors (src/embedded/tests/test_patched_json.nim).
+  patchFile("stdlib", "json", "src/embedded/patched/json")
+
 when defined(testing):
   # Test binaries (testament passes -d:testing) are built without C
   # optimisation. nim.cfg's -d:release means -O3, and for a test that pulls

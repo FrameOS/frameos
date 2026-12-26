@@ -4024,6 +4024,88 @@ with and without it: 3,466,288 → 3,470,368. The sample timer is set on its
 registers: ESP-IDF's gptimer driver alone was 2.7 KB more, on the bench build
 before it.
 
+## JSON is parsed from the string it is in: −2,128 (2026-12-26)
+
+std/json's `parseJson(text)` copied the text into a StringStream and handed
+that to std/parsejson, whose lexer (std/lexbase) pulled it back out through
+the stream's procs into a buffer of its own, 8 KB at first and doubled until
+it held a whole line. The image carried all of it for that one call:
+`cut_reach.py` on the stock `parseJson` left 6,553 bytes unreachable
+(parsejson 2,685, lexbase 1,249, json's three `parseJson` 1,050, 103 of
+streams, and 1,466 of strutils: its `%` formatter, which only parsejson's
+error message called).
+
+The embedded build's std/json is now `src/embedded/patched/json.nim`
+(`config.nims` `patchFile`): Nim's file with one proc changed.
+`parseJson(buffer: string)` runs a lexer over the string itself, 2.8 KB
+(`parseValue` 760, `lexString` 442, `nextToken` 411, `textError` 382,
+`lexNumber` 333, `skipBlanks` 153 and five small ones). It is parsejson's
+lexer token for token and the stock tree builder after it, so it gives the
+same `JsonNode` for every text and the same `JsonParsingError` with the same
+words where there is none. No quirk of the stock lexer was dropped: comments,
+a comma before a closing bracket, `.5` and `5.`, a `-` alone kept as text, a
+line break or a control character inside a string (a CR LF there as its CR),
+`\v` and `\'`, an escape that is none kept with its backslash, a `\u` cut
+short ending its string as a string, the second half of a pair alone, a byte
+order mark, whatever follows a NUL, a depth of 1000. The stock lexer counted
+lines as it went, for an error's words; here they are counted when an error
+wants them. Every read is inside the string (`at`, which gives a NUL past the
+end, as the stock buffer held one), with Nim's checks on. The Stream
+overloads and `parseFile` are the stock ones: nothing in the firmware calls
+them and the link drops them. `std/streams` stays, for the stream API of
+JavaScript apps and the spool.
+
+| | Bytes |
+|---|---:|
+| std/parsejson (75 left) | −2,839 |
+| std/lexbase | −1,268 |
+| strutils' `%` formatter | −1,421 |
+| std/json → `patched/json.nim` (the three `parseJson` out, the lexer in) | +1,236 |
+| the four together | −4,292 |
+| the rest of the image | +2,164 |
+
+The generic S3 image against main 04a716636: 3,411,808 → 3,409,680. The rest
+of the image grew because the object has a new name: `link_order.txt` has a
+line for `nim/lib/pure/json.nim` among its callers and none for
+`patched/json.nim`, so the object stands with the unnamed modules and 491 of
+the calls to it became long (5,416 long calls, from 4,925). The file was left
+alone here. A build with that one line renamed had 5,010 long calls and came
+to about −3.4 KB: the order written again brings that back.
+
+What holds it: `src/embedded/tests/test_patched_json.nim` parses every text
+with both parsers in one binary (the patched module imported by its path
+beside std/json) and compares the trees node by node (kind, key order, a
+whole number or a float and its bits, a string's bytes, a number kept as
+text) or the error's type and words: a list of what the stock lexer takes and
+refuses, nesting to 1,500, 6,000 generated documents whole and 6,000 damaged,
+12,000 runs of tokens in no order, every prefix of 40 documents, texts whose
+ends and line breaks fall at lexbase's 8,192-byte buffer and its doublings,
+and the repository's own JSON (twelve samples as a frame gets them, the 83
+e2e scenes, six fixture files: 2.5 MB) whole, damaged and cut short. Each of
+sixteen deliberate changes to the lexer (a CR LF in a string, an error's
+column, the depth, a comment's end, `nulls` read as `null`, …) fails it. A
+hundred times the generated cases agree, and ten times under AddressSanitizer
+is clean. `test_patched_json_readers.nim` runs the readers' own tests
+(json_depth, json_text, the tz slices) with the patched module in std/json's
+place, as the firmware compiles them.
+
+Besides the bytes, a text is not held twice more while it is parsed (the
+stream's copy, and lexbase's buffer, which for a document on one line grows
+to hold all of it): on the host one string of 4 MB on one line peaked 4.2 MB
+lower (22.7 → 18.5 MB resident).
+
+It is not built on `frameos/utils/json_text.nim`: those are jsony's readings
+(what the scene reader's typed fields took), another set of leniencies than
+parsejson's, and std/json's callers are held to parsejson's.
+
+Looked at and left, the writer and the accessors (main's map): `toUgly` 714,
+`copy` 536, `escapeJsonUnquoted` 458, `==` 391, `hash` 346, `%` 297, `{}`
+216, `$` 182, `delete` 181, `escapeJson` 156, the rest under 90 each. Each
+has callers that run on a frame (`hash`: the event loop's and the rhythm's
+state keys; `delete`: a persisted state and a layout's props; `escapeJson`:
+four writers of text for a plane); `pretty` is not in the image, and the
+inline ones are one copy already (`fold_nim_inlines.py`).
+
 ## Back at 97 % after 2026.12.8: the cuts that change nothing (2026-12-24)
 
 The generic S3 image by release: 2026.12.6 3,242,160 (89.9 %), 2026.12.7
