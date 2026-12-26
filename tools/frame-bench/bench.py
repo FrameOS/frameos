@@ -406,7 +406,10 @@ def cmd_scores(args):
         cells = []
         for c in cats:
             s = r['categories'].get(c)
-            cells.append(f"{s['score']} ({s['lo']}–{s['hi']})" if s else '—')
+            lacks = r['unscored'].get(c)
+            # `bench.raster.net_ms` -> "no raster": the benchmark that did not run.
+            cells.append(f"{s['score']} ({s['lo']}–{s['hi']})" if s else
+                         '— (no ' + ', '.join(m.split('.')[1] for m in lacks) + ')' if lacks else '—')
         st = r['stability'].get('full') or {}
         cells.append(f"{st['score']} ({st['crash']:g} crash, {st['fail']:g} fail)" if st else '—')
         print(f"| {r['board']} | {r['build']} | " + ' | '.join(cells) + ' |')
