@@ -238,6 +238,14 @@ idf.py "${IDF_PREVIEW[@]}" -B "$BUILD_DIR" \
     -D SDKCONFIG_DEFAULTS="$SDKCONFIG_DEFAULTS" \
     reconfigure build merge-bin
 
+# link_order.txt may name objects of ESP-IDF's and the toolchain's as well as
+# FrameOS's own. One that ESP-IDF's linker script places itself (code it sends
+# to IRAM) must not be in it: no image from a build where one is.
+if [[ "$CHIP" == "esp32-s3" ]]; then
+    python "$SCRIPT_DIR/tools/link_order.py" verify \
+        --build-dir "$BUILD_DIR" --order "$SCRIPT_DIR/link_order.txt"
+fi
+
 require_line() {
     local pattern="$1"
     local file="$2"

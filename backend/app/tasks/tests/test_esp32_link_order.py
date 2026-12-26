@@ -333,7 +333,7 @@ def test_the_committed_order_file_is_one_the_build_can_use(tmp_path):
     tool = load_tool()
     order = tool.read_order(ORDER)
     assert len(order) > 100
-    assert {archive for archive, _ in order} <= set(tool.OWN_ARCHIVES)
+    assert {archive for archive, _ in order} <= set(tool.OWN_ARCHIVES) | set(tool.NEAR_ARCHIVES)
     # One place for the Nim modules a later tree adds.
     assert [entry for entry in order if entry == ("libframeos_nim.a", "*")] == [("libframeos_nim.a", "*")]
     # The modules everything calls are in it by a path no install moves.
@@ -346,8 +346,57 @@ def test_the_committed_order_file_is_one_the_build_can_use(tmp_path):
     )
 
 
+SECTIONS_LD = """\
+SECTIONS
+{
+  .iram0.text :
+  {
+    *libheap.a:multi_heap.*(.literal .literal.* .text .text.*)
+    *libheap.a:tlsf.*(.literal.tlsf_malloc .text.tlsf_malloc)
+  }
+  .flash.text :
+  {
+    *(EXCLUDE_FILE(*libheap.a:multi_heap.* *libesp_system.a:panic.*) .literal .text)
+  }
+}
+"""
+
+
+def test_an_object_the_linker_script_names_is_not_the_orders(tmp_path):
+    # The order may name objects of ESP-IDF's and the toolchain's, but never
+    # one ESP-IDF's own linker script places: that is how its code gets into
+    # IRAM, and a line of the order would take it for flash.
+    tool = load_tool()
+    script = tmp_path / "esp-idf" / "esp_system" / "ld" / "sections.ld"
+    script.parent.mkdir(parents=True)
+    script.write_text(SECTIONS_LD)
+    named = tool.pinned(tmp_path)
+    assert named == {("libheap.a", "multi_heap"), ("libheap.a", "tlsf"), ("libesp_system.a", "panic")}
+    assert tool.is_pinned(named, "libheap.a", "multi_heap.c.obj") and tool.is_pinned(named, "libheap.a", "tlsf.c.obj")
+    assert not tool.is_pinned(named, "libheap.a", "heap_caps.c.obj")
+    assert not tool.is_pinned(named, "libheap.a", "multi_heap_poisoning.c.obj")
+    assert not tool.is_pinned(named, "libc.a", "multi_heap.c.obj")
+    good = tmp_path / "good.txt"
+    good.write_text("libheap.a heap_caps.c.obj\nlibm.a libm_a-sf_round.o\nlibmain.a main.c.obj\n")
+    assert tool.main(["verify", "--build-dir", str(tmp_path), "--order", str(good)]) == 0
+    bad = tmp_path / "bad.txt"
+    bad.write_text("libm.a libm_a-sf_round.o\nlibheap.a tlsf.c.obj\n")
+    with pytest.raises(SystemExit, match="libheap.a tlsf.c.obj"):
+        tool.main(["verify", "--build-dir", str(tmp_path), "--order", str(bad)])
+    # A build without the script cannot be held to it.
+    with pytest.raises(SystemExit, match="no sections.ld"):
+        tool.main(["verify", "--build-dir", str(tmp_path / "nowhere"), "--order", str(good)])
+    assert tool.pinned(tmp_path / "nowhere") is None
+
+
 def test_the_build_is_wired_to_the_order():
     cmake = (ESP32 / "CMakeLists.txt").read_text()
     assert "tools/link_order.py" in cmake and "--section-ordering-file=" in cmake
     assert "link_order.txt" in cmake
-    assert "link_order.py\" measure" in (ESP32 / "ci_build_image.sh").read_text()
+    build = (ESP32 / "ci_build_image.sh").read_text()
+    assert "link_order.py\" measure" in build
+    # Held to the linker script before anything is made of the image, and not
+    # as a warning.
+    verify = build.index("link_order.py\" verify")
+    assert verify < build.index("link_order.py\" measure")
+    assert "||" not in build[verify : build.index("\n\n", verify)]

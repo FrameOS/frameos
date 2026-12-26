@@ -21,7 +21,11 @@ code, fewer bytes per call and one instruction less to run.
     link_order.py measure  --build-dir build
     link_order.py optimize --build-dir build --out link_order.txt   (seconds with numpy)
 
-`emit` is what a build runs. `measure` reads a finished build and says how
+    link_order.py verify   --build-dir build --order link_order.txt
+
+`emit` is what a build runs. `verify` reads the linker script the build made
+and refuses an order that names an object of ESP-IDF's the script places
+itself. `measure` reads a finished build and says how
 many calls are still long; ci_build_image.sh prints it, so an order gone stale
 shows in the log. `optimize` writes a new order from a finished build: run it
 when `measure` says an update is worth it (a new big module, before a
@@ -63,6 +67,22 @@ OWN_ARCHIVES = (
     "libframeos_nim.a",
     "libframeos_quickjs.a",
     "libmonocypher.a",
+)
+# Archives of ESP-IDF and the toolchain whose objects the order may name as
+# well: what FrameOS's code calls from everywhere (newlib's `__errno` was 256
+# long calls, libm's `roundf` 186, then `gpio_set_level`, cJSON's builders,
+# `heap_caps_get_free_size`). Only an object the build's own linker script
+# does not name (`pinned`): one it names has code it sends to IRAM, or is
+# kept out of flash's rule for a reason, and a line here would take that
+# code for flash. `verify` refuses a build whose order names one.
+NEAR_ARCHIVES = (
+    "libc.a",
+    "libm.a",
+    "libjson.a",
+    "libesp_driver_gpio.a",
+    "libheap.a",
+    "libpthread.a",
+    "libvfs.a",
 )
 NIM_ARCHIVE = "libframeos_nim.a"
 # The archive whose hot functions quickjs_hot.txt names (`emit --hot`).
@@ -456,6 +476,41 @@ class Build:
         return self.object_of[section], self.offset_in_object[section] + scaled
 
 
+def pinned(build_dir: Path) -> set[tuple[str, str]] | None:
+    """(archive, object's stem) of every object the build's linker script names.
+
+    ESP-IDF writes `sections.ld` from its components' linker fragments: an
+    object it names (`*libheap.a:multi_heap.*(...)`) has functions in IRAM,
+    or is left out of flash's rule. None when the build has no script yet.
+    """
+    scripts = sorted(build_dir.glob("esp-idf/esp_system/ld/sections.ld")) or sorted(build_dir.glob("**/sections.ld"))
+    if not scripts:
+        return None
+    named = re.findall(r"\*(lib[^:\s()]+\.a):([^\s()*]+?)\.\*", scripts[0].read_text(errors="replace"))
+    return set(named)
+
+
+def is_pinned(named: set[tuple[str, str]], archive: str, member: str) -> bool:
+    return any(a == archive and (member == stem or member.startswith(stem + ".")) for a, stem in named)
+
+
+def verify(args: argparse.Namespace) -> int:
+    named = pinned(Path(args.build_dir))
+    if named is None:
+        raise SystemExit(f"{args.build_dir}: no sections.ld to hold the order to")
+    wrong = [
+        f"{archive} {member}"
+        for archive, member in read_order(Path(args.order))
+        if archive in NEAR_ARCHIVES and is_pinned(named, archive, member)
+    ]
+    if wrong:
+        raise SystemExit(
+            f"{args.order} names objects ESP-IDF's linker script places itself (their code may belong in IRAM): "
+            + ", ".join(wrong[:8])
+        )
+    return 0
+
+
 def measure(args: argparse.Namespace) -> int:
     build = Build(Path(args.build_dir))
     long_calls = sum(1 for call in build.calls if call.long)
@@ -604,7 +659,15 @@ def optimize(args: argparse.Namespace) -> int:
 
     build = Build(Path(args.build_dir))
     count = len(build.objects)
-    movable = [i for i, (archive, _) in enumerate(build.objects) if archive in OWN_ARCHIVES]
+    named = pinned(Path(args.build_dir))
+    if named is None:
+        print("link_order: no sections.ld in this build: ESP-IDF's and the toolchain's objects stay where they are")
+    movable = [
+        i
+        for i, (archive, member) in enumerate(build.objects)
+        if archive in OWN_ARCHIVES
+        or (archive in NEAR_ARCHIVES and named is not None and not is_pinned(named, archive, member))
+    ]
     in_movable = set(movable)
     fixed = [i for i in range(count) if i not in in_movable]
 
@@ -670,6 +733,11 @@ def main(argv: list[str] | None = None) -> int:
     measure_parser.add_argument("--build-dir", required=True)
     measure_parser.add_argument("--order", help="also say what the order file misses")
     measure_parser.set_defaults(run=measure)
+
+    verify_parser = commands.add_parser("verify", help="refuse an order that names what the linker script places")
+    verify_parser.add_argument("--build-dir", required=True)
+    verify_parser.add_argument("--order", required=True)
+    verify_parser.set_defaults(run=verify)
 
     optimize_parser = commands.add_parser("optimize", help="write a new order file from a finished build (quick with numpy)")
     optimize_parser.add_argument("--build-dir", required=True)

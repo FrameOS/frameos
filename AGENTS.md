@@ -817,7 +817,11 @@
 - **Where an object stands is `embedded/esp32/link_order.txt`** (S3): callers
   near what they call, because a `CALL8` is 3 bytes and reaches 512 KB and a
   longer call is 6. A new module needs no line (the file's `*` stands for
-  it). `ci_build_image.sh` prints how many calls a build left long
+  it). It names objects of newlib, cJSON and four ESP-IDF archives too, what
+  FrameOS's code calls from everywhere (`NEAR_ARCHIVES`), but never an
+  object ESP-IDF's own linker script places (its code may belong in IRAM):
+  `optimize` leaves those and `link_order.py verify`, which the build runs,
+  refuses an order that names one. `ci_build_image.sh` prints how many calls a build left long
   (`link_order: ...`); when that climbs, or before a release, run
   `tools/link_order.py optimize --build-dir <build> --out link_order.txt`
   on a finished build and commit the file. Stale costs bytes, never
