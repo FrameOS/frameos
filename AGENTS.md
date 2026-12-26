@@ -879,6 +879,15 @@
   (`frameos/utils/failing.nim`), `failJs` (burrito.nim). A new kind raised
   in many places gets a proc like them (`noinline, noreturn`);
   `test_esp32_fail_calls.py` reads the firmware's modules for the four.
+- **A JSON field in the firmware's Nim is one call, and a proc that holds
+  strings, seqs or refs has one way out** (docs/esp32-image-size.md
+  "app_runtime, written shorter"): `frameos/utils/json_fields.nim` reads a
+  field (`strAt`, `intAt`, `flagAt`, `numAt`; `node{"k"}.getStr()` written
+  out is 60 to 80 bytes) and writes one (`put`, and `objectOf({...})` for
+  `%*{...}`, about 55 bytes a field). A `return` is every such local let go
+  again where it stands, so a native sets `result` in its branches. A
+  native's env (`JsAppEvalEnv`) is a pointer that `currentEnv` keeps alive:
+  never keep one past the call.
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,
