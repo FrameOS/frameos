@@ -45,6 +45,7 @@ main/                     boot orchestration + platform modules
                           the console then offers no USB-Serial/JTAG channel
   fos_cloud_contract.c    the generated cloud verb/settings contract walker (fos_cloud_contract_gen.h)
   fos_json_guard.c        JSON depth pre-scan for the small-stack parser tasks
+                          and fos_log_event, which writes the frame of every one-format log line
   fos_cxx_new.c           NVS's new[] (std::nothrow) / delete[] as malloc-or-abort / free, without
                           libstdc++'s exception runtime
   fos_printf.c            the printf family for the linker's --wrap: newlib's output from a small

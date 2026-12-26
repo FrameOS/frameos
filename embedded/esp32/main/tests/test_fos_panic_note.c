@@ -94,6 +94,9 @@ static void test_trace_bounded(void)
     CHECK(fos_panic_note_fields(&note, tiny, sizeof(tiny)) == 0 && tiny[0] == '\0', "too small: \"%s\"", tiny);
 }
 
+/* fos_json_guard.c's fos_log_event ends here; nothing this test runs logs. */
+void frameos_nim_log_hook(const char *msg) { (void)msg; }
+
 int main(void)
 {
     test_no_note_says_nothing();

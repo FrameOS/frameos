@@ -911,10 +911,7 @@ static void display_power(bool on)
     if (fos_display_power(on) != ESP_OK) return;
     bool was_dark = s_display_dark;
     s_display_dark = !on;
-    char line[96];
-    snprintf(line, sizeof(line), "{\"event\":\"display\",\"source\":\"esp32\",\"power\":\"%s\"}",
-             on ? "on" : "off");
-    frameos_nim_log_hook(line);
+    fos_log_event("display", ",\"power\":\"%s\"", on ? "on" : "off");
     if (on && was_dark) {
         s_screen_on_us = esp_timer_get_time();
         fos_client_render_now();
@@ -1201,11 +1198,9 @@ static void glass_slot_wait(void)
     int64_t free_at = fos_display_glass_free_at();
     int64_t wait_us = fos_glass_slot_wait_us(now, free_at, s_glass_lead_us);
     if (fos_config()->debug_logging && free_at > 0) {
-        char line[160];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"render:slot\",\"source\":\"esp32\",\"freeInMs\":%lld,\"leadMs\":%lld,\"waitMs\":%lld}",
-                 (long long)((free_at - now) / 1000), (long long)(s_glass_lead_us / 1000), (long long)(wait_us / 1000));
-        frameos_nim_log_hook(line);
+        fos_log_event("render:slot", ",\"freeInMs\":%lld,\"leadMs\":%lld,\"waitMs\":%lld",
+                      (long long)((free_at - now) / 1000), (long long)(s_glass_lead_us / 1000),
+                      (long long)(wait_us / 1000));
     }
     if (wait_us <= 0) return;
     int64_t until = now + wait_us;
@@ -1244,12 +1239,9 @@ static void key_gather_wait(void)
          * the render shows where the presses went. */
         fos_scenes_apply_pending_selection();
     }
-    char line[128];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"render:keys\",\"source\":\"esp32\",\"waitedMs\":%lld,\"quietMs\":%lld,\"more\":%s}",
-             (long long)((esp_timer_get_time() - start) / 1000), (long long)(quiet_us / 1000),
-             fos_buttons_last_edge_us() != first ? "true" : "false");
-    frameos_nim_log_hook(line);
+    fos_log_event("render:keys", ",\"waitedMs\":%lld,\"quietMs\":%lld,\"more\":%s",
+                  (long long)((esp_timer_get_time() - start) / 1000), (long long)(quiet_us / 1000),
+                  fos_buttons_last_edge_us() != first ? "true" : "false");
 }
 
 void fos_client_request_commands_sync(void)
@@ -1616,10 +1608,7 @@ static void relay_unlock(void)
 
 static void log_relay_dropped(unsigned count, const char *reason)
 {
-    char line[112];
-    snprintf(line, sizeof(line), "{\"event\":\"event:dropped\",\"source\":\"esp32\",\"count\":%u,\"reason\":\"%s\"}",
-             count, reason);
-    frameos_nim_log_hook(line);
+    fos_log_event("event:dropped", ",\"count\":%u,\"reason\":\"%s\"", count, reason);
 }
 
 bool fos_client_relay_event(const char *origin, const char *name, const char *payload_json)
@@ -1881,13 +1870,10 @@ static void ink_press(void)
     portENTER_CRITICAL(&s_press_lock);
     uint32_t answer_ms = fos_press_answers_get(&s_press_answers, box);
     portEXIT_CRITICAL(&s_press_lock);
-    char line[200];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"press:ink\",\"source\":\"esp32\",\"status\":\"%s\",\"waitedMs\":%lld,"
-             "\"ms\":%lld,\"box\":[%d,%d,%d,%d],\"answerMs\":%u}",
-             err == ESP_OK ? "ok" : esp_err_to_name(err), (long long)((ready_us - start_us) / 1000),
-             (long long)((esp_timer_get_time() - ready_us) / 1000), x0, y0, x1, y1, (unsigned)answer_ms);
-    frameos_nim_log_hook(line);
+    fos_log_event("press:ink",
+                  ",\"status\":\"%s\",\"waitedMs\":%lld,\"ms\":%lld,\"box\":[%d,%d,%d,%d],\"answerMs\":%u",
+                  err == ESP_OK ? "ok" : esp_err_to_name(err), (long long)((ready_us - start_us) / 1000),
+                  (long long)((esp_timer_get_time() - ready_us) / 1000), x0, y0, x1, y1, (unsigned)answer_ms);
 }
 
 /* A picture went to the panel (`ready_us`: when it was ready, before the
@@ -1949,10 +1935,9 @@ static void switch_cue(void)
         }
     }
     xSemaphoreGive(s_snapshot_lock);
-    char line[128];
-    snprintf(line, sizeof(line), "{\"event\":\"press:cue\",\"source\":\"esp32\",\"status\":\"%s\",\"ms\":%lld}",
-             err == ESP_OK ? "ok" : esp_err_to_name(err), (long long)((esp_timer_get_time() - start_us) / 1000));
-    frameos_nim_log_hook(line);
+    fos_log_event("press:cue", ",\"status\":\"%s\",\"ms\":%lld",
+                  err == ESP_OK ? "ok" : esp_err_to_name(err),
+                  (long long)((esp_timer_get_time() - start_us) / 1000));
 }
 
 void fos_client_switch_begin(uint32_t since_tick)
@@ -2132,10 +2117,7 @@ static void usb_disk_file_free(void *bytes)
  * says it too, but a stick board's USB is the stick, so nobody reads that. */
 static void log_usb_disk_file_refused(const char *reason, long long bytes)
 {
-    char line[128];
-    snprintf(line, sizeof(line), "{\"event\":\"usb_disk:refused\",\"source\":\"esp32\",\"reason\":\"%s\",\"bytes\":%lld}",
-             reason, bytes);
-    frameos_nim_log_hook(line);
+    fos_log_event("usb_disk:refused", ",\"reason\":\"%s\",\"bytes\":%lld", reason, bytes);
 }
 
 /* The PNG of a 200 into PSRAM and onto the stick. Its size as the answer
@@ -2437,13 +2419,9 @@ static esp_err_t fetch_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t
          * (`mismatch`): then the picture again, whole, carrying no input
          * (it went with the first). */
         if (!pull->sha_mismatch && !(pull->outcome == FOS_RENDER_PULL_PICTURE && pull->v2)) break;
-        char line[160];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"render:pull\",\"source\":\"esp32\",\"status\":\"%s\",\"delta\":%d,\"runs\":%u,"
-                 "\"wireBytes\":%u,\"ms\":%lld}",
-                 pull->sha_mismatch ? "mismatch" : "ok", pull->delta, (unsigned)pull->runs,
-                 (unsigned)pull->wire_bytes, (long long)((esp_timer_get_time() - pull_start) / 1000));
-        frameos_nim_log_hook(line);
+        fos_log_event("render:pull", ",\"status\":\"%s\",\"delta\":%d,\"runs\":%u,\"wireBytes\":%u,\"ms\":%lld",
+                      pull->sha_mismatch ? "mismatch" : "ok", pull->delta, (unsigned)pull->runs,
+                      (unsigned)pull->wire_bytes, (long long)((esp_timer_get_time() - pull_start) / 1000));
         if (!pull->sha_mismatch || again) break;
         memset(pull, 0, sizeof(*pull));
         err = pull_remote_bitmap(buf, buf_len, pull, NULL, 0, true);
@@ -2462,10 +2440,7 @@ static esp_err_t fetch_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t
         }
         s_relay.in_flight = 0;
         relay_unlock();
-        char line[96];
-        snprintf(line, sizeof(line), "{\"event\":\"render:relay\",\"source\":\"esp32\",\"events\":%u,\"status\":%d}",
-                 events, status);
-        frameos_nim_log_hook(line);
+        fos_log_event("render:relay", ",\"events\":%u,\"status\":%d", events, status);
     }
     return err;
 }
@@ -2477,10 +2452,7 @@ static esp_err_t fetch_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t
  * is over at once and still says so. */
 static void log_pull_refused(const char *reason)
 {
-    char line[112];
-    snprintf(line, sizeof(line), "{\"event\":\"render:remote_refused\",\"source\":\"esp32\",\"reason\":\"%s\"}",
-             reason);
-    frameos_nim_log_hook(line);
+    fos_log_event("render:remote_refused", ",\"reason\":\"%s\"", reason);
 }
 
 static void note_pull_refused(const char *code)
@@ -3143,7 +3115,7 @@ static void lan_overlay_begin(lan_overlay_t *ov, const char *code, uint8_t *buf,
             if (ov->saved) fos_panel_box_copy(&ov->surface, &ov->box, ov->saved, false);
             fos_panel_draw_code(&ov->surface, &ov->box, "Local network access code", code);
             ov->drawn = true;
-            frameos_nim_log_hook("{\"event\":\"lan_access:shown\",\"source\":\"esp32\"}");
+            fos_log_bare("lan_access:shown");
         }
     }
 }
@@ -3285,7 +3257,7 @@ static void notice_overlay_begin(notice_overlay_t *ov, uint8_t *buf, int width, 
     s_notice_dismissed = false;
     portEXIT_CRITICAL(&s_notice_lock);
     /* The bench's proof that the panel got it: the snapshot never does. */
-    frameos_nim_log_hook("{\"event\":\"voice:shown\",\"source\":\"esp32\"}");
+    fos_log_bare("voice:shown");
 }
 
 static void notice_overlay_end(notice_overlay_t *ov)
@@ -3654,9 +3626,7 @@ static void draw_restart_notice(const char *text)
                          : err == ESP_ERR_INVALID_SIZE ? "size" : err == ESP_ERR_INVALID_STATE ? "no-panel" : "error";
     /* On the console at once (a restart follows), and for the bench. */
     ESP_LOGW(TAG, "restart notice: %s", status);
-    char line[96];
-    snprintf(line, sizeof(line), "{\"event\":\"restart:notice\",\"source\":\"esp32\",\"status\":\"%s\"}", status);
-    frameos_nim_log_hook(line);
+    fos_log_event("restart:notice", ",\"status\":\"%s\"", status);
 }
 
 /* ------------------------------------------------------ the voice progress */
@@ -3757,9 +3727,7 @@ static void draw_sleep_mark(void)
     }
     free(glass);
     free(copy);
-    char line[96];
-    snprintf(line, sizeof(line), "{\"event\":\"sleep:mark\",\"source\":\"esp32\",\"status\":\"%s\"}", status);
-    frameos_nim_log_hook(line);
+    fos_log_event("sleep:mark", ",\"status\":\"%s\"", status);
 }
 
 /* The last image again with the recording mark over it (`show`) or without
@@ -4460,18 +4428,15 @@ static esp_err_t render_once(bool quiet)
         int64_t from = tl_arrival_us > 0 && tl_arrival_us <= start ? tl_arrival_us : start;
         int64_t pass = s_tl_pass_us > 0 && s_tl_pass_us <= start ? s_tl_pass_us : start;
         if (from > pass) from = pass;
-        char line[320];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"render:timeline\",\"source\":\"esp32\",\"count\":%lu,"
-                 "\"refresh\":\"%s\",\"waited\":%.1f,\"pass\":%.1f,\"scene\":%.1f,"
-                 "\"before\":%.1f,\"update\":%.1f,\"after\":%.1f,\"total\":%.1f}",
-                 (unsigned long)s_render_count, refresh, (pass - from) / 1000.0, (start - pass) / 1000.0,
-                 (tl_scene_us - start) / 1000.0,
-                 tl_update_us ? (tl_update_us - tl_scene_us) / 1000.0 : 0.0,
-                 tl_update_us ? (tl_updated_us - tl_update_us) / 1000.0 : 0.0,
-                 ((tl_update_us ? tl_updated_us : tl_scene_us) > 0 ? (end_us - (tl_update_us ? tl_updated_us : tl_scene_us)) : 0) / 1000.0,
-                 (end_us - from) / 1000.0);
-        frameos_nim_log_hook(line);
+        fos_log_event("render:timeline",
+                      ",\"count\":%lu,\"refresh\":\"%s\",\"waited\":%.1f,\"pass\":%.1f,\"scene\":%.1f"
+                      ",\"before\":%.1f,\"update\":%.1f,\"after\":%.1f,\"total\":%.1f",
+                      (unsigned long)s_render_count, refresh, (pass - from) / 1000.0, (start - pass) / 1000.0,
+                      (tl_scene_us - start) / 1000.0,
+                      tl_update_us ? (tl_update_us - tl_scene_us) / 1000.0 : 0.0,
+                      tl_update_us ? (tl_updated_us - tl_update_us) / 1000.0 : 0.0,
+                      ((tl_update_us ? tl_updated_us : tl_scene_us) > 0 ? (end_us - (tl_update_us ? tl_updated_us : tl_scene_us)) : 0) / 1000.0,
+                      (end_us - from) / 1000.0);
     }
     /* A quiet frame that failed is logged anyway: a broken animation must say
      * why at once, not ten seconds later. */
@@ -4580,10 +4545,10 @@ void fos_client_render_recovery_boot(void)
                       "The frame stays online so a lighter scene can be assigned; "
                       "select another scene or power-cycle to retry.",
                  (unsigned)s_render_recovery_restarts);
-        frameos_nim_log_hook(
-            "{\"event\":\"render:paused\",\"source\":\"esp32\","
-            "\"reason\":\"psram-exhausted-repeatedly\","
-            "\"detail\":\"rendering paused so the frame stays reachable; assign a lighter scene\"}");
+        fos_log_event(
+            "render:paused",
+            ",\"reason\":\"psram-exhausted-repeatedly\","
+            "\"detail\":\"rendering paused so the frame stays reachable; assign a lighter scene\"");
         frameos_nim_flush_logs();
     }
 }
@@ -4625,13 +4590,10 @@ static void render_failure_recover(const char *scene_name)
      * JSON log line that the cloud parses. */
     char scene_esc[128];
     fos_json_escape(scene_name ? scene_name : "", scene_esc, sizeof(scene_esc));
-    char line[320];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"render:recover\",\"source\":\"esp32\","
-             "\"status\":\"restarting\",\"reason\":\"psram-exhausted\","
-             "\"freePsram\":%u,\"sceneName\":\"%s\"}",
-             (unsigned)free_psram, scene_esc);
-    frameos_nim_log_hook(line);
+    fos_log_event("render:recover",
+                  ",\"status\":\"restarting\",\"reason\":\"psram-exhausted\",\"freePsram\":%u"
+                  ",\"sceneName\":\"%s\"",
+                  (unsigned)free_psram, scene_esc);
     frameos_nim_flush_logs();
     /* Give the log upload and any USB reader a moment before the reset. */
     vTaskDelay(pdMS_TO_TICKS(1500));
@@ -4837,33 +4799,27 @@ static void log_animation(const char *status, bool logged_frame)
 {
     fos_animation_stats_t stats;
     bool any = fos_animation_take_stats(&s_anim, esp_timer_get_time(), logged_frame, &stats);
-    char line[320];
+    static const char event[] = "render:animation";
     if (strcmp(status, "start") == 0) {
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"render:animation\",\"source\":\"esp32\",\"status\":\"start\","
-                 "\"periodMs\":%lu}",
-                 (unsigned long)((s_anim.period_us + 500) / 1000));
+        fos_log_event(event, ",\"status\":\"start\",\"periodMs\":%lu",
+                      (unsigned long)((s_anim.period_us + 500) / 1000));
     } else if (any) {
         /* What an animation costs in memory, beside how fast it runs: the
          * interpreters it keeps between frames, and what is left. */
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"render:animation\",\"source\":\"esp32\",\"status\":\"%s\","
-                 "\"frames\":%lu,\"seconds\":%.1f,\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,"
-                 "\"periodMs\":%lu,\"dropped\":%lu,\"jsKB\":%u,\"freePsramKB\":%u,\"largestPsramKB\":%u}",
-                 status, (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
-                 (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
-                 (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms,
-                 (unsigned long)stats.period_ms, renders_dropped_since(),
-                 (unsigned)(frameos_nim_js_runtime_bytes() / 1024),
-                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
-                 psram_largest_kb_for_log());
+        fos_log_event(event,
+                      ",\"status\":\"%s\","
+                      "\"frames\":%lu,\"seconds\":%.1f,\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,"
+                      "\"periodMs\":%lu,\"dropped\":%lu,\"jsKB\":%u,\"freePsramKB\":%u,\"largestPsramKB\":%u",
+                      status, (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
+                      (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
+                      (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms,
+                      (unsigned long)stats.period_ms, renders_dropped_since(),
+                      (unsigned)(frameos_nim_js_runtime_bytes() / 1024),
+                      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
+                      psram_largest_kb_for_log());
     } else if (strcmp(status, "stop") == 0) {
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"render:animation\",\"source\":\"esp32\",\"status\":\"stop\"}");
-    } else {
-        return;
+        fos_log_event(event, ",\"status\":\"stop\"");
     }
-    frameos_nim_log_hook(line);
 }
 
 /* A burst (fos_animation.h) a second over: `render:burst` with its frames,
@@ -4874,14 +4830,12 @@ static void finish_burst(void)
     fos_animation_stats_t stats;
     bool owed = false;
     if (!fos_animation_burst_end(&s_anim, esp_timer_get_time(), &stats, &owed)) return;
-    char line[256];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"render:burst\",\"source\":\"esp32\",\"frames\":%lu,\"seconds\":%.1f,"
-             "\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,\"dropped\":%lu}",
-             (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
-             (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
-             (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms, renders_dropped_since());
-    frameos_nim_log_hook(line);
+    fos_log_event("render:burst",
+                  ",\"frames\":%lu,\"seconds\":%.1f,\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu"
+                  ",\"dropped\":%lu",
+                  (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
+                  (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
+                  (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms, renders_dropped_since());
     if (owed) {
         char scene_id[128];
         char scene_name[128];
@@ -5084,10 +5038,8 @@ static void wait_for_boot_join(void)
         if (esp_timer_get_time() >= (int64_t)FOS_WIFI_JOIN_SLEEP_HOLD_SEC * 1000000LL) break;
         vTaskDelay(pdMS_TO_TICKS(50));
     }
-    char line[112];
-    snprintf(line, sizeof(line), "{\"event\":\"wifi:wait\",\"source\":\"esp32\",\"result\":\"%s\",\"ms\":%lld}",
-             result, (long long)((esp_timer_get_time() - start) / 1000));
-    frameos_nim_log_hook(line);
+    fos_log_event("wifi:wait", ",\"result\":\"%s\",\"ms\":%lld",
+                  result, (long long)((esp_timer_get_time() - start) / 1000));
 }
 
 static void client_task(void *arg)
@@ -5154,21 +5106,15 @@ static void client_task(void *arg)
         const char *panic_note = fos_panic_note_take();
         esp_reset_reason_t reset = esp_reset_reason();
         if (reset != ESP_RST_PANIC && reset != ESP_RST_INT_WDT && reset != ESP_RST_TASK_WDT) panic_note = "";
-        char line[448];
         if (button_wake) {
             /* `mask`: every pad the wake reported low. One bit, and the pin
              * is beyond dispute; a label dispute (E1004, 2026-10-12: "I
              * pressed right, it says refresh") is then about the preset. */
-            snprintf(line, sizeof(line),
-                     "{\"event\":\"wake\",\"source\":\"esp32\",\"cause\":\"button\","
-                     "\"pin\":%d,\"label\":\"%s\",\"mask\":\"0x%llx\"}", wake_pin, label_esc,
-                     (unsigned long long)fos_buttons_wake_mask());
+            fos_log_event("wake", ",\"cause\":\"button\",\"pin\":%d,\"label\":\"%s\",\"mask\":\"0x%llx\"",
+                          wake_pin, label_esc, (unsigned long long)fos_buttons_wake_mask());
         } else {
-            snprintf(line, sizeof(line),
-                     "{\"event\":\"wake\",\"source\":\"esp32\",\"cause\":\"%s\"%s}",
-                     wake_cause_name(), panic_note);
+            fos_log_event("wake", ",\"cause\":\"%s\"%s", wake_cause_name(), panic_note);
         }
-        frameos_nim_log_hook(line);
         /* The verdict of an OTA that restarted the chip before its line
          * could leave (the early-boot updater runs before the uploads
          * exist): logged again now, so the control plane's row ends in
@@ -5263,13 +5209,9 @@ static void client_task(void *arg)
             bool drained = fos_cloud_wait_initial_commands(FOS_CLOUD_BOOT_COMMANDS_WAIT_MS,
                                                            &announced);
             cloud_socket_waited_out = !drained && !fos_cloud_ws_connected();
-            char line[160];
-            snprintf(line, sizeof(line),
-                     "{\"event\":\"cloud:boot_commands\",\"source\":\"esp32\","
-                     "\"status\":\"%s\",\"pending\":%d,\"waitedMs\":%lld}",
-                     drained ? "drained" : fos_cloud_ws_connected() ? "timeout" : "no_session",
-                     announced, (long long)((esp_timer_get_time() - wait_start) / 1000));
-            frameos_nim_log_hook(line);
+            fos_log_event("cloud:boot_commands", ",\"status\":\"%s\",\"pending\":%d,\"waitedMs\":%lld",
+                          drained ? "drained" : fos_cloud_ws_connected() ? "timeout" : "no_session", announced,
+                          (long long)((esp_timer_get_time() - wait_start) / 1000));
         }
 
         /* Where this pass's backend round trips run, decided BEFORE the
@@ -5468,8 +5410,7 @@ static void client_task(void *arg)
             static bool s_sound_held = false;
             bool sounding = fos_player_keeps_awake() || fos_record_active();
             if (sounding != s_sound_held && power.deep_sleep) {
-                frameos_nim_log_hook(sounding ? "{\"event\":\"sound:awake\",\"source\":\"esp32\",\"held\":true}"
-                                              : "{\"event\":\"sound:awake\",\"source\":\"esp32\",\"held\":false}");
+                fos_log_event("sound:awake", ",\"held\":%s", sounding ? "true" : "false");
                 s_sound_held = sounding;
             }
             /* The recording mark never sleeps on the glass: a pass takes it
@@ -5841,13 +5782,10 @@ static void client_task(void *arg)
             int64_t pass_ms = (sleep_decided_us - due_at_us) / 1000;
             uint32_t rest_ms = fos_wake_rest_ms(sleep_ms, pass_ms);
             if (rest_ms > sleep_ms) {
-                char line[192];
-                snprintf(line, sizeof(line),
-                         "{\"event\":\"render:overrun\",\"source\":\"esp32\","
-                         "\"intervalSeconds\":%lu,\"passSeconds\":%lu,\"restSeconds\":%lu}",
-                         (unsigned long)interval, (unsigned long)(pass_ms / 1000),
-                         (unsigned long)((rest_ms + 999) / 1000));
-                frameos_nim_log_hook(line);
+                fos_log_event("render:overrun",
+                              ",\"intervalSeconds\":%lu,\"passSeconds\":%lu,\"restSeconds\":%lu",
+                              (unsigned long)interval, (unsigned long)(pass_ms / 1000),
+                              (unsigned long)((rest_ms + 999) / 1000));
                 sleep_ms = rest_ms;
             }
         }
@@ -5968,11 +5906,8 @@ static void client_task(void *arg)
              * press vanished without a log line (E1004, 2026-10-12: two
              * right-arrow presses during a refresh, nothing in the log). */
             if (input_pending) s_relay_holds++;
-            char held[96];
-            snprintf(held, sizeof(held),
-                     "{\"event\":\"sleep:held\",\"source\":\"esp32\",\"reason\":\"%s\"}",
-                     input_pending ? "input" : button_pending ? "button" : "scenes");
-            frameos_nim_log_hook(held);
+            fos_log_event("sleep:held", ",\"reason\":\"%s\"",
+                          input_pending ? "input" : button_pending ? "button" : "scenes");
             /* A locked screen keeps its lock's picture: the pass that
              * follows delivers the key or the event, and draws only if the
              * dispatcher then asks (the unlock, the lock's marks, a render
@@ -5989,8 +5924,7 @@ static void client_task(void *arg)
              * never delivered. */
             int64_t hold_end = esp_timer_get_time() +
                                (int64_t)FOS_ASSET_SLEEP_HOLD_MAX_SEC * 1000000LL;
-            frameos_nim_log_hook("{\"event\":\"sleep:held\",\"source\":\"esp32\","
-                                 "\"reason\":\"image\"}");
+            fos_log_event("sleep:held", ",\"reason\":\"%s\"", "image");
             while (fos_cloud_asset_jobs_pending() && esp_timer_get_time() < hold_end) {
                 vTaskDelay(pdMS_TO_TICKS(250));
             }
@@ -6002,8 +5936,7 @@ static void client_task(void *arg)
             int64_t hold_end = esp_timer_get_time() +
                                (int64_t)FOS_OTA_SLEEP_HOLD_MAX_SEC * 1000000LL;
             ESP_LOGW(TAG, "OTA in progress; holding deep sleep until it finishes");
-            frameos_nim_log_hook("{\"event\":\"sleep:held\",\"source\":\"esp32\","
-                                 "\"reason\":\"ota\"}");
+            fos_log_event("sleep:held", ",\"reason\":\"%s\"", "ota");
             while (fos_ota_busy() && esp_timer_get_time() < hold_end) {
                 vTaskDelay(pdMS_TO_TICKS(1000));
             }
@@ -6020,8 +5953,7 @@ static void client_task(void *arg)
              * for the join, once, then render again with it. A press in the
              * meantime keeps the frame awake anyway. */
             s_wifi_join_waited = true;
-            frameos_nim_log_hook("{\"event\":\"sleep:held\",\"source\":\"esp32\","
-                                 "\"reason\":\"wifi\"}");
+            fos_log_event("sleep:held", ",\"reason\":\"%s\"", "wifi");
             while (fos_wifi_state() == FOS_WIFI_CONNECTING &&
                    esp_timer_get_time() < (int64_t)FOS_WIFI_JOIN_SLEEP_HOLD_SEC * 1000000LL &&
                    keep_awake_remaining_seconds() == 0) {
@@ -6112,14 +6044,11 @@ static void client_task(void *arg)
                     used += (size_t)snprintf(pins + used, sizeof(pins) - used, "%s%d",
                                              used ? "," : "", pin);
                 }
-                char line[288];
-                snprintf(line, sizeof(line),
-                         "{\"event\":\"sleep\",\"source\":\"esp32\",\"wakeInSeconds\":%lu,"
-                         "\"nextRenderAt\":%lld,\"reason\":\"%s\",\"wakeCheck\":%s,"
-                         "\"wakeButtons\":[%s]}",
-                         (unsigned long)chunk, (long long)announced_due, sleep_reason,
-                         wake_check ? "true" : "false", pins);
-                frameos_nim_log_hook(line);
+                fos_log_event("sleep",
+                              ",\"wakeInSeconds\":%lu,\"nextRenderAt\":%lld,\"reason\":\"%s\""
+                              ",\"wakeCheck\":%s,\"wakeButtons\":[%s]",
+                              (unsigned long)chunk, (long long)announced_due, sleep_reason,
+                              wake_check ? "true" : "false", pins);
                 frameos_nim_flush_logs();
             }
             draw_sleep_mark();
@@ -6415,7 +6344,7 @@ static void client_task(void *arg)
              * again, unless a render is about to do that anyway. Without a
              * snapshot to repaint, the scene renders. */
             if (!want_render && !scene_asked && notice_dismissal_due()) {
-                frameos_nim_log_hook("{\"event\":\"voice:dismissed\",\"source\":\"esp32\"}");
+                fos_log_bare("voice:dismissed");
                 if (!repaint_snapshot(false)) want_render = true;
             }
             /* The answer has been read: the panel goes back to the image

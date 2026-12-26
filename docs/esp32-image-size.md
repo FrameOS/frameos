@@ -4323,6 +4323,13 @@ Two of the tables `generate_cloud_contract.py` writes for the firmware said
 the same thing many times. Each is read by one walker and nothing else, and
 both walkers are pure C whose host tests replay the contract's corpus. The S3
 generic image, against main 04a716636:
+## The firmware's shell, written shorter: −5,584 (2026-12-26)
+
+The C in `main/` is 426.5 KB of the image by the map (code 320 KB, read-only
+data 105 KB). Four shapes in it that were written out many times are written
+once. Nothing a plane, a test or a tool reads changed: every log line is the
+bytes it was, and so is what the console prints. The S3 generic image,
+against main 04a716636:
 
 | | Image | Δ |
 |---|---:|---:|
@@ -4390,6 +4397,60 @@ same file ran as an ESP-IDF app under QEMU, from one task and from three at
 once on both cores: on an emulated ESP32-S3 and classic ESP32 with ESP-IDF
 5.5.4 (the SHA engines' drivers), and on an emulated S3 and C3 with ESP-IDF
 6.1.1 (PSA itself). No board ran it, and there is no emulator of the S31.
+| the four | 3,406,224 | −5,584 |
+
+| What (each read off its objects, linked alone) | Bytes |
+|---|---:|
+| **a log line's frame is one function**: `fos_log_event(event, fields, ...)` (`fos_json_guard.c`) writes `{"event":"x","source":"esp32"` and the closing brace, which 79 places in 15 files each had in a format of their own beside a buffer and a `snprintf` (28 bytes of text a line, and the code around it) | −3,385 |
+| `set hardware`: a preset's EPD pins are the eight values of `fos_pins_t`, where each of the 34 rows had them as text the command parsed back (20 different lines of it); the row is 28 bytes as before | −1,144 |
+| the HTTP server's 32 routes are rows of a table registered by one loop, in the order they were, where each was an `httpd_uri_t` built on the stack and a call | −684 |
+| the EPD, TF and microphone pin specs are tables for `parse_pin_slots`, which read the touch panel's and the codec's already; each was a `strcmp` chain | −392 |
+
+A log line is formatted twice now (its length, then the line: no line is on a
+path that runs per frame), and one that a caller's buffer of 96 to 1024 bytes
+used to cut short, without its closing brace, is whole up to 1024 bytes of
+fields. The lines made in several pieces (the metrics, the render line,
+`power`, `settings:frame`), the ones whose event is a prefix (`ota:%s`) and
+`event:mapped`, which drops a line that does not fit, are as they were.
+
+What did not pay, each sized on its object before or after it was written. A
+call on this chip is 3 bytes and an argument 2 or 3 more, so a helper that
+only gathers calls saves little:
+
+- a typed reader of a cJSON string field (`GetObjectItem`, `IsString`,
+  `valuestring`): 7 to 9 bytes a place over 77 places, about 0.6 KB for 77
+  edits by hand in code only a board runs;
+- an integer `cJSON_AddNumberToObject` (no double made at the caller): 7
+  bytes a place;
+- one function for the frame page's `snprintf` and `put` pairs: 50 bytes over
+  14 places, built and taken back;
+- a wrapper for `ESP_LOGW`: about 5 bytes a place, log V2 being on already;
+- name tables for the cloud's verbs and the asset verbs: about 100 bytes
+  each.
+
+What is big in the shell and is text: 13.8 KB of formats in its 315
+`ESP_LOGW` / `ESP_LOGE` places and 12.9 KB of what the console prints (10.7
+of it `fos_console.c`'s). They go only by saying less.
+
+Seen, and a decision each, none built:
+
+- **The nine settings with code of their own are applied twice**, once for a
+  backend under their frame.json names (`apply_frame_settings`, 1,630 bytes)
+  and once for the cloud under their contract names
+  (`ws_handle_set_settings`, 1,357): rotate, scaling mode, render scale,
+  colors, palette, event map, time zone, render mode, GPIO buttons. One
+  function given the name set would be about 0.9 KB, and changes how both
+  planes' pushes are applied on a board.
+- **cJSON is 5,291 bytes** (its parser 1.7 KB, its printer 1.6, the tree
+  2.0), called from about 1,250 places in 20 of the shell's files. A
+  narrower reader takes none of it out while one user of the tree is left,
+  and the scene store, the cloud link and the HTTP API each build and walk
+  trees. What costs is the places, not the library.
+- **A route of the HTTP server is 12 bytes of table and its path**; the
+  server under the routes is 13.4 KB (`esp_http_server` 11.8, the HTTPS
+  server 1.6) and `http_parser`, which the HTTP client uses too, 12.0. The
+  weight is what the routes answer: `/status` 3.0 KB of code and 2.0 of
+  format, the frame API's POST 2.5 and GET 1.3, its frame document 1.1.
 
 ## LittleFS beside SPIFFS: +25,296 (2026-12-22)
 

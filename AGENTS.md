@@ -929,6 +929,10 @@
   with `$` and `&` where it is raised (150 to 480 bytes a site). A decode
   over its memory budget is `failOverDecodeBudget`, and a reader's
   `failInvalid` is a proc, never a template: its prefix stands once.
+- **A log line of the firmware's shell is one call**,
+  `fos_log_event(event, fields, ...)` (`main/fos_json_guard.h`), which writes
+  `{"event":...,"source":"esp32"` and the closing brace: never a buffer and a
+  `snprintf` of the whole line where it is logged (28 bytes of text a line).
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,

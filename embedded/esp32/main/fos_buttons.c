@@ -29,6 +29,7 @@
 #include "fos_events_gen.h"
 #include "fos_frontlight.h"
 #include "fos_i2c.h"
+#include "fos_json_guard.h"
 #include "fos_mem.h"
 #include "fos_touch.h"
 #include "fos_voice.h"
@@ -309,11 +310,7 @@ static void json_escape(const char *src, char *dst, size_t dst_len)
 static void log_dropped(int pin)
 {
     ESP_LOGW(TAG, "button event queue full, dropping GPIO %d", pin);
-    char dropped[160];
-    snprintf(dropped, sizeof(dropped),
-             "{\"event\":\"button:dropped\",\"source\":\"esp32\",\"pin\":%d,"
-             "\"reason\":\"queue-full\"}", pin);
-    frameos_nim_log_hook(dropped);
+    fos_log_event("button:dropped", ",\"pin\":%d,\"reason\":\"queue-full\"", pin);
 }
 
 static int64_t now_ms(void)
@@ -738,11 +735,7 @@ esp_err_t fos_buttons_start(void)
             if (written < 0 || (size_t)written >= sizeof(list) - used) break;
             used += (size_t)written;
         }
-        char line[416];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"buttons:listening\",\"source\":\"esp32\",\"buttons\":[%s]}",
-                 list);
-        frameos_nim_log_hook(line);
+        fos_log_event("buttons:listening", ",\"buttons\":[%s]", list);
     }
 
     encoder_start(config->hardware_preset);
@@ -814,14 +807,10 @@ static void dispatch_edge(size_t index, int level, bool wake, bool claimed, int6
      * leave no trace anywhere a user can see. When a scene ignores it the
      * interpreter says so (runEvent:noListenerMatched), but that only
      * helps if you can first tell the press was registered at all. */
-    char line[256];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"gpio\",\"source\":\"esp32\",\"pin\":%d,"
-             "\"label\":\"%s\",\"level\":%d,\"action\":\"%s\",\"dispatched\":%s,\"wake\":%s}",
-             button->pin, label, level,
-             level == 0 ? FOS_GPIO_ACTION_DOWN : FOS_GPIO_ACTION_UP,
-             dispatched ? "true" : "false", wake ? "true" : "false");
-    frameos_nim_log_hook(line);
+    fos_log_event("gpio",
+                  ",\"pin\":%d,\"label\":\"%s\",\"level\":%d,\"action\":\"%s\",\"dispatched\":%s,\"wake\":%s",
+                  button->pin, label, level, level == 0 ? FOS_GPIO_ACTION_DOWN : FOS_GPIO_ACTION_UP,
+                  dispatched ? "true" : "false", wake ? "true" : "false");
     /* `dispatched` is whether a listener heard the edge or the `button`
      * it made: a scene that listens only for presses hears nothing on a
      * first `down`. A runtime that is not up says so itself. */
