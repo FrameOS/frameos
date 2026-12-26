@@ -2807,6 +2807,61 @@ By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
 
 ---
 
+# The link order names newlib's and cJSON's objects too: −5,504 (2026-12-26)
+
+The order had FrameOS's own five archives and left everything else where the
+linker puts it, after them. Its own code calls a few of those others from
+everywhere: newlib's `__errno` was 256 long calls in main's image, libm's
+`roundf` 186, then `memchr`, `strstr`, `gpio_set_level`, cJSON's builders,
+`heap_caps_get_free_size`, `pthread_mutex_lock`. Such a function stands at
+one end of 1.5 MB of callers, and each call past 512 KB is six bytes.
+
+- **`NEAR_ARCHIVES`** (`tools/link_order.py`): `optimize` may move the
+  objects of newlib (`libc.a`, `libm.a`), cJSON, the GPIO driver, the heap,
+  pthread and the VFS like FrameOS's own, and the order names where they
+  stand: 164 of them in the file now (libm 83, libc 68, the rest 13).
+- **Never an object ESP-IDF's linker script places itself.** `sections.ld`
+  names the objects whose code it sends to IRAM or keeps out of flash's rule
+  (`*libheap.a:multi_heap.*(...)`), and a line of the order ahead of that
+  rule would take the code for flash. `optimize` leaves those objects where
+  they are, and `link_order.py verify` (new, run by `ci_build_image.sh` after
+  the build and before the image is taken) fails a build whose order names
+  one. The IRAM, DRAM and RTC sections of the image are byte for byte the
+  size they were.
+- **Their own calls out of flash go through the islands around them.**
+  `veneer_calls.py` counted every ESP-IDF object as part of the block after
+  FrameOS's own and sent its calls to ROM and IRAM through island d, in the
+  middle of that block. One the order names stands among FrameOS's code now,
+  up to a megabyte from d: it is counted where the order puts it and calls
+  through the nearest of islands a to c, like its neighbours (−256 of the
+  total).
+
+The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| main's order computed again, the five archives as before | 3,411,872 | +64 |
+| the order with the seven more archives | 3,406,560 | −5,248 |
+| and their calls through the islands around them | 3,406,304 | −5,504 |
+
+Calls between functions in flash that are still long: 4,925 → 3,278. The
+file is the second order `optimize` wrote, from the build of its first: the
+first was −5,264, the same within what the model sees. With the two changes of the same day that make
+more calls shrinkable (the shell's calls through the islands, −3,216, and
+the Wi-Fi libraries' and newlib's code free to shrink, −13,984) the three
+together are −22,960, 256 more than their sum: libm's calls, which this
+order brings near, could not shrink before.
+
+Measured and not done: an order computed again from that combined build was
+480 bytes worse than this one carried over, so the file is the one from
+main. lwIP, mbedTLS and the drivers call into FrameOS's code from too few
+places to move (their long calls are 620 of the 3,278). And the libraries
+that come built (the Wi-Fi libraries, the rest of newlib) calling ROM and
+IRAM through island d, for their objects that are all flash's, tried on
+that combined build: 129 calls made short and the image 336 bytes bigger,
+because the veneers they alone use are kept for them.
+
 # The graph interpreter's bytecode, deflated: −20,208 (2026-12-17)
 
 The graph interpreter is six files of QuickJS bytecode, the core and five
