@@ -651,7 +651,16 @@ def store_rows(doc, store):
 
 
 def c_packed(*names):
-    return '"' + "\\000".join(n.replace("\\", "\\\\").replace('"', '\\"') for n in names) + '"'
+    """A row's names, one after another. A name the row has already is one
+    byte, which of them it is (the first is 1): fos_setting_name reads it."""
+    parts = []
+    for at, name in enumerate(names):
+        first = names.index(name)
+        if first < at and len(name) > 1:
+            parts.append(f"\\{first + 1:03o}")
+        else:
+            parts.append(name.replace("\\", "\\\\").replace('"', '\\"'))
+    return '"' + "\\000".join(parts) + '"'
 
 
 def c_bound(value):
