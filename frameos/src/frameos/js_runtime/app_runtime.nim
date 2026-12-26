@@ -5974,35 +5974,29 @@ proc svgStretchesOnto*(fit: string, requestedWidth, requestedHeight, offeredWidt
     requestedWidth.int64 * offeredHeight.int64 == offeredWidth.int64 * requestedHeight.int64
   else: false
 
-proc drawInto(svg: SvgNode, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderSvgIntoTarget(svg, target, owed)
+# What an app's picture is drawn from: a UI's display list where there is
+# one, else its own `<svg>`. One proc for both and these two to tell them
+# apart: as a generic over the two, svgIntoOfferedTarget was in the image
+# twice, 1.5 KB each (docs/esp32-image-size.md).
 
-proc drawInto(list: DisplayList, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderListIntoTarget(list, target, owed)
+proc drawOnto(svg: SvgNode, list: DisplayList, target: Image, owed: var Option[Color], frame = false,
+    wholeFrame = false): bool {.noinline.} =
+  ## Into `target`, over what is there. `frame`: as the panel's frame, which
+  ## repaints only what changed where that holds (utils/svg_frames.nim).
+  if frame:
+    if list.isNil: renderSvgFrame(svg, target, owed, wholeFrame) else: renderListFrame(list, target, owed, wholeFrame)
+  elif list.isNil: renderSvgIntoTarget(svg, target, owed)
+  else: renderListIntoTarget(list, target, owed)
 
-proc drawInto(svg: SvgNode, target: Image): bool {.inline.} =
-  renderSvgIntoTarget(svg, target)
+proc drawIntoWithDegrade(svg: SvgNode, list: DisplayList, target: Image, owed: var Option[Color]): bool {.noinline.} =
+  if list.isNil: renderSvgIntoTargetWithDegrade(svg, target, owed)
+  else: renderListIntoTargetWithDegrade(list, target, owed)
 
-proc drawInto(list: DisplayList, target: Image): bool {.inline.} =
-  renderListIntoTarget(list, target)
-
-proc drawIntoWithDegrade(svg: SvgNode, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderSvgIntoTargetWithDegrade(svg, target, owed)
-
-proc drawIntoWithDegrade(list: DisplayList, target: Image, owed: var Option[Color]): bool {.inline.} =
-  renderListIntoTargetWithDegrade(list, target, owed)
-
-proc drawFrame(svg: SvgNode, target: Image, owed: var Option[Color], wholeFrame: bool): bool {.inline.} =
-  renderSvgFrame(svg, target, owed, wholeFrame)
-
-proc drawFrame(list: DisplayList, target: Image, owed: var Option[Color], wholeFrame: bool): bool {.inline.} =
-  renderListFrame(list, target, owed, wholeFrame)
-
-proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: ExecutionContext, svg: T,
+proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNode, list: DisplayList,
     requestedWidth, requestedHeight: int): Image =
-  ## Rasterizes an SVG, or a UI's display list, into the target the scene
-  ## offered this node, when there is one of the size the scene asked for;
-  ## nil when the caller should rasterize standalone.
+  ## Rasterizes an SVG, or a UI's display list (`list`, when there is one),
+  ## into the target the scene offered this node, when there is one of the
+  ## size the scene asked for; nil when the caller should rasterize standalone.
   ##
   ## Paint the cell directly first. The target is the cell of the live
   ## canvas or the chain's scratch — it exists already, so rendering into it
@@ -6020,33 +6014,45 @@ proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: Exe
   ## raster, then half and a quarter of it, each stretched onto the target.
   ## Soft beats tiny, and the render:degraded line says which frames are soft.
   let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
-  if svg.isNil or offeredWidth <= 0 or offeredHeight <= 0:
+  if (svg.isNil and list.isNil) or offeredWidth <= 0 or offeredHeight <= 0:
     return nil
-  if (offeredWidth != requestedWidth or offeredHeight != requestedHeight) and
-      svgStretchesOnto(context.decodeTargetScalingMode, requestedWidth, requestedHeight,
-        offeredWidth, offeredHeight):
-    # Asked for at another size, and placed so that the picture is that size
-    # stretched onto the offer: drawn at the offer's size, it is the same
-    # picture (the SVG's root scaled as vectors, sharper even), with nothing
-    # allocated for it. An app that draws at `app.frame.width` in a window or
-    # a split's cell is the case: a Big typographic clock in a Windows 98
-    # window asked for 800x480 RGBX, 1.5 MB, that the reTerminal E1002 did not
-    # have, and aborted out of memory (2026-11-16).
-    let (target, _) = owner.takeDecodeTarget(context, deferBackground = true)
-    if target.isNil:
-      return nil
-    var owed = takeOwedBackground(context, target)
-    var rendered = svg.drawInto(target, owed)
-    if drawDropped:
-      return target
-    if not rendered and releaseRenderMemory():
-      rendered = svg.drawInto(target, owed)
-    if not rendered:
-      rendered = svg.drawIntoWithDegrade(target, owed)
-    if owed.isSome:
-      payBackground(target, owed.get())
-    return if rendered: target else: nil
-  if offeredWidth != requestedWidth or offeredHeight != requestedHeight:
+  let sized = offeredWidth == requestedWidth and offeredHeight == requestedHeight
+  if sized or svgStretchesOnto(context.decodeTargetScalingMode, requestedWidth, requestedHeight,
+      offeredWidth, offeredHeight):
+    # A target of the size asked for, or (not `sized`) asked for at another
+    # size and placed so that the picture is that size stretched onto the
+    # offer: drawn at the offer's size, it is the same picture (the SVG's root
+    # scaled as vectors, sharper even), with nothing allocated for it. An app
+    # that draws at `app.frame.width` in a window or a split's cell is the
+    # case: a Big typographic clock in a Windows 98 window asked for 800x480
+    # RGBX, 1.5 MB, that the reTerminal E1002 did not have, and aborted out of
+    # memory (2026-11-16).
+    #
+    # The live canvas may still owe the scene's background: an SVG that begins
+    # with a full-canvas opaque rect waives it (a whole pass over the canvas
+    # saved), any other pays it first (renderSvgIntoTarget).
+    let target = owner.takeDecodeTarget(context, deferBackground = true).image
+    if not target.isNil:
+      var owed = takeOwedBackground(context, target)
+      # At the size asked for, an LCD's buffer that only this SVG draws
+      # repaints just what changed (utils/svg_frames.nim); anything else, and
+      # a refusal there, as before.
+      var rendered = drawOnto(svg, list, target, owed, sized, context.wholeFrame)
+      if drawDropped:
+        # Given up for a press (imageFromJsx): nothing to draw again.
+        result = target
+      else:
+        if not rendered and releaseRenderMemory():
+          # A kept interpreter held what the fill needed: it goes, the frame stays.
+          rendered = drawOnto(svg, list, target, owed, sized, context.wholeFrame)
+        if not rendered:
+          rendered = drawIntoWithDegrade(svg, list, target, owed)
+        if owed.isSome:
+          # Nothing could be drawn: the consumer paints over a background.
+          payBackground(target, owed.get())
+        if rendered:
+          result = target
+  else:
     # An offer of some other size (a cell that was scaled): only a
     # raster of exactly that size can claim it.
     # The bound walks the PSRAM heap on an ESP32, so it is worked out only
@@ -6054,34 +6060,10 @@ proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: Exe
     # a target of the requested size.
     let (rasterWidth, rasterHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
     if offeredWidth == rasterWidth and offeredHeight == rasterHeight:
-      let (target, _) = owner.takeDecodeTarget(context)
-      if not target.isNil and svg.drawInto(target):
-        return target
-    return nil
-  # The live canvas may still owe the scene's background: an SVG that begins
-  # with a full-canvas opaque rect waives it (a whole pass over the canvas
-  # saved), any other pays it first (renderSvgIntoTarget).
-  let (target, _) = owner.takeDecodeTarget(context, deferBackground = true)
-  if target.isNil:
-    return nil
-  var owed = takeOwedBackground(context, target)
-  # An LCD's buffer that only this SVG draws repaints just what changed
-  # (utils/svg_frames.nim); anything else, and a refusal there, as before.
-  var rendered = svg.drawFrame(target, owed, context.wholeFrame)
-  if drawDropped:
-    # Given up for a press (imageFromJsx): nothing to draw again.
-    return target
-  if not rendered and releaseRenderMemory():
-    # A kept interpreter held what the fill needed: it goes, the frame stays.
-    rendered = svg.drawFrame(target, owed, context.wholeFrame)
-  if not rendered:
-    rendered = svg.drawIntoWithDegrade(target, owed)
-  if owed.isSome:
-    # Nothing could be drawn: the consumer paints over a background.
-    payBackground(target, owed.get())
-  if rendered:
-    return target
-  nil
+      let target = owner.takeDecodeTarget(context).image
+      var owed = none(Color)
+      if not target.isNil and drawOnto(svg, list, target, owed):
+        result = target
 
 proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, spec: JsonNode): Image =
   if spec.isNil or spec.kind == JNull:
@@ -6095,7 +6077,7 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
       let requestedWidth = defaultImageWidth(owner, context, %*{})
       let requestedHeight = defaultImageHeight(owner, context, %*{})
       let root = svgRoot(data)
-      let degraded = svgIntoOfferedTarget(owner, context, root, requestedWidth, requestedHeight)
+      let degraded = svgIntoOfferedTarget(owner, context, root, nil, requestedWidth, requestedHeight)
       if not degraded.isNil:
         return degraded
       let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
@@ -6150,7 +6132,7 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
       # `.str`, not getStr: the markup is not copied on its way to the parser.
       let svgNode = spec["svg"]
       let root = if svgNode.kind == JString: svgRoot(svgNode.str) else: nil
-      let intoTarget = svgIntoOfferedTarget(owner, context, root, requestedWidth, requestedHeight)
+      let intoTarget = svgIntoOfferedTarget(owner, context, root, nil, requestedWidth, requestedHeight)
       if not intoTarget.isNil:
         when defined(memProbe): memProbe("    svg decode AFTER (into target)")
         return intoTarget
@@ -6672,9 +6654,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       drawDropAsked = renderDropAsked
     try:
       probe(phDraw):
-        intoTarget =
-          if list.isNil: svgIntoOfferedTarget(owner, context, svg, requestedWidth, requestedHeight)
-          else: svgIntoOfferedTarget(owner, context, list, requestedWidth, requestedHeight)
+        intoTarget = svgIntoOfferedTarget(owner, context, svg, list, requestedWidth, requestedHeight)
     finally:
       drawDropAsked = nil
     if drawDropped:
