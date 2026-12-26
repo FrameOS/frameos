@@ -199,7 +199,11 @@ event route and schedule validator. What it comes to:
   (`GET /getUploadedScenes`) nor the value of a field marked `secret`
   (`/state`, `/states`, the control page): those take an admin session or the
   backend's `serverApiKey`.
-- A scene is untrusted code (anyone's store scene). Same four.
+- A scene is untrusted code (anyone's store scene). Same four. And the same
+  bound on the screen: a scene may open the frame page or another scene, but
+  input it makes up (a pointer, a key, a button, a `uiAction`) is not somebody
+  at the frame, so a scene that runs on it finds no page offered and the scene
+  settings take none of it.
 - A schedule is data nobody validated. It may switch, render, power, reload
   and reboot; it may not `uploadScenes`.
 - The lifecycle events are the host's to say, at the moment they are true.

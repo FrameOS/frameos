@@ -541,11 +541,12 @@ proc runOnScene(loop: EventLoop, scene: FrameScene, name: string, payload: JsonN
   ## One run of the scene, then the render rule for that event.
   let watchState = policy.renderAfter == raIfStateChanged and not fromRender
   let before = if watchState: stateHash(scene) else: 0.Hash
-  if origin == eoHttpWrite:
-    # The access key speaks to scenes, never to the frame: for this run the
-    # frame offers no page (frame_settings_hooks.nim), so neither the frame
-    # page nor an app with `frameos.frame` restarts, updates or re-joins the
-    # frame on what the key sent.
+  if origin == eoHttpWrite or origin == eoScene and (policy.class == ecInput or name == evUiAction):
+    # The access key speaks to scenes, never to the frame, and no press a
+    # scene made up is somebody at the frame (it may open the frame page, or
+    # another app, and press there): for this run the frame offers no page
+    # (frame_settings_hooks.nim), so neither the frame page nor an app with
+    # `frameos.frame` restarts, updates, unlinks or re-joins the frame on it.
     withholdFramePage()
     try:
       loop.host.runScene(scene, name, payload)

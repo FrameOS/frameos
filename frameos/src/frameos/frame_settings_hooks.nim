@@ -63,7 +63,9 @@ var
 # to do then. So are the two other powers that are the frame's rather than a
 # scene's: the code host (`frameos.code`, scene_code_hooks.nim) and the
 # store's actions (`frameos.storeAction`, scene_store_hooks.nim), which answer
-# as on a frame with no host. The dispatcher (event_loop.nim `runOnScene`) is
+# as on a frame with no host. The same for input a scene made up (origin
+# `scene`: any scene may open the frame page or another app, and no press of
+# its own is somebody at the frame). The dispatcher (event_loop.nim `runOnScene`) is
 # the one caller.
 var
   framePageWithheld*: bool

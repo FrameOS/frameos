@@ -166,7 +166,9 @@ frame's HTTP API with the frame access key (origin `http:write`,
 event the dispatcher holds the three hooks nil (`withholdFramePage`), which
 every reader already takes for "no page here", with the code host and the
 store's actions (docs/code-editor.md, docs/scene-store.md), and the scene
-settings take no input from it. The key printed on a frame's QR code picks scenes; it does not
+settings take no input from it. Input a scene made up (origin `scene`: a
+`uiAction`, a pointer, a key) is treated the same: any scene may open the page,
+none presses anything on it. The key printed on a frame's QR code picks scenes; it does not
 restart, update or re-join the frame through the screen.
 
 | Host | Where | Wi-Fi | Rotation and scale | Restart |
