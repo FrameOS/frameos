@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send the Nim runtime's and QuickJS's calls to ROM and IRAM through veneers.
+"""Send the calls of FrameOS's own code to ROM and IRAM through veneers.
 
 An Xtensa call is emitted as an L32R of the target's address and a CALLX8
 (-mlongcalls), six bytes, and the linker makes it a three-byte CALL8 when the
@@ -21,6 +21,11 @@ and does two things for FrameOS's own archives, and the same for ESP-IDF's:
 - It renames, in each object of the archives it is given, the calls to an
   island's target to that of the island nearest the object, when the island
   is within reach of it: `objcopy --redefine-sym memcpy=fos_va_memcpy`.
+
+The archives are the Nim runtime's and QuickJS's, and since 2026-12-26 the
+shell's, the display component's and monocypher's: main/fos_veneers.h
+renames what their source calls by name, and this the calls the compiler
+writes by itself (memset, __divdi3, the soft-float helpers), 1,150 of them.
 
 An object is left alone when any of its sections is IRAM code (a veneer is
 flash: code that runs with the cache off must not call one) or its name

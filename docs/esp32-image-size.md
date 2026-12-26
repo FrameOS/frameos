@@ -2993,6 +2993,55 @@ modules; `test_esp32_hot_loops.py` holds it to `FOS_COLD_OPTIONS`): 3,241,296
 
 ---
 
+## The calls the compiler writes in the shell, through the islands: −3,216 (2026-12-26)
+
+The shell's and the display component's calls to ROM and IRAM go through
+veneers by a header that renames them (`main/fos_veneers.h`). A header
+renames what the source names. A `= {0}` is a `memset` the compiler writes, a
+64-bit division `__divdi3`, a `double` a soft-float helper, and none of them
+has a name in the source: 1,100 calls from `libmain.a` and 440 from
+`libframeos_display.a` were still six bytes each, 186 + 75 of them `memset`,
+106 + 23 `__divdi3` (a microsecond clock divided by 1,000), 63 + 48 `memcpy`,
+the rest mostly `__floatunsidf`, `__floatsidf`, `__divdf3`, `__divsf3`.
+
+`tools/veneer_calls.py` renames such calls in the objects of the Nim runtime
+and QuickJS, to the nearest of islands a, b and c. Now it is given the shell,
+the display component and monocypher too (one line of the project's
+CMakeLists.txt): 5,307 calls in 224 objects go through the islands, where
+4,157 in 118 did, and the calls out of flash that stay long are 4,931 of
+6,021. An object with IRAM code keeps its direct calls, as before: in the
+shell `fos_touch.c`, `fos_codec.c`, `fos_mic.c`, `fos_buzzer_pcm.c` and
+`fos_restart.c` (checked in the archive after the build: no island's name in
+them); the display component has none.
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,408,592 | 94.56 % |
+
+A veneer is a jump more per call (`l32r a9; jx a9`). None of these files is
+a frame rate's loop (those are the -O2 Nim modules, `quickjs_hot.c` and
+`fos_rows.c`, which keep their direct calls by `FOS_VENEER_KEEP`); the
+callers with the most are `fos_client.c`, `fos_cloud.c`, `fos_console.c` and
+the AMOLED driver's setup. The one per-sample caller is the buzzer's level
+filter (`fos_piezo.c`, a float division at 24 kHz at most): 24,000 jumps a
+second. Not run on a board.
+
+What is left out of flash's reach: the -O2 modules and `quickjs_hot.c` (kept
+direct on purpose, 1,300), the Wi-Fi and Bluetooth blobs (`libnet80211.a` 519,
+`libpp.a` 246, `libbtdm_app.a` 238, `libphy.a`: prebuilt archives outside the
+build's components, with IRAM code by linker fragment), lwIP's 354 and
+newlib's own 173.
+
+**Measured and not done: lwIP through island d.** `liblwip.a` holds two
+members named `sntp.c.obj` (lwIP's and ESP-IDF's), and the tool leaves an
+archive alone when two of its members share a name, because neither the order
+nor `ar` can tell them apart; `libefuse.a`, `libhal.a` and `liblog.a` are the
+same. Skipping only the two members and renaming the other 91 sent 401 more
+calls through island d, and the image grew by 400 bytes (3,408,992): the
+order then names lwIP's objects in the block after FrameOS's own, the block
+grows from 571 to 650 KB, and 403 calls across it go long.
+
 # ESP-IDF's calls through island d: −10,400 (2026-12-18)
 
 What #1210 did for the Nim runtime and QuickJS, done for ESP-IDF's own
