@@ -1106,7 +1106,7 @@ proc cutSpans(spans: seq[Span], keep: int): seq[Span] =
       dec left
     result.add newSpan(span.text[0 ..< i], span.font)
   if result.len > 0:
-    result[^1] = newSpan(result[^1].text.strip(leading = false) & "…", result[^1].font)
+    result[^1] = newSpan(result[^1].text.stripped(leading = false) & "…", result[^1].font)
 
 template scrollOf(key: int): (float32, float32) = ui[].scrolled(key)
 template setScroll(key: int, x, y: float32) = ui[].scrollTo(key, x, y)

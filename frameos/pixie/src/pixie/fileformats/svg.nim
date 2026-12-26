@@ -282,7 +282,7 @@ proc initSvgProperties(): SvgProperties =
 proc parseSvgFontSize(value: string, inherited: float32): float32 =
   ## font-size in CSS units, resolved to pixels. An unparseable size inherits
   ## rather than failing: a broken font-size must not lose the whole drawing.
-  var v = value.strip()
+  var v = value.stripped()
   if v.len == 0:
     return inherited
   const
@@ -308,14 +308,14 @@ proc parseSvgFontSize(value: string, inherited: float32): float32 =
       else: inherited
 
   try:
-    result = parseFloat(v.strip()) * scale
+    result = parseFloat(v.stripped()) * scale
   except ValueError:
     result = inherited
   if result <= 0:
     result = 0
 
 proc parseSvgFontWeight(value: string, inherited: int): int =
-  let v = value.strip()
+  let v = value.stripped()
   if v.len == 0:
     return inherited
   case wordIndex("normal book regular bold bolder lighter inherit", v)
@@ -350,7 +350,7 @@ proc parseSvgTransform(transform: string): Mat3 =
     # stands between that and the ")" that ends it.
     let
       index = remaining.find(")")
-      f = if index < 0: "" else: remaining[0 .. index].strip()
+      f = if index < 0: "" else: remaining[0 .. index].stripped()
       open = f.find('(')
       function = wordIndex("matrix translate rotate scale", f.toOpenArray(0, max(open, 0) - 1))
       values = if function < 0: newSeq[string]() else: splitArgs(f[open + 1 .. ^2])
@@ -520,14 +520,14 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
     let parts = pair.split(':')
     if parts.len == 2:
       # Do not override element properties
-      let key = parts[0].strip()
+      let key = parts[0].stripped()
       var known = false
       for k in SvgAttr:
         if svgStyleNames[k].len > 0 and (key == svgStyleNames[k] or
             (k == saBaseline and key == "alignment-baseline")):
           known = true
           if a[k].len == 0:
-            a[k] = parts[1].strip()
+            a[k] = parts[1].stripped()
           break
       if not known:
         when defined(pixieDebugSvg):
@@ -557,7 +557,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
   template baseline: untyped = a[saBaseline]
 
   if display.len > 0:
-    result.display = display.strip() != "none"
+    result.display = display.stripped() != "none"
 
   if opacity.len > 0:
     result.opacity = clamp(parseFloat(opacity), 0, 1)
@@ -642,16 +642,16 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
 
   # None of the three, or a word that is none of its list: inherited, not
   # refused.
-  let style = wordIndex("italic oblique normal", fontStyle.strip())
+  let style = wordIndex("italic oblique normal", fontStyle.stripped())
   if style >= 0:
     result.fontItalic = style < 2
 
-  let anchor = wordIndex("start middle end", textAnchor.strip()) # SvgTextAnchor's order
+  let anchor = wordIndex("start middle end", textAnchor.stripped()) # SvgTextAnchor's order
   if anchor >= 0:
     result.textAnchor = SvgTextAnchor(anchor)
 
   case wordIndex("middle central hanging text-before-edge top text-after-edge ideographic bottom " &
-      "auto alphabetic baseline mathematical", baseline.strip())
+      "auto alphabetic baseline mathematical", baseline.stripped())
   of 0 .. 1: result.baseline = MiddleBaseline
   of 2 .. 4: result.baseline = HangingBaseline
   of 5 .. 7: result.baseline = IdeographicBaseline
@@ -709,7 +709,7 @@ proc collapseSvgWhitespace(text: string, lastWasSpace: var bool): string =
 proc parseSvgCoordinate(value: string, default: float32 = 0): float32 =
   ## The first number of an SVG coordinate attribute. `x="10 20 30"` positions
   ## glyphs individually; v1 takes the first and advances the rest normally.
-  var s = value.strip()
+  var s = value.stripped()
   let sep = s.find({' ', ',', '\t', '\n', '\r'})
   if sep > 0:
     s.setLen(sep)
@@ -729,7 +729,7 @@ proc resolveSvgTypeface(props: SvgProperties): Typeface =
   if resolver == nil:
     return nil
   for candidate in props.fontFamily.split(','):
-    let family = candidate.strip().strip(chars = {'"', '\'', ' '})
+    let family = candidate.stripped().strip(chars = {'"', '\'', ' '})
     if family.len == 0:
       continue
     let typeface = resolver(family, props.fontWeight, props.fontItalic)
@@ -879,7 +879,7 @@ proc parseSvgText(
 
   for i in 0 ..< runs.len:
     template run: untyped = runs[i]
-    if fonts[i] == nil or run.text.strip().len == 0:
+    if fonts[i] == nil or run.text.stripped().len == 0:
       continue
     let
       font = fonts[i]
@@ -918,7 +918,7 @@ proc parseSvgText(
 proc parseSvgLength(value: string, reference: float32): float32 =
   ## A gradient coordinate: a user-space number, or a percentage of
   ## `reference` (the viewport's width, height or normalised diagonal).
-  let v = value.strip()
+  let v = value.stripped()
   if v.endsWith("%"):
     parseFloat(v[0 .. ^2]).float32 / 100 * reference
   else:
@@ -942,13 +942,13 @@ proc parseSvgGradientStops(node: SvgNode): seq[ColorStop] =
         let parts = pair.split(':')
         if parts.len == 2:
           # Do not override element properties
-          case parts[0].strip():
+          case parts[0].stripped():
           of "stop-color":
             if color == "":
-              color = parts[1].strip()
+              color = parts[1].stripped()
           of "stop-opacity":
             if opacity == "":
-              opacity = parts[1].strip()
+              opacity = parts[1].stripped()
           else:
             when defined(pixieDebugSvg):
               echo parts[0], ": ", parts[1]
@@ -1071,7 +1071,7 @@ proc parseSvgViewBox(
   ## Otherwise the size the caller asked for, so a bare document still renders
   ## unscaled at that size. Only a document with none of the three is refused,
   ## and by name.
-  let viewBox = root.attr("viewBox").strip()
+  let viewBox = root.attr("viewBox").stripped()
   if viewBox.len > 0:
     let box = strutils.splitWhitespace(viewBox.replace(",", " "))
     if box.len != 4:
@@ -1085,8 +1085,8 @@ proc parseSvgViewBox(
     return
   # A percentage has nothing to be a percentage of without a viewBox.
   let
-    rootWidth = root.attr("width").strip()
-    rootHeight = root.attr("height").strip()
+    rootWidth = root.attr("width").stripped()
+    rootHeight = root.attr("height").stripped()
     w = if rootWidth.endsWith("%"): -1f32 else: parseSvgCoordinate(rootWidth, -1)
     h = if rootHeight.endsWith("%"): -1f32 else: parseSvgCoordinate(rootHeight, -1)
   if w > 0 and h > 0:
