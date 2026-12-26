@@ -364,3 +364,46 @@ def test_an_out_of_memory_that_returns_stops_the_build(tmp_path: Path):
     nimcache = write_allocating(tmp_path, ALLOCATING.replace("\texit(((int)1));\n", ""))
     with pytest.raises(SystemExit, match="does not end in exit"):
         load_tool().drop(nimcache)
+
+
+def test_a_proc_with_an_attribute_is_a_definition(tmp_path: Path):
+    # A proc with `codegenDecl` is written without Nim's macros, and one
+    # marked {.hotLoop.} starts with GCC's optimize attribute, whose arguments
+    # are strings. Until 2026-12-26 that was no definition to this pass: the
+    # firmware's packers, dithers and color fits kept every check, and each
+    # caller kept the check after calling one.
+    tool = load_tool()
+    hot = (
+        '__attribute__((optimize("O2", "forward-propagate", "tree-tail-merge", '
+        '"move-loop-invariants", "caller-saves", "tree-dominator-opts")))'
+    )
+    assert tool.definition(f"{hot} void fill__p_u1(Node* image_p0, NI len_p1) {{") == "fill__p_u1"
+    assert tool.definition(f"static inline {hot} NU8* row__p_u2(void) {{") == "row__p_u2"
+    assert tool.definition("__attribute__((cold)) void rare__p_u3(void) {") == "rare__p_u3"
+    assert tool.definition(f"{hot} void fill__p_u1(Node* image_p0, NI len_p1);") is None
+    source = tmp_path / "@mloops.nim.c"
+    source.write_text(
+        '#include "nimbase.h"\n'
+        "typedef struct Node { struct Node* next; } Node;\n"
+        "N_LIB_PRIVATE N_NIMCALL(void, eqdestroy___m_u1)(Node* dest_p0) {\n"
+        "\tif (dest_p0 == NIM_NIL) return;\n"
+        "}\n"
+        f"{hot} void fill__p_u1(Node* image_p0, NI len_p1) {{\n"
+        "NIM_BOOL* nimErr_;\n"
+        "{nimErr_ = nimErrorFlag();\n"
+        "\teqdestroy___m_u1(image_p0);\n"
+        "\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;\n"
+        "\t}BeforeRet_: ;\n"
+        "}\n"
+        "N_LIB_PRIVATE N_NIMCALL(void, caller__p_u4)(Node* image_p0) {\n"
+        "NIM_BOOL* nimErr_;\n"
+        "{nimErr_ = nimErrorFlag();\n"
+        "\tfill__p_u1(image_p0, ((NI)1));\n"
+        "\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;\n"
+        "\t}BeforeRet_: ;\n"
+        "}\n"
+    )
+    assert "fill__p_u1" in tool.clean_functions({source: source.read_text().split("\n")})
+    dropped = tool.drop(tmp_path)
+    assert dropped == {"eqdestroy___m_u1": 1, "fill__p_u1": 1}
+    assert "NIM_UNLIKELY" not in source.read_text()

@@ -1,6 +1,17 @@
 import blends, bumpy, chroma, common, decodebudget, images, internal, paints,
     simd, std/fenv, std/hashes, std/monotimes, std/strutils, std/times, vmath
 
+# In this module `{.rarely.}` is the rule and no mark the exception. A proc is
+# left at -O2 where a profile of every sample scene drawn found the time (a
+# tenth of a percent of it or more: the flattening of curves, the partitions,
+# coverage, the fills and blits, a stroke's joins, a mask rasterized), with
+# what those call on the way to their loops and in them, and
+# `fillWholePixels`, which is most of a dragged window's frame. The rest is
+# setup, caches and a path's own commands: 35 KB of the module's 73 at -O2,
+# 4 KB smaller compiled for size on an ESP32-S3 and 7 KB on RISC-V. A new
+# proc here is -O2 until it is marked, and FrameOS's
+# test_esp32_nim_hot_modules.py asks which it is (docs/esp32-image-size.md,
+# "The rasterizer's setup is built for size").
 when defined(frameosEmbedded):
   {.pragma: rarely, codegenDecl: rarelyDecl.} # common.nim says which
 else:
@@ -92,17 +103,17 @@ const
 when defined(release):
   {.push checks: off.}
 
-proc newPath*(): Path {.raises: [].} =
+proc newPath*(): Path {.raises: [], rarely.} =
   ## Create a new Path.
   Path()
 
-proc copy*(path: Path): Path {.raises: [].} =
+proc copy*(path: Path): Path {.raises: [], rarely.} =
   result = Path()
   result.commands = path.commands
   result.start = path.start
   result.at = path.at
 
-proc pixelScale(transform: Mat3): float32 =
+proc pixelScale(transform: Mat3): float32 {.rarely.} =
   ## What is the largest scale factor of this transform?
   max(
     vec2(transform[0, 0], transform[0, 1]).length,
@@ -124,7 +135,7 @@ proc parameterCount(kind: PathCommandKind): int =
   of SCubic, RSCubic, Quad, RQuad: 4
   of Arc, RArc: 7
 
-proc hasJoins*(path: Path): bool {.raises: [].} =
+proc hasJoins*(path: Path): bool {.raises: [], rarely.} =
   ## Whether a stroke of the path joins two segments anywhere: a subpath of
   ## more than one straight segment, a closed one, or a curve (a cusp turns
   ## as sharply as any corner). A single straight line has no join, whatever
@@ -147,7 +158,7 @@ proc hasJoins*(path: Path): bool {.raises: [].} =
     i += kind.parameterCount
   false
 
-proc `$`*(path: Path): string {.raises: [].} =
+proc `$`*(path: Path): string {.raises: [], rarely.} =
   ## Turn path int into a string.
   var i: int
   while i < path.commands.len:
@@ -183,7 +194,7 @@ proc `$`*(path: Path): string {.raises: [].} =
         result.add " "
       inc i
 
-proc parsePath*(path: string): Path {.raises: [PixieError].} =
+proc parsePath*(path: string): Path {.raises: [PixieError], rarely.} =
   ## Converts a SVG style path string into seq of commands.
   result = newPath()
 
@@ -196,7 +207,7 @@ proc parsePath*(path: string): Path {.raises: [PixieError].} =
     kind: PathCommandKind
     numbers: seq[float32]
 
-  proc finishNumber() =
+  proc finishNumber() {.rarely.} =
     if numberStart > 0:
       try:
         numbers.add(parseFloat(path[numberStart ..< p]))
@@ -205,7 +216,7 @@ proc parsePath*(path: string): Path {.raises: [PixieError].} =
     numberStart = 0
     hitDecimal = false
 
-  proc finishCommand(result: Path) =
+  proc finishCommand(result: Path) {.rarely.} =
     finishNumber()
 
     if armed: # The first finishCommand() arms
@@ -396,18 +407,18 @@ proc transform*(path: Path, mat: Mat3) {.raises: [].} =
 
     i += kind.parameterCount()
 
-proc addPath*(path: Path, other: Path) {.raises: [].} =
+proc addPath*(path: Path, other: Path) {.raises: [], rarely.} =
   ## Adds a path to the current path.
   path.commands.add(other.commands)
 
-proc closePath*(path: Path) {.raises: [].} =
+proc closePath*(path: Path) {.raises: [], rarely.} =
   ## Attempts to add a straight line from the current point to the start of
   ## the current sub-path. If the shape has already been closed or has only
   ## one point, this function does nothing.
   path.commands.add(Close.float32)
   path.at = path.start
 
-proc moveTo*(path: Path, x, y: float32) {.raises: [].} =
+proc moveTo*(path: Path, x, y: float32) {.raises: [], rarely.} =
   ## Begins a new sub-path at the point (x, y).
   path.commands.add(@[Move.float32, x, y])
   path.start = vec2(x, y)
@@ -417,7 +428,7 @@ proc moveTo*(path: Path, v: Vec2) {.inline, raises: [].} =
   ## Begins a new sub-path at the point (x, y).
   path.moveTo(v.x, v.y)
 
-proc lineTo*(path: Path, x, y: float32) {.raises: [].} =
+proc lineTo*(path: Path, x, y: float32) {.raises: [], rarely.} =
   ## Adds a straight line to the current sub-path by connecting the sub-path's
   ## last point to the specified (x, y) coordinates.
   path.commands.add(@[Line.float32, x, y])
@@ -428,7 +439,7 @@ proc lineTo*(path: Path, v: Vec2) {.inline, raises: [].} =
   ## last point to the specified (x, y) coordinates.
   path.lineTo(v.x, v.y)
 
-proc bezierCurveTo*(path: Path, x1, y1, x2, y2, x3, y3: float32) {.raises: [].} =
+proc bezierCurveTo*(path: Path, x1, y1, x2, y2, x3, y3: float32) {.raises: [], rarely.} =
   ## Adds a cubic Bézier curve to the current sub-path. It requires three
   ## points: the first two are control points and the third one is the end
   ## point. The starting point is the latest point in the current path,
@@ -443,7 +454,7 @@ proc bezierCurveTo*(path: Path, ctrl1, ctrl2, to: Vec2) {.inline, raises: [].} =
   ## which can be changed using moveTo() before creating the Bézier curve.
   path.bezierCurveTo(ctrl1.x, ctrl1.y, ctrl2.x, ctrl2.y, to.x, to.y)
 
-proc quadraticCurveTo*(path: Path, x1, y1, x2, y2: float32) {.raises: [].} =
+proc quadraticCurveTo*(path: Path, x1, y1, x2, y2: float32) {.raises: [], rarely.} =
   ## Adds a quadratic Bézier curve to the current sub-path. It requires two
   ## points: the first one is a control point and the second one is the end
   ## point. The starting point is the latest point in the current path,
@@ -466,7 +477,7 @@ proc ellipticalArcTo*(
   xAxisRotation: float32,
   largeArcFlag, sweepFlag: bool,
   x, y: float32
-) {.raises: [].} =
+) {.raises: [], rarely.} =
   ## Adds an elliptical arc to the current sub-path, using the given radius
   ## ratios, sweep flags, and end position.
   path.commands.add(@[
@@ -479,7 +490,7 @@ proc ellipticalArcTo*(
 
 proc arc*(
   path: Path, x, y, r, a0, a1: float32, ccw: bool = false
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## Adds a circular arc to the current sub-path.
   if r == 0: # When radius is zero, do nothing.
     return
@@ -522,7 +533,7 @@ proc arc*(
   ## Adds a circular arc to the current sub-path.
   path.arc(pos.x, pos.y, r, a.x, a.y, ccw)
 
-proc arcTo*(path: Path, x1, y1, x2, y2, r: float32) {.raises: [PixieError].} =
+proc arcTo*(path: Path, x1, y1, x2, y2, r: float32) {.raises: [PixieError], rarely.} =
   ## Adds a circular arc using the given control points and radius.
   ## Commonly used for making rounded corners.
   if r < 0: # When radius is negative, error.
@@ -567,7 +578,7 @@ proc arcTo*(path: Path, a, b: Vec2, r: float32) {.inline, raises: [PixieError].}
   ## Adds a circular arc using the given control points and radius.
   path.arcTo(a.x, a.y, b.x, b.y, r)
 
-proc rect*(path: Path, x, y, w, h: float32, clockwise = true) {.raises: [].} =
+proc rect*(path: Path, x, y, w, h: float32, clockwise = true) {.raises: [], rarely.} =
   ## Adds a rectangle.
   ## Clockwise param can be used to subtract a rect from a path when using
   ## even-odd winding rule.
@@ -669,7 +680,7 @@ proc roundedRect*(
   ## even-odd winding rule.
   path.roundedRect(rect.x, rect.y, rect.w, rect.h, nw, ne, se, sw, clockwise)
 
-proc ellipse*(path: Path, cx, cy, rx, ry: float32) {.raises: [].} =
+proc ellipse*(path: Path, cx, cy, rx, ry: float32) {.raises: [], rarely.} =
   ## Adds a ellipse.
   let
     magicX = splineCircleK * rx
@@ -696,7 +707,7 @@ proc circle*(path: Path, circle: Circle) {.inline, raises: [].} =
 
 proc polygon*(
   path: Path, x, y, size: float32, sides: int
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## Adds an n-sided regular polygon at (x, y) with the parameter size.
   ## Polygons "face" north.
   if sides <= 2:
@@ -717,7 +728,7 @@ proc polygon*(
 
 proc commandsToShapes(
   path: Path, closeSubpaths: bool, pixelScale: float32
-): seq[Polygon] =
+): seq[Polygon] {.rarely.} =
   ## Converts SVG-like commands to sequences of vectors.
   var
     start, at: Vec2
@@ -831,7 +842,7 @@ proc commandsToShapes(
     rotation: float32,
     large, sweep: bool,
     to: Vec2
-  ) =
+  ) {.rarely.} =
     ## Adds arc segments to shape.
     type ArcParams = object
       radii: Vec2
@@ -841,7 +852,7 @@ proc commandsToShapes(
 
     proc endpointToCenterArcParams(
       at, radii: Vec2, rotation: float32, large, sweep: bool, to: Vec2
-    ): ArcParams =
+    ): ArcParams {.rarely.} =
       var
         radii = vec2(abs(radii.x), abs(radii.y))
         radiiSq = vec2(radii.x * radii.x, radii.y * radii.y)
@@ -868,7 +879,7 @@ proc commandsToShapes(
       if large == sweep:
         q = -q
 
-      proc svgAngle(u, v: Vec2): float32 =
+      proc svgAngle(u, v: Vec2): float32 {.rarely.} =
         let
           dot = dot(u, v)
           len = length(u) * length(v)
@@ -909,7 +920,7 @@ proc commandsToShapes(
         delta: delta
       )
 
-    proc compute(arc: ArcParams, a: float32): Vec2 =
+    proc compute(arc: ArcParams, a: float32): Vec2 {.rarely.} =
       result = vec2(cos(a) * arc.radii.x, sin(a) * arc.radii.y)
       result = arc.rotMat * result + arc.center
 
@@ -1198,7 +1209,7 @@ proc computeBounds(segments: seq[(Segment, int16)]): Rect =
     result.w = xMax - xMin
     result.h = yMax - yMin
 
-proc sameCommands*(a, b: Path): bool {.raises: [].} =
+proc sameCommands*(a, b: Path): bool {.raises: [], rarely.} =
   ## Whether two paths draw the same shape: the same path, or the same
   ## commands. (Where the pen is left for the next command does not matter
   ## to what either draws.)
@@ -1213,7 +1224,7 @@ proc sameCommands*(a, b: Path): bool {.raises: [].} =
 
 proc computeBounds*(
   path: Path, transform = mat3()
-): Rect {.raises: [PixieError].} =
+): Rect {.raises: [PixieError], rarely.} =
   ## Compute the bounds of the path.
   var shapes = path.commandsToShapes(true, pixelScale(transform))
   shapes.transform(transform)
@@ -2604,7 +2615,7 @@ proc strokeShapes(
 
     result.add(shapeStroke)
 
-proc share*(path: Path) {.raises: [].} =
+proc share*(path: Path) {.raises: [], rarely.} =
   ## Promises that `path` never changes again, so a fill may keep the shapes
   ## it flattens to: one path drawn every frame of an animation under a new
   ## translation (an SVG's path cache hands out such paths) is then
@@ -2613,7 +2624,7 @@ proc share*(path: Path) {.raises: [].} =
   ## leaves its fills drawing the old shape.
   path.shared = true
 
-proc localBounds*(path: Path): Rect {.raises: [PixieError].} =
+proc localBounds*(path: Path): Rect {.raises: [PixieError], rarely.} =
   ## The path's untransformed bounds, measured once for a shared one:
   ## measuring flattens every curve, which cost an animated logo 14 ms a
   ## frame on an ESP32 when done under each new transform.
@@ -2624,7 +2635,7 @@ proc localBounds*(path: Path): Rect {.raises: [PixieError].} =
     path.bounded = true
   path.bounds
 
-proc closedShapes(path: Path, pixelScale: float32): seq[Polygon] =
+proc closedShapes(path: Path, pixelScale: float32): seq[Polygon] {.rarely.} =
   ## commandsToShapes(true, pixelScale), from what a shared path kept when
   ## the scale is the one it was flattened at.
   if not path.shared:
@@ -2652,14 +2663,14 @@ const
     ## How many points of an opaque stroke's path are outlined and filled at
     ## a time (strokePath).
 
-proc shapeBounds(path: SomePath, transform: Mat3): Rect {.raises: [PixieError].} =
+proc shapeBounds(path: SomePath, transform: Mat3): Rect {.raises: [PixieError], rarely.} =
   ## The box around a path's outline under `transform`, in the target's
   ## pixels (its flattening at that scale, so a shared path's cached one).
   var shapes = parseSomePath(path, true, transform.pixelScale())
   shapes.transform(transform)
   computeBounds(shapes.shapesToSegments(skipHorizontal = false))
 
-proc paintStripRows*(width, height: int, coverageOnly = false): int {.raises: [].} =
+proc paintStripRows*(width, height: int, coverageOnly = false): int {.raises: [], rarely.} =
   ## Rows per strip when a path is filled with a paint server (gradient or
   ## image paint). Such a fill goes through a coverage mask and a paint image
   ## the size of the strip, and pixie used to size both to the whole target:
@@ -2936,7 +2947,7 @@ const
 proc gradientFill(
   image: Image, rows: var GradientRows, x0, y0, x1, y1, rowsX0: int, coverage: uint8,
   mask: Image, scratch: var seq[uint8]
-) {.raises: [].} =
+) {.raises: [], rarely.} =
   ## The rows of a gradient into the box (x0, y0) .. (x1, y1) of `image`:
   ## under `coverage` everywhere, or where a grey `mask` the
   ## size of the box says, whose whole pixels hold `coverage`. `rows` were
@@ -2974,7 +2985,7 @@ var gradientBoxFills* {.threadvar.}: int ## fills that went without a mask so fa
 
 proc fillGradientBox(
   image: Image, path: SomePath, paint: Paint, transform: Mat3
-): bool {.raises: [PixieError].} =
+): bool {.raises: [PixieError], rarely.} =
   ## The gradient `paint` blended normally into `image` over
   ## `path`, when the path under `transform` is one box of whole pixels;
   ## false, with nothing drawn, when it is anything else.
@@ -3253,17 +3264,17 @@ template pathProbe(kind: PathProbeKind, body: untyped) =
     pathProbeNs[kind] += (getMonoTime() - probeStart).inNanoseconds
     inc pathProbeCount[kind]
 
-proc clearCoverageCache*() {.raises: [].} =
+proc clearCoverageCache*() {.raises: [], rarely.} =
   ## Lets every kept mask go (render memory is short; the thread is done).
   coverageKeys.setLen(0)
   coverageMasks.setLen(0)
   coverageSeen.setLen(0)
   coverageCacheBytes = 0
 
-proc coverageCacheUsedBytes*(): int {.raises: [].} =
+proc coverageCacheUsedBytes*(): int {.raises: [], rarely.} =
   coverageCacheBytes
 
-proc isAxisAligned(m: Mat3): bool =
+proc isAxisAligned(m: Mat3): bool {.rarely.} =
   ## A scale along the axes and a translation: what a mask can be kept for.
   m[0, 1] == 0 and m[1, 0] == 0 and m[0, 2] == 0 and m[1, 2] == 0 and m[2, 2] == 1 and
     m[0, 0] > 0 and m[1, 1] > 0
@@ -3282,7 +3293,7 @@ const
     ## drawn twice (a whole render beside a damage repaint) would cancel
     ## every move.
 
-proc snapMoving(path: Path, transform: var Mat3) =
+proc snapMoving(path: Path, transform: var Mat3) {.rarely.} =
   ## A shared path filled at a new subpixel offset fill after fill (an
   ## animation: the JSX DVD bounce lands its logo on a new 1/256 px fraction
   ## every frame, as `Date.now()` moves it) never meets its kept coverage
@@ -3325,7 +3336,7 @@ proc snapMoving(path: Path, transform: var Mat3) =
   transform[2, 0] = round(tx * MovingSteps) / MovingSteps
   transform[2, 1] = round(ty * MovingSteps) / MovingSteps
 
-proc evictCoverage(needed: int) =
+proc evictCoverage(needed: int) {.rarely.} =
   while coverageMasks.len > 0 and coverageCacheBytes + needed > coverageCacheBudget:
     var oldest = 0
     for i in 1 ..< coverageMasks.len:
@@ -3347,7 +3358,7 @@ proc evictCoverage(needed: int) =
     coverageMasks.del(oldest)
     coverageKeys.del(oldest)
 
-proc findCoverage(key: CoverageKey, h: uint32): CoverageMask =
+proc findCoverage(key: CoverageKey, h: uint32): CoverageMask {.rarely.} =
   for i in 0 ..< coverageKeys.len:
     if coverageKeys[i] == h and coverageMasks[i].key == key:
       return coverageMasks[i]
@@ -3431,7 +3442,7 @@ proc fillFromCoverageCache(
   image: Image, path: Path, color: Color, transform: Mat3, rule: WindingRule,
   blendMode: BlendMode, stroke: bool, strokeWidth: float32, cap: LineCap, join: LineJoin,
   miterLimit: float32, dashes: seq[float32]
-): bool =
+): bool {.rarely.} =
   ## Draws a shared path from its kept coverage, keeping it first when it is
   ## new. False when the cache does not apply (off, the path not shared, a
   ## transform that is not a translation, a blend it does not do, a dashed or
@@ -3525,7 +3536,7 @@ proc fillFromCoverageCache(
   image.blitMask(mask, ix, iy, color.asRgbx(), blendMode)
   true
 
-proc fromCoverageCache*(path: Path, transform: Mat3, width, height: int): bool {.raises: [].} =
+proc fromCoverageCache*(path: Path, transform: Mat3, width, height: int): bool {.raises: [], rarely.} =
   ## Whether a fill of the path into a `width` x `height` image is one the
   ## coverage cache takes (fillFromCoverageCache): blended from a kept mask,
   ## the same pixels wherever a whole pixel moves it. What only the cache's
@@ -3615,7 +3626,7 @@ var
 var glyphOutliner*: GlyphOutliner
   ## Set once by fonts.nim: how a glyph path's outline is made.
 
-proc newGlyphPath*(face: GlyphSource, rune: int32, size: float32, bounds: Rect): Path {.raises: [].} =
+proc newGlyphPath*(face: GlyphSource, rune: int32, size: float32, bounds: Rect): Path {.raises: [], rarely.} =
   ## A path that names a glyph of `face` at `size` px, at the origin, with the
   ## bounds of its outline (`localBounds`); never changed (shared).
   Path(glyphFace: face, glyphRune: rune, glyphSize: size, shared: true,
@@ -3624,7 +3635,7 @@ proc newGlyphPath*(face: GlyphSource, rune: int32, size: float32, bounds: Rect):
 proc isGlyph*(path: Path): bool {.inline, raises: [].} =
   not path.glyphFace.isNil
 
-proc glyphOutline*(path: Path): Path {.raises: [PixieError].} =
+proc glyphOutline*(path: Path): Path {.raises: [PixieError], rarely.} =
   ## A glyph path's outline, made now and not kept; any other path itself.
   if path.glyphFace.isNil:
     return path
@@ -3632,7 +3643,7 @@ proc glyphOutline*(path: Path): Path {.raises: [PixieError].} =
     return newPath()
   glyphOutliner(path.glyphFace, path.glyphRune, path.glyphSize)
 
-proc clearGlyphCache*() {.raises: [].} =
+proc clearGlyphCache*() {.raises: [], rarely.} =
   ## Lets every kept glyph go (render memory is short; the thread is done).
   glyphMasks.setLen(0)
   glyphBuckets.setLen(0)
@@ -3640,21 +3651,21 @@ proc clearGlyphCache*() {.raises: [].} =
   glyphLive = 0
   glyphCacheBytes = 0
 
-proc glyphCachePass*(): uint32 {.raises: [].} =
+proc glyphCachePass*(): uint32 {.raises: [], rarely.} =
   ## The pass the render drawing now began (newGlyphCachePass); 0 for none.
   glyphPass
 
-proc newGlyphCachePass*() {.raises: [].} =
+proc newGlyphCachePass*() {.raises: [], rarely.} =
   ## A render begins: what it draws from now on is kept over what an earlier
   ## render drew, and never put out for a glyph drawn later in it.
   inc glyphPass
   if glyphPass == 0:
     glyphPass = 1
 
-proc glyphCacheUsedBytes*(): int {.raises: [].} =
+proc glyphCacheUsedBytes*(): int {.raises: [], rarely.} =
   glyphCacheBytes
 
-proc glyphCacheEntries*(): int {.raises: [].} =
+proc glyphCacheEntries*(): int {.raises: [], rarely.} =
   glyphLive
 
 proc glyphHash(key: GlyphKey): uint32 {.inline.} =
@@ -3667,7 +3678,7 @@ proc glyphHash(key: GlyphKey): uint32 {.inline.} =
 proc glyphBucket(key: GlyphKey): int {.inline.} =
   int(glyphHash(key) and uint32(glyphBuckets.high))
 
-proc rehashGlyphs(size: int) =
+proc rehashGlyphs(size: int) {.rarely.} =
   glyphBuckets = newSeq[int32](size)
   for i in 0 ..< size:
     glyphBuckets[i] = -1
@@ -3678,21 +3689,21 @@ proc rehashGlyphs(size: int) =
     glyphBuckets[b] = i
     i = glyphMasks[i].older
 
-proc unlinkGlyph(i: int32) =
+proc unlinkGlyph(i: int32) {.rarely.} =
   let
     newer = glyphMasks[i].newer
     older = glyphMasks[i].older
   if newer >= 0: glyphMasks[newer].older = older else: glyphNewest = older
   if older >= 0: glyphMasks[older].newer = newer else: glyphOldest = newer
 
-proc pushNewestGlyph(i: int32) =
+proc pushNewestGlyph(i: int32) {.rarely.} =
   glyphMasks[i].newer = -1
   glyphMasks[i].older = glyphNewest
   if glyphNewest >= 0: glyphMasks[glyphNewest].newer = i
   glyphNewest = i
   if glyphOldest < 0: glyphOldest = i
 
-proc dropOldestGlyph() =
+proc dropOldestGlyph() {.rarely.} =
   let i = glyphOldest
   if i < 0:
     return
@@ -3712,7 +3723,7 @@ proc dropOldestGlyph() =
   glyphFree = i
   dec glyphLive
 
-proc findGlyph(key: GlyphKey): int32 =
+proc findGlyph(key: GlyphKey): int32 {.rarely.} =
   if glyphBuckets.len == 0:
     return -1
   result = glyphBuckets[glyphBucket(key)]
@@ -3754,7 +3765,7 @@ proc keepGlyph(mask: var GlyphMask): int32 {.rarely.} =
     glyphMasks[result].chain = glyphBuckets[b]
     glyphBuckets[b] = result
 
-proc rasterizeGlyph(path: Path, size: float32, key: GlyphKey, fx, fy: int): GlyphMask =
+proc rasterizeGlyph(path: Path, size: float32, key: GlyphKey, fx, fy: int): GlyphMask {.rarely.} =
   ## The glyph's coverage at `size` px and the offset's fraction, through the
   ## filler a direct fill runs, packed to four bits a pixel. w = 0: it draws
   ## nothing (kept like that too: a space is not outlined again); w = -1: too
@@ -3860,7 +3871,7 @@ proc blitGlyph(image: Image, i: int32, ix, iy: int, rgbx: ColorRGBX, blendMode: 
       glyphRow[o] = (m.data[base + px shr 1] and 15) * 17
     image.fillCoverage(rgbx, xs, y, glyphRow.toOpenArray(0, xe - xs - 1), blendMode)
 
-proc fromGlyphCache*(path: Path, transform: Mat3, blendMode = NormalBlend): bool {.raises: [].} =
+proc fromGlyphCache*(path: Path, transform: Mat3, blendMode = NormalBlend): bool {.raises: [], rarely.} =
   ## Whether a fill of the glyph path is drawn from the glyph cache (fillGlyph):
   ## the same pixels wherever a whole pixel moves it. False when the cache
   ## does not apply (off, not a glyph, a transform that is not a translation
@@ -3943,7 +3954,7 @@ proc isMoving*(path: Path): bool {.inline, raises: [].} =
 
 proc fillGlyph*(
   image: Image, path: Path, color: Color, transform: Mat3, blendMode: BlendMode
-): bool {.raises: [PixieError].} =
+): bool {.raises: [PixieError], rarely.} =
   ## Draws a glyph path from the glyph cache, keeping its mask first when it
   ## is new. False when the cache does not apply (fromGlyphCache): the caller
   ## fills its outline.
@@ -4075,7 +4086,7 @@ proc fillPath*(
   paint: Paint,
   transform = mat3(),
   windingRule = NonZero
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## Fills a path.
   paint.opacity = clamp(paint.opacity, 0, 1)
 
@@ -4141,7 +4152,7 @@ proc strokeSolidShapes(
   miterLimit: float32,
   dashes: seq[float32],
   blendMode: BlendMode
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## strokePath's one colour: `shapes` (the path flattened at `pixelScale`)
   ## outlined and filled. Not generic, so a Path and path data share it.
   let probeStart = if pathProbeOn: getMonoTime() else: MonoTime()
@@ -4160,7 +4171,7 @@ proc strokeSolidShapes(
     # translucent stroke stays one fill: two batches over the same pixels
     # would show where they cross.
     batches = color.a >= 1 and blendMode == NormalBlend
-  proc fill(outline: var seq[Polygon]) {.raises: [PixieError].} =
+  proc fill(outline: var seq[Polygon]) {.raises: [PixieError], rarely.} =
     outline.transform(transform)
     image.fillShapes(outline, color, NonZero, blendMode)
   var flush: proc(outline: var seq[Polygon]) {.raises: [PixieError].}
@@ -4235,7 +4246,7 @@ proc fillPathText*(
   paint: Paint,
   transform = mat3(),
   windingRule = NonZero
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## fillPath for path data that is read here and let go (the SVG reader's
   ## long paths, `lateData`): one colour straight from the commands' flattening,
   ## any other paint through a Path. Draws what `fillPath(data, ...)` does
@@ -4264,7 +4275,7 @@ proc strokePathText*(
   lineJoin = MiterJoin,
   miterLimit = defaultMiterLimit,
   dashes: seq[float32] = @[]
-) {.raises: [PixieError].} =
+) {.raises: [PixieError], rarely.} =
   ## strokePath for path data that is read here and let go, as fillPathText.
   paint.opacity = clamp(paint.opacity, 0, 1)
   if paint.opacity == 0:
@@ -4285,7 +4296,7 @@ proc overlaps(
   shapes: seq[Polygon],
   test: Vec2,
   windingRule: WindingRule
-): bool =
+): bool {.rarely.} =
   var hits: seq[(Fixed32, int16)]
 
   let
@@ -4313,7 +4324,7 @@ proc fillOverlaps*(
   test: Vec2,
   transform = mat3(), ## Applied to the path, not the test point.
   windingRule = NonZero
-): bool {.raises: [PixieError].} =
+): bool {.raises: [PixieError], rarely.} =
   ## Returns whether or not the specified point is contained in the current path.
   var shapes = path.commandsToShapes(true, transform.pixelScale())
   shapes.transform(transform)
@@ -4328,7 +4339,7 @@ proc strokeOverlaps*(
   lineJoin = MiterJoin,
   miterLimit = defaultMiterLimit,
   dashes: seq[float32] = @[],
-): bool {.raises: [PixieError].} =
+): bool {.raises: [PixieError], rarely.} =
   ## Returns whether or not the specified point is inside the area contained
   ## by the stroking of a path.
   let pixelScale = transform.pixelScale()

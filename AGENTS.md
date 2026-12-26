@@ -836,7 +836,16 @@
   CMakeLists.txt): a new FrameOS component of C that no loop waits on takes
   them too. A command line's `-fno-` holds inside GCC's `optimize("O2")`, so
   a proc marked `{.hotLoop.}` names the five again: one constant,
-  `frameos/hot_loop.nim`, for every module that has such a loop.
+  `frameos/hot_loop.nim`, for every module that has such a loop. In an -O2
+  module, what no loop waits on is marked `{.rarely.}` (pixie's `common.nim`:
+  GCC's `cold`, that proc compiled for size), and in `pixie/paths.nim` that
+  is the rule: a proc added there is marked, or named among the loops in
+  `test_esp32_nim_hot_modules.py` with the profile that says so. Never mark
+  what a loop's proc calls before its loop or in it: the compiler takes a
+  call of a cold proc for one that seldom happens and lays its caller out
+  so. The other way round (a module built for size, its loops
+  `{.hotLoop.}`) is not the same code, and on RISC-V not -O2's at all
+  (the doc's "The rasterizer's setup is built for size").
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
   call or unknown C is never clean), writes a string or a seq let go as one
