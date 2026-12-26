@@ -2877,6 +2877,64 @@ The S3 generic image, against main cb606cfcc:
 
 ---
 
+# The embedded entry points, said once: −6,256 (2026-12-26)
+
+`embedded_main.nim` and `embedded_runtime.nim` are the Nim behind the
+firmware's C: fifty-five `fos_nim_*_impl` procs that each catch what the
+runtime raised, two renders that differ in where the picture goes, six
+packers that check the buffer they were handed. What they said twice they
+say once now, and the modules stay Nim. The S3 generic image, against main
+04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the entry points | 3,405,552 | −6,256 |
+
+| What changed (the linker maps, by symbol) | Bytes |
+|---|---:|
+| **One handler where a boundary had two.** Fifteen `try`s ended in `except Defect as e: log("X failed (defect): " & e.msg)` and `except Exception as e: log("X failed: " & e.msg)` with the same lines after; they end in one `except Exception: failed("X")` now (`embedded_runtime.failed`, which says "(defect)" when it is one and answers whether it was, for the four that collect only then). Ten entry points −146 to −178 each, `fos_nim_tick_impl`, which has two, −301, and `fos_nim_load_tz_data_impl` −156; the two renders' are in their row | −2,037 |
+| `failed` | +155 |
+| **The two renders share their start and their end** (`beginRender`: the stale request, the decode budget, the palette, the probe; `renderDone`: the count, the render line, the reserve; `handBack` for the buffer of one that failed, where the three ways the second one fails are one now): `fos_nim_render_impl` 1,990 → 609, `fos_nim_render_alloc_impl` 2,509 → 1,202 | −2,688 |
+| `renderDone` 981, `beginRender` 122 | +1,103 |
+| **A packer's size check is one call** (`sized`, not inlined: the six packers are -O2, where a `&"..."` line written out was 120 to 190 bytes each) | −994 |
+| `sized` | +142 |
+| The strings of the lines that are gone | −728 |
+| `loadScene`: the desktop's branch is a proc (`loadBesideWindows`), so the common path stops repeating its cleanup at every way out: 1,702 → 784 + 776 | −142 |
+| `setSceneCatalog`: the index is parsed in `readIndex`, the loop has no `continue` and the proc one way out: 2,312 → 1,804 + 215 | −293 |
+| `sceneInfoJson`: one `addScene` for its two loops: 1,606 → 1,124 + 235 | −247 |
+| `selectScene` and the desktop's check ask for one scene (`interpreter.loadedScene`) where `getInterpretedScenes()` handed them a copy of the whole table | −98 |
+
+Symbols that moved 90 bytes or more. The rest of the 6,256 is the objects
+around them: what moved leaves 103 fewer calls long.
+
+- **Nothing a log reader sees changes**: every line says what it said, a
+  Defect's with "(defect)", and what ran after each handler runs after it
+  (`GC_fullCollect` on a Defect alone, where it was). No bench tool, firmware
+  C or doc reads the lines.
+- **`copyPacked` is gone**: nothing called it, and the linker had dropped it.
+- **The stack under a render**: `beginRender` returns before the scene runs
+  and `renderDone` starts after it, so nothing stands between a render and an
+  app's code that did not, and the two entry points' frames hold fewer
+  locals.
+
+Looked at, not built:
+
+- **The four handlers with no twin** (`set rotation failed`, `repack failed`,
+  `idle work failed`, `open home failed`): 45 bytes each through `failed`,
+  which would add "(defect)" to their line in a Defect's case. Left as
+  written.
+- **The three `... ignored, does not parse` handlers** (colors, the event
+  map, the palette): a helper for them measured 50 bytes.
+- **One wrapper proc for every entry point**, taking the body as a closure:
+  not built. A handler is 40 bytes now (a call and the answer), and a
+  closure is an environment and an indirect call at each site.
+- **`mergePersistedSceneState`'s loop over a state's keys**: such a loop is
+  250 to 300 bytes where it is written (std/json's `pairs`, inlined), and
+  there is one here. A proc for it would be one for one site.
+
+---
+
 # The error flag a word, and zeroes the compiler can see: −48,336 (2026-12-17)
 
 Two things Nim writes thousands of times in its C, each a few bytes longer
