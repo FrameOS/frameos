@@ -76,6 +76,43 @@ def parse_payload_json(body: str):
         return None
 
 
+LOSS_KEPT = 20  # broken lines kept as they came, for the report
+LOSS_MIN_LINES = 3  # fewer is a line cut by a restart, not a lossy link
+LOSS_MIN_SHARE = 0.0005
+
+
+def whole(text: str) -> bool:
+    """A JSON line of the firmware's as it was written. Every `{"event"` line is
+    one object on one line, so one that does not read lost bytes on the way."""
+    try:
+        return isinstance(json.loads(text), dict)
+    except ValueError:
+        return False
+
+
+def loss(con) -> dict | None:
+    """What a console lost on the way, by its JSON lines: None for a console
+    that counts none (a Pi's journal, a network board's log)."""
+    events = getattr(con, 'events', None)
+    if events is None:
+        return None
+    broken = getattr(con, 'broken_count', 0)
+    out = {'event_lines': events, 'broken': broken, 'samples': [x for _, x in con.broken[:5]], 'issues': []}
+    if broken >= LOSS_MIN_LINES and broken >= events * LOSS_MIN_SHARE:
+        # The CH340 boards behind flasher-one, 2026-12-26: 8 to 40 bytes gone
+        # a few times a minute while the dev box built at load 100 (the same on
+        # the 2026.12.8 release image and read straight off the host's tty).
+        # Five fails of a release bench were lines lost: a `render #N done`
+        # cut in two, a scene id of `scene-list` with its middle gone.
+        out['issues'].append({
+            'severity': 'note', 'kind': 'console_loss', 'where': 'console',
+            'detail': f'{broken} of {events} JSON lines came broken ({100.0 * broken / max(events, 1):.2f} %): bytes '
+                      f'were lost between the board and the bench, so a render "not seen", a failed put or a path '
+                      f"that changed in this frame's run may be a line lost on the way. Read the raw log before "
+                      f'believing one, and run it again when the host and the hub are quiet'})
+    return out
+
+
 @dataclass
 class Console:
     port: str
@@ -89,6 +126,11 @@ class Console:
         self.raw = open(self.raw_path, 'a', buffering=1) if self.raw_path else None
         self.lines: queue.Queue = queue.Queue()
         self.history: list = []
+        # Lines lost on the way show in the JSON ones, which are whole or not
+        # (`loss`): how many came, and the first of those that came broken.
+        self.events = 0
+        self.broken_count = 0
+        self.broken: list = []
         self.t0 = time.time()
         self._alive = True
         self._th = threading.Thread(target=self._reader, daemon=True)
@@ -119,6 +161,12 @@ class Console:
                     continue
                 now = time.time()
                 self._log(text, now)
+                if text.startswith('{"event"'):
+                    self.events += 1
+                    if not whole(text):
+                        self.broken_count += 1
+                        if len(self.broken) < LOSS_KEPT:
+                            self.broken.append((now, text[:300]))
                 for kind, pat in INCIDENT_PATTERNS.items():
                     if pat.search(text):
                         self.incidents.append(Incident(now, kind, text[:400]))

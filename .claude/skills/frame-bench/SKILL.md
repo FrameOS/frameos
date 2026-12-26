@@ -350,6 +350,24 @@ what the board's map says, text lost to a round panel's rim. Its
 
 ## Reading a report
 
+- A note `console_loss` (suite `console`) says how many of a board's JSON
+  lines came broken: bytes lost between the board and the bench. Then a
+  render "not seen", a failed put or a "regression" in that frame's run may be
+  a line lost on the way: read the raw log before believing one. The CH340
+  (UART) boards behind flasher-one lose 8 to 40 bytes a few times a minute
+  while the dev box builds at a load of 50 and up (2026-12-26: the 2026.12.8
+  release image and main alike, also read straight off the host's tty; a
+  native USB console and a Pi lose nothing), so run a release bench when the
+  dev box is quiet, or run the failed suites again when it is.
+- A note `console_loss` (suite `console`) says how many of a board's JSON
+  lines came broken: bytes lost between the board and the bench. Then a
+  render "not seen", a failed put or a "regression" in that frame's run may be
+  a line lost on the way: read the raw log before believing one. The CH340
+  (UART) boards behind flasher-one lose 8 to 40 bytes a few times a minute
+  while the dev box builds at a load of 50 and up (2026-12-26: the 2026.12.8
+  release image and main alike, also read straight off the host's tty; a
+  native USB console and a Pi lose nothing), so run a release bench when the
+  dev box is quiet, or run the failed suites again when it is.
 - Watch `switch ms` minus `cold ms`: the time a switch waited for something
   other than its render (a backend round trip on the render task, a store
   write).

@@ -135,6 +135,24 @@ def save_partial(out_dir, results):
         print(f'run.partial.json not written: {exc!r}', flush=True)
 
 
+def note_console_loss(ctx, frame, res, results):
+    """The frame's run closes with what its console lost on the way (console.py
+    `loss`), as a suite of its own in the results: the count for every serial
+    console, and a note when it is a lossy link's."""
+    from framebench.console import loss
+    try:
+        lost = loss(ctx.console(frame))
+    except Exception:
+        return
+    if lost is None:
+        return
+    with _RESULTS:
+        res['suites']['console'] = {**lost, 'seconds': 0}
+    if lost['issues']:
+        print(f"[{frame.get('name')}] console: {lost['broken']} of {lost['event_lines']} JSON lines came broken", flush=True)
+    save_partial(ctx.out_dir, results)
+
+
 def run_frame(ctx, frame, suites, results, keep=None):
     res = {**{k: v for k, v in frame.items() if k != 'api_key'}, 'suites': {}}
     with _RESULTS:
@@ -172,6 +190,7 @@ def run_frame(ctx, frame, suites, results, keep=None):
             n = len(out.get('issues', []))
             print(f"[{frame.get('name')}] {name} done in {out['seconds']} s, {n} issue(s)", flush=True)
             save_partial(ctx.out_dir, results)
+        note_console_loss(ctx, frame, res, results)
     except Exception as exc:
         # Not a suite's own failure (that is caught around it) but the run's
         # around it: the booking, the board's wake. A frame's thread that ends
