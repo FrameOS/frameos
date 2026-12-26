@@ -128,5 +128,8 @@ def test_single_plane_settings_carry_a_parity_reason():
     # port reads it over MDC; a Pi's EMDX is a display driver of its own,
     # drivers/samsungEmdx, whose settings live in its device_config); 35 with
     # `dim_render_seconds` (2026.12.8: how often the dimmed glass is drawn,
-    # with the ESP32's idle dim above).
-    assert by_plane.get("esp32", 0) <= 35, by_plane
+    # with the ESP32's idle dim above); 36 with
+    # `partial_max_refreshes_before_full` (2026.12.9: the Linux profile has the
+    # same number inside its `device_config` object, which an ESP32's scalar
+    # settings table does not take).
+    assert by_plane.get("esp32", 0) <= 36, by_plane

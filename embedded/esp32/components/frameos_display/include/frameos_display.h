@@ -53,6 +53,10 @@ esp_err_t fos_display_init(const fos_display_config_t *config);
  * by it and has no sensor of its own (the reTerminal E1003's IT8951, from
  * the board's SHT40): true with whole degrees Celsius, false when unknown. */
 void fos_display_set_temperature_hook(bool (*read_celsius)(int *celsius));
+/* How many partial refreshes the 7.5" B (GDEW075Z08) makes before a full one,
+ * asked at each picture, so a new setting counts from the next one. Without a
+ * hook, or when it answers 0, the panel's default. */
+void fos_display_set_partial_max_hook(uint32_t (*partial_max)(void));
 /* How a board chip the display drives reaches an I2C bus the firmware
  * already runs (fos_i2c_lend_bus: the PhotoPainter's AXP2101 shares
  * SDA47/SCL48 with its clock and codec). The handle is an

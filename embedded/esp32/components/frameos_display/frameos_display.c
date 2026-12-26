@@ -992,7 +992,8 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
  * BUSY), but takes one loaded into its registers: GxEPD2_750c_GDEW075Z08's,
  * black and white alone. A picture whose red plane is the one on the glass
  * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
- * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
+ * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (or the
+ * setting `partial_max_refreshes_before_full` where it is not 0; for their
  * ghosts), is a full refresh. A picture that changes nothing on the glass is
  * no refresh at all and does not count. The controller is reset and loaded
  * for each one, and is sent only the window that changed (the byte-aligned
@@ -1018,6 +1019,18 @@ static uint32_t s_7in5b_partials_since_full = 0;
 static uint32_t s_7in5b_red_hash = 0;
 /* The black-and-white plane on the glass, where there is PSRAM for it. */
 static uint8_t *s_7in5b_plane = NULL;
+static uint32_t (*s_partial_max)(void) = NULL;
+
+void fos_display_set_partial_max_hook(uint32_t (*partial_max)(void))
+{
+    s_partial_max = partial_max;
+}
+
+static uint32_t gdew075z08_partials_max(void)
+{
+    uint32_t most = s_partial_max ? s_partial_max() : 0;
+    return most ? most : GDEW075Z08_PARTIALS_MAX;
+}
 
 static bool gdew075z08_picture(size_t len)
 {
@@ -1218,7 +1231,7 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     }
     /* After the unchanged picture's return, so a picture that changes
      * nothing never counts toward the ghosts. */
-    if (s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) {
+    if (s_7in5b_partials_since_full >= gdew075z08_partials_max()) {
         if (prev_fd >= 0) close(prev_fd);
         return ESP_ERR_NOT_SUPPORTED;
     }

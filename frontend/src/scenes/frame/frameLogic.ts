@@ -556,6 +556,7 @@ const FRAME_KEY_INTRODUCED_FRAMEOS_VERSION: Partial<Record<keyof FrameType, stri
   dim_after_seconds: '2026.11.16',
   dim_render_seconds: '2026.12.8',
   dim_brightness: '2026.11.16',
+  partial_max_refreshes_before_full: '2026.12.9',
   render_scale: '2026.10.22',
   frame_settings_on_screen: '2026.11.5',
 }
@@ -656,6 +657,7 @@ const FRAME_KEY_LABELS: Partial<Record<keyof FrameType, string>> = {
   dim_after_seconds: 'Dim after',
   dim_render_seconds: 'Draw while dimmed',
   dim_brightness: 'Dimmed brightness',
+  partial_max_refreshes_before_full: 'Partial updates before full',
   battery_pin: 'Battery sense GPIO',
   battery_divider: 'Battery voltage divider',
   battery_enable_pin: 'Battery enable GPIO',

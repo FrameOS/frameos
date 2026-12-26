@@ -1509,7 +1509,11 @@ GDEW075Z08) is no `PARTIAL_PANELS` entry: its OTP has no partial waveform.
 `fos_display_blit` loads one into its registers (GxEPD2's, black and white
 alone) when a picture's red plane is the one on the glass: about 2.4 s, where
 its three-color refresh is about 26 s. Red that changes, the first picture
-after a boot or a wake, and every eleventh picture are full refreshes. It
+after a boot or a wake, and the changed picture after ten of these are full
+refreshes; the ten is a setting per frame, "Partial updates before full" (a
+backend's `device_config.partialMaxRefreshesBeforeFull`, the cloud's
+`partial_max_refreshes_before_full`, the console's `set partial_max <n>`;
+0..1000, 0 = the panel's ten), read at each picture. The panel
 keeps no copy of the glass and so no wear count (the ghosts are counted in
 pictures), only the black-and-white plane on the glass: in PSRAM, or in
 `/state/prev_bw.bin` on a board without (a classic ESP32), which is 48 KB

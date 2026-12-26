@@ -152,6 +152,12 @@ static bool heartbeat_pin_free(const fos_config_t *config)
     return true;
 }
 
+/* fos_display_set_partial_max_hook: the setting as it is now, 0 = the panel's default. */
+static uint32_t panel_partial_max(void)
+{
+    return fos_config()->partial_max_refreshes;
+}
+
 /* The panel temperature for a controller that has no sensor of its own (the
  * reTerminal E1003's IT8951) or whose waveform is picked by one forced into
  * it (the reTerminal Sticky's SSD2677), from the board's SHT40. */
@@ -694,6 +700,7 @@ void app_main(void)
      * high voltage off. */
     fos_on_restart(fos_client_before_restart);
     fos_display_set_temperature_hook(panel_temperature);
+    fos_display_set_partial_max_hook(panel_partial_max);
 
     /* An RGB LCD board renders at 240 MHz unless its cpu_mode says battery:
      * an LCD is lit and mains-powered anyway, and its renders are watched

@@ -87,6 +87,7 @@
     {"field": "dim_brightness", "type": "u8", "nvs": "dim_bright", "console": "dim_brightness", "setting": "dim_brightness", "default": "10", "flags": ["clamp", "readCheck", "describe"]},
     {"field": "dim_after_sec", "type": "u32", "nvs": "dim_after", "console": "dim_after", "setting": "dim_after_seconds", "flags": ["clamp", "describe"]},
     {"field": "dim_render_sec", "type": "u32", "nvs": "dim_render", "console": "dim_render", "setting": "dim_render_seconds", "flags": ["clamp", "describe"]},
+    {"field": "partial_max_refreshes", "type": "u16", "nvs": "partial_max", "console": "partial_max", "setting": "partial_max_refreshes_before_full", "flags": ["clamp", "readCheck", "describe"]},
     {"field": "frontlight", "type": "u8", "nvs": "frontlight", "console": "frontlight", "min": 0, "max": 100, "hook": "frontlight", "flags": ["clamp", "readCheck"]},
     {"field": "frontlight_last", "type": "u8", "nvs": "fl_last", "default": "50", "min": 1, "max": 100, "flags": ["readCheck"]},
     {"field": "frontlight_warmth", "type": "u8", "nvs": "fl_warmth", "console": "frontlight_warmth", "default": "50", "min": 0, "max": 100, "hook": "frontlight", "flags": ["clamp", "readCheck"]},

@@ -35,6 +35,7 @@ import { emdxStandbyOptions, usbDiskInksOptions, usbDiskPictureViaOptions } from
 import {
   AutoRotateField,
   EpaperWaveformField,
+  PartialMaxField,
   ControlCodeFields,
   ErrorBehaviorFields,
   FlipField,
@@ -112,6 +113,7 @@ export function CloudBaseSettingsSection(): JSX.Element {
             </Field>
             <AutoRotateField />
             <EpaperWaveformField />
+            <PartialMaxField />
             <Field
               name="scaling_mode"
               label="Scaling mode"

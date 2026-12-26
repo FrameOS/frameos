@@ -455,6 +455,13 @@ export function cloudFrameSupportsEsp32SleepMark(frameosVersion: string | null |
   return cloudFrameSupportsSettingsFrom(esp32SleepMarkCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/** 2026.12.9: the 7.5" B's partial refreshes before a full one (`partial_max_refreshes_before_full`, utils/partialMax.ts). Live. */
+export const esp32PartialMaxCloudFrameSettingsMinVersion = '2026.12.9'
+
+export function cloudFrameSupportsEsp32PartialMax(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32PartialMaxCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /** 2026.11.6: the click of a press on the glass (`touch_beep`). */
 export const esp32TouchBeepCloudFrameSettingsMinVersion = '2026.11.6'
 
@@ -705,6 +712,7 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
   'dim_after_seconds',
   'dim_brightness',
   'dim_render_seconds',
+  'partial_max_refreshes_before_full',
   'battery_pin',
   'battery_divider',
   'battery_enable_pin',
