@@ -162,14 +162,30 @@ def _with_backend(d: dict, by_id: dict, port: str, status: dict | None = None) -
     return d
 
 
+BACKEND_LIST_TRIES = 3
+BACKEND_LIST_TIMEOUT_S = 180
+
+
 def _backend_frames(backend) -> dict:
+    """The backend's frames by id. The list carries every frame's scenes
+    (15 MB on the bench backend), and under a loaded machine one answer took
+    11 to 48 s and now and then more than the 60 s a request gets: asked again
+    before a run goes on without the names, keys and ids only the backend has
+    (2026-12-26). The frames that answered are still benched without it, so
+    the line says what is missing, not that the run has no backend."""
     if backend is None:
         return {}
-    try:
-        return {f['id']: f for f in backend.frames()}
-    except Exception as exc:
-        print(f'backend not reachable ({exc}); USB only')
-        return {}
+    exc = None
+    for attempt in range(BACKEND_LIST_TRIES):
+        try:
+            return {f['id']: f for f in backend.frames(timeout=BACKEND_LIST_TIMEOUT_S)}
+        except Exception as e:
+            exc = e
+            if attempt + 1 < BACKEND_LIST_TRIES:
+                print(f"the backend's frame list did not come ({exc}): asking again")
+    print(f"the backend's frame list did not come in {BACKEND_LIST_TRIES} tries ({exc}): frames are named by their "
+          'module, and a Linux or a network frame has no backend frame in this list')
+    return {}
 
 
 def discover(backend=None, ports=None, skip_ports=(), serial=True) -> list[dict]:
