@@ -4839,6 +4839,36 @@ By the maps: `system/apps.nim` −2,956, `assets/prelude_bytecode.nim` −1,436.
   longer compares bytes, for under 1 KB. The time zone aliases 2,462 → 2,335
   (−127). The setup page's gzip 2,445 → 2,399 (−46).
 
+## Counted, not built: the console's help deflated (2026-12-26)
+
+"The console's help 13.6 KB" of "Looked at, not worth it" above was every
+string of `fos_console.c`, and its help is a small part of them. In main
+04a716636 the file is 37,647 B of the image, 18,068 of it 601 strings:
+
+| What | Strings | Bytes |
+|---|---:|---:|
+| `printf` formats | 156 | 6,256 |
+| the help column of the command table, one line a command | 30 | 1,936 |
+| other text of 40 bytes or more with no format in it (a command's usage, a refusal) | 70 | 5,051 |
+| words (keys, labels, the `usb_api` markers) | 345 | 4,825 |
+
+- **The help alone**, a text file deflated at build time and inflated into a
+  block for the length of one `help`: 1,936 B and the table's 120 B of
+  pointers against 1,080 B deflated and some 300 B of code: about **−0.7 KB**.
+  Not built. `fos_inflate_image` keeps tinfl's 11 KB of state in PSRAM, so a
+  C3 or a classic ESP32 would need it in internal RAM for the command.
+- **With the 70 messages**, each one a number at its call site: 6,987 →
+  3,127 B, about −3.6 KB. Not built: a refusal would no longer stand in the
+  code that makes it.
+- **All 601**, formats through a table as well: 18,068 → 7,682 B deflated as
+  one block, some −10 KB, 18 KB inflated for every console command (the
+  flasher's `status` and each `usb_api` call among them), and a format no
+  longer beside its arguments. Not proposed.
+- Nothing else in `main/` is text read rarely and whole: its strings of 150
+  bytes or more are 7,068 B in 27, and 17 of them are formats (the status
+  JSON's is 1,610 B). The ten that are not come to 2,330 B over five files.
+  The setup page is gzip already.
+
 ## The climate sensor for scenes: +1,088 (2026-12-25)
 
 `frameos.climate()` and `app.frame.climate` (docs/climate.md), the console's
