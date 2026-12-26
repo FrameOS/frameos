@@ -61,6 +61,7 @@ import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { recentApprovalMaxAgeSeconds } from "../../lib/recent-auth";
 import { hashSecret } from "../../lib/secrets";
 import { createSession, sessionCookieName } from "../../lib/session";
+import { countCloudRenderedFramesForAccount } from "../../lib/usage";
 
 const cookieJar = vi.hoisted(() => new Map<string, string>());
 
@@ -1119,6 +1120,35 @@ describe("cloud-managed frame enrollment", () => {
     });
     expect(accepted.status).toBe(200);
     expect(await claimTokenUseCount(claimToken)).toBe(1);
+  });
+
+  it("a frame re-enrolled as such a board takes no place the plan does not have", async () => {
+    // A token minted for a frame re-keys it and takes the board's own report
+    // with it. One that would have the cloud draw for the frame is not kept
+    // on a plan with no place for it: an account over its plan is drawn
+    // nothing, every frame of it, and no board's word may take it there.
+    const { accountId, frame_id } = await enrolledFrame();
+    const mint = await mintClaimToken(postJson("/api/frames/claim-tokens", { frame_id }, { origin: baseUrl }));
+    expect(mint.status).toBe(200);
+    const { claim_token } = (await mint.json()) as { claim_token: string };
+    const rekeyed = deviceKeypair().publicKeyBase64;
+    const response = await enroll(claim_token, rekeyed, {
+      frameos_version: "2026.12.8",
+      hardware: { height: 480, localRenderSupported: false, platform: "esp32-c3", width: 800 },
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { frame_id: string }).frame_id).toBe(frame_id);
+    const [frame] = await db.select().from(frames).where(eq(frames.id, frame_id));
+    // Re-keyed, with its version, and the hardware the plane had it as.
+    expect(frame?.publicKey).toBe(rekeyed);
+    expect(frame?.frameosVersion).toBe("2026.12.8");
+    expect(frame?.hardware).toEqual({ height: 480, platform: "pi-zero2w", width: 800 });
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(0);
+    // Its settings are as they were, and the board is pushed none: only a
+    // seed that had the cloud draw is taken back ("claim token settings").
+    expect((frame?.settings as Record<string, unknown> | null)?.render_mode).toBeUndefined();
+    const commands = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame_id));
+    expect(commands.some((command) => command.type === "set_settings")).toBe(false);
   });
 
   it("concurrent enrollments on a multi-use token cannot exceed the quota", async () => {

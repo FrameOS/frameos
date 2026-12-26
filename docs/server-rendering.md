@@ -75,6 +75,9 @@ setting). Turning it on past the plan's number is refused with
 held to the plan's floor in `X-FrameOS-Next-Render`. A device that is remote by its
 own console but not on the plane is refused at the pull
 (`not_server_rendered`) and, having a runtime, renders that pass itself.
+The same holds for what a device says of its hardware once it is enrolled: a
+report of a board without a runtime takes one of the plan's frames only while
+there is one, and is not kept otherwise (docs/cloud-frames.md "The plan").
 
 ## Nothing to keep on the board
 

@@ -31,7 +31,15 @@ import {
   mergeFrameSettings,
 } from "../../../../src/lib/frames";
 import { notifyFrameAdded } from "../../../../src/lib/activity-notifications";
-import { accountLimits, countCloudRenderedFramesForAccount, frameIsCloudRendered } from "../../../../src/lib/usage";
+import {
+  accountLimits,
+  countCloudRenderedFramesForAccount,
+  frameIsCloudRendered,
+  planHasCloudRenderedPlace,
+  reportedHardwareToKeep,
+  reportTakesCloudRenderedPlace,
+  settingsRenderOnServer,
+} from "../../../../src/lib/usage";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { createEncryptedSecretToken, hashSecret } from "../../../../src/lib/secrets";
 import { logWarn, reportError } from "../../../../src/lib/log";
@@ -662,14 +670,23 @@ async function rebindEnrollment(
   // plan's cloud-rendered frames. The claim-tokens route asked for room at
   // mint; a plan filled since leaves the frame drawing its own scenes, and
   // the board, told otherwise over its console, is told so below.
+  // So does a board that says it has no renderer of its own where the frame
+  // had one: with no place left, the frame stays the hardware the plane had
+  // it as (reportedHardwareToKeep says why).
   let drawsItsOwn = false;
   await db.transaction(async (tx) => {
-    if (!frameIsCloudRendered(row.frame) && frameIsCloudRendered(rebound)) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`virtual-frames:${row.frame.accountId}`}, 0))`);
-      const limits = await accountLimits(tx, row.frame.accountId);
-      if ((await countCloudRenderedFramesForAccount(tx, row.frame.accountId)) >= limits.cloudRenderedFrames) {
+    if (
+      !frameIsCloudRendered(row.frame) &&
+      frameIsCloudRendered(rebound) &&
+      !(await planHasCloudRenderedPlace(tx, row.frame.accountId))
+    ) {
+      if (settingsRenderOnServer(rebound.settings)) {
         rebound.settings = mergeFrameSettings(rebound.settings, { render_mode: "local" });
         drawsItsOwn = true;
+      }
+      if (reportTakesCloudRenderedPlace(row.frame, rebound.hardware)) {
+        rebound.hardware = row.frame.hardware;
+        logWarn("frames.cloud_rendered_report_refused", { accountId: row.frame.accountId, frameId: row.frame.id });
       }
     }
     await tx
@@ -794,7 +811,9 @@ async function enrollLinkedFrame(
       .update(frames)
       .set({
         frameosVersion: input.frameosVersion ?? existing.frameosVersion,
-        hardware: input.hardware ?? existing.hardware,
+        // As the plane keeps it: never a report that has the cloud draw for
+        // a frame the plan has no place for.
+        hardware: (await reportedHardwareToKeep(db, existing.id, input.hardware)) ?? existing.hardware,
         updatedAt: new Date(),
       })
       .where(eq(frames.id, existing.id));
