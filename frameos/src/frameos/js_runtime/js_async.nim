@@ -239,13 +239,14 @@ when jsAsyncOn:
   proc sliceMs(): int =
     if jsAsyncSliceMs > 0: jsAsyncSliceMs else: JsAsyncSliceMs
 
-  proc asyncEnv(wait: AsyncWait): JsAppEvalEnv =
+  proc asyncConfig(wait: AsyncWait): JsonNode =
     # The newest config, not the one of the call that started the wait: a
     # loop in init() sees a field the scene changed since.
-    let config = if wait.runtime.liveConfig.isNil: wait.configJson else: wait.runtime.liveConfig
-    JsAppEvalEnv(runtime: wait.runtime, owner: wait.owner, configJson: config,
-      context: ExecutionContext(scene: wait.owner.scene, event: AsyncEvent, payload: %*{},
-        hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1))
+    if wait.runtime.liveConfig.isNil: wait.configJson else: wait.runtime.liveConfig
+
+  proc asyncContext(wait: AsyncWait): ExecutionContext =
+    ExecutionContext(scene: wait.owner.scene, event: AsyncEvent, payload: %*{},
+      hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
 
   proc alive(wait: AsyncWait): bool =
     not wait.runtime.isNil and wait.runtime.ready and wait.runtime.js.context == wait.ctx
@@ -431,7 +432,7 @@ when jsAsyncOn:
     runtime.midCall:
       let armedHere = runtime.js.armDeadline(sliceMs())
       try:
-        withAppEnv(ctx, asyncEnv(wait)):
+        withAppEnv(ctx, runtime, wait.owner, asyncConfig(wait), asyncContext(wait)):
           let value = callGlobalFunction(ctx, fnName, args)
           if JS_IsException(value) != 0:
             frameos_apps.logError(wait.owner, "async code failed: " &
@@ -862,8 +863,8 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
           owePicture(owner, url)
       let decodeStarted = if timed: getMonoTime() else: MonoTime()
     if now:
-      let e = JsAppEvalEnv(runtime: runtime, owner: owner, context: context)
-      let answer = fetchImageJson(e, url, %*{"width": width, "height": height, "fit": fitName(fit)},
+      let e = JsAppEvalEnvRef(runtime: runtime, owner: owner, context: context)
+      let answer = fetchImageJson(borrowed(e), url, objectOf({"width": width, "height": height, "fit": fitName(fit)}),
         forceKeep = true)
       let image = answer{"image"}
       var entry = UrlImage(url: url, width: width, height: height, fit: fit, state: uiFailed, at: getMonoTime(),

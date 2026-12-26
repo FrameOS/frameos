@@ -336,7 +336,7 @@ type
     stateView: JsonView
     frameView: FrameView
 
-  JsAppEvalEnv = ref object
+  JsAppEvalEnvObj = object
     ctx: ptr JSContext ## where the call runs
     runtime: JsAppRuntime
     owner: AppRoot
@@ -344,11 +344,22 @@ type
     context: ExecutionContext
     contextImageJson: JsonNode
 
+  JsAppEvalEnvRef = ref JsAppEvalEnvObj
+    ## One entry into an app, held by the call that made it (withAppEnv) for
+    ## as long as it runs.
+
+  JsAppEvalEnv = ptr JsAppEvalEnvObj
+    ## The same as a native and its helpers read it: borrowed, never held.
+    ## The entry outlives every native called in it (`currentEnv` holds it,
+    ## or the `previousEnv` of an app this one ran), so none of them counts a
+    ## reference: as a ref, each native let it go again at every one of its
+    ## exits, 154 calls and their checks (docs/esp32-image-size.md).
+
 const AppStringify: cstring = "__frameosAppStringify"
   ## What an app's values are read through (runtime.jsValueToJson): the
   ## scene's own keeps no undefined.
 
-var currentEnv: JsAppEvalEnv
+var currentEnv: JsAppEvalEnvRef
   ## The app call in progress, the innermost: whose bridge the natives are.
   ## Every interpreter is entered from one thread, and a scene's apps share
   ## its context, so the call says which app is talking, never the context.
@@ -383,23 +394,37 @@ proc buildValuesView(e: JsAppEvalEnv, view: var JsonView, node: JsonNode, slot: 
 proc buildFrameView(e: JsAppEvalEnv)
 proc setAppView(runtime: JsAppRuntime, ctx: ptr JSContext, name: cstring, view: JSValue): bool
 
-template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
+template borrowed(e: JsAppEvalEnvRef): JsAppEvalEnv = cast[JsAppEvalEnv](e)
+
+proc enterApp(jsCtx: ptr JSContext, runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode,
+    context: ExecutionContext): JsAppEvalEnvRef {.noinline.} =
+  ## An entry into an app begins: the bridge's env for it is made and is the
+  ## current one. The env it takes the place of comes back, for `leaveApp`.
+  result = currentEnv
+  currentEnv = JsAppEvalEnvRef(ctx: jsCtx, runtime: runtime, owner: owner, configJson: configJson,
+    context: context)
+
+proc leaveApp(previousEnv: JsAppEvalEnvRef) {.noinline.} =
+  currentEnv = previousEnv
+  if not previousEnv.isNil:
+    # The call this one ran inside may read what this one changed.
+    try: syncAppViews(borrowed(previousEnv))
+    except CatchableError: discard
+
+template withAppEnv(jsCtx: ptr JSContext, runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode,
+    context: ExecutionContext, body: untyped) =
   ## The bridge's env for one entry into an app. One app can run another
   ## (a node's get() runs a node), so the caller's env comes back after.
   ## The app's `app.config`, `app.state` and `app.frame` are brought up to
-  ## date on the way in (syncAppViews).
-  let previousEnv = currentEnv
-  currentEnv = e
-  currentEnv.ctx = jsCtx
+  ## date on the way in (syncAppViews). The two ends are procs: written out
+  ## at each entry they were the env made and two references moved, six
+  ## times over (docs/esp32-image-size.md).
+  let previousEnv = enterApp(jsCtx, runtime, owner, configJson, context)
   try:
-    syncAppViews(currentEnv)
+    syncAppViews(borrowed(currentEnv))
     body
   finally:
-    currentEnv = previousEnv
-    if not previousEnv.isNil:
-      # The call this one ran inside may read what this one changed.
-      try: syncAppViews(previousEnv)
-      except CatchableError: discard
+    leaveApp(previousEnv)
 
 const MotionFrameSeconds* = 1.0 / 30
   ## How soon a UI with motion under way asks to be drawn again (docs/jsx-ui.md
@@ -785,7 +810,7 @@ proc jsFetchMaxBytes(e: JsAppEvalEnv): int =
 proc env(ctx: ptr JSContext): JsAppEvalEnv =
   ## The call in progress, when it is in `ctx` (a promise job of another
   ## scene's realm, run at this call's checkpoint, gets nothing).
-  if not currentEnv.isNil and currentEnv.ctx == ctx: currentEnv else: nil
+  if not currentEnv.isNil and currentEnv.ctx == ctx: borrowed(currentEnv) else: nil
 
 proc callTimeZone(ctx: ptr JSContext): string {.nimcall, raises: [].} =
   ## The zone `format()` and the other time helpers answer in while an app
@@ -924,7 +949,7 @@ proc treeWake() {.cdecl.} =
   ## comes anyway. Anywhere else (a timer, a fetch's answer, onEvent) the app
   ## asks for one here, as `setState` does in React, and that render runs the
   ## marked components alone.
-  let e = currentEnv
+  let e = borrowed(currentEnv)
   if handlerRunning or e.isNil or e.owner.scene.isNil:
     return
   let target = uiTarget(e.owner.scene.id.string, e.owner.nodeId.int, create = false)
@@ -6224,8 +6249,8 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
       let at = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
       if at.isNil or not at.inMotion:
         forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
-    withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson,
-        context: ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1))):
+    withAppEnv(ctx, runtime, owner, configJson,
+        ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1)):
       handlerRunning = true
       returned = JS_Call(ctx, fn, jsUndefined(ctx), 1, addr e)
       handlerRunning = false
@@ -6520,8 +6545,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
         JS_FreeValue(ctx, entry)
         var state = 0
         var fresh = laidOut
-        withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: runtime.liveConfig,
-            context: context)):
+        withAppEnv(ctx, runtime, owner, runtime.liveConfig, context):
           runtime.setRefs(ctx, tree, target)
           state = treeAfterLayout(ctx, tree, addr runtime.images, addr runtime.jsxMemo, fresh)
         JS_FreeValue(ctx, tree)
@@ -6966,7 +6990,7 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
   # The components run where they stand and their outputs read in one go
   # (jsx.nim treeRead): what get() and the reading take, one phase.
   var root: SvgNode
-  withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+  withAppEnv(ctx, runtime, owner, configJson, context):
     probe(phGet):
       result = treeRead(ctx, tree, element, addr runtime.images, addr runtime.jsxMemo, root)
   if result in [0, 2]:
@@ -7123,9 +7147,9 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
   defer:
     if asRoot:
       JS_FreeValue(ctx, tree)
-  withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+  withAppEnv(ctx, runtime, owner, configJson, context):
     try:
-      contextArgs(ctx, currentEnv, args)
+      contextArgs(ctx, borrowed(currentEnv), args)
       probe(phGet):
         if asRoot:
           above = treeEnter(ctx, tree)
@@ -7170,7 +7194,7 @@ proc callAppGlobalForText*(runtime: JsAppRuntime, owner: AppRoot, configJson: Js
   let ctx = runtime.js.context
   runtime.midCall:
     var payload: JSValue
-    withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+    withAppEnv(ctx, runtime, owner, configJson, context):
       payload = callGlobalFunction(ctx, fnName, [])
     defer: JS_FreeValue(ctx, payload)
     if JS_IsException(payload) != 0:
