@@ -67,6 +67,12 @@ The hooks are the frame page's own (`frameos/frame_settings_hooks.nim`, set by
 the terminal can do exactly what the page can and nothing more, and the words
 are the app's, never a host's.
 
+Less, in fact: who holds the frame is decided at the panel, on the page
+itself. An app's `"read"` has no link code and no access key, its `"apply"`
+carries no `cloudUrl` (where Link to cloud goes), and `"action"` refuses it
+`unlink`, `linkCloud`, `adopt`, `cancelLink`, `showAccessKey`, `newAccessKey`,
+`hotspotOn` and `hotspotOff` ("... is the frame page's alone").
+
 ## Who may use it
 
 Only an app whose config.json `"permissions"` has `"frame"`: the owner's yes
