@@ -27,9 +27,12 @@
  * The C library's functions keep their names to the compiler (an asm label,
  * not a macro), so GCC still folds strlen("...") and the like; the rest are
  * renamed by a macro before ESP-IDF's headers declare them. The memset and
- * memcpy GCC writes itself (a `= {0}`, a struct copy) stay direct calls:
- * ESP-IDF builds with -fno-builtin-memset/-memcpy, which leaves the
- * compiler's own block operations out of the asm label's reach.
+ * memcpy GCC writes itself (a `= {0}`, a struct copy) are out of this
+ * header's reach (ESP-IDF builds with -fno-builtin-memset/-memcpy, which
+ * leaves the compiler's own block operations out of the asm label's), and so
+ * are __divdi3 for a 64-bit division and the soft-float helpers for a
+ * double: those calls are renamed in the objects, before the link, to the
+ * veneer islands the Nim runtime's go through (tools/veneer_calls.py).
  * A function listed here and not in FOS_VENEERS (or the other way) is a link
  * error, not a silent long call. Xtensa only: the C3 is RISC-V.
  */

@@ -177,7 +177,12 @@ if(CONFIG_IDF_TARGET_ESP32S3)
         foreach(keep ${fos_veneer_keep})
             list(APPEND fos_veneer_args "--keep=${keep}")
         endforeach()
-        foreach(fos_veneer_component frameos_nim frameos_quickjs)
+        # The shell, the display component and monocypher too: fos_veneers.h
+        # renames the functions their source calls by name, and the calls the
+        # compiler writes by itself (memset for a `= {0}`, __divdi3 for a
+        # 64-bit division, the soft-float helpers for a double) have no name
+        # in the source to rename. An object with IRAM code is left alone.
+        foreach(fos_veneer_component frameos_nim frameos_quickjs main frameos_display monocypher)
             idf_component_get_property(fos_veneer_lib ${fos_veneer_component} COMPONENT_LIB)
             list(APPEND fos_veneer_args "--rename=$<TARGET_FILE:${fos_veneer_lib}>")
         endforeach()

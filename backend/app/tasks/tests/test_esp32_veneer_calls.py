@@ -313,3 +313,17 @@ def test_island_d_is_built_and_its_targets_are_calls():
     assert len(targets) == len(set(targets)) and "esp_log" in targets and "memcpy" in targets
     for never in ("setjmp", "longjmp", "_frxt_setup_switch", "_xtos_set_intlevel"):
         assert never not in targets
+
+
+def test_every_archive_of_frameos_own_has_its_calls_renamed():
+    # The same five archives are placed (their objects' sizes say where the
+    # islands go) and renamed: the shell's, the display component's and
+    # monocypher's calls that the compiler wrote by itself (memset, __divdi3,
+    # soft-float) have no name in the source for fos_veneers.h to rename.
+    project = PROJECT.read_text()
+    own = "foreach(fos_veneer_component frameos_nim frameos_quickjs main frameos_display monocypher)\n"
+    assert project.count(own) == 2
+    first = project.index(own)
+    assert '"--rename=$<TARGET_FILE:${fos_veneer_lib}>"' in project[first : project.index("endforeach()", first)]
+    # An object with IRAM code keeps its direct calls whatever archive it is in.
+    assert "has_iram(obj)" in TOOL.read_text()

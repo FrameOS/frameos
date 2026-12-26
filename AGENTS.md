@@ -932,7 +932,9 @@
   oracle, doc "Tools for the next pass"). A new conversion goes in them and
   their tests. The shell's C calls ROM and IRAM through flash veneers
   (`main/fos_veneers.h`): a file with `IRAM_ATTR` code stays out of it
-  (`test_esp32_veneers.py`). ESP-IDF's archives and libm call ROM and IRAM through
+  (`test_esp32_veneers.py`); what the compiler writes there by itself
+  (`memset`, a 64-bit division, soft-float) goes through the Nim runtime's
+  islands (`tools/veneer_calls.py --rename`). ESP-IDF's archives and libm call ROM and IRAM through
   veneer island d (`tools/veneer_calls.py --idf`), but for every object the
   build's own `sections.ld` puts any code of outside flash.
 - **Two sets of libraries reach the S3's link built elsewhere with DWARF 5
