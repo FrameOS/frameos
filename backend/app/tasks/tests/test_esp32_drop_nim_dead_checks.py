@@ -271,3 +271,96 @@ def test_a_proc_field_is_never_the_c_library(tmp_path: Path):
     clean = tool.clean_functions({source: source.read_text().split("\n")})
     assert "viaField__f_u1" not in clean and "viaDeref__f_u2" not in clean
     assert "libm__f_u3" in clean
+
+
+# Making an object: the allocator ends in a function that never returns, a
+# ref count's increment and the header's sum carry overflow checks that cannot
+# fire, and none of them leaves a flag for the check after `nimNewObj`.
+ALLOCATING = """\
+#include "nimbase.h"
+#include <stdlib.h>
+N_LIB_PRIVATE N_NIMCALL(void, raiseOverflow)(void);
+extern void* fos_nim_heap_calloc(unsigned count, unsigned size);
+extern NIM_BOOL fos_nim_release_emergency_reserve(unsigned need);
+extern void fos_nim_fatal_oom(unsigned size);
+typedef struct Thing { NI rc; NI value; } Thing;
+N_LIB_PRIVATE N_NIMCALL(void, raiseOutOfMem__system_u9)(void) {
+\trawWrite(stderr, "out of memory\\012");
+\texit(((int)1));
+}
+N_LIB_PRIVATE N_NIMCALL(void*, alloc0Impl__system_u8)(NI size_p0) {
+\tvoid* result;
+\tresult = fos_nim_heap_calloc(size_p0, 1);
+\tif (result == NIM_NIL && fos_nim_release_emergency_reserve(size_p0)) result = fos_nim_heap_calloc(size_p0, 1);
+\tif (result == NIM_NIL) {
+\t\tfos_nim_fatal_oom(size_p0);
+\t\traiseOutOfMem__system_u9();
+\t}
+\treturn result;
+}
+N_LIB_PRIVATE N_NIMCALL(void*, nimNewObj)(NI size_p0, NI alignment_p1) {
+\tvoid* result;
+\tNI s_1;
+{\tif (nimAddInt(size_p0, 8, &s_1)) { raiseOverflow(); goto BeforeRet_;
+\t};
+\tresult = alloc0Impl__system_u8(s_1);
+\t}BeforeRet_: ;
+\treturn result;
+}
+N_LIB_PRIVATE N_NIMCALL(void, nimIncRef)(void* p_p0) {
+\tNI T1_;
+{\tif (nimAddInt((*((Thing*) (p_p0))).rc, ((NI)16), &T1_)) { raiseOverflow(); goto BeforeRet_;
+\t};
+\t(*((Thing*) (p_p0))).rc = T1_;
+\t}BeforeRet_: ;
+}
+N_LIB_PRIVATE N_NIMCALL(Thing*, newThing__a_u1)(void) {
+\tThing* result;
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tresult = (Thing*) nimNewObj(sizeof(Thing), NIM_ALIGNOF(Thing));
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\tnimIncRef(result);
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\t}BeforeRet_: ;
+\treturn result;
+}
+"""
+
+
+def write_allocating(root: Path, text: str = ALLOCATING) -> Path:
+    nimcache = root / "nimcache"
+    nimcache.mkdir()
+    (nimcache / "system.c").write_text(SYSTEM)
+    (nimcache / "a.c").write_text(text)
+    return nimcache
+
+
+def test_making_an_object_cannot_raise(tmp_path: Path):
+    nimcache = write_allocating(tmp_path)
+    tool = load_tool()
+    files = {path: path.read_text().split("\n") for path in sorted(nimcache.glob("*.c"))}
+    clean = tool.clean_functions(files)
+    assert {"alloc0Impl__system_u8", "nimNewObj", "nimIncRef", "newThing__a_u1"} <= clean
+    assert "raiseOverflow" not in clean
+    dropped = tool.drop(nimcache)
+    source = (nimcache / "a.c").read_text()
+    assert checks_after(source, "result = (Thing*) nimNewObj(sizeof(Thing), NIM_ALIGNOF(Thing));") == [False]
+    assert checks_after(source, "nimIncRef(result);") == [False]
+    assert sum(dropped.values()) == 2
+
+
+def test_an_object_of_a_size_only_known_running_stops_the_build(tmp_path: Path):
+    # The overflow check in nimNewObj cannot fire for a type's size; for a
+    # number a caller worked out it can, and then the check after it is live.
+    nimcache = write_allocating(
+        tmp_path, ALLOCATING.replace("nimNewObj(sizeof(Thing), NIM_ALIGNOF(Thing))", "nimNewObj(n_p0, ((NI)8))"))
+    with pytest.raises(SystemExit, match="a nimNewObj whose size is not a type's"):
+        load_tool().drop(nimcache)
+    assert "nimNewObj(n_p0, ((NI)8));\n\tif (NIM_UNLIKELY(*nimErr_))" in (nimcache / "a.c").read_text()
+
+
+def test_an_out_of_memory_that_returns_stops_the_build(tmp_path: Path):
+    nimcache = write_allocating(tmp_path, ALLOCATING.replace("\texit(((int)1));\n", ""))
+    with pytest.raises(SystemExit, match="does not end in exit"):
+        load_tool().drop(nimcache)
