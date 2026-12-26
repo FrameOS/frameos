@@ -1114,7 +1114,8 @@ proc fos_nim_render_alloc_impl(
       outBuf = raw # the paths that fail below hand it back
       if raw == nil:
         log(&"render failed: out of memory for {packedLen} byte packed framebuffer")
-    if raw == nil or not packImageForFormat(image, cast[ptr UncheckedArray[uint8]](raw), packedLen, pixelFormat.int):
+    let packedBuf = cast[ptr UncheckedArray[uint8]](raw)
+    if raw == nil or not packImageForFormat(image, packedBuf, packedLen, pixelFormat.int):
       handBack(outBuf, outLen)
       image = nil
       GC_fullCollect()
