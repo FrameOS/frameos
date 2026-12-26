@@ -83,6 +83,8 @@ static void test_parse_pins_refusals(void)
     fos_pins_t p = pins_all(1);
     CHECK(fos_config_parse_pins("rst", &p) == ESP_ERR_INVALID_ARG, "missing = accepted");
     CHECK(fos_config_parse_pins("rst=5,bogus=1", &p) == ESP_ERR_INVALID_ARG, "unknown key accepted");
+    /* Each pin as it is read: what stood before the bad name is set. */
+    CHECK(p.rst == 5 && p.dc == 1, "a refused spec no longer sets the pins before the bad one");
     CHECK(fos_config_parse_pins("rst=62", &p) == ESP_ERR_INVALID_ARG, "pin 62 accepted");
     CHECK(fos_config_parse_pins("rst=-2", &p) == ESP_ERR_INVALID_ARG, "pin -2 accepted");
     CHECK(fos_config_parse_pins("RST=5", &p) == ESP_ERR_INVALID_ARG, "upper-case key accepted");
@@ -108,6 +110,9 @@ static void test_parse_assets_sd_pins(void)
     CHECK(fos_config_parse_assets_sd_pins("rst=5", &sd) == ESP_ERR_INVALID_ARG,
           "display pin key accepted for the SD bus");
     CHECK(fos_config_parse_assets_sd_pins("cs=62", &sd) == ESP_ERR_INVALID_ARG, "pin 62 accepted");
+    CHECK(fos_config_parse_assets_sd_pins("cs=37,sck=62", &sd) == ESP_ERR_INVALID_ARG && sd.cs == 37 && sd.sck == 39,
+          "a refused spec no longer sets the pins before the bad one");
+    CHECK(fos_config_parse_assets_sd_pins("cs=38", &sd) == ESP_OK, "refused");
     CHECK(fos_config_parse_assets_sd_pins("cs", &sd) == ESP_ERR_INVALID_ARG, "missing = accepted");
     char out[64];
     sd.pwr = sd.det = -1;
