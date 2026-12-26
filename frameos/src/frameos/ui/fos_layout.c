@@ -165,6 +165,12 @@ static float fit(const N *c, float v, bool row, float main_avail)
     return maxf(most >= 0 ? minf(v, most) : v, c->least);
 }
 
+/* A <Scene> or <yield /> that says no size (it grows, layout.nim). */
+static bool fills(const N *c)
+{
+    return c->kind == FOS_UK_IMAGE && c->holds && c->box.grow > 0 && c->fixed_main < 0 && c->box.aspect <= 0;
+}
+
 /* The item after the line that starts at `s`. */
 static fos_int line_end(const N *n, fos_int s)
 {
@@ -199,7 +205,8 @@ static V layout_flex(N *n, float inner_w, float inner_h, bool def_w, bool def_h)
     }
     const bool row = grid || (b->display == FOS_DISPLAY_FLEX && !b->col);
     /* A block stacks its children at their own heights: nothing grows or
-     * shrinks, and a child's height is only definite when it is set. */
+     * shrinks, and a child's height is only definite when it is set. But a
+     * <Scene> has no height of its own: it takes what a set height leaves. */
     const bool flexing = b->display != FOS_DISPLAY_BLOCK;
     const float gap_main = row ? b->gap_x : b->gap_y;
     const float gap_cross = row ? b->gap_y : b->gap_x;
@@ -319,7 +326,7 @@ static V layout_flex(N *n, float inner_w, float inner_h, bool def_w, bool def_h)
         const bool growing = sum + gaps < room;
         for (fos_int i = s; i < e; i++) {
             N *c = kids(n)[i];
-            c->frozen = !flexing || (growing ? c->box.grow <= 0 || c->base > c->main
+            c->frozen = !(flexing || (main_def && growing && fills(c))) || (growing ? c->box.grow <= 0 || c->base > c->main
                                              : c->box.shrink <= 0 || c->base < c->main ||
                                                    (c->fixed_main >= 0 && len_of(&c->box, LEAST, row)->kind == FOS_LEN_AUTO));
         }
@@ -436,7 +443,8 @@ static V layout_flex(N *n, float inner_w, float inner_h, bool def_w, bool def_h)
             if (stretches(b, c, cs, ce))
                 c->cross = maxf(line_cross - cross_margin, 0);
             const V size = row ? answer(c, c->main, c->cross, FIX_W | FIX_H)
-                               : answer(c, c->cross, c->main, flexing || c->fixed_main >= 0 ? FIX_W | FIX_H : FIX_W);
+                               : answer(c, c->cross, c->main,
+                                        flexing || c->fixed_main >= 0 || (main_def && c->main > 0 && fills(c)) ? FIX_W | FIX_H : FIX_W);
             c->size[0] = size.x;
             c->size[1] = size.y;
             const bool auto_start = c->autos >> cs & 1, auto_end = c->autos >> ce & 1;
