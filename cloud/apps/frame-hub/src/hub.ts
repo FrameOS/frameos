@@ -117,6 +117,7 @@ import {
 import { frameHasOwnScenes, ownScenesRemovedBy } from "../../auth-web/src/lib/own-scenes";
 import { frameosVersionSatisfies } from "../../auth-web/src/lib/store-versions";
 import { frameOwningBackend } from "../../auth-web/src/lib/frame-backend-owner";
+import { reportedHardwareToKeep } from "../../auth-web/src/lib/usage";
 import {
   cloudRenderedMinIntervalSeconds,
   frameIsCloudRendered,
@@ -1516,8 +1517,15 @@ export async function startFrameHub(
 
     const hello = session.hello ?? {};
     const now = new Date();
+    // What the device says of its hardware, as the plane keeps it: a report
+    // that would have the cloud draw for a frame the plan has no place for
+    // is left out, and the frame stays what it was (reportedHardwareToKeep).
+    // Such a frame's scene is still its own to report, as the plane has it.
+    const helloReport = hardwareReport(hello.hardware, maxHardwareBytes);
+    const helloHardware = await reportedHardwareToKeep(db, frameId, helloReport);
+    const helloSaysOfItself = helloReport && !helloHardware ? undefined : hello.hardware;
     const helloState =
-      isRecord(hello.states) && (await deviceReportsItsScene(frameId, hello.hardware))
+      isRecord(hello.states) && (await deviceReportsItsScene(frameId, helloSaysOfItself))
         ? stateWithActiveScene(hello.states, hello.active_scene)
         : undefined;
     // An unconfirmed frame (see isConfirmedFrame) gets its connectivity and
@@ -1562,7 +1570,7 @@ export async function startFrameHub(
         // A board the cloud renders for reports the set it last loaded, from
         // before it stopped loading any: the set it took last is the one its
         // ack recorded (planeHeldSets).
-        ...(confirmed && isAcceptableChecksum(hello.scenes_checksum) && (await deviceReportsItsScene(frameId, hello.hardware))
+        ...(confirmed && isAcceptableChecksum(hello.scenes_checksum) && (await deviceReportsItsScene(frameId, helloSaysOfItself))
           ? {
               scenesChecksum: hello.scenes_checksum,
               deployedSceneState: promotedSceneState(hello.scenes_checksum),
@@ -1573,9 +1581,7 @@ export async function startFrameHub(
         // snapshot goes stale the first time the panel or firmware changes.
         // Past the cap, without each scene's size on an ESP32's /state
         // (256 of them from 2026.11.17), never dropped whole for those.
-        ...(hardwareReport(hello.hardware, maxHardwareBytes)
-          ? { hardware: hardwareReport(hello.hardware, maxHardwareBytes) }
-          : {}),
+        ...(helloHardware ? { hardware: helloHardware } : {}),
       })
       .where(eq(frames.id, frameId));
     if (confirmed) {
@@ -2384,7 +2390,10 @@ export async function startFrameHub(
     const lastState = isRecord(rest.states)
       ? stateWithActiveScene(rest.states, rest.active_scene)
       : rest;
-    const ownScene = await deviceReportsItsScene(session.frame.id, rest.hardware);
+    // The report as the plane keeps it, as at hello.
+    const report = hardwareReport(rest.hardware, maxHardwareBytes);
+    const hardware = await reportedHardwareToKeep(db, session.frame.id, report);
+    const ownScene = await deviceReportsItsScene(session.frame.id, report && !hardware ? undefined : rest.hardware);
     const checksum = acceptChecksum(session.frame.id, rest.scenes_checksum);
     const now = new Date();
     await db
@@ -2406,9 +2415,7 @@ export async function startFrameHub(
         // framebuffer frame that learned its panel size after hello (Pi 5
         // late KMS) sends one, so the workspace stops showing the image's
         // 800x480 default. Same size gate as hello.
-        ...(hardwareReport(rest.hardware, maxHardwareBytes)
-          ? { hardware: hardwareReport(rest.hardware, maxHardwareBytes) }
-          : {}),
+        ...(hardware ? { hardware } : {}),
       })
       .where(eq(frames.id, session.frame.id));
     await followReportedSettings(session.frame.id, rest.hardware);

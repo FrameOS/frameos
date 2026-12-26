@@ -46,6 +46,18 @@ export function frameIsCloudRendered(frame: { hardware: unknown; settings: unkno
   return hardwareIsCloudRendered(frame.hardware) || settingsRenderOnServer(frame.settings);
 }
 
+// Whether keeping `reported` as a frame's hardware has the cloud draw for a
+// frame it did not draw for: the one change in what a device says of itself
+// that takes one of the plan's cloud-rendered frames. Nothing a device says
+// is taken on trust, so such a report is kept only while the plan has a
+// place for it (usage.ts reportedHardwareToKeep).
+export function reportTakesCloudRenderedPlace(
+  frame: { hardware: unknown; settings: unknown },
+  reported: unknown,
+): boolean {
+  return hardwareIsCloudRendered(reported) && !frameIsCloudRendered(frame);
+}
+
 // A hardware frame whose scenes run on the cloud (docs/server-rendering.md):
 // its scene state and the scene it shows are the plane's
 // (frame_server_renders), not what the device says. In remote mode the
