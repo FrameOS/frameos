@@ -583,7 +583,11 @@ one is under way **no picture is kept**: a Pi does not store the render
 (`setLastImage`; `GET /image` and the scene snapshots keep the one from
 before), an ESP32 keeps its preview snapshot empty (`store_snapshot` in
 `fos_client.c`, `fos_frame_settings_code_pending`). An app reading the facts
-through `frameos.frame('read')` gets them without `link`. A frame with no
+through `frameos.frame('read')` gets them without `link`, and no app starts
+or ends a link or says where the cloud's goes: `frameos.frame('action', ...)`
+refuses it `linkCloud`, `adopt` and `cancelLink`, as it does `unlink`, and its
+`'apply'` reaches the host without `cloudUrl` (a server of an app's choosing
+would approve its own code). A frame with no
 panel (a Pi whose device is only a picture) is offered neither: its picture is
 all it shows, and that is exactly what is not kept.
 

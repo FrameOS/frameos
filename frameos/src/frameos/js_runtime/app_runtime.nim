@@ -1059,9 +1059,9 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
   ## sends what the page's buttons send, from the origin `panel`.
   ##
   ## The frame page itself (system/apps/sceneSettings) comes through here too,
-  ## a system app: it alone reads the link code it draws, unlinks, and has the
-  ## runtime's own side of the page (frame_page.nim), the frame's page being
-  ## offered or not.
+  ## a system app: it alone reads the link code it draws, links (and says
+  ## where a link goes), unlinks, and has the runtime's own side of the page
+  ## (frame_page.nim), the frame's page being offered or not.
   ##
   ## `frameos.favourites(ids)` is an operation here too, a layout's without
   ## any permission: which scenes are favourites, and nothing else of the page.
@@ -1098,10 +1098,12 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
     elif what == "action":
       if text in [evRender, evRestart, evReboot]:
         sendEvent(text, newJObject(), eoPanel)
-      elif text in ["unlink", "showAccessKey", "newAccessKey", "hotspotOn", "hotspotOff"] and not page:
+      elif text in ["unlink", "linkCloud", "adopt", "cancelLink", "showAccessKey", "newAccessKey", "hotspotOn",
+          "hotspotOff"] and not page:
         # Leaving the plane is decided at the panel, twice (docs/scene-settings.md
-        # "Unlinking"): no app takes a frame out of its owner's hands, puts its
-        # access key on the screen or makes another, nor takes it off its
+        # "Unlinking"), and so is joining one ("Connecting the frame"): no app
+        # takes a frame out of its owner's hands or puts it in somebody's, puts
+        # its access key on the screen or makes another, nor takes it off its
         # network for the setup hotspot.
         answer = "!" & text & " is the frame page's alone"
       elif not frameSettingsAction.isNil:
@@ -1109,7 +1111,12 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
     elif what == "apply":
       if not frameSettingsApply.isNil:
         try:
-          frameSettingsApply(parseJson(text))
+          let changes = parseJson(text)
+          if not page and changes.kind == JObject:
+            # Where a link goes is the page's too: an app that could set it
+            # could send the frame to a server that approves its own code.
+            changes.fields.del("cloudUrl")
+          frameSettingsApply(changes)
         except CatchableError:
           discard
     else:
