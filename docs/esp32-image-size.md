@@ -3969,6 +3969,185 @@ their loops run for every sample.
 `climate` and the reading kept between them; the SHT4x driver was in the image
 for the e-paper waveforms. `esp32-s3-32mb`: 3,458,464 → 3,459,552.
 
+## The rasterizer's setup is built for size: −3,792 (2026-12-26)
+
+`pixie/paths.nim` is the largest of the ten modules compiled at -O2 for their
+loops (73,386 bytes of object), and half of it is no loop: a fill's and a
+stroke's setup, the parse of a path's text, the coverage and glyph caches, a
+path's own commands, each larger at -O2 for nothing. The cuts of 2026-12-24
+marked four of its procs `{.rarely.}` (GCC's `cold`: that function compiled
+for size, `common.nim` `rarelyDecl`): a stroke's shapes, a rounded
+rectangle. Now the mark is the rule in that module and no mark the
+exception: 56 more of the procs the firmware links, and nine it does not
+link today.
+
+| | main 04a716636 | with the marks | |
+|---|---:|---:|---:|
+| generic S3 image | 3,411,808 (94.65 %) | 3,408,016 (94.55 %) | −3,792 |
+| `paths.nim` in the map | 65,930 | 62,197 | −3,733 |
+| its 62 functions built for size, linked | 30,160 | 26,398 | −3,762 |
+| its 75 others, linked | 34,735 | 34,760 | +25 |
+| its object by the S31's compiler (RISC-V), one file | 73,102 | 65,648 | −7,454 |
+
+**Which procs stay at -O2 is a profile's answer.** A host benchmark
+(`-d:release`, no SIMD, under callgrind) drew every repo sample that renders
+offline and the frame bench's benchmark scenes through the interpreter, 199
+scenes into an 800x480 canvas of each format the firmware draws in (RGB565,
+four bits of grey, eight of luma, RGBX), with the glyph and coverage caches
+as an 8 MB board sets them: 106.3 G instructions, 25.8 % of them in
+`paths.nim` (QuickJS and the other C 34.6 %, the JPEG decoder 28.4 %,
+`paints` 1.9 %, `common` 1.9 %, `internal` 0.6 %, `blends` 0.5 %,
+`resample` 0.4 %, `images` 0.3 %). A proc with a tenth of a percent or more
+is left as it was:
+
+| proc | of the profile | bytes |
+|---|---:|---:|
+| `fillShapes` (a scanline's coverage is compiled into it) | 9.09 % | 6,022 |
+| `fillCoverageGrey` | 4.04 % | 1,779 |
+| `gradientFillRows` | 2.98 % | 1,848 |
+| `fillCoverage565` | 1.36 % | 1,465 |
+| `blendLineCoverageNormal` | 1.20 % | 271 |
+| `partitionSegments` | 1.16 % | 2,200 |
+| `blitGlyph` | 0.80 % | 412 |
+| `shapesToSegments` | 0.57 % | 551 |
+| `storeGreyLine` | 0.53 % | 942 |
+| `fillHits565` | 0.50 % | 1,781 |
+| `transform` (a path's, a shape's) | 0.32 % | 969 |
+| `blendSpanGrey` | 0.31 % | 1,660 |
+| `addCubic` | 0.26 % | 1,082 |
+| `computeBounds` (of segments) | 0.25 % | 687 |
+| `fillHitsGrey` | 0.25 % | 819 |
+| `blendLineNormal` | 0.25 % | 185 |
+| `addJoin` | 0.21 % | 1,247 |
+| `fillCoverage` | 0.19 % | 523 |
+| `fillHits` | 0.18 % | 1,315 |
+| `rasterizeMask` | 0.10 % | 1,282 |
+| `blitMask` | 0.10 % | 438 |
+| `addSegment` | 0.10 % | 258 |
+
+With them, unmarked: what they call on the way to their loops and in them
+(`parameterCount`, `initPartitionEntry`, `requiresAntiAliasing`,
+`maxEntryCount`, `addQuadratic`, `addRoundJoin`, `makeCircle`, `makeRect`),
+the rest of their families that these scenes did not reach (a row blended as
+a mask or overwritten, `storeColor`, `spanFill`, `clearUnsafe`), and
+`fillWholePixels` with `onWholePixels` before it (0.09 %): every box and
+bevel of a desktop is its rows, a dragged window's frame is mostly that, and
+the benchmark drags nothing. That is 25.1 of the 25.8 %.
+
+The other 0.65 % is in procs now built for size: `commandsToShapes` 0.08
+(a path's commands one by one; the flattening it calls is in the table),
+`strokeShapes` 0.08 (marked on 2026-12-24), the parse of a path's text 0.08,
+`rasterizeGlyph` 0.07 (a glyph not in the cache), `fillPath` 0.04,
+`findCoverage` 0.04, and **a glyph's way from the cache to its blit**:
+`fillGlyph` 0.08, `fromGlyphCache` 0.03, `findGlyph` 0.02, 0.13 % together
+beside `blitGlyph`'s 0.80. At -O2 `fillGlyph` held two copies of `blitGlyph`
+and now calls it, a call a glyph more. Not measured on a board.
+
+| built for size now | S3 object | by the S31's compiler |
+|---|---:|---:|
+| `fillPath` | −229 | −2,118 |
+| `fillFromCoverageCache` | −401 | −922 |
+| `fillGradientBox` | −376 | −760 |
+| `rasterizeGlyph` | −556 | −578 |
+| `fillGlyph` | −516 | −590 |
+| `closedShapes` | −181 | −250 |
+| `parsePath` with its number and command readers | −184 | −398 |
+| `fillPathText`, `strokePathText`, `strokeSolidShapes` | −432 | −510 |
+| `commandsToShapes`, `addArc`, `endpointToCenterArcParams` | −464 | −180 |
+| `shapeBounds`, `computeBounds` (of a path), `localBounds` | −280 | −282 |
+| the two caches' own (find, keep, evict, rehash, clear; 15 procs) | −259 | −576 |
+| the other 23 | −157 | −258 |
+| | −4,035 | −7,422 |
+
+**A call of a cold function is taken for one that seldom happens**, in the
+proc that makes it: the branch that leads to the call is laid out as the
+unlikely one, and where the call is on every way through, what follows it is
+compiled for size too. `fillWholePixels` asks `onWholePixels` first; with
+that marked, its rows went from 640 instructions to 619, few of them the
+same. So what a loop's proc calls before its loop or in it is not marked, and
+`test_esp32_nim_hot_modules.py` holds the list of the module's unmarked
+procs: one added there is marked, or named in the test. The same reaches the
+modules that call into `paths`: twelve functions of `svg`, `opentype`,
+`fonts`, `layout`, `qr` and `memory` now stand in `.text.unlikely`, the code
+they were (+13 bytes together; those modules are built for size anyway).
+An `{.inline.}` proc that only marked procs call is compiled as they are.
+
+**The loops are the code they were.** Function by function, main's object
+against the new one (objdump, addresses and the assembler's alignment
+padding aside): of the 88 not marked, on the S3 75 are the same to the
+instruction and 11 but for an instruction the assembler widened to align
+another; by the S31's compiler 87 are the same. `addQuadratic` has two float
+registers exchanged and two literals in the other order, the same 204
+instructions (S3 alone). `makeCircle`, a round join's circle, has the setup
+of a stroke's first circle laid out for size (it calls three marked procs
+there; 307 → 248 bytes linked); its copy loop is the same. No board has run
+it.
+
+**The other way round was built first, and is not what merged**: `paths` off
+the -O2 list, built for size like the rest of the image, its loops marked
+`{.hotLoop.}`. It measured 3,405,904 (−5,904), 2.1 KB more than the marks:
+a stroke's joins and a mask's rasterizing were built for size in it too, and
+the hooks the compiler writes (2.3 KB at -O2 here), which no mark reaches.
+What it taught:
+
+- A function with `optimize("O2")` in a file compiled -Os is not the function
+  an -O2 file gives. Three things are decided once a file and hold inside
+  the attribute: register allocation by region (`-fira-region=one` under
+  -Os; `"ira-region=mixed"` in the attribute restores it), how short a
+  common tail two branches are joined for (`--param=min-crossjump-insns`, 1
+  under -Os and 5 at -O2: only the file's command line can say it, and
+  without it a loop lost its zero-overhead `loop` instruction), and the
+  assembler's `-mtarget-align`. With all three, 28 of 33 marked procs were
+  the instructions the -O2 module has.
+- A marked proc and an unmarked one have different options to the inliner.
+  An unmarked `{.inline.}` helper is still compiled into a marked proc, but
+  decides about its own callees for size: a helper two inline procs down
+  came back as a call (vmath's `fractional`, system's `zeroMem`, chroma's
+  `asRgbx`). A marked proc is never compiled into an unmarked caller. A hook
+  the compiler writes (`=destroy`) cannot be marked.
+- **On RISC-V the attribute does not bring -O2's code at all.** GCC's RISC-V
+  backend picks its cost table from the command line when it starts: in a
+  file compiled -Os a division by a constant is a `divu` in every function,
+  marked or not, where the -O2 file has a multiply and a shift
+  (`blendLineMask`: four `divu` a pixel for four `mulhu`; `fillCoverageGrey`
+  19 for 1). So on the S31 the module would have had to stay on the -O2
+  list, and gain nothing. The same holds today for the `{.hotLoop.}` procs
+  of FrameOS's own packers, dithers and color fits on the S31, which stand
+  in files compiled -Os: not measured on a board.
+
+The marks need no option of their own, take 7 KB off the S31's object, and
+leave a proc nobody classified at -O2, where the mistake costs bytes and not
+frames.
+
+**The checks in a `{.hotLoop.}` proc.** `drop_nim_dead_checks.py` did not
+take a definition that starts with `__attribute__((optimize("O2", ...)))`
+for a definition (the strings in it), so the 33 procs marked `{.hotLoop.}`
+kept every error check, and each caller kept the check after calling one.
+It reads them now: 5,580 → 5,628 checks dropped, 760 → 772 procs that
+cannot raise; `asset_colors` −86 in the map.
+
+All of the above is measured on 04a716636. On a52a8dc8e, after "No error
+check after making an object" below: the object 73,625 → 69,302 (−4,323) on
+the S3 and 73,076 → 65,618 by the S31's compiler, the same 86 and 87
+functions the same; 6,084 → 6,134 checks dropped after 825 → 838 procs.
+
+**The other -O2 modules have no such remainder.** Compiled for size whole,
+`images` is −8,084, and it is `blendLineAny`, `blendSampleLineAny`,
+`getRgbaSmooth` and the draws: loops. `common` −1,981 (its row copies and
+grey fills about 1,050, the hooks the compiler writes 540, constructors and
+conversions about 400), `paints` −2,522 (`row` and `greyRow` 1,664, hooks
+210; a gradient's setup was marked on 2026-12-24). Half a KB each at most
+that a mark could take on the S3: left as they are. `blends` is the modes
+("The -O2 modules, per module").
+By the S31's compiler -O2 costs more in each (`images` −10,082 for size,
+`common` −3,204, `paints` −3,014, `blends` −1,180), most of it in the same
+loops.
+
+Looked at, not taken: `cold` with `optimize("Os")` beside it in `rarelyDecl`
+(−385 on `paths`, with the inliner's rules above between every marked proc
+and what calls it); the five passes of `FOS_COLD_OPTIONS` named off for the
+marked procs (+309: they pay in this module).
+
 ## A failure is one call, and strtod is QuickJS's: −22,704 (2026-12-24)
 
 Measured on top of that day's two cuts above and the Defect guard of #1525
