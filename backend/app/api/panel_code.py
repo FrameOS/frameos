@@ -120,7 +120,6 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
     built-in apps its nodes run. The frame gives an app exactly its list, so
     the list is what counts (cloud lib/panel-code-grants.ts)."""
     from app.models.apps import get_app_configs
-    from app.models.frame import scene_declared_setting_groups
     from app.utils.retired_apps import retired_app_config
 
     permissions: set[str] = set()
@@ -157,10 +156,6 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
     for config in configs:
         permissions.update(_strings(config.get("permissions")))
         settings.update(_strings(config.get("settings")))
-    # Never less than what the frame's settings are shipped by.
-    settings.update(
-        _strings(list(scene_declared_setting_groups(scene, builtins if builtins is not None else get_app_configs())))
-    )
     return permissions, settings
 
 
