@@ -8,6 +8,7 @@ import { describeOutOfMemory, type DeviceLimits } from "frameos-wasm";
 import { scenesForRuntime } from "./retired-apps";
 import { logWarn } from "./log";
 import { panelPackerSource } from "./panel-pack";
+import { dbsMaxPixels, type NormalizedDither, openDisplayDithererSource, openDisplayModulePath } from "./panel-dither";
 import { addressIsPrivateSource } from "./private-address";
 
 // Headless scene rendering on the server: the same frameos-wasm bundle the
@@ -151,10 +152,14 @@ export type RelayedDeviceInput = {
 
 /** SceneRenderOptions.pack. */
 export type RenderPanelPack = {
+  /** The frame's normalized `dither` (panel-dither.ts); null or absent = Floyd-Steinberg. */
+  dither?: NormalizedDither | null;
   format: number;
   height: number;
   /** The frame's `palette` colours, `["#rrggbb", …]` (panel-pack.ts panelPalette). */
   palette?: unknown;
+  /** The panel's pixel density, for OpenDisplay's DBS pass. */
+  ppi?: number;
   rotate: number;
   width: number;
 };
@@ -524,6 +529,11 @@ function runWorker(options: SceneRenderOptions): Promise<SceneRenderResult> {
         nowMs: typeof options.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : null,
         pack: options.pack ?? null,
         packerSource: options.pack ? panelPackerSource : "",
+        // OpenDisplay, when the frame dithers with it (panel-dither.ts): the
+        // ditherer's text and where the worker loads the package from.
+        dithererSource: options.pack?.dither ? openDisplayDithererSource : "",
+        ditherModulePath: options.pack?.dither ? openDisplayModulePath() : null,
+        dbsMaxPixels,
         renderScale: options.renderScale && options.renderScale > 0 ? options.renderScale : 0,
         sceneId: options.sceneId ?? "",
         // The renderer is a release's runtime: it gets the scenes as a frame
@@ -1269,13 +1279,27 @@ async function main() {
         : 0;
       const packedAt = own > 0 ? call("frameos_wasm_packed", "number", [], []) : 0;
       const pixels = new Uint8Array(Module.HEAPU8.buffer, ptr, len);
-      const fosb = own > 0 && own === packer.panelBufferBytes(pack.width, pack.height, pack.format)
+      // OpenDisplay, when the frame asked for it and the package loads; any
+      // failure leaves the packer's Floyd-Steinberg (the ditherer answers
+      // null, or is never built). It goes before what the runtime packed.
+      let ditherer = null;
+      if (pack.dither && workerData.dithererSource && workerData.ditherModulePath) {
+        try {
+          const od = require(workerData.ditherModulePath);
+          const build = new Function("__name", "return (" + workerData.dithererSource + ")")((fn) => fn);
+          ditherer = build(od, pack.dither, pack.ppi || 127, workerData.dbsMaxPixels);
+        } catch {
+          ditherer = null;
+        }
+      }
+      const fosb = !ditherer && own > 0 && own === packer.panelBufferBytes(pack.width, pack.height, pack.format)
         ? packer.fosbPayload(pack.width, pack.height, pack.format, new Uint8Array(Module.HEAPU8.buffer, packedAt, own))
         : packer.panelFosb(
             pixels,
             { width, height },
             { format: pack.format, height: pack.height, rotate: pack.rotate, width: pack.width },
             packer.panelPalette(pack.format, { frame: pack.palette, photo: palette }),
+            ditherer,
           );
       const body = fosb.byteOffset === 0 && fosb.byteLength === fosb.buffer.byteLength ? fosb.buffer : fosb.slice().buffer;
       parentPort.postMessage(

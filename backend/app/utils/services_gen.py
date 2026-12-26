@@ -27,4 +27,5 @@ OTHER_SETTINGS_GROUPS = (
     "schedule",
     "groups",
     "settings",
+    "ditherPresets",
 )

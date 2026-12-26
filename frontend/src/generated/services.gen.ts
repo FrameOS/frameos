@@ -143,4 +143,4 @@ export const KNOWN_SERVICES: readonly KnownService[] = [
 ]
 
 /** Settings groups that are no service. */
-export const OTHER_SETTINGS_GROUPS: readonly string[] = ["defaults", "posthog", "repositories", "personal", "ssh_keys", "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings"]
+export const OTHER_SETTINGS_GROUPS: readonly string[] = ["defaults", "posthog", "repositories", "personal", "ssh_keys", "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings", "ditherPresets"]
