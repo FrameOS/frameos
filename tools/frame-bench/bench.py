@@ -157,6 +157,17 @@ def note_console_loss(ctx, frame, res, results):
     save_partial(ctx.out_dir, results)
 
 
+def suites_for(asked, kind):
+    """The suites of a frame's run, `status` always first: the records file a
+    run by what the board said of itself. Without it a CrowPanel rotary with
+    16 MB of flash was filed as the 8 MB one, a board of its own in the score
+    table, and its firmware was the saved inventory's (2026-12-26)."""
+    if not asked or asked == 'default':
+        return list(DEFAULT.get(kind, ['status']))
+    suites = asked.split(',')
+    return suites if kind == 'pico' or 'status' in suites else ['status', *suites]
+
+
 def run_frame(ctx, frame, suites, results, keep=None):
     res = {**{k: v for k, v in frame.items() if k != 'api_key'}, 'suites': {}}
     with _RESULTS:
@@ -318,7 +329,7 @@ def cmd_run(args):
     threads = []
     ports = {f['port'] for f in frames if f.get('port')}
     for f in frames:
-        suites = args.suites.split(',') if args.suites and args.suites != 'default' else DEFAULT.get(f['kind'], ['status'])
+        suites = suites_for(args.suites, f['kind'])
         th = threading.Thread(target=booked_run, args=(ctx, f, suites, results, who, args, ports))
         th.start()
         threads.append(th)
