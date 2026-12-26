@@ -137,7 +137,7 @@
     },
     "mummy": {
       "version": "0.4.8",
-      "vcsRevision": "7ce2bb88503a9edffdf3f18710cb496f53434886",
+      "vcsRevision": "2182414f7aa1c53e6cbebb0d999b2d63e3994bca",
       "url": "https://github.com/FrameOS/mummy",
       "downloadMethod": "git",
       "dependencies": [
@@ -146,7 +146,7 @@
         "crunchy"
       ],
       "checksums": {
-        "sha1": "6a808b78a450b756e0953b20fae9e6c2a4b29fea"
+        "sha1": "1d07354528a9626e27610fab62f11cd65475e98c"
       }
     }
   },
