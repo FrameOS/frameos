@@ -202,6 +202,13 @@ void fos_ssd2677_sleep(void);
 void fos_ssd2677_partial_init(void);
 void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous);
 void fos_ssd2677_rest(void);
+/* How long the glass's voltages have been on, in one stretch: from the power
+ * on a partial update, a pulse or a refresh asked for to the power off after
+ * it (a rest, a sleep, a full refresh's end, a reset). 0 while they are off,
+ * and on a frame with another panel. The display layer holds the stretch to
+ * FOS_VOLTAGES_ON_MOST_US (fos_partial_refresh.h). Not while a full refresh
+ * runs on the display's task: that task writes what this reads. */
+int64_t fos_ssd2677_voltages_on_us(void);
 /* The four-grey panel's (FOS_SSD2677_4G_PANEL). */
 int fos_ssd2677_4g_init(void);
 void fos_ssd2677_4g_clear(void);

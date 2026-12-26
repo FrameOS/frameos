@@ -1942,7 +1942,16 @@
   that only clears ghosts waits for the idle frame. Whether the ghosts are due
   one is the glass's wear, the pixels flipped per 16x16 tile since the last full
   refresh (`fos_ghost_add`, doc section "The ghosts, counted where they are"),
-  never a count of updates or a timer. Better still, a chore leaves
+  never a count of updates or a timer, but for the voltages': a glass whose
+  driver says how long they have been on in one stretch (the Sticky's SSD2677,
+  which goes muddy under them) is owed a full refresh from 20 s of it,
+  whatever its wear, taken in the first quiet second (the stock refresh's
+  quiet and calls, `fos_display_stock_wait_ms`) and, on a frame that never
+  goes quiet, at 30 s in the place of an update, whoever taps
+  (`FOS_VOLTAGES_ON_OWED_US`, `FOS_VOLTAGES_ON_MOST_US`; a new wait of the
+  render task between pictures runs `stock_refresh_if_quiet` and
+  `fos_display_park_if_idle`, or the voltages stay up through it). Better
+  still, a chore leaves
   the render task: scene state is written by `scene_state_writer_task`
   (`main.c`), a frame that stays awake does its backend round trips (logs,
   picture push, pulls) on `backend_link_task` in `fos_client.c`, which applies

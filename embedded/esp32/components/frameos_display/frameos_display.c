@@ -88,6 +88,10 @@ static int64_t s_last_partial_us = 0;
 /* When the last picture, whole or in part, was on its way to the glass: the
  * quiet a waveform's stock refresh waits for is counted from it. */
 static int64_t s_last_drawn_us = 0;
+/* The glass had its voltages on for FOS_VOLTAGES_ON_OWED_US in one stretch
+ * since its last full refresh (fos_partial_refresh.h): it is owed one, in a
+ * quiet moment, the voltages down again or not. */
+static bool s_voltages_owed = false;
 #define FOS_PANEL_ANALOG_US (10 * 1000000LL)
 #define FOS_PANEL_AWAKE_US (300 * 1000000LL)
 /* The IT8951's standby is not rested: its first waveform after one costs 600
@@ -739,6 +743,7 @@ static void note_full_refresh(const uint8_t *buf, size_t len)
     }
     memset(&s_wear, 0, sizeof(s_wear));
     s_partials_since_full = 0;
+    s_voltages_owed = false;
 }
 
 /* A full refresh held whoever asked for the whole of it: the reTerminal
@@ -1376,11 +1381,26 @@ static const char *const k_refresh_kind[] = {
     [FOS_REFRESH_FULL_NEW_SCENE] = "full refresh (new scene)",
     [FOS_REFRESH_FULL_CHANGED] = "full refresh (most of it changed)",
     [FOS_REFRESH_FULL_GHOSTS] = "full refresh (ghosts)",
+    [FOS_REFRESH_FULL_VOLTAGES] = "full refresh (voltages on too long)",
 };
 
 bool fos_display_keeps_picture(void)
 {
     return s_partial != NULL && s_partial->changed != NULL;
+}
+
+/* How long the glass's voltages have been on in one stretch, where a driver
+ * says (the reTerminal Sticky's SSD2677; 0 on any other panel): held to
+ * FOS_VOLTAGES_ON_MOST_US (fos_partial_refresh.h). 0 while a full refresh is
+ * on its way: it takes them down, and its task writes what the driver reads.
+ * A stretch long enough owes the glass a full refresh from here on
+ * (s_voltages_owed): every update and every idle pass asks, so one is noted
+ * before the rest that ends it. */
+static int64_t voltages_on_us(void)
+{
+    int64_t on_us = fos_display_refreshing() ? 0 : fos_ssd2677_voltages_on_us();
+    if (fos_voltages_owed(on_us)) s_voltages_owed = true;
+    return on_us;
 }
 
 static void log_wear(const char *kind, size_t changed, const fos_ghost_wear_t *wear)
@@ -1467,6 +1487,7 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
         .changed_bytes = changed,
         .total_bytes = len,
         .controller_keeps = controller_keeps,
+        .voltages_on_us = voltages_on_us(),
     };
     fos_refresh_kind_t kind = fos_partial_refresh_kind(&input);
     if (kind != FOS_REFRESH_PARTIAL) {
@@ -1606,6 +1627,11 @@ bool fos_display_pulsing(void)
 uint32_t fos_display_stock_wait_ms(int64_t now_us, int64_t last_input_us)
 {
     int quiet_ms = EPD_Waveform_StockOwed();
+    /* The full refresh a long stretch of voltages owes waits for a quiet of
+     * its own (fos_partial_refresh.h). Not with a copy that holds halftoned
+     * greys: the settle draws the picture itself first. */
+    voltages_on_us();
+    if (!quiet_ms && s_voltages_owed && !s_greys_owed) quiet_ms = FOS_VOLTAGES_QUIET_MS;
     /* A glass in no copy (a notice drawn over it) has nothing to draw again:
      * its stock refresh comes with the next picture, or at `stock_late`. */
     if (!quiet_ms || !glass_copy() || fos_display_refreshing()) return UINT32_MAX;
@@ -1618,8 +1644,14 @@ esp_err_t fos_display_stock_refresh(void)
 {
     const uint8_t *glass = glass_copy();
     if (!glass) return ESP_ERR_INVALID_STATE;
-    ESP_LOGI(TAG, "stock refresh in a quiet moment (%d on the waveform since the last)", EPD_Waveform_SinceStock());
-    EPD_Waveform_StockNow();
+    if (EPD_Waveform_StockOwed()) {
+        ESP_LOGI(TAG, "stock refresh in a quiet moment (%d on the waveform since the last)", EPD_Waveform_SinceStock());
+        EPD_Waveform_StockNow();
+    } else {
+        /* The voltages': the panel's own full refresh, which a ghostRule
+         * waveform's panel runs for any picture handed over whole. */
+        log_wear("full refresh (voltages, quiet)", 0, &s_wear);
+    }
     /* One that fails is tried again a quiet later, not at once. */
     s_last_drawn_us = esp_timer_get_time();
     return fos_display_blit(glass, fos_display_buffer_size());
@@ -1700,6 +1732,17 @@ void fos_display_park_if_idle(int64_t now_us)
     /* The refresh task has the panel: nothing is idle, and waiting for it here
      * would hold the render task for the refresh after all. */
     if (!s_partial || fos_refresh_queue_busy(&s_refresh_queue)) return;
+    /* The voltages on as long as they may be in one stretch, and neither an
+     * update nor a quiet moment came to end it (taps that draw nothing): the
+     * picture on the glass again with the panel's own full refresh, which
+     * takes them down (fos_partial_refresh.h). Not a copy that holds
+     * halftoned greys: the settle's update draws the picture itself, and is
+     * that refresh. */
+    if (s_glass_known && !s_greys_owed && fos_voltages_due(voltages_on_us())) {
+        log_wear(k_refresh_kind[FOS_REFRESH_FULL_VOLTAGES], 0, &s_wear);
+        fos_display_blit(s_glass, fos_display_buffer_size());
+        return;
+    }
     int64_t idle_us = now_us - s_last_partial_us;
     bool controller_keeps = s_partial->changed != NULL;
     /* The ghosts the partial updates left: worn tiles (fos_partial_refresh.h),
