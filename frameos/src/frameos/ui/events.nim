@@ -1110,6 +1110,21 @@ proc uiScreen*(sceneIds: openArray[string], into: var string, keyboard: var bool
           into.add escapeJson(text)
       into.add '}'
 
+proc actionTarget(sceneId, id: string, key: var int): UiTarget =
+  ## The UI a `uiAction` names and its element's key, of the target
+  ## `<node>:<key>[:<scene>]`: nil for what is no target and for a UI that is
+  ## gone.
+  let first = id.find(':')
+  if first > 0:
+    var second = id.find(':', first + 1)
+    if second < 0: second = id.len
+    try:
+      let node = parseInt(id[0 ..< first])
+      key = parseInt(id[first + 1 ..< second])
+      result = uiTarget(if second < id.len: id[second + 1 .. ^1] else: sceneId, node, create = false)
+    except ValueError:
+      discard
+
 proc uiAction(sceneId: string, payload: JsonNode): bool =
   ## `uiAction` (docs/events.md): an element of a UI pressed, typed into or
   ## scrolled by its key, as a person would at the screen. The target is
@@ -1118,36 +1133,21 @@ proc uiAction(sceneId: string, payload: JsonNode): bool =
   ## fos_ui_events.c's (`fos_ui_act`).
   if payload.isNil or payload.kind != JObject:
     return
-  let
-    id = payload{"target"}.getStr()
-    first = id.find(':')
-  if first <= 0:
-    return
-  var second = id.find(':', first + 1)
-  if second < 0: second = id.len
-  var node, key: int
-  try:
-    node = parseInt(id[0 ..< first])
-    key = parseInt(id[first + 1 ..< second])
-  except ValueError:
-    return
-  let target = uiTarget(if second < id.len: id[second + 1 .. ^1] else: sceneId, node, create = false)
-  if target.isNil:
-    return
-  let at = fos_ui_region_of(target.c, key)
-  if at < 0:
-    return
-  let what =
-    case payload{"do"}.getStr("tap")
-    of "type": 1
-    of "set": 2
-    of "scroll": 3
-    else: 0
-  var
-    name = evUiAction
-    e = Heard(now: clock(), key: "", code: "", name: addr name, payload: cast[pointer](payload))
-  fos_ui_act(target.c, at, what.cint, payload{"text"}.getStr().len > 0, payload{"submit"}.getBool(),
-    payload{"by"}.getFloat(0.8).float32, addr e)
+  var key: int
+  let target = actionTarget(sceneId, payload{"target"}.getStr(), key)
+  let at = if target.isNil: -1 else: fos_ui_region_of(target.c, key)
+  if at >= 0:
+    let what =
+      case payload{"do"}.getStr("tap")
+      of "type": 1
+      of "set": 2
+      of "scroll": 3
+      else: 0
+    var
+      name = evUiAction
+      e = Heard(now: clock(), key: "", code: "", name: addr name, payload: cast[pointer](payload))
+    result = fos_ui_act(target.c, at, what.cint, payload{"text"}.getStr().len > 0, payload{"submit"}.getBool(),
+      payload{"by"}.getFloat(0.8).float32, addr e)
 
 proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = false): bool =
   ## Hands a pointer event, or a key for a field, to the scene's UIs. True

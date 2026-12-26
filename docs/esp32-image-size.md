@@ -3056,6 +3056,62 @@ IRAM through island d, for their objects that are all flash's, tried on
 that combined build: 129 calls made short and the image 336 bytes bigger,
 because the veneers they alone use are kept for them.
 
+# The scene host and the event loop, said shorter: −2,256 (2026-12-26)
+
+`single_scene_host.nim`, `event_loop.nim`, `ui/events.nim` and
+`frame_page.nim`: the same kind of change as "The embedded entry points,
+said once", in the modules the ESP32 shares with the browser's preview. They
+stay Nim. The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the host and the loop | 3,409,552 | −2,256 |
+
+| What changed (the linker maps, by symbol) | Bytes |
+|---|---:|
+| **The host asks for one scene.** `getInterpretedScenes()` hands out a copy of the interpreter's whole table, and the host called it in nine places to look one scene up: `interpreter.loadedScene(id)` reads the table where it is. `windowScene` −179, `drawLockScene` −175, `takeWindow` −68, `buildForInput` −41, `loadedSceneListing` −31, and part of `ensureScene` below | −494 |
+| `loadedScene` | +103 |
+| **`ensureScene` has one way on**: its three endings (the scene that was covered, the one in a window, the one started) each applied the switch's state, put the layout on and built the payload of "open". One block and one tail, no proc of its own (it would be a frame under the app's `open`): 1,204 → 888 | −316 |
+| **`put(key, "text")` and `put(key, true)`** for `put(key, newJString(...))` and `put(key, newJBool(...))`, 27 places in `event_loop.nim` (the built-in scenes' state, a scene's fields for its settings, the log lines): a node made and let go at each. `builtInScene` −228, `settingsWindows` −160, `settingsOf` −140, `process` −57, `layoutAround` −38 | −623 |
+| `event_loop.put` | +44 |
+| The same in `frame_page.nim`, 12 places: `pageFacts` −220, `framePage` −35 | −255 |
+| `frame_page.put` | +89 |
+| **`uiAction` has one way out**, and reading its target is `actionTarget`: it let the target's text, its two slices and the event go at each of five returns. 1,351 → 561 + 365 | −425 |
+| **`carryPoints` and `walkedTo` have no closure** (`addPoints`, `sooner` are procs that take what they captured): the environments' type information and destructors | −113 |
+
+- **Nothing a scene or a log reader sees changes.** `loadedScene` gives the
+  scene `getInterpretedScenes()[id]` gave, nil where `hasKey` was false. The
+  typed `put`s make the node the call made before.
+- **The stack under a render**: nothing is added between a render and an
+  app's code. `ensureScene` is on the way to an app's `open`, which is why
+  its tail is a block and not a proc; `loadedScene` and `actionTarget`
+  return before any scene runs.
+- Two of the rows are under the 300 bytes this pass asks of a change
+  (`frame_page.nim` −166, the closures −113). They are in because they are
+  the idiom of the rows above them, and the closure in `carryPoints` was a
+  block off the heap at every pointer move that replaced a queued one.
+
+Looked at, not built:
+
+- **One way out for `windowScene`** (49 destructor calls for 11 values) **and
+  the loop's `selectScene`** (47 for 16), `settingsWindows` (35 for 17),
+  `process` (34 for 13), `deliverInput` (32 for 14): about 12 bytes a call,
+  200 to 450 bytes each, for nesting the procs that decide what an event
+  does. `windowScene`'s early returns stand before `makeRoom` and
+  `startScene`, which run an app's `close` and its start: a proc for the
+  part before them would be a frame on that path.
+- **`host.sceneId == some(sceneId)`**: an `Option` made to be compared, the
+  id copied into it and let go. Five places, about 60 bytes each.
+- **The closures of `newEventLoop`, `start` and `setWindowed`**: the
+  callbacks the loop and the layouts keep.
+- **`ui/events.nim`'s kept UI state** (`entry["focus"] = newJInt(...)`, the
+  module's one run of JSON built key by key) is the plane's, between pulls:
+  not in the firmware.
+- **`input_state.nim`** reads an input's fields by a table already
+  (`readFields`), and **`scene_rhythm.nim`** builds its two log lines once
+  each.
+
 # The graph interpreter's bytecode, deflated: −20,208 (2026-12-17)
 
 The graph interpreter is six files of QuickJS bytecode, the core and five
