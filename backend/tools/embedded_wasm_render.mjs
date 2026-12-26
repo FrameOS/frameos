@@ -638,6 +638,50 @@ if (request.frameAssetsRoot && Module.FS && existsSync(request.frameAssetsRoot))
   process.stderr.write('embedded_wasm_render: wasm bundle lacks FS export, skipping asset preload\n')
 }
 
+// What a scene saves goes into the runtime's file system, which lives in this
+// process's memory: outside the ceiling on the runtime's own allocations and
+// the bound on the JavaScript heap. So the files have a total of their own,
+// counted as their storage grows; a write past it fails as on a full disk
+// (ENOSPC). What is given back is only what can be told to be gone.
+function limitFileStorage(FS, maxBytes) {
+  const MEMFS = FS.filesystems.MEMFS
+  const files = MEMFS.ops_table.file
+  const dirs = MEMFS.ops_table.dir.node
+  let used = 0
+  const held = (node) => (node.contents ? node.contents.length : 0)
+  const grow = (node, size, change) => {
+    const before = held(node)
+    if (size > before && used + size - before > maxBytes) {
+      throw new FS.ErrnoError(51)
+    }
+    try {
+      return change()
+    } finally {
+      used = Math.max(0, used + held(node) - before)
+    }
+  }
+  const write = files.stream.write
+  files.stream.write = MEMFS.stream_ops.write = (stream, buffer, offset, length, position, canOwn) =>
+    grow(stream.node, position + length, () => write(stream, buffer, offset, length, position, canOwn))
+  const setattr = files.node.setattr
+  files.node.setattr = (node, attr) =>
+    grow(node, attr.size === undefined ? 0 : attr.size, () => setattr(node, attr))
+  const unlink = dirs.unlink
+  dirs.unlink = (parent, name) => {
+    const node = parent.contents[name]
+    unlink(parent, name)
+    // One still open keeps its bytes until it is closed, which nothing tells.
+    if (node && FS.isFile(node.mode) && !FS.streams.some((stream) => stream && stream.node === node)) {
+      used = Math.max(0, used - held(node))
+    }
+  }
+}
+
+// On top of the preloaded assets, which are not counted. Older bundles that
+// lack the FS export have nothing to hang it on.
+const MAX_SAVED_BYTES = 128 * 1024 * 1024
+if (Module.FS) limitFileStorage(Module.FS, MAX_SAVED_BYTES)
+
 // After the render: copy files the scene saved into MEMFS (saveAsset in
 // apps.nim — OpenAI images, downloaded photos) back to the host asset
 // store, within the remaining-quota budget the backend computed.

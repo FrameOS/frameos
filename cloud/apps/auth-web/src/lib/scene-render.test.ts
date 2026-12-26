@@ -18,6 +18,7 @@ import {
   fetchChildScript,
   isRenderErrorLine,
   maxQueuedRendersPerOwner,
+  maxRenderFileBytes,
   rendererAvailable,
   rendererVersion,
   renderQueueStateForTests,
@@ -546,5 +547,49 @@ describe.skipIf(!rendererAvailable())("renderScenes", () => {
     const rendered = await renderScenes({ height: 1600, scenes, width: 1200 });
     expect(rendered.errors).toEqual([]);
     expect(rendered.width).toBe(1200);
+  }, 60_000);
+
+  // Files live in the worker's memory and no ceiling counted them: a scene
+  // that kept saving took the whole host's.
+  it("holds what a scene saves to a total of its own", async () => {
+    const app = `
+export function get(app) {
+  const chunk = "A".repeat(4 * 1024 * 1024);
+  // Base64: 3 MB of file each.
+  const mb = (n) => { let kept = 0; try { while (kept < n && frameos.appendAsset("f" + Math.floor(kept / 21) + ".bin", chunk)) kept += 3; } catch (e) {} return kept; };
+  const first = mb(15);
+  frameos.log("saved " + first + " then " + mb(400));
+  return <div>ok</div>;
+}`;
+    const scenes = [
+      {
+        app: "k",
+        apps: {
+          k: {
+            sources: {
+              "app.tsx": app,
+              "config.json": JSON.stringify({
+                category: "data",
+                fields: [],
+                name: "k",
+                output: [{ name: "image", type: "image" }],
+                permissions: ["assets", "assets-write"],
+              }),
+            },
+          },
+        },
+        fields: [],
+        id: "s1",
+        name: "Saver",
+        settings: { execution: "interpreted" },
+      },
+    ];
+    const rendered = await renderScenes({ height: 100, scenes, width: 100 });
+    const said = /saved (\d+) then (\d+)/.exec(rendered.logs.join("\n"));
+    // An ordinary save goes through, and the render ends as any other.
+    expect(Number(said?.[1])).toBe(15);
+    expect(Number(said?.[2])).toBeGreaterThan(15);
+    expect((15 + Number(said?.[2])) * 1024 * 1024).toBeLessThanOrEqual(maxRenderFileBytes);
+    expect(rendered.width).toBe(100);
   }, 60_000);
 });
