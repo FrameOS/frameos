@@ -3225,6 +3225,41 @@ point.
 - Nothing over 8 KB hides outside Nim and QuickJS: `client_task` 7.8 KB,
   `http_parser_execute` 7.6 KB, `render_once` 7.6 KB.
 
+## No error check after making an object: −2,608 (2026-12-26)
+
+`drop_nim_dead_checks.py` takes out the error check after a call that cannot
+raise, and until now nothing that allocates was such a call: `nimNewObj`
+names `raiseOverflow` (its header added to the size), `nimIncRef` too (16
+added to the count), and the allocator under them ends in `raiseOutOfMem`.
+None of the three can leave a flag for the check to find:
+
+- The allocator (`patched_malloc.nim`) calls C of the firmware that calls no
+  Nim, and where memory is gone for good `raiseOutOfMem` exits: it never
+  returns. The pass reads its body and stops the build if its last statement
+  is not `exit`.
+- A ref count that overflows is 2^27 references to one object, 512 MB of
+  pointers.
+- All 395 calls of `nimNewObj` and `nimNewObjUninit` pass `sizeof(T)`, so the
+  sum cannot overflow; the pass stops the build on a call that passes
+  anything else.
+
+5,580 checks dropped after 760 procs became 6,078 after 825. The seq and
+string makers stay as they were: their sizes are a caller's numbers, and a
+`newSeq` of 2^30 elements does raise. Counting them clean as well would be
+1,150 checks more (measured on the generated C, not built): not true, so not
+done.
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,409,200 | 94.58 % |
+
+What is left: 16,700 checks, of which 4,700 follow a clean call and stay
+because the flag may be pending from a call before it with no check of its
+own (2,300 of those at a label, where they are needed), and the rest follow
+calls that do raise: `failedAssertAt` 490, `failPixie` 464, std/json's `{}`
+233, a cyclic ref's destructor.
+
 ## A string or a seq let go is one call: −21,888 with the link order (2026-12-25)
 
 Where a string or a seq of plain values goes out of scope Nim writes

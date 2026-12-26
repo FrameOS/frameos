@@ -37,6 +37,27 @@ count is lowered by 16 only when it is 16 or more (`nimDecRefIsLast`,
 root index (so the index and the root count are at least 1), and
 `nimRawDispose` aligns an 8-byte header to a type's alignment.
 
+So is making an object and taking a reference to one:
+
+  - The allocator (src/embedded/patched_malloc.nim) never raises. What it
+    calls is C of the firmware that calls nothing of Nim's
+    (frameos_nim_glue.c: the PSRAM-first malloc, the emergency reserve, and
+    `fos_nim_fatal_oom`, which jumps out of the render or returns), and
+    where memory is gone for good it ends in `raiseOutOfMem`, which does not
+    come back: its last statement is `exit`, and this pass stops the build
+    when it is not. A function that never returns leaves no flag for its
+    caller's check to find.
+  - `nimIncRef` and `nimIncRefCyclic` add 16 to a ref count, with Nim's
+    overflow check: a count that overflows 31 bits is 2^27 references to one
+    object, 512 MB of pointers on a board with 32 MB of memory at most.
+  - `nimNewObj` and `nimNewObjUninit` add the 8-byte header to a size and
+    check the sum and the alignment for overflow and range. Every call of
+    them in the generated C passes `sizeof(T)` and `NIM_ALIGNOF(T)` of a
+    type, constants when compiling; this pass stops the build on a call that
+    passes anything else. (The seq and string makers are not in this list:
+    their sizes are a caller's numbers, and a `newSeq` of 2^30 elements does
+    raise.)
+
 A check is dropped when the statement before it is a call to clean functions
 only (the check can only ever see what that call did), and the flag cannot be
 pending from earlier: walking back from the call to the previous check, there
@@ -87,6 +108,9 @@ NOT_CALLS = {
 CLEAN_EXTERN = {
     "memcpy", "memset", "memmove", "memcmp", "memchr", "strlen", "strcmp", "strncmp",
     "free", "malloc", "calloc", "realloc", "nimErrorFlag",
+    # The allocator's C (frameos_nim_glue.c; the docstring).
+    "fos_nim_heap_malloc", "fos_nim_heap_calloc", "fos_nim_heap_realloc",
+    "fos_nim_release_emergency_reserve", "fos_nim_fatal_oom",
     "esp_log_timestamp",  # the render deadline's clock (run_budget.nim)
     "nimAddInt", "nimSubInt", "nimMulInt", "nimAddInt64", "nimSubInt64", "nimMulInt64",
     "nimModInt", "nimModInt64", "nimDivInt", "nimDivInt64",
@@ -108,7 +132,13 @@ CLEAN_EXTERN = {
     "JS_DupValueRT", "JS_GetContextOpaque", "JS_GetRuntimeOpaque", "JS_GetRuntime",
 }
 # Clean, though they name a raise: see the docstring.
-CLEAN_OVERRIDE = ("nimDecRefIsLast", "nimDecRefIsLastDyn", "unregisterCycle", "nimRawDispose")
+CLEAN_OVERRIDE = (
+    "nimDecRefIsLast", "nimDecRefIsLastDyn", "unregisterCycle", "nimRawDispose",
+    "nimIncRef", "nimIncRefCyclic", "nimNewObj", "nimNewObjUninit", "raiseOutOfMem",
+)
+# Clean only while every call passes a type's size (the docstring).
+SIZED_BY_TYPE = ("nimNewObj", "nimNewObjUninit")
+NEVER_RETURNS = "raiseOutOfMem"
 
 
 def definition(line: str) -> str | None:
@@ -190,10 +220,30 @@ def clean_functions(sources: dict[Path, list[str]]) -> set[str]:
     return set(bodies) - dirty
 
 
+def assumptions_broken(sources: dict[Path, list[str]]) -> list[str]:
+    """What the overrides of the allocation path rely on and the C does not show."""
+    broken = []
+    sized = re.compile(r"\b(%s)\(\s*(?!sizeof\()" % "|".join(SIZED_BY_TYPE))
+    for path, lines in sources.items():
+        for number, line in enumerate(lines, 1):
+            # (Nim's definition and prototypes write the name as `, nimNewObj)(`.)
+            if sized.search(STRING.sub('""', line)):
+                broken.append(f"{path.name}:{number}: a nimNewObj whose size is not a type's: {line.strip()[:120]}")
+    for path, name, start, end in functions(sources):
+        if name == NEVER_RETURNS or name.startswith(NEVER_RETURNS + "__"):
+            body = [line.strip() for line in sources[path][start:end] if line.strip() not in ("", "}")]
+            if not body or not re.match(r"^exit\(.*\);$", body[-1]):
+                broken.append(f"{path.name}: {name} does not end in exit()")
+    return broken
+
+
 def drop(nimcache: Path) -> Counter:
     """Rewrite the files in place. Returns the checks dropped, by callee."""
     files = sorted(nimcache.glob("*.c"))
     sources = {path: path.read_text(errors="surrogateescape").split("\n") for path in files}
+    broken = assumptions_broken(sources)
+    if broken:
+        raise SystemExit("drop_nim_dead_checks: " + "\n  ".join(broken[:8]))
     clean = clean_functions(sources)
 
     def fine(line: str) -> bool:
