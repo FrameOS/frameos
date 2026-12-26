@@ -4002,6 +4002,42 @@ to the byte. Looked at and not done: a settings row of 20 bytes for its 28
 after the reader's cost, over 22 places that read a row), and the contract's
 54 setting keys, which the settings rows' contract names repeat (about 700
 bytes of text, in two modules that do not know each other).
+## Ed25519 hashes with the SHA-512 the image has: −2,703 (2026-12-26)
+
+The image held SHA-512 twice: Mbed TLS's for TLS (on an S3 the chip's SHA
+engine, `esp_sha512.c`) and Monocypher's own under its Ed25519, for the
+release's signature, a minisign comment and the cloud identity
+(`sha512_compress` 1,279 bytes, its 80 constants 640, the streaming around
+them 919). In `components/monocypher/monocypher-ed25519.c` the three
+`crypto_sha512_*` functions are Mbed TLS's hash under
+`MONOCYPHER_SHA512_MBEDTLS` (ESP-IDF 5) and PSA's under
+`MONOCYPHER_SHA512_PSA` (ESP-IDF 6, the S31: Mbed TLS 4 has no other way to a
+hash); the component's CMakeLists.txt sets one of the two. It is the vendored
+file's one change, marked there, and with neither define the file is
+upstream's. `monocypher-ed25519.c.obj` 3,210 → 507 bytes on the S3, and
+nothing of Mbed TLS came into the image for it; by the map of a local build
+that held this cut and the two beside it, base64 and pixie's inflater
+(3,411,808 → 3,404,352 together).
+
+Upstream's functions cannot fail and Mbed TLS's return an error. A digest
+that is not the message's must never be taken for it (a signature checked
+over a hash that left the signature out is forged with no key), so a hash
+that fails is `abort()`, never an answer. On ESP-IDF 5 nothing in it can
+fail: `update` is handed 128 bytes at a time, which the SHA engine hashes in
+place, where a longer run goes by DMA and asks for memory. ESP-IDF locks the
+engine per call, so the OTA task, the boot's check and the cloud link may
+hash at once.
+
+`main/tests/test_monocypher_sha512.c` asks the same known answers of all
+three builds on a host (FIPS 180's, the lengths around a block's edges, ten
+kilobytes in pieces of every awkward size, RFC 4231's HMACs, RFC 8032's
+signatures and each one changed), and under the PSA build fails each PSA call
+of a signature check in turn: the program stops every time.
+`test_fos_minisig.c`, a real release's signature, runs over both hashes. The
+same file ran as an ESP-IDF app under QEMU, from one task and from three at
+once on both cores: on an emulated ESP32-S3 and classic ESP32 with ESP-IDF
+5.5.4 (the SHA engines' drivers), and on an emulated S3 and C3 with ESP-IDF
+6.1.1 (PSA itself). No board ran it, and there is no emulator of the S31.
 
 ## LittleFS beside SPIFFS: +25,296 (2026-12-22)
 

@@ -56,6 +56,14 @@
 
 #include "monocypher.h"
 
+// FrameOS, not upstream Monocypher: where SHA-512 is Mbed TLS's (see
+// crypto_sha512_ctx below, and "SHA 512" in monocypher-ed25519.c).
+#if defined(MONOCYPHER_SHA512_MBEDTLS)
+#include "mbedtls/sha512.h"
+#elif defined(MONOCYPHER_SHA512_PSA)
+#include "psa/crypto.h"
+#endif
+
 #ifdef MONOCYPHER_CPP_NAMESPACE
 namespace MONOCYPHER_CPP_NAMESPACE {
 #elif defined(__cplusplus)
@@ -68,12 +76,25 @@ extern "C" {
 
 // Do not rely on the size or content on any of those types,
 // they may change without notice.
+#if defined(MONOCYPHER_SHA512_MBEDTLS)
+// FrameOS, not upstream Monocypher: SHA-512 is the one Mbed TLS has, and its
+// context is the hash's state.
+typedef struct {
+	mbedtls_sha512_context mbedtls;
+} crypto_sha512_ctx;
+#elif defined(MONOCYPHER_SHA512_PSA)
+// The same through PSA, the only way to a hash that Mbed TLS 4 has.
+typedef struct {
+	psa_hash_operation_t psa;
+} crypto_sha512_ctx;
+#else
 typedef struct {
 	uint64_t hash[8];
 	uint64_t input[16];
 	uint64_t input_size[2];
 	size_t   input_idx;
 } crypto_sha512_ctx;
+#endif
 
 typedef struct {
 	uint8_t key[128];
