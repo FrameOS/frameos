@@ -35,7 +35,6 @@
 ## draws its default instance, as pixie's whole parse does.
 
 import std/monotimes, bumpy, vmath, ../common, ../paths, opentype
-from std/times import inNanoseconds
 
 type
   FileFont* = ref object
@@ -114,7 +113,8 @@ var
 when defined(release):
   {.push checks: off.}
 
-template fail(msg: string) =
+proc fail(msg: string) {.noinline, noreturn, raises: [PixieError].} =
+  ## A call, so that "Invalid TrueType font: " stands here once.
   failPixie("Invalid TrueType font: " & msg)
 
 proc releaseFontFiles*() {.raises: [].} =
@@ -185,6 +185,10 @@ template memoPut(memo: untyped, slot: int, entry: untyped) =
   memo[slot + 1] = memo[slot]
   memo[slot] = entry
 
+proc readTook(started: MonoTime) {.noinline.} =
+  ## One call at each of readPage's ways out: a `defer` is written at every one.
+  fileFontReadNs += getMonoTime().ticks - started.ticks
+
 proc readPage(font: FileFont, slot, page: int) =
   ## Reads `page` of the file into `slot`; what the file does not have is 0.
   let at = slot shl PageShift
@@ -196,7 +200,7 @@ proc readPage(font: FileFont, slot, page: int) =
     return
   inc fileFontPageReads
   let started = getMonoTime()
-  defer: fileFontReadNs += (getMonoTime() - started).inNanoseconds
+  defer: readTook(started)
   try:
     if heldFont != font.id or heldFile == nil:
       releaseFontFiles()

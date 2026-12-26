@@ -9,7 +9,7 @@
 ## and printed on the render line (embedded_main.nim). Off, each probe is one
 ## boolean test; the clock is read only when it is on.
 
-import std/[monotimes, times, strutils]
+import std/[monotimes, strutils]
 import pixie/paths
 from pixie/fontformats/filefont import fileFontPageReads, fileFontReadNs, fileFontOpens, fileFontClears
 from frameos/utils/memory import waitingTextDrops
@@ -60,6 +60,16 @@ proc probeAdd*(phase: RenderPhase, ns: int64) {.inline.} =
   accNs[phase] += ns
   inc counts[phase]
 
+proc probeEnd*(phase: RenderPhase, start: MonoTime) {.noinline.} =
+  ## `phase` took the time since `start`: one call where a timed phase ends,
+  ## not the clock's arithmetic and the two sums written out at each.
+  probeAdd(phase, getMonoTime().ticks - start.ticks)
+
+proc probeInputEnd*(start: MonoTime) {.noinline.} =
+  ## An event dispatched since `start` (single_scene_host.send).
+  inputNs += getMonoTime().ticks - start.ticks
+  inc inputCount
+
 when defined(testing):
   proc probeNsForTest*(phase: RenderPhase): int64 =
     ## What `phase` took since probeReset, in ns (host benches).
@@ -73,7 +83,7 @@ template probe*(phase: RenderPhase, body: untyped) =
   if true:
     body
   if probeOn:
-    probeAdd(phase, (getMonoTime() - probeStart).inNanoseconds)
+    probeEnd(phase, probeStart)
 
 proc ms1(ns: int64): string =
   ## Nanoseconds as milliseconds with a tenth: "15.2".

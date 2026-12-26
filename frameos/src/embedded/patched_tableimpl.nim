@@ -1,11 +1,18 @@
 # The embedded build's copy of Nim 2.2's lib/pure/collections/tableimpl.nim
-# (config.nims, patchFile, frameosEmbedded only). The one change: a plain
+# (config.nims, patchFile, frameosEmbedded only). What is changed: a plain
 # Table grows through fosEnlarge, one small generic around the non-generic
-# fosTableRehash, instead of its own copy of the reinsertion loop per pair.
+# fosTableRehash, instead of its own copy of the reinsertion loop per pair;
+# one keyed by a string or a machine word finds where a key's value goes in
+# fosTablePutString / fosTablePutWord (fosPutSlot), so `[]=`, `mgetOrPut` and
+# `hasKeyOrPut` keep per pair only what depends on the pair: the hash, the
+# stores of the key and the value, and the count; and an index that came
+# from the probe, or from a loop over the slots, is not checked against the
+# slots again. See docs/esp32-image-size.md.
 when (NimMajor, NimMinor) != (2, 2):
   {.error: "re-derive src/embedded/patched_tableimpl.nim from this Nim's lib/pure/collections/tableimpl.nim".}
 
-from ./fos_table_probe import fosTableRehash, fosTableBackShift
+from ./fos_table_probe import fosTableRehash, fosTableBackShift,
+  fosTablePutString, fosTablePutWord
 
 #
 #
@@ -46,14 +53,46 @@ proc rawInsert[X, A, B](t: var X, data: var KeyValuePairSeq[A, B],
 
 const fosTablesPatched* = true ## what the test checks it was built against
 
+const fosDefaultSlots = slotsNeeded(defaultInitialSize)
+
+{.push rangeChecks: off.}
+
 proc fosEnlarge[T](t: var T) =
+  ## Twice the slots, or the first ones of a table that has none. (No range
+  ## check on the new length: slots are two words or more each, so a seq of
+  ## them that doubled past `high(int)` would not have fitted in memory.)
   var n: typeof(t.data)
-  newSeq(n, len(t.data) * growthFactor)
+  newSeq(n, if len(t.data) == 0: fosDefaultSlots else: len(t.data) * growthFactor)
   swap(t.data, n)
   {.push boundChecks: off.}
   fosTableRehash(unsafeAddr n[0], n.len, unsafeAddr t.data[0], t.data.len,
     sizeof(n[0]))
   {.pop.}
+
+{.pop.}
+
+template fosSharesPut(t: typed, A: typedesc): bool =
+  # A plain Table (an OrderedTable threads its slots on `next`, a
+  # SharedTable's are not a seq) with a key the shared probes compare.
+  typeof(t.data) is seq and not compiles(t.first) and
+    (distinctBase(A, true) is string or fosIsWordKey(A))
+
+proc fosPutSlot[T, A](t: var T, key: A, hc: Hash): pointer {.inline.} =
+  ## The slot the value of `key` goes into: the one that has the key, or an
+  ## empty one (hcode 0) for the caller to fill and count. fos_table_probe.nim
+  ## reads the table through its first words: its seq of slots, its counter.
+  when offsetOf(T, data) != 0 or offsetOf(T, counter) != 2 * sizeof(int):
+    {.error: "fos_table_probe.nim's RawTable is not how this table starts".}
+  while true:
+    when distinctBase(A, true) is string:
+      result = fosTablePutString(addr t, unsafeAddr t.data[0], fosLayout(t),
+        string(key), hc)
+    else:
+      result = fosTablePutWord(addr t, unsafeAddr t.data[0], fosLayout(t),
+        cast[uint](key), hc)
+    if result != nil:
+      break
+    fosEnlarge(t)
 
 {.pop.}
 
@@ -67,8 +106,6 @@ template fosGrow(enlarge, t: untyped) =
       fosEnlarge(t)
     else:
       enlarge(t)
-
-const fosDefaultSlots = slotsNeeded(defaultInitialSize)
 
 template checkIfInitialized() =
   if t.dataLen == 0:
@@ -101,7 +138,7 @@ template maybeRehashPutImpl(enlarge, val) {.dirty.} =
   inc(t.counter)
   {.pop.}
 
-template putImpl(enlarge) {.dirty.} =
+template putImplStock(enlarge) {.dirty.} =
   checkIfInitialized()
   var hc: Hash = default(Hash)
   var index = rawGet(t, key, hc)
@@ -110,7 +147,28 @@ template putImpl(enlarge) {.dirty.} =
   else: maybeRehashPutImpl(enlarge, val)
   {.pop.}
 
-template mgetOrPutImpl(enlarge) {.dirty.} =
+template putImpl(enlarge) {.dirty.} =
+  when fosSharesPut(t, typeof(t.data[0].key)):
+    when nimvm:
+      putImplStock(enlarge)
+    else:
+      # The stores in rawInsert's order, the count after them as there. (A
+      # `[]=` owns its value: it is moved in, and no copy can fail.)
+      {.push overflowChecks: off.}
+      let fosHc = genHash(key)
+      let fosSlot = cast[ptr typeof(t.data[0])](fosPutSlot(t, key, fosHc))
+      if fosSlot.hcode == 0:
+        fosSlot.key = key
+        fosSlot.val = val
+        fosSlot.hcode = fosHc
+        inc(t.counter)
+      else:
+        fosSlot.val = val
+      {.pop.}
+  else:
+    putImplStock(enlarge)
+
+template mgetOrPutImplStock(enlarge) {.dirty.} =
   checkIfInitialized()
   var hc: Hash = default(Hash)
   var index = rawGet(t, key, hc)
@@ -121,7 +179,33 @@ template mgetOrPutImpl(enlarge) {.dirty.} =
     else:
       maybeRehashPutImpl(enlarge, default(B))
   # either way return modifiable val
+  {.push boundChecks: off.} # the probe's slot, or the one just filled
   result = t.data[index].val
+  {.pop.}
+
+template mgetOrPutImpl(enlarge) {.dirty.} =
+  when fosSharesPut(t, typeof(t.data[0].key)):
+    when nimvm:
+      mgetOrPutImplStock(enlarge)
+    else:
+      {.push overflowChecks: off.}
+      let fosHc = genHash(key)
+      let fosSlot = cast[ptr typeof(t.data[0])](fosPutSlot(t, key, fosHc))
+      if fosSlot.hcode == 0:
+        # The value is copied before anything is stored, as the one handed to
+        # rawInsert was: a copy that raises leaves the slot as it found it.
+        when declared(val):
+          var fosVal = val
+        else:
+          var fosVal = default(B)
+        fosSlot.key = key
+        fosSlot.val = fosVal
+        fosSlot.hcode = fosHc
+        inc(t.counter)
+      result = fosSlot.val
+      {.pop.}
+  else:
+    mgetOrPutImplStock(enlarge)
 
 # template mgetOrPutDefaultImpl(enlarge) {.dirty.} =
 #   checkIfInitialized()
@@ -133,7 +217,7 @@ template mgetOrPutImpl(enlarge) {.dirty.} =
 #   # either way return modifiable val
 #   result = t.data[index].val
 
-template hasKeyOrPutImpl(enlarge) {.dirty.} =
+template hasKeyOrPutImplStock(enlarge) {.dirty.} =
   checkIfInitialized()
   var hc: Hash = default(Hash)
   var index = rawGet(t, key, hc)
@@ -141,6 +225,25 @@ template hasKeyOrPutImpl(enlarge) {.dirty.} =
     result = false
     maybeRehashPutImpl(enlarge, val)
   else: result = true
+
+template hasKeyOrPutImpl(enlarge) {.dirty.} =
+  when fosSharesPut(t, typeof(t.data[0].key)):
+    when nimvm:
+      hasKeyOrPutImplStock(enlarge)
+    else:
+      {.push overflowChecks: off.}
+      let fosHc = genHash(key)
+      let fosSlot = cast[ptr typeof(t.data[0])](fosPutSlot(t, key, fosHc))
+      result = fosSlot.hcode != 0
+      if not result:
+        var fosVal = val # (copied first, as in mgetOrPutImpl)
+        fosSlot.key = key
+        fosSlot.val = fosVal
+        fosSlot.hcode = fosHc
+        inc(t.counter)
+      {.pop.}
+  else:
+    hasKeyOrPutImplStock(enlarge)
 
 # delImplIdx is KnuthV3 Algo6.4R adapted to i=i+1 (from i=i-1) which has come to
 # be called "back shift delete".  It shifts elements in the collision cluster of
@@ -199,18 +302,23 @@ template delImplIdxStock(t, i, makeEmpty, cellEmpty, cellHash) =
 
 template delImplIdx(t, i, makeEmpty, cellEmpty, cellHash) =
   when compiles(t.data[0].hcode):
-    # A Table's slots (hcode first, 0 is empty): the victim is emptied and
-    # reset here, and the slots after it move back in fosTableBackShift, one
-    # loop for every pair, each slot it leaves zeroed as `move` leaves it.
-    if i >= 0:
-      dec(t.counter)
-      makeEmpty(i)
-      {.push warning[UnsafeDefault]:off.}
-      reset(t.data[i].key)
-      reset(t.data[i].val)
-      {.pop.}
-      {.push boundChecks: off.}
-      fosTableBackShift(unsafeAddr t.data[0], maxHash(t), i, sizeof(t.data[0]))
+    when nimvm:
+      delImplIdxStock(t, i, makeEmpty, cellEmpty, cellHash)
+    else:
+      # A Table's slots (hcode first, 0 is empty): the victim is emptied and
+      # reset here, and the slots after it move back in fosTableBackShift,
+      # one loop for every pair, each slot it leaves zeroed as `move` leaves
+      # it. No check of `i` against the slots, which it is one of (the
+      # probe's answer), nor of the count, which counted that slot.
+      {.push boundChecks: off, overflowChecks: off.}
+      if i >= 0:
+        dec(t.counter)
+        makeEmpty(i)
+        {.push warning[UnsafeDefault]:off.}
+        reset(t.data[i].key)
+        reset(t.data[i].val)
+        {.pop.}
+        fosTableBackShift(unsafeAddr t.data[0], maxHash(t), i, sizeof(t.data[0]))
       {.pop.}
   else:
     delImplIdxStock(t, i, makeEmpty, cellEmpty, cellHash)
@@ -230,6 +338,7 @@ template delImplNoHCode(makeEmpty, cellEmpty, cellHash) {.dirty.} =
       i = nextTry(i, maxHash(t))
 
 template clearImpl() {.dirty.} =
+  {.push boundChecks: off.} # the loop's own bound
   for i in 0 ..< t.dataLen:
     when compiles(t.data[i].hcode): # CountTable records don't contain a hcode
       t.data[i].hcode = 0
@@ -237,6 +346,7 @@ template clearImpl() {.dirty.} =
     reset(t.data[i].key)
     reset(t.data[i].val)
     {.pop.}
+  {.pop.}
   t.counter = 0
 
 template ctAnd(a, b): bool =
@@ -245,11 +355,17 @@ template ctAnd(a, b): bool =
     else: false
   else: false
 
+proc fosSlotsFor(size: int): Natural {.noinline, used.} =
+  ## slotsNeeded, with the two range checks a caller made around it (of the
+  ## size asked for, of the length a seq gets), once for every table type.
+  slotsNeeded(size)
+
 template initImpl(result: typed, size: int) =
-  let correctSize = slotsNeeded(size)
   when ctAnd(declared(SharedTable), typeof(result) is SharedTable):
+    let correctSize = slotsNeeded(size)
     init(result, correctSize)
   else:
+    let correctSize = fosSlotsFor(size)
     result.counter = 0
     newSeq(result.data, correctSize)
     when compiles(result.first):
@@ -262,17 +378,22 @@ template insertImpl() = # for CountTable
   ctRawInsert(t, t.data, key, val)
   inc(t.counter)
 
+# (`index` is the probe's answer: a slot there is.)
 template getOrDefaultImpl(t, key): untyped =
   mixin rawGet
   var hc: Hash
   var index = rawGet(t, key, hc)
+  {.push boundChecks: off.}
   if index >= 0: result = t.data[index].val
+  {.pop.}
 
 template getOrDefaultImpl(t, key, default: untyped): untyped =
   mixin rawGet
   var hc: Hash
   var index = rawGet(t, key, hc)
+  {.push boundChecks: off.}
   result = if index >= 0: t.data[index].val else: default
+  {.pop.}
 
 template dollarImpl(): untyped {.dirty.} =
   if t.len == 0:

@@ -19,9 +19,11 @@ if(NIM_GENERATED_SRCS)
              "${runtime_dir}/ui/fos_style.c"
              "${runtime_dir}/dispatch/fos_dispatch.c"
              "${runtime_dir}/ui/fos_ui_events.c"
+             "${runtime_dir}/utils/fos_asset_colors.c"
+             "${runtime_dir}/ui/fos_layout.c"
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "nimcache" "${runtime_dir}/input" "${runtime_dir}/ui"
-                          "${runtime_dir}/dispatch"
+                          "${runtime_dir}/dispatch" "${runtime_dir}/utils"
         # frameos_quickjs: the Nim js_runtime binds QuickJS (include path +
         # fos_js_new_runtime); esp_http_client/mbedtls back the Nim HTTP HAL;
         # lwip is fos_netguard.c's getaddrinfo(); esp_netif tells a failed
@@ -88,6 +90,11 @@ if(NIM_GENERATED_SRCS)
             set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FOS_COLD_OPTIONS}")
         endif()
     endforeach()
+    if(CONFIG_IDF_TARGET_ESP32S3 AND FOS_COLD_OPTIONS)
+        # The layout's arithmetic was a cold Nim module's before it was C
+        # (ui/layout.nim), and is built as one.
+        set_source_files_properties("${runtime_dir}/ui/fos_layout.c" PROPERTIES COMPILE_OPTIONS "${FOS_COLD_OPTIONS}")
+    endif()
     # One copy of each function the archive holds more than once: Nim's
     # hooks of types with the same shape and generics made again per module,
     # renamed to one name and made weak, so the link keeps one

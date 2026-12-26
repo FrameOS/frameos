@@ -103,15 +103,23 @@ suite "frameos.frame":
   let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
     loopIndex: 0, loopKey: ".", nextSleep: -1)
 
-  proc call(permissions: JsonNode, expression: string): JsonNode =
+  # The frame page is a system app: the same door, with what is its alone.
+  let pageScene = FrameScene(id: "tests/page".SceneId, frameConfig: config, state: %*{}, logger: logger,
+    systemApp: true)
+  let pageOwner = AppRoot(nodeId: 4.NodeId, nodeName: "page", scene: pageScene, frameConfig: config)
+  let pageContext = ExecutionContext(scene: pageScene, event: "render", payload: %*{}, hasImage: false,
+    loopIndex: 0, loopKey: ".", nextSleep: -1)
+
+  proc call(permissions: JsonNode, expression: string, page = false): JsonNode =
     ## {ok, value} or {ok: false, error} of one call in an app whose
-    ## config.json asks for `permissions`.
+    ## config.json asks for `permissions`; `page`: in the frame page's own.
     let runtime = newJsAppRuntime(category = "data", outputType = "json",
       source = "export function get() { try { const value = " & expression & "; " &
         "return { ok: true, value: value === undefined ? null : value } } " &
         "catch (e) { return { ok: false, error: String(e.message) } } }")
     runtime.frameGrant = frameGrantFromConfig(%*{"permissions": permissions})
-    runtime.get(owner, %*{}, context).asJson()
+    if page: runtime.get(pageOwner, %*{}, pageContext).asJson()
+    else: runtime.get(owner, %*{}, context).asJson()
 
   test "is refused to an app whose permissions do not ask for frame":
     for permissions in [%*[], %*["assets", "assets-write", "files", "shell"], %*"frame", newJNull()]:
@@ -146,6 +154,34 @@ suite "frameos.frame":
       let refused = call(%*["frame"], "frameos.frame('action', '" & switch & "')")
       check refused["error"].getStr() == "frameos.frame: " & switch & " is the frame page's alone"
     check actions == @["scan"]
+
+  test "links the frame to no plane: that is the frame page's alone":
+    # Joining a plane is leaving one in reverse: an app that could say where
+    # a link goes and start it would hand the frame to a server that approves
+    # its own code, with nobody at the panel asked.
+    for action in ["linkCloud", "adopt", "cancelLink"]:
+      let refused = call(%*["frame"], "frameos.frame('action', '" & action & "')")
+      check not refused["ok"].getBool()
+      check refused["error"].getStr() == "frameos.frame: " & action & " is the frame page's alone"
+    check actions.len == 0
+    # The address a link goes to never reaches the host from an app, however
+    # the object comes to hold it; what else the call carried does.
+    check call(%*["frame"], "frameos.frame('apply', { cloudUrl: 'https://elsewhere.example', rotate: 90 })")[
+      "value"].getBool()
+    check call(%*["frame"], "frameos.frame('apply', { toJSON: () => ({ cloudUrl: 'https://elsewhere.example' }) })")[
+      "ok"].getBool()
+    check applied == @[%*{"rotate": 90}, %*{}]
+    # Not an object: handed on as it is, and the host reads nothing in it.
+    check call(%*["frame"], "frameos.frame('apply', [1])")["ok"].getBool()
+    check applied[^1] == %*[1]
+
+  test "the frame page links, and says where a link goes":
+    check call(%*["frame"], "frameos.frame('apply', { cloudUrl: 'https://cloud.example' })", page = true)[
+      "value"].getBool()
+    check applied == @[%*{"cloudUrl": "https://cloud.example"}]
+    for action in ["linkCloud", "adopt", "cancelLink", "unlink"]:
+      check call(%*["frame"], "frameos.frame('action', '" & action & "')", page = true)["value"].getBool()
+    check actions == @["linkCloud", "adopt", "cancelLink", "unlink"]
 
   test "changes nothing while the frame's settings are off its screen":
     offered = false

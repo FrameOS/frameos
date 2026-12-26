@@ -226,7 +226,7 @@ export function ruleCategory(facts: SceneFacts): string | undefined {
   if (gameWords.test(name)) {
     return "games";
   }
-  if (keywordMatches(keywords, /googlephotos|immich|unsplash|localimage|photoalbum|wikimedia/)) {
+  if (keywordMatches(keywords, /googlephotos|immich|photoprism|unsplash|localimage|photoalbum|wikimedia/)) {
     // A photo service's videos are video, not photos.
     return facts.needs?.includes("video") ? "video" : "photos";
   }
@@ -249,6 +249,7 @@ export function ruleCategory(facts: SceneFacts): string | undefined {
 const keywordTags: [RegExp, string][] = [
   [/openai/, "openai"],
   [/immich/, "immich"],
+  [/photoprism/, "photoprism"],
   [/unsplash/, "unsplash"],
   [/googlephotos/, "google-photos"],
   [/homeassistant|haremote/, "home-assistant"],

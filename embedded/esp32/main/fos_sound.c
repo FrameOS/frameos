@@ -9,6 +9,7 @@
 #include "fos_cloud.h"
 #include "fos_codec.h"
 #include "fos_config.h"
+#include "fos_json.h"
 #include "fos_volume.h"
 #include "frameos_nim.h"
 
@@ -20,8 +21,8 @@ bool fos_sound_present(void)
 /* A number member held to 0..100, `fallback` when it is not one. */
 static int percent_of(const cJSON *root, const char *key, int fallback)
 {
-    const cJSON *item = cJSON_GetObjectItem(root, key);
-    if (!cJSON_IsNumber(item)) return fallback;
+    const cJSON *item = fos_json_number(root, key);
+    if (!item) return fallback;
     if (item->valuedouble <= 0) return 0;
     if (item->valuedouble >= 100) return 100;
     return (int)item->valuedouble;
@@ -36,8 +37,7 @@ bool fos_sound_command(const char *origin, const char *command, const char *payl
     if (cJSON_IsObject(root)) {
         step = percent_of(root, "step", 0);
         volume = percent_of(root, "volume", -1);
-        const cJSON *item = cJSON_GetObjectItem(root, "muted");
-        if (cJSON_IsBool(item)) muted = cJSON_IsTrue(item) ? 1 : 0;
+        muted = fos_json_bool(root, "muted");
     }
     cJSON_Delete(root);
     fos_config_t *config = fos_config();

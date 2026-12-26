@@ -204,7 +204,7 @@ when jsAsyncOn:
       configJson: JsonNode
       kind: AsyncKind
       options: JsonNode
-      dueAt: MonoTime
+      dueAt: int64 ## akSleep: the monotonic clock's ticks (ns) it ends at
       url: string ## akUrlImage: the picture, at width x height, fit
       width, height: int
       fit: ScaledDecodeFit
@@ -367,7 +367,7 @@ when jsAsyncOn:
       except ValueError:
         discard
       wait.kind = akSleep
-      wait.dueAt = getMonoTime() + initDuration(milliseconds = int(clamp(seconds, 0.0, 86_400.0) * 1000))
+      wait.dueAt = getMonoTime().ticks + int64(int(clamp(seconds, 0.0, 86_400.0) * 1000)) * 1_000_000
     of "fetch", "stream":
       wait.options = optionsArg(ctx, optionsJson)
       wait.kind = akFetch
@@ -515,7 +515,7 @@ when jsAsyncOn:
     let started = getMonoTime()
     var redraw: seq[tuple[scene: FrameScene, nodeId: int]]
     template overBudget(): bool =
-      (getMonoTime() - started).inMilliseconds >= PumpBudgetMs
+      millisSince(started) >= PumpBudgetMs
     # Answers first: each one is a request somebody waits for.
     var answersNow = true
     when defined(frameosEmbedded):
@@ -560,7 +560,7 @@ when jsAsyncOn:
         # answer comes (the I/O still holds it).
         asyncWaits.del(i)
         continue
-      if wait.alive() and (wait.ready or (wait.kind == akSleep and wait.dueAt <= now)):
+      if wait.alive() and (wait.ready or (wait.kind == akSleep and wait.dueAt <= now.ticks)):
         due.add wait.id
       inc i
     for id in due:
@@ -584,7 +584,7 @@ when jsAsyncOn:
       if wait.ready:
         return 0
       if wait.kind == akSleep:
-        let left = max(0, (wait.dueAt - now).inMilliseconds.int)
+        let left = max(0, ((wait.dueAt - now.ticks) div 1_000_000).int)
         if result < 0 or left < result:
           result = left
 
@@ -807,13 +807,13 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
       if not shown and not runtime.keptHasRoom(width * height):
         return nil
       if shown and runtime.urlImages[at].drawn >= runtime.urlPass - 1 and
-          (getMonoTime() - runtime.urlImages[at].at).inMilliseconds < UrlImageChurnMs:
+          millisSince(runtime.urlImages[at].at) < UrlImageChurnMs:
         runtime.urlImages[at] = UrlImage(url: url, width: width, height: height, fit: fit,
           state: uiFailed, at: getMonoTime())
       else:
         at = -1
     of uiFailed:
-      if (getMonoTime() - runtime.urlImages[at].at).inMilliseconds >= UrlImageRetryMs:
+      if millisSince(runtime.urlImages[at].at) >= UrlImageRetryMs:
         at = -1
     of uiLoading:
       discard
@@ -877,7 +877,7 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
       runtime.rememberUrlImage(entry)
       when defined(frameosWasm):
         if timed:
-          context.urlImageNs += (getMonoTime() - decodeStarted).inNanoseconds
+          context.urlImageNs += nanosSince(decodeStarted)
       if entry.state == uiReady:
         return runtime.images.getOrDefault(entry.id, nil)
   # Meanwhile: the same picture at another size.

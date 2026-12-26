@@ -15,7 +15,7 @@
 ## equal-column grids; `absolute` places a child against its parent's padding
 ## box. Text is set with pixie's typesetter and drawn as its outlines.
 
-import std/[hashes, math, strutils, tables, unicode]
+import std/[hashes, macros, math, strutils, tables, unicode]
 import pixie
 import pixie/fileformats/svg
 import frameos/events_gen
@@ -39,6 +39,13 @@ export display_list
 # (ui/display_list.nim). Host tests and wasm keep it.
 when defined(frameosEmbedded):
   {.push fieldChecks: off.}
+
+const uiDir = currentSourcePath().rsplit({'/', '\\'}, 1)[0]
+{.passC: "-I" & uiDir.}
+when defined(testing):
+  {.passC: "-DFOS_LAYOUT_COUNTS".} # the layout calls no kept answer answered (layoutsMadeForTest)
+{.emit: "/*INCLUDESECTION*/\n#include \"fos_layout.h\"\n".} # for `sameInC`
+{.compile: "fos_layout.c".} # the firmware's CMake has it of its own (components/frameos_nim)
 
 const MaxHoles* = 8
 const KeptAnswers = 5
@@ -269,14 +276,30 @@ type
     ease, mask: uint8
     start: MotionValues
 
-  UiNode {.acyclic.} = ref object
+  UiNode = ref UiNodeObj
+  UiNodeObj {.acyclic.} = object
+    # What a layout reads of a node and what it leaves on it, in the order
+    # ui/fos_layout.c reads them where they lie: fos_layout.h's fos_ui_node_t
+    # field for field as far as `maxY` (`sameInC` below holds the two alike).
     kind: UiKind
+    field: uint8          # an <input>, a <textarea> or a <select> (UiRegion.field) ...
+    holds: bool           # it is or holds a <Scene> / <yield />: it takes the room it gets
+    # The relayout boundary (fos_layout.c `takes_last_answers`). `was`: the
+    # node of the last layout this one was built in place of, until its first
+    # layout call, when what it was built from but its children is the same.
+    # `askN`: how many questions it was asked in layout pass `askGen`, the
+    # answers stamped with that pass (-1: more than it keeps). `lastGen`: the
+    # pass its first answer was worked out in, the one its children were
+    # placed for.
+    askN: int8
+    # An item while its container lays it out: the layout's own.
+    autos: uint8
+    frozen: bool
     box: Box
     text: Text
     children: seq[UiNode]
-    src: SvgNode          # ukImage, ukSvg: the element
-    runs: seq[SvgNode]    # ukText: its text (and <br>s) ...
-    styles: seq[Text]     # ... in the style each was written in
+    was: UiNode
+    key: int              # what the pointer can do to it (UiRegion): its place in the tree
     x, y: float32         # border box, from the parent's border box
     size: Vec2
     # The answers it gave, the last worked out first: a container asks a
@@ -290,29 +313,23 @@ type
     # placed for before it is emitted (`placed`).
     answers: array[KeptAnswers, LayoutAnswer]
     asked: (int8, float32, float32)
-    # The relayout boundary (`takesLastAnswers`). `was`: the node of the last
-    # layout this one was built in place of, until its first layout call,
-    # when what it was built from but its children is the same. `askN`: how
-    # many questions it was asked in layout pass `askGen`, the answers stamped
-    # with that pass (-1: more than it keeps). `lastGen`: the pass its first
-    # answer was worked out in, the one its children were placed for.
-    was: UiNode
     askGen, lastGen: uint32
-    askN: int8
+    margins: array[4, float32]
+    fixedMain, fixedCross, main, cross: float32
+    base, least: float32
+    maxX, maxY: float32   # a box that clips: how much of it is out of sight ...
+    # From here on the node is this module's alone.
+    src: SvgNode          # ukImage, ukSvg: the element
+    runs: seq[SvgNode]    # ukText: its text (and <br>s) ...
+    styles: seq[Text]     # ... in the style each was written in
     moving: bool          ## it, or a node in it, has motion: its emit is never taken back whole
-    # Beside them, in what was padding before a pointer (a page of text is
+    # Beside it, in what was padding before a pointer (a page of text is
     # thousands of nodes): whether layers were offered (offerLayers) when it
     # emitted, and whether its subtree has a box that may be a layer, emitted
     # again when they turn on or off.
     emittedLayersOn, emittedScrollers: bool
+    keep: bool            # ukText: a field's text, its spaces kept as typed
     motion: Motion        ## what its classes of motion say and what moves of it, nil when it has none
-    # An item's margins and sizes while its container lays it out.
-    margins: array[4, float32]
-    autos: set[0 .. 3]
-    fixedMain, fixedCross, main, cross: float32
-    base, least: float32  # its flex base size, and the least its main size may be
-    frozen: bool          # ... while the free space is shared out (layoutFlex)
-    holds: bool           # it is or holds a <Scene> / <yield />: it takes the room it gets
     # ukText
     spans: seq[Span]
     bold: seq[Font]       # drawn with a stroke: no bold face to use
@@ -357,15 +374,48 @@ type
     emittedOver: ColorRGBA  ## the backdrop its emit pre-blended against
     emittedFor: (int8, float32, float32)
     # What the pointer can do to it (UiRegion).
-    key: int
     handlers: array[UiEvent, int]
     hover, active, group: bool
-    field: uint8          # an <input>, a <textarea> or a <select> (UiRegion.field) ...
     fieldBox: bool        # look="field": a tap on it is its one text field's (UiRegion.labelFor)
-    value: string         # ... and its text
-    keep: bool            # ukText: a field's text, its spaces kept as typed
-    maxX, maxY: float32   # a box that clips: how much of it is out of sight ...
-    scrollAt: (float32, float32) # ... and how far it was scrolled when built, then emitted
+    value: string         # a field's text
+    scrollAt: (float32, float32) # a box that clips: how far it was scrolled when built, then emitted
+
+macro sameInC(T: typed, inC: static string, upTo, next: static string): untyped =
+  ## C's own word that `T` is the struct `inC` as far as the field `upTo`,
+  ## every field where it is there (`fixedMain` is `fixed_main`), and that the
+  ## struct is no longer than that: `next` is the field after it. With no
+  ## `upTo`, all of it.
+  result = newStmtList()
+  var claims = @[(if upTo.len == 0: ("sizeof(", ") == sizeof(" & inC & ")")
+    else: ("sizeof(" & inC & ") <= offsetof(", ", " & next & ")"))]
+  block fields:
+    for field in T.getImpl[2][2]:
+      for i in 0 ..< field.len - 2:
+        let name = field[i].basename.strVal
+        var snake = ""
+        for ch in name:
+          if ch in {'A' .. 'Z'}: snake.add '_'
+          snake.add ch.toLowerAscii
+        claims.add(("offsetof(", ", " & name & ") == offsetof(" & inC & ", " & snake & ")"))
+        if name == upTo:
+          break fields
+  for (left, right) in claims:
+    result.add nnkPragma.newTree(nnkExprColonExpr.newTree(ident"emit", nnkBracket.newTree(
+      newLit("_Static_assert(" & left), T,
+      newLit(right & ", \"ui/layout.nim and ui/fos_layout.h say different things\");"))))
+
+sameInC(LayoutAnswer, "fos_layout_answer_t", "", "")
+sameInC(UiNodeObj, "fos_ui_node_t", "maxY", "src")
+{.emit: ["_Static_assert(sizeof(((", UiNodeObj, " *)0)->asked) == sizeof(((fos_ui_node_t *)0)->asked) && sizeof(((",
+  UiNodeObj, " *)0)->children) == sizeof(fos_ui_nodes_t) && sizeof(((", UiNodeObj,
+  " *)0)->answers) == sizeof(((fos_ui_node_t *)0)->answers), \"ui/layout.nim and ui/fos_layout.h say different things\");"].}
+static:
+  # What the C writes as numbers.
+  doAssert [ord(ukBox), ord(ukText), ord(ukImage), ord(ukSvg), KeptAnswers] == [0, 1, 2, 3, 5]
+  doAssert [ord(juStart), ord(juCenter), ord(juEnd), ord(juBetween), ord(juAround), ord(juEvenly)] == [0, 1, 2, 3, 4, 5]
+  doAssert [ord(ovVisible), ord(ovHidden), ord(ovScroll), ord(lkAuto), ord(lkPx), ord(lkPct)] == [0, 1, 2, 0, 1, 2]
+  doAssert [ord(diBlock), ord(diFlex), ord(diGrid), ord(diNone)] == [0, 1, 2, 3]
+  doAssert [ord(alAuto), ord(alStart), ord(alCenter), ord(alEnd), ord(alStretch)] == [0, 1, 2, 3, 4]
 
 const
   OptionBase* = KeyBase + 512
@@ -1091,7 +1141,8 @@ proc waitingBytes(entry: TextMemo): int =
 when defined(testing):
   var
     textsSetForTest* = 0     ## arrangeUncached: a text recalled by key or set in type
-    layoutsMadeForTest* = 0  ## layout calls no kept answer answered
+    layoutsMadeForTest* {.importc: "fos_layouts_made", header: "fos_layout.h".}: int
+      ## layout calls no kept answer answered
 
 proc claim(entry: TextMemo) {.inline.} =
   ## `entry` used by this layout: in its `kept`, once.
@@ -1225,17 +1276,30 @@ proc arrangeUncached(n: UiNode, width: float32, align: HorizontalAlignment): Arr
 proc padX(b: Box): float32 {.inline.} = b.pad[1] + b.pad[3] + b.border[1] + b.border[3]
 proc padY(b: Box): float32 {.inline.} = b.pad[0] + b.pad[2] + b.border[0] + b.border[2]
 
-template inFlow(c: UiNode): bool =
-  not c.box.absolute and c.box.display != diNone
+# Where the boxes go is C, one file for every host (ui/fos_layout.c): a
+# block, a flex container, a grid, `absolute` children, the answers a node
+# keeps and the relayout boundary, worked out over the nodes where they lie
+# (UiNodeObj's head). What only this module knows it is asked for below.
 
-proc clampTo(v: float32, lo, hi: Len, base: float32): float32 =
-  result = v
-  let most = hi.resolve(base)
-  if most >= 0:
-    result = min(result, most)
-  let least = lo.resolve(base)
-  if least >= 0:
-    result = max(result, least)
+{.push header: "fos_layout.h", importc.}
+proc fos_layout_begin()
+proc fos_layout(n: pointer, w, h: float32, flags: cint, size: pointer)
+proc fos_layout_placed(n: pointer)
+{.pop.}
+
+proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
+  ## `n`'s border-box size: `w` x `h` where fixed, else the room it may take
+  ## at most, sized to its content. Lays its children out on the way.
+  fos_layout(cast[pointer](n), w, h, cint(int(fixW) or (int(fixH) shl 1) or (int(force) shl 2)), addr result)
+
+template placed(n: UiNode) =
+  ## The children placed for the call `n` was asked for last: a call answered
+  ## by an answer it kept but the first left them where the first put them.
+  fos_layout_placed(cast[pointer](n))
+
+proc fix(a: LayoutAnswer): int8 {.inline.} =
+  ## Its fixed sides; -1 for none kept.
+  if a.stamp == 0: -1'i8 else: int8(a.stamp and 3)
 
 proc fields(s: string, into: var array[4, float32]): int =
   ## Up to four numbers apart by spaces or commas (a viewBox, a width).
@@ -1265,384 +1329,58 @@ proc viewBox(n: UiNode): array[4, float32] =
   else:
     result = [0'f32, 0, 24, 24]
 
-proc intrinsic(n: UiNode): Vec2 =
+# What the layout asks of this module (fos_layout.c names them).
+
+proc fos_layout_host_intrinsic(n: UiNode, size: ptr Vec2) {.exportc, cdecl.} =
   ## An image's own size; an SVG's width/height, else its viewBox's.
   if n.kind == ukImage:
-    if n.src.image.isNil:
-      return vec2(0, 0)
-    return vec2(n.src.image.width.float32, n.src.image.height.float32)
+    size[] = if n.src.image.isNil: vec2(0, 0) else: vec2(n.src.image.width.float32, n.src.image.height.float32)
+    return
   var w, h: array[4, float32]
   if fields(n.src.attr("width"), w) == 1 and fields(n.src.attr("height"), h) == 1 and
       w[0] > 0 and h[0] > 0:
-    return vec2(w[0], h[0])
+    size[] = vec2(w[0], h[0])
+    return
   let box = n.viewBox()
-  vec2(box[2], box[3])
+  size[] = vec2(box[2], box[3])
 
-proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 {.raises: [].}
-var layoutPass {.threadvar.}: uint32
-  ## A layout's number (layoutUi), for what a node was asked in it.
+proc fos_layout_host_text(n: UiNode, width: float32, size: ptr Vec2) {.exportc, cdecl.} =
+  ## A text set in type `width` wide at most: its lines' size.
+  size[] = n.arrange(width, LeftAlign).layoutBounds()
 
-proc alignOf(parent, child: Box): Align {.inline.} =
-  if child.self != alAuto: child.self else: parent.items
-
-proc stretches(parent: Box, c: UiNode, cs, ce: int): bool {.inline.} =
-  alignOf(parent, c.box) == alStretch and c.fixedCross < 0 and
-    cs notin c.autos and ce notin c.autos
-
-template clips(n: UiNode): bool =
-  ## overflow-hidden, a scroller, or text cut to its lines (truncate,
-  ## line-clamp-N, which are overflow: hidden in Tailwind too).
-  n.box.overflowX != ovVisible or n.box.overflowY != ovVisible or n.text.lines > 0
-
-proc minContentW(n: UiNode): float32 =
-  ## CSS's min-content width: the narrowest `n` is with nothing sticking out
-  ## of it, text at its longest word (all of it, `whitespace-nowrap`). What
-  ## clips counts for nothing: a `truncate` name in a row item cuts as it
-  ## did, where a browser would want `min-w-0` on the item.
-  template b: untyped = n.box
-  let own = b.w.resolve(-1)
-  if own >= 0:
-    return own
-  if n.clips or n.kind != ukBox and n.kind != ukText:
-    return 0
-  if n.kind == ukText:
-    let a = if n.arrangement.isNil: n.arrange(Unbounded, LeftAlign) else: n.arrangement
-    if n.text.nowrap:
-      return a.layoutBounds().x + b.padX
-    var start, line = -1'f32
-    for i in 0 ..< a.runes.len:
-      let r = a.selectionRects[i]
-      if a.runes[i].isWhiteSpace:
-        start = -1
-      else:
-        if start < 0 or r.y != line:
-          start = r.x
-          line = r.y
-        result = max(result, r.x + r.w - start)
-  else:
-    let row = b.display == diFlex and not b.col
-    var count = 0
-    for c in n.children:
-      if c.inFlow:
-        let w = c.minContentW() + max(c.box.margin[1].resolve(-1), 0) + max(c.box.margin[3].resolve(-1), 0)
-        result = if row: result + w else: max(result, w)
-        inc count
-    if row and count > 1:
-      result += b.gapX * float32(count - 1)
-  result = result + b.padX
-
-proc layoutFlex(n: UiNode, innerW, innerH: float32, defW, defH: bool): Vec2 =
-  ## A block (a column that stretches its children), a flex container or a
-  ## grid: equal columns are a wrapping row whose items are as wide as the
-  ## columns they span, each row as tall as its tallest item. Places the
-  ## in-flow children and returns the size of their content.
-  template b: untyped = n.box
-  let
-    grid = b.display == diGrid
-    cols = max(1, b.cols)
-  var colW = (innerW - b.gapX * float32(cols - 1)) / cols.float32
-  if grid and not defW:
-    # A grid sized to its content: columns as wide as its widest item.
-    var widest = 0'f32
-    for c in n.children:
-      if c.inFlow and c.box.span <= 1:
-        let own = c.box.w.resolve(-1)
-        widest = max(widest,
-          if own >= 0: own else: c.layout(max(colW, 0), Unbounded, false, false).x)
-    colW = min(colW, widest)
-  let
-    row = grid or (b.display == diFlex and not b.col)
-    # A block stacks its children at their own heights: nothing grows or
-    # shrinks, and a child's height is only definite when it is set.
-    flexing = b.display != diBlock
-    gapMain = if row: b.gapX else: b.gapY
-    gapCross = if row: b.gapY else: b.gapX
-    mainAvail = if row: innerW else: innerH
-    mainDef = if row: defW else: defH
-    crossAvail = if row: innerH else: innerW
-    crossDef = if row: defH else: defW
-    # The sides along each axis: main start/end, cross start/end.
-    (ms, me, cs, ce) = if row: (3, 1, 0, 2) else: (0, 2, 3, 1)
-  var lines: seq[(int, int)]
-  var used = 0'f32
-  var first, column = -1
-  # Each item's margins and base size, and where the lines break.
-  for i in 0 ..< n.children.len:
-    template c: untyped = n.children[i]
-    if not c.inFlow:
-      continue
-    template cb: untyped = c.box
-    c.autos = {}
-    for side in 0 .. 3:
-      # Percentages of the width on every side, as in CSS.
-      c.margins[side] = 0
-      if cb.margin[side].isAuto: c.autos.incl side
-      else: c.margins[side] = cb.margin[side].resolve(innerW)
-    let crossMargin = c.margins[cs] + c.margins[ce]
-    c.fixedMain = (if row: cb.w else: cb.h).resolve(if mainDef: mainAvail else: -1)
-    c.fixedCross = (if row: cb.h else: cb.w).resolve(if crossDef or not row: crossAvail else: -1)
-    if c.fixedMain >= 0:
-      c.fixedMain = c.fixedMain.clampTo(if row: cb.minW else: cb.minH,
-        if row: cb.maxW else: cb.maxH, mainAvail)
-    let span = clamp(cb.span, 1, cols)
-    if grid:
-      c.fixedMain = max(colW * span.float32 + b.gapX * float32(span - 1), 0)
-    var basis = if grid: -1'f32 else: cb.basis.resolve(if mainDef: mainAvail else: -1)
-    if basis < 0:
-      basis = c.fixedMain
-    var measured = false
-    if row:
-      if basis < 0:
-        let fixC = c.fixedCross >= 0
-        basis = c.layout(max(mainAvail - c.margins[ms] - c.margins[me], 0),
-          if fixC: c.fixedCross else: crossAvail - crossMargin, false, fixC).x
+proc fos_layout_host_least_text(n: UiNode): float32 {.exportc, cdecl.} =
+  ## A text's part of CSS's min-content width: its longest word, all of it
+  ## when it does not wrap (`whitespace-nowrap`).
+  let a = if n.arrangement.isNil: n.arrange(Unbounded, LeftAlign) else: n.arrangement
+  if n.text.nowrap:
+    return a.layoutBounds().x
+  var start, line = -1'f32
+  for i in 0 ..< a.runes.len:
+    let r = a.selectionRects[i]
+    if a.runes[i].isWhiteSpace:
+      start = -1
     else:
-      # A column needs an item's width before its height: stretched to the
-      # column's when it has one, else its own until the widest is known.
-      c.cross =
-        if c.fixedCross >= 0: c.fixedCross
-        elif crossDef and b.stretches(c, cs, ce): max(crossAvail - crossMargin, 0)
-        else: c.layout(max(crossAvail - crossMargin, 0), Unbounded, false, false).x
-      if basis < 0:
-        basis = c.layout(c.cross, Unbounded, true, false).y
-        measured = true
-    c.main = basis
-    # The least it may be: its `min-*`, else CSS's automatic minimum, its
-    # content (the longest word in a row) unless it clips. A picture scales,
-    # and a box holding a <Scene> takes the room it gets, so they have none;
-    # one with a set size keeps it unless a `min-*` says how far it may
-    # shrink (frozen below).
-    let least = if row: cb.minW else: cb.minH
-    c.least = max(least.resolve(mainAvail), 0)
-    if flexing and least.isAuto and c.fixedMain < 0 and c.kind < ukImage and not c.holds and
-        (not c.clips or not row and c.field in {1'u8, 3, 4}):
-      c.least =
-        if row: min(c.minContentW(), mainAvail)
-        elif measured: basis
-        else: c.layout(c.cross, Unbounded, true, false).y
-      let most = (if row: cb.maxW else: cb.maxH).resolve(mainAvail)
-      if most >= 0: c.least = min(c.least, most)
-    let size = basis + c.margins[ms] + c.margins[me]
-    # A grid row ends after its columns; a wrapping line where room ends.
-    let breaks =
-      if grid: column + span > cols
-      else: b.wrap and used + gapMain + size > mainAvail + 0.01
-    if first < 0:
-      first = i
-      used = size
-      column = span
-    elif breaks:
-      lines.add((first, i))
-      first = i
-      used = size
-      column = span
-    else:
-      used += gapMain + size
-      column += span
-  if first < 0:
-    return vec2(0, 0)
-  lines.add((first, n.children.len))
-  var lineCross = newSeq[float32](lines.len)
-  template fit(c: UiNode, v: float32): float32 =
-    # Within its max-* and, above all, its least (CSS: the min wins).
-    let most = (if row: c.box.maxW else: c.box.maxH).resolve(mainAvail)
-    max(if most >= 0: min(v, most) else: v, c.least)
-  for li, (s, e) in lines:
-    # CSS's flexible lengths: each item from its base size, the free space
-    # shared by grow (or shrink, by its size), and an item that would go
-    # past its least or most frozen there and the rest shared again.
-    var
-      sum = 0'f32
-      count = 0
-    for i in s ..< e:
-      template c: untyped = n.children[i]
-      if c.inFlow:
-        c.base = c.main
-        c.main = c.fit(c.main)
-        sum += c.main + c.margins[ms] + c.margins[me]
-        inc count
-    let
-      gaps = gapMain * float32(count - 1)
-      room = if mainDef: mainAvail else: min(mainAvail, sum + gaps)
-      growing = sum + gaps < room
-    for i in s ..< e:
-      template c: untyped = n.children[i]
-      c.frozen = not flexing or (if growing: c.box.grow <= 0 or c.base > c.main
-        else: c.box.shrink <= 0 or c.base < c.main or
-          c.fixedMain >= 0 and (if row: c.box.minW else: c.box.minH).isAuto)
-    for _ in 0 .. count:
-      var
-        free = room - gaps
-        factors, violation = 0'f32
-      for i in s ..< e:
-        template c: untyped = n.children[i]
-        if c.inFlow:
-          free -= c.margins[ms] + c.margins[me] + (if c.frozen: c.main else: c.base)
-          if not c.frozen: factors += (if growing: c.box.grow else: c.box.shrink * c.base)
-      if factors <= 0:
-        break
-      for i in s ..< e:
-        template c: untyped = n.children[i]
-        if c.inFlow and not c.frozen:
-          c.main = c.base + free * (if growing: c.box.grow else: c.box.shrink * c.base) / factors
-          violation += c.fit(c.main) - c.main
-      let done = abs(violation) < 0.01
-      for i in s ..< e:
-        template c: untyped = n.children[i]
-        if c.inFlow and not c.frozen:
-          let f = c.fit(c.main)
-          if done or f != c.main and (violation > 0) == (f > c.main):
-            c.main = f
-            c.frozen = true
-      if done:
-        break
-    var tallest = 0'f32
-    for i in s ..< e:
-      template c: untyped = n.children[i]
-      if not c.inFlow:
-        continue
-      if not c.frozen:
-        c.main = c.fit(c.main)
-      let crossMargin = c.margins[cs] + c.margins[ce]
-      if row:
-        c.cross =
-          if c.fixedCross >= 0: c.fixedCross
-          else: c.layout(c.main, max(crossAvail - crossMargin, 0), true, false).y
-      tallest = max(tallest, c.cross + crossMargin)
-    # The line's cross size: the container's when it has one and this is its
-    # only line, else its tallest item's.
-    lineCross[li] = if lines.len == 1 and crossDef: crossAvail else: tallest
-  if lines.len > 1 and crossDef:
-    # Wrapped lines and grid rows share out a set height (align-content's
-    # default, stretch).
-    var taken = gapCross * float32(lines.len - 1)
-    for size in lineCross: taken += size
-    if crossAvail > taken:
-      for li in 0 ..< lineCross.len:
-        lineCross[li] += (crossAvail - taken) / lineCross.len.float32
-  # Place the items, from the content box's corner.
-  let
-    originX = b.border[3] + b.pad[3]
-    originY = b.border[0] + b.pad[0]
-  var
-    crossPos = 0'f32
-    mainUsed = 0'f32
-  for li, (s, e) in lines:
-    var
-      used = 0'f32
-      count = 0
-      autoCount = 0
-    for i in s ..< e:
-      template c: untyped = n.children[i]
-      if c.inFlow:
-        used += c.main + c.margins[ms] + c.margins[me]
-        inc count
-        if ms in c.autos: inc autoCount
-        if me in c.autos: inc autoCount
-    used += gapMain * float32(count - 1)
-    mainUsed = max(mainUsed, used)
-    var
-      leftover = if mainDef: mainAvail - used else: 0'f32
-      pos = 0'f32
-      between = gapMain
-      autoShare = 0'f32
-    if autoCount > 0:
-      autoShare = max(leftover, 0) / autoCount.float32
-      leftover = 0
-    if leftover > 0:
-      let items = count.float32
-      case b.justify
-      of juStart: discard
-      of juCenter: pos = leftover / 2
-      of juEnd: pos = leftover
-      of juBetween:
-        if count > 1: between += leftover / (items - 1)
-      of juAround:
-        between += leftover / items
-        pos = leftover / items / 2
-      of juEvenly:
-        between += leftover / (items + 1)
-        pos = leftover / (items + 1)
-    elif b.justify == juCenter:
-      pos = leftover / 2
-    elif b.justify == juEnd:
-      pos = leftover
-    for i in s ..< e:
-      template c: untyped = n.children[i]
-      if not c.inFlow:
-        continue
-      let crossMargin = c.margins[cs] + c.margins[ce]
-      if b.stretches(c, cs, ce):
-        c.cross = max(lineCross[li] - crossMargin, 0)
-      let size =
-        if row: c.layout(c.main, c.cross, true, true)
-        else: c.layout(c.cross, c.main, true, flexing or c.fixedMain >= 0)
-      c.size = size
-      pos += c.margins[ms] + (if ms in c.autos: autoShare else: 0)
-      let
-        room = lineCross[li] - (if row: size.y else: size.x) - crossMargin
-        offset =
-          if cs in c.autos and ce in c.autos: room / 2
-          elif cs in c.autos: room
-          elif ce in c.autos: 0'f32
-          else:
-            case alignOf(b, c.box)
-            of alCenter: room / 2
-            of alEnd: room
-            else: 0'f32
-        crossAt = crossPos + c.margins[cs] + offset
-      if row:
-        c.x = originX + pos
-        c.y = originY + crossAt
-      else:
-        c.x = originX + crossAt
-        c.y = originY + pos
-      pos += (if row: size.x else: size.y) + c.margins[me] +
-        (if me in c.autos: autoShare else: 0) + between
-    crossPos += lineCross[li] + gapCross
-  let
-    mainSize = if mainDef: mainAvail else: mainUsed
-    crossSize = crossPos - gapCross
-  if row: vec2(mainSize, crossSize) else: vec2(crossSize, mainSize)
+      if start < 0 or r.y != line:
+        start = r.x
+        line = r.y
+      result = max(result, r.x + r.w - start)
 
-proc layoutAbsolute(n: UiNode, size: Vec2) =
-  ## `absolute` children, against the padding box.
-  template b: untyped = n.box
-  let
-    pw = size.x - b.border[1] - b.border[3]
-    ph = size.y - b.border[0] - b.border[2]
-  for c in n.children:
-    if not c.box.absolute or c.box.display == diNone:
-      continue
-    # Set or auto by its kind, not its sign: `left-[-40px]` (a window hanging
-    # off the desktop) and `-top-1` (a badge over a corner) are offsets too.
-    template given(l: Len, base: float32): bool = l.kind == lkPx or (l.kind == lkPct and base >= 0)
-    let
-      inset = c.box.inset
-      left = inset[3].resolve(pw)
-      right = inset[1].resolve(pw)
-      top = inset[0].resolve(ph)
-      bottom = inset[2].resolve(ph)
-      hasLeft = given(inset[3], pw)
-      hasRight = given(inset[1], pw)
-      hasTop = given(inset[0], ph)
-      hasBottom = given(inset[2], ph)
-    var
-      w = c.box.w.resolve(pw)
-      h = c.box.h.resolve(ph)
-    if w < 0 and hasLeft and hasRight: w = max(pw - left - right, 0)
-    if h < 0 and hasTop and hasBottom: h = max(ph - top - bottom, 0)
-    let s = c.layout(if w >= 0: w else: max(pw, 0), if h >= 0: h else: Unbounded, w >= 0, h >= 0)
-    c.size = s
-    c.x = b.border[3] + (if hasLeft: left elif hasRight: pw - right - s.x else: b.pad[3])
-    c.y = b.border[0] + (if hasTop: top elif hasBottom: ph - bottom - s.y else: b.pad[0])
+proc fos_layout_host_set_width(n: UiNode, width: ptr float32): bool {.exportc, cdecl.} =
+  ## How wide a text's lines are as it was last set; false when it was not.
+  result = not n.arrangement.isNil
+  if result:
+    width[] = n.arrangement.layoutBounds().x
 
-proc layoutBoxSame(a, b: Box): bool =
+proc fos_layout_host_let_go(n: UiNode) {.exportc, cdecl.} =
+  ## The node `n` was built in place of, once its answers were taken or not.
+  n.was = nil
+
+proc fos_layout_host_box_same(a, b: ptr Box): bool {.exportc, cdecl.} =
   ## Whether two boxes lay out alike: the same but for how they are painted
   ## (a background, a border's color, corners, opacity, the cursor), which a
   ## parent's layout of them never reads.
-  var x = a
-  var y = b
+  var x = a[]
+  var y = b[]
   for box in [addr x, addr y]:
     box.bg = ColorRGBA()
     box.gradient = 0
@@ -1657,189 +1395,6 @@ proc layoutBoxSame(a, b: Box): bool =
     box.cursor = 0
     box.cursorBand = 0
   x == y
-
-proc fix(a: LayoutAnswer): int8 {.inline.} =
-  ## Its fixed sides; -1 for none kept.
-  if a.stamp == 0: -1'i8 else: int8(a.stamp and 3)
-
-proc gen(a: LayoutAnswer): uint32 {.inline.} = a.stamp shr 2
-
-proc stamp(a: var LayoutAnswer, pass: uint32) {.inline.} =
-  a.stamp = (pass shl 2) or (a.stamp and 3)
-
-proc takesLastAnswers(n, was: UiNode) =
-  ## The relayout boundary. `n` was built in place of `was` from what `was`
-  ## was built from but its children. Each child that is not the same node
-  ## as before stands where it stood when its box lays out as the old one's
-  ## did and it answers every question the old one was asked in the pass
-  ## that placed them (`was.lastGen`) as it did: then every answer `was`
-  ## worked out in that pass is the answer of `n` too, its children placed
-  ## as they were, and nothing above or beside a changed child is laid out
-  ## again (a key pressed in a keypad lays out the key, not its row, its
-  ## column and the page). Otherwise `n` keeps no answer and is laid out.
-  let pass = was.lastGen
-  if n.kind != ukBox or n.children.len != was.children.len or n.holds or pass == 0:
-    return
-  for i in 0 ..< n.children.len:
-    let c = n.children[i]
-    let o = was.children[i]
-    if c == o:
-      continue
-    if c.kind != o.kind or c.key != o.key or o.askN <= 0 or o.askGen != pass or
-        c.holds or not layoutBoxSame(c.box, o.box):
-      return
-    # Asked in the order the old one worked them out, oldest first: the last
-    # is the one it was placed for, and a focused field notes where its caret
-    # is as it is laid out (`revealLine`).
-    for k in countdown(KeptAnswers - 1, 0):
-      let a = o.answers[k]
-      if a.gen == pass and c.layout(a.w, a.h, (a.fix and 1) != 0, (a.fix and 2) != 0) != a.size:
-        return
-  for i in 0 ..< n.children.len:
-    let c = n.children[i]
-    let o = was.children[i]
-    if c != o:
-      c.x = o.x
-      c.y = o.y
-      c.size = o.size
-      c.asked = o.asked # placed for that before it is emitted (`placed`)
-    elif c.askGen == pass:
-      # Kept: what it was asked in that pass it would be asked in this one.
-      for a in c.answers.mitems:
-        if a.gen == pass: a.stamp(layoutPass)
-      c.askGen = layoutPass
-  # The answers of that pass, now this one's: its children are checked for them.
-  var count = 0'i8
-  for k in 0 ..< KeptAnswers:
-    if was.answers[k].gen == pass:
-      n.answers[k] = was.answers[k]
-      n.answers[k].stamp(layoutPass)
-      inc count
-  n.askGen = layoutPass
-  n.askN = if was.askN < 0 or was.askGen != pass: -1 else: count
-  n.lastGen = layoutPass
-  n.maxX = was.maxX
-  n.maxY = was.maxY
-
-proc kept(n: UiNode, key: int8, w, h: float32): int {.inline.} =
-  ## Where the answer to that question is among those `n` keeps, or -1.
-  for i in 0 ..< KeptAnswers:
-    if n.answers[i].stamp != 0 and n.answers[i].fix == key and n.answers[i].w == w and n.answers[i].h == h:
-      return i
-  -1
-
-proc noteAsk(n: UiNode) {.inline.} =
-  ## One more question asked of `n` in this layout pass: -1 once it is more
-  ## than the answers it keeps, when no boundary can tell what it was asked.
-  if n.askGen != layoutPass:
-    n.askGen = layoutPass
-    n.askN = 0
-  if n.askN >= 0:
-    n.askN = if n.askN >= KeptAnswers: -1'i8 else: n.askN + 1
-
-proc keepAnswer(n: UiNode, a: LayoutAnswer) =
-  ## `a` first among the answers `n` keeps. It replaces the answer to the
-  ## same question, else the oldest asked in an earlier pass, else the last
-  ## (this pass asked more than it keeps: `noteAsk` has said so).
-  var e = n.kept(a.fix, a.w, a.h)
-  if e < 0:
-    e = KeptAnswers - 1
-    for i in countdown(KeptAnswers - 1, 0):
-      if n.answers[i].gen != layoutPass:
-        e = i
-        break
-  for i in countdown(e, 1):
-    n.answers[i] = n.answers[i - 1]
-  n.answers[0] = a
-
-proc answer(n: UiNode, w, h: float32, fixW, fixH: bool, force: bool): Vec2 =
-  ## `layout`'s answer, worked out or kept.
-  let key = int8(int(fixW) or (int(fixH) shl 1))
-  n.asked = (key, w, h)
-  if not n.was.isNil and (force or n.kept(key, w, h) < 0):
-    let was = n.was
-    n.was = nil
-    n.takesLastAnswers(was)
-  if not force:
-    let i = n.kept(key, w, h)
-    if i >= 0:
-      # Its children are placed for the first; for the others, before it is
-      # emitted (`placed`).
-      if n.answers[i].gen != layoutPass:
-        n.answers[i].stamp(layoutPass)
-        n.noteAsk()
-      return n.answers[i].size
-  when defined(testing):
-    inc layoutsMadeForTest
-  template b: untyped = n.box
-  let
-    px = b.padX
-    py = b.padY
-  var content: Vec2
-  case n.kind
-  of ukText:
-    content = n.arrange(max(w - px, 0), LeftAlign).layoutBounds()
-  of ukImage, ukSvg:
-    let
-      own = n.intrinsic()
-      aspect = if b.aspect > 0: b.aspect elif own.y > 0: own.x / own.y else: 1
-    if fixW and not fixH:
-      content = vec2(w - px, (w - px) / aspect)
-    elif fixH and not fixW:
-      content = vec2((h - py) * aspect, h - py)
-    elif not fixW:
-      let width = min(own.x, max(w - px, 0))
-      content = vec2(width, width / aspect)
-  of ukBox:
-    # A box that scrolls lays its children out at their own heights, however
-    # tall (nothing shrinks to fit it), and is no taller than it may be.
-    let
-      clipsY = b.overflowY == ovScroll
-      innerW = max(w - px, 0)
-      innerH = if h >= Unbounded or clipsY: Unbounded else: max(h - py, 0)
-    content = n.layoutFlex(innerW, innerH, fixW, fixH and not clipsY)
-    if clipsY and not fixH and h < Unbounded:
-      content.y = min(content.y, max(h - py, 0))
-  result.x = if fixW: w else: min(content.x + px, max(w, 0))
-  result.y = if fixH: h else: content.y + py
-  if n.kind == ukBox and b.aspect > 0 and fixW != fixH:
-    if fixW: result.y = result.x / b.aspect
-    else: result.x = result.y * b.aspect
-  if n.kind == ukBox:
-    n.layoutAbsolute(result)
-    if b.overflowX != ovVisible or b.overflowY != ovVisible:
-      # How much of what it holds is out of sight, its padding included.
-      var right, bottom = 0'f32
-      for c in n.children:
-        if c.box.display != diNone:
-          right = max(right, c.x + c.size.x)
-          bottom = max(bottom, c.y + c.size.y)
-          if c.kind == ukText and c.text.nowrap and not c.arrangement.isNil:
-            # Lines that do not wrap reach past the box they were set in (a
-            # field's code): as wide as the longest.
-            right = max(right, c.x + c.box.padX + c.arrangement.layoutBounds().x)
-      n.maxX = max(right + b.pad[1] + b.border[1] - result.x, 0)
-      n.maxY = max(bottom + b.pad[2] + b.border[2] - result.y, 0)
-  # Kept, the first, and stamped with this pass: the answers stamped with it
-  # are what it was asked in it, for the relayout boundary of the next
-  # (`takesLastAnswers`).
-  let again = n.kept(key, w, h)
-  if again < 0 or n.answers[again].gen != layoutPass:
-    n.noteAsk()
-  n.keepAnswer(LayoutAnswer(w: w, h: h, size: result, stamp: (layoutPass shl 2) or key.uint32))
-  n.lastGen = layoutPass
-
-proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
-  ## `n`'s border-box size: `w` x `h` where fixed, else the room it may take
-  ## at most, sized to its content. Lays its children out on the way.
-  n.answer(w, h, fixW, fixH, force)
-
-proc placed(n: UiNode) =
-  ## The children placed for the call `n` was asked for last: a call answered
-  ## by an answer it kept but the first left them where the first put them.
-  if n.kind == ukBox and n.asked != (n.answers[0].fix, n.answers[0].w, n.answers[0].h):
-    let (key, w, h) = n.asked
-    discard n.layout(w, h, (key and 1) != 0, (key and 2) != 0, force = true)
 
 # -------- SVG out
 
@@ -3630,7 +3185,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     w = width.float32
     h = float32(kbTop)
   var before: UiNode
-  inc layoutPass
+  fos_layout_begin()
   motionLive = false
   if not memo.isNil:
     inc memo.gen

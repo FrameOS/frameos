@@ -1,7 +1,9 @@
 # The embedded build's copy of Nim 2.2's std/private hashcommon (config.nims,
 # patchFile, frameosEmbedded only). The one change is the probe loop: instead
 # of one per table type, tables keyed by a string or a machine word call the
-# single loop in fos_table_probe.nim. See docs/esp32-image-size.md.
+# single loop in fos_table_probe.nim, which also knows a table with no slots
+# and a hash of 0 (rawGet hands it the key's own). See
+# docs/esp32-image-size.md.
 # A distinct string or int key must compare like its base type (the loop does
 # not call the key's `==`); frameos/ids.nim's two do.
 when (NimMajor, NimMinor) != (2, 2):
@@ -25,7 +27,7 @@ when defined(nimPreviewSlimSystem):
 import std / outparams
 import std / typetraits
 from ./fos_table_probe import fosTableProbeString, fosTableProbeWord,
-  fosTableMustRehash, layoutOf
+  fosTableMustRehash, layoutOf, fosFilledHash
 
 const
   growthFactor = 2
@@ -64,8 +66,12 @@ template rawGetKnownHCImpl() {.dirty.} =
   result = -1 - h # < 0 => MISSING; insert idx = -1 - result
 
 template fosKeyOffset(t: typed): int =
-  # hcode, then (in an OrderedTable) next, then the key.
-  cast[int](unsafeAddr t.data[0].key) - cast[int](unsafeAddr t.data[0])
+  # hcode, then (in an OrderedTable) next, then the key: a constant, where a
+  # subtraction of two addresses was a checked one at every probe.
+  offsetOf(typeof(t.data[0]), key)
+
+template fosLayout(t: typed): int =
+  layoutOf(sizeof(t.data[0]), fosKeyOffset(t))
 
 template fosIsWordKey(A: typedesc): bool =
   distinctBase(A, true) is (SomeInteger | ptr | pointer) and sizeof(A) == sizeof(uint)
@@ -77,15 +83,11 @@ template fosProbeOr(generic: untyped) {.dirty.} =
       generic
   else:
     when distinctBase(A, true) is string:
-      if t.dataLen == 0:
-        return -1
-      result = fosTableProbeString(unsafeAddr t.data[0], maxHash(t),
-        layoutOf(sizeof(t.data[0]), fosKeyOffset(t)), string(key), hc)
+      result = fosTableProbeString(unsafeAddr t.data[0], t.dataLen,
+        fosLayout(t), string(key), hc)
     elif fosIsWordKey(A):
-      if t.dataLen == 0:
-        return -1
-      result = fosTableProbeWord(unsafeAddr t.data[0], maxHash(t),
-        layoutOf(sizeof(t.data[0]), fosKeyOffset(t)), cast[uint](key), hc)
+      result = fosTableProbeWord(unsafeAddr t.data[0], t.dataLen,
+        fosLayout(t), cast[uint](key), hc)
     else:
       block:
         generic
@@ -99,10 +101,7 @@ proc rawGetKnownHC[X, A](t: X, key: A, hc: Hash): int {.inline, raises: [].} =
 template genHashImpl(key, hc: typed) =
   hc = hash(key)
   if hc == 0: # This almost never taken branch should be very predictable.
-    when sizeof(int) < 4:
-      hc = 31415 # Value doesn't matter; Any non-zero favorite is fine <= 16-bit.
-    else:
-      hc = 314159265 # Value doesn't matter; Any non-zero favorite is fine.
+    hc = fosFilledHash(0) # (the favorite non-zero value is in fos_table_probe.nim)
 
 template genHash(key: typed): Hash =
   var res: Hash
@@ -115,6 +114,23 @@ template rawGetImpl() {.dirty.} =
     rawGetKnownHCImpl()
 
 proc rawGet[X, A](t: X, key: A, hc: var Hash): int {.inline, outParamsAt: [3], raises: [].} =
-  rawGetImpl()
+  # The shared probes look for a hash of 0 under the hash genHashImpl gives it,
+  # so a caller that does not ask for `hc` (hasKey, `[]`, getOrDefault, del)
+  # is left without that test and its constant.
+  when nimvm:
+    rawGetImpl()
+  else:
+    when distinctBase(A, true) is string:
+      hc = hash(key)
+      result = fosTableProbeString(unsafeAddr t.data[0], t.dataLen,
+        fosLayout(t), string(key), hc)
+      hc = fosFilledHash(hc)
+    elif fosIsWordKey(A):
+      hc = hash(key)
+      result = fosTableProbeWord(unsafeAddr t.data[0], t.dataLen,
+        fosLayout(t), cast[uint](key), hc)
+      hc = fosFilledHash(hc)
+    else:
+      rawGetImpl()
 
 {.pop.}

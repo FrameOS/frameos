@@ -22,6 +22,7 @@
 #include "cJSON.h"
 #include "fos_events.h"
 #include "fos_events_gen.h"
+#include "fos_json.h"
 #include "fos_wifi.h"
 #include "frameos_nim.h"
 
@@ -107,12 +108,6 @@ int fos_schedule_event_count(void)
     return s_event_count;
 }
 
-static int number_or(const cJSON *item, const char *name, int fallback)
-{
-    const cJSON *number = cJSON_GetObjectItem(item, name);
-    return cJSON_IsNumber(number) ? number->valueint : fallback;
-}
-
 /* Parse into a fresh array; returns count or -1 on structural failure.
  * Individual malformed events are skipped, mirroring the tolerant Pi
  * loader. Accepts either the events object or {"schedule": {...}}. */
@@ -121,8 +116,8 @@ static int parse_events(const char *json, size_t len, schedule_event_t **out)
     *out = NULL;
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (root == NULL) return -1;
-    const cJSON *container = cJSON_GetObjectItem(root, "schedule");
-    if (!cJSON_IsObject(container)) container = root;
+    const cJSON *container = fos_json_object(root, "schedule");
+    if (!container) container = root;
     const cJSON *events = cJSON_GetObjectItem(container, "events");
     if (!cJSON_IsArray(events)) {
         cJSON_Delete(root);
@@ -139,27 +134,26 @@ static int parse_events(const char *json, size_t len, schedule_event_t **out)
     const cJSON *item = NULL;
     cJSON_ArrayForEach(item, events) {
         if (count >= cap) break;
-        int minute = number_or(item, "minute", -1);
-        int hour = number_or(item, "hour", -1);
-        int weekday = number_or(item, "weekday", 0);
-        const cJSON *event = cJSON_GetObjectItem(item, "event");
-        if (minute < 0 || minute > 59 || hour < 0 || hour > 23 || weekday < 0 || weekday > 9 ||
-            !cJSON_IsString(event) || !event->valuestring[0] ||
-            strlen(event->valuestring) >= SCHEDULE_EVENT_NAME_LEN) {
+        int minute = fos_json_int(item, "minute", -1);
+        int hour = fos_json_int(item, "hour", -1);
+        int weekday = fos_json_int(item, "weekday", 0);
+        const char *event = fos_json_str(item, "event");
+        if (minute < 0 || minute > 59 || hour < 0 || hour > 23 || weekday < 0 || weekday > 9 || !event ||
+            !event[0] || strlen(event) >= SCHEDULE_EVENT_NAME_LEN) {
             continue;
         }
         schedule_event_t *dst = &parsed[count];
         dst->when = (fos_schedule_when_t){
-            .every = number_or(item, "every", 0),
-            .at = number_or(item, "at", 0),
+            .every = fos_json_int(item, "every", 0),
+            .at = fos_json_int(item, "at", 0),
             .minute = (int8_t)minute,
             .hour = (int8_t)hour,
             .weekday = (int8_t)weekday,
-            .shows = strcmp(event->valuestring, "setCurrentScene") == 0,
+            .shows = strcmp(event, "setCurrentScene") == 0,
         };
-        strlcpy(dst->event, event->valuestring, sizeof(dst->event));
-        const cJSON *payload = cJSON_GetObjectItem(item, "payload");
-        if (cJSON_IsObject(payload)) {
+        strlcpy(dst->event, event, sizeof(dst->event));
+        const cJSON *payload = fos_json_object(item, "payload");
+        if (payload) {
             char *printed = cJSON_PrintUnformatted(payload);
             if (printed != NULL) {
                 if (strlen(printed) < SCHEDULE_PAYLOAD_LEN) {

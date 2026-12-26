@@ -13,6 +13,22 @@ proc epochSeconds*(): float {.inline.} =
 proc monoMillis*(): int64 {.inline.} =
   getMonoTime().ticks div 1_000_000
 
+# How long something took, as whole numbers of the monotonic clock's
+# nanoseconds. `getMonoTime() - start` is a std/times Duration, which splits
+# the difference into seconds and nanoseconds, and `inMilliseconds` puts them
+# back together: 2 KB of the ESP32 image for a subtraction and a division.
+# Each is one call where it is asked (std/monotimes' `ticks` is a call too),
+# and a millisecond count is cut off toward zero as `inMilliseconds` cut it.
+
+proc nanosSince*(start: MonoTime): int64 {.noinline.} =
+  getMonoTime().ticks - start.ticks
+
+proc millisSince*(start: MonoTime): int64 {.noinline.} =
+  nanosSince(start) div 1_000_000
+
+proc millisBetween*(earlier, later: MonoTime): int64 {.noinline.} =
+  (later.ticks - earlier.ticks) div 1_000_000
+
 when defined(frameosEmbedded):
   proc usleep(usecs: uint32): cint {.importc, header: "<unistd.h>".}
 

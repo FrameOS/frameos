@@ -26,6 +26,12 @@ when not defined(frameosEmbedded):
 proc put(node: JsonNode, key: string, value: JsonNode) =
   node.fields[key] = value
 
+proc put(node: JsonNode, key, value: string) =
+  node.put(key, newJString(value))
+
+proc put(node: JsonNode, key: string, value: bool) =
+  node.put(key, newJBool(value))
+
 proc frameLayout(scene: FrameScene): FrameScene =
   ## The layout instance the frame wears: the one around the page, or, drawn
   ## in a window beside the scene with the focus, the one around that scene
@@ -39,19 +45,19 @@ proc pageFacts(scene: FrameScene, nodeId: int, room: string): JsonNode =
   ## it was last laid out in, "width height".
   result = newJObject()
   let config = scene.frameConfig
-  result.put("id", newJString(scene.id.string))
+  result.put("id", scene.id.string)
   if builtInScenesStay:
     # A desktop: a scene's settings are a window of their own, the frame page
     # another (event_loop.settingsWindows).
-    result.put("stay", newJBool(true))
+    result.put("stay", true)
   result.put("autoScale", newJFloat(autoFrameRenderScale(config)))
   if not serviceKeysSave.isNil:
-    result.put("keys", newJBool(true))
+    result.put("keys", true)
   when not defined(frameosEmbedded):
     if hasAppSettings():
-      result.put("app", newJBool(true))
+      result.put("app", true)
     if not config.isNil and config.device != "wasm":
-      result.put("device", newJString(config.device))
+      result.put("device", config.device)
   if not config.isNil:
     let panel = newJArray()
     panel.elems.add newJInt(config.width)
@@ -61,18 +67,18 @@ proc pageFacts(scene: FrameScene, nodeId: int, room: string): JsonNode =
     let layouts = newJArray()
     for entry in layoutListing():
       let layout = newJObject()
-      layout.put("id", newJString(entry.id))
-      layout.put("name", newJString(entry.name))
+      layout.put("id", entry.id)
+      layout.put("name", entry.name)
       if entry.desktop:
-        layout.put("desktop", newJBool(true))
+        layout.put("desktop", true)
       if entry.category.len > 0:
-        layout.put("category", newJString(entry.category))
+        layout.put("category", entry.category)
       layouts.elems.add layout
     result.put("layouts", layouts)
-    result.put("chosen", newJString(chosenLayout()))
+    result.put("chosen", chosenLayout())
     # The frame's layout whatever has the focus, the one the page wears while
     # it has it (from the frame's choice and the scene it was opened from).
-    result.put("held", newJString(layoutFor(scene.state{"layout", "sceneId"}.getStr())))
+    result.put("held", layoutFor(scene.state{"layout", "sceneId"}.getStr()))
   if not config.isNil and panelIsRound(config.device):
     # The keyboard is up: where it will go (ui/layout.nim asks the same), so a
     # round panel's list ends above the keys.
@@ -188,7 +194,7 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
         typeServiceKey(keys[i]{0}.getStr(), keys[i]{1}.getStr(), keys[i]{2}.getStr())
       if keepServiceKeys():
         let line = newJObject()
-        line.put("event", newJString("settings:frame:keys"))
+        line.put("event", "settings:frame:keys")
         line.put("keys", ask{"names"})
         scene.logger.log(line)
     of "app":

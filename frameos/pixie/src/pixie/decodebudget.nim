@@ -45,9 +45,8 @@ proc failOverDecodeBudget*(
   ## The refusal of a decode whose plan is over the budget: the same words
   ## from every decoder, so they are put together here once and a decoder's
   ## refusal is one call (as `failPixie` is for every other failure).
-  failPixie(what & " decode of " & $width & "x" & $height & " needs " &
-    $(planBytes div 1024) & "K of decode buffers, over the " &
-    $(decodeBudgetBytes() div 1024) & "K memory budget")
+  failPixie("@ decode of #x# needs #K of decode buffers, over the #K memory budget",
+    [width.int64, height.int64, planBytes div 1024, decodeBudgetBytes().int64 div 1024], what)
 
 ## A second, independent limit: the largest SINGLE buffer a decode may
 ## allocate. The plan budget above answers "can these buffers coexist" —

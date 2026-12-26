@@ -27,6 +27,7 @@ const
 import frameos/utils/failing
 import std/[monotimes, os, strutils, times]
 import frameos/js_runtime/run_budget
+import frameos/hal/clock
 import frameos/spool
 import frameos/utils/redacted_url
 
@@ -118,7 +119,7 @@ proc httpHostOf*(url: string): string =
 
 proc noteHttpWait(what, url: string, startedAt: MonoTime) =
   ## Lets the render deadline name the request that ate its time.
-  let ms = int((getMonoTime() - startedAt).inMilliseconds)
+  let ms = int(millisSince(startedAt))
   if noteSlowerWait(ms):
     noteNativeWait(what & " " & httpHostOf(url), ms)
 

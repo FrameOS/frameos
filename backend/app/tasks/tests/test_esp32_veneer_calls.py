@@ -254,6 +254,55 @@ def test_esp_idf_calls_go_to_island_d_and_iram_objects_keep_theirs(tmp_path: Pat
     assert (heap.read_bytes(), order.read_text()) == before
 
 
+@pytest.mark.skipif(any(shutil.which(tool) is None for tool in TOOLS), reason="no host C toolchain")
+def test_an_esp_idf_object_the_order_names_calls_through_the_islands_around_it(tmp_path: Path):
+    # link_order.txt may name objects of ESP-IDF's and the toolchain's (cJSON,
+    # libm): such an object stands among FrameOS's own, far from island d.
+    tool = load_tool()
+    for name in ("near", "far"):
+        source = tmp_path / f"{name}.c"
+        source.write_text(CALLER)
+        subprocess.run(["cc", "-c", "-O1", "-fno-builtin", str(source), "-o", str(tmp_path / f"{name}.c.obj")], check=True)
+    for island in (*tool.ISLANDS, "d"):
+        (tmp_path / f"i{island}.c").write_text("int fos_veneer_island_placeholder;\n")
+        subprocess.run(
+            ["cc", "-c", str(tmp_path / f"i{island}.c"), "-o", str(tmp_path / f"fos_veneer_island_{island}.c.obj")],
+            check=True,
+        )
+    nim = tmp_path / "libframeos_nim.a"
+    subprocess.run(["ar", "rcs", str(nim), *(f"fos_veneer_island_{i}.c.obj" for i in (*tool.ISLANDS, "d"))], cwd=tmp_path, check=True)
+    json = tmp_path / "libjson.a"
+    subprocess.run(["ar", "rcs", str(json), "near.c.obj", "far.c.obj"], cwd=tmp_path, check=True)
+    script = tmp_path / "sections.ld"
+    script.write_text(SECTIONS_LD)
+    order = tmp_path / "link_order.ld"
+    order.write_text(
+        ".flash.text : {\n"
+        + order_line("libframeos_nim.a", "fos_veneer_island_a.c.obj")
+        + order_line("libjson.a", "near.c.obj")
+        + "}\n"
+    )
+    argv = [
+        "--objcopy", "objcopy", "--ar", "ar", "--order-ld", str(order), "--targets", str(HEADER),
+        "--island-archive", str(nim), "--sections-ld", str(script), "--idf", str(json), str(nim),
+    ]
+    assert tool.main(argv) == 0
+    subprocess.run(["ar", "x", str(json)], cwd=tmp_path, check=True)
+
+    def undefined(member: str) -> list[str]:
+        return subprocess.run(["nm", "-u", str(tmp_path / member)], check=True, capture_output=True, text=True).stdout.split()
+
+    assert "fos_va_memcpy" in undefined("near.c.obj") and "fos_vd_memcpy" not in undefined("near.c.obj")
+    assert "fos_vd_memcpy" in undefined("far.c.obj")
+    text = order.read_text()
+    # Named once, where the order put it; the other after FrameOS's own.
+    assert text.count("near.c.obj") == 1 and "/*idf*/ *libjson.a:near.c.obj" not in text
+    assert "/*idf*/ *libjson.a:far.c.obj" in text
+    before = (json.read_bytes(), text)
+    assert tool.main(argv) == 0
+    assert (json.read_bytes(), order.read_text()) == before
+
+
 def test_island_d_is_built_and_its_targets_are_calls():
     tool = load_tool()
     source = ESP32 / "components" / "frameos_nim" / "fos_veneer_island_d.c"
@@ -264,3 +313,17 @@ def test_island_d_is_built_and_its_targets_are_calls():
     assert len(targets) == len(set(targets)) and "esp_log" in targets and "memcpy" in targets
     for never in ("setjmp", "longjmp", "_frxt_setup_switch", "_xtos_set_intlevel"):
         assert never not in targets
+
+
+def test_every_archive_of_frameos_own_has_its_calls_renamed():
+    # The same five archives are placed (their objects' sizes say where the
+    # islands go) and renamed: the shell's, the display component's and
+    # monocypher's calls that the compiler wrote by itself (memset, __divdi3,
+    # soft-float) have no name in the source for fos_veneers.h to rename.
+    project = PROJECT.read_text()
+    own = "foreach(fos_veneer_component frameos_nim frameos_quickjs main frameos_display monocypher)\n"
+    assert project.count(own) == 2
+    first = project.index(own)
+    assert '"--rename=$<TARGET_FILE:${fos_veneer_lib}>"' in project[first : project.index("endforeach()", first)]
+    # An object with IRAM code keeps its direct calls whatever archive it is in.
+    assert "has_iram(obj)" in TOOL.read_text()

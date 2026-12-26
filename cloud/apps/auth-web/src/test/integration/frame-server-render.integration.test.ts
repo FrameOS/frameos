@@ -26,6 +26,7 @@ import {
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as pullRender, POST as pullRenderWithInput } from "../../../app/api/frames/[frameId]/embedded/render/route";
 import { POST as postSettings } from "../../../app/api/frames/[frameId]/settings/route";
+import { POST as postEnroll } from "../../../app/api/frames/enroll/route";
 import {
   enqueueFrameCommand,
   frameManagedScope,
@@ -40,7 +41,7 @@ import type { SceneRenderOptions, SceneRenderResult } from "../../lib/scene-rend
 import { hashSecret } from "../../lib/secrets";
 import { leaveBuiltInSceneForSleep, prerenderFrame, setServerRendererForTests } from "../../lib/server-render";
 import { createSession, sessionCookieName } from "../../lib/session";
-import { accountUsage, countCloudRenderedFramesForAccount } from "../../lib/usage";
+import { accountUsage, countCloudRenderedFramesForAccount, reportedHardwareToKeep } from "../../lib/usage";
 
 const cookieJar = vi.hoisted(() => new Map<string, string>());
 
@@ -957,6 +958,108 @@ describe("the switch", () => {
       error: "cloud_rendered_frame_quota_exceeded",
       max_cloud_rendered_frames: 1,
     });
+  });
+});
+
+// A device's hardware report is its own word, and a board that says it has
+// no renderer is one of the plan's cloud-rendered frames. Past the plan the
+// render pull refuses every frame of the account, so no report may take the
+// account there: one frame's word stopped everybody's pictures.
+describe("what a device says of its hardware", () => {
+  const thin = { height: 480, localRenderSupported: false, platform: "esp32-c3", width: 800 };
+
+  // The device's own call with its link token: it registers again and says
+  // what it is (Flow B of the enroll route).
+  function registerAgain(frame: { publicKey: string }, token: string, hardware: Record<string, unknown>) {
+    return postEnroll(
+      new NextRequest(new URL("/api/frames/enroll", baseUrl), {
+        body: JSON.stringify({ frameos_version: "2026.11.7", hardware, public_key: frame.publicKey }),
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        method: "POST",
+      }),
+    );
+  }
+
+  const hardwareOf = async (frameId: string) =>
+    (await db.select({ hardware: frames.hardware }).from(frames).where(eq(frames.id, frameId)))[0]?.hardware;
+
+  it("takes no place the plan does not have: the frames the cloud draws for keep their pictures", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 1);
+    // The plan's one frame drawn by the cloud, and a board that draws its own.
+    const drawn = await createFrame(accountId);
+    const other = await createFrame(accountId, { interval: 900 });
+    expect((await pull(drawn.frame.id, drawn.token, panel)).status).toBe(200);
+
+    // The other board registers again and says it has no renderer.
+    const again = await registerAgain(other.frame, other.token, thin);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ frame_id: other.frame.id, status: "active" });
+    // Not kept: the frame is what the plane had it as, and the count stands.
+    expect(await hardwareOf(other.frame.id)).toEqual({ height: 480, platform: "esp32-s3", width: 800 });
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(1);
+    expect((await accountUsage(db, accountId)).cloud_rendered_frames).toMatchObject({ count: 1, max_count: 1 });
+
+    // The frame the plan pays for is drawn for as before, and the one that
+    // said so is the one refused.
+    const still = await pull(drawn.frame.id, drawn.token, panel, { "if-none-match": '"none"' });
+    expect(still.status).toBe(200);
+    const refused = await pull(other.frame.id, other.token, panel);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: "not_server_rendered" });
+
+    // The same report as the hub takes it at a hello or a state.
+    expect(await reportedHardwareToKeep(db, other.frame.id, thin)).toBeUndefined();
+    expect(await hardwareOf(other.frame.id)).toEqual({ height: 480, platform: "esp32-s3", width: 800 });
+    // What it says besides is kept as ever.
+    const wider = { height: 480, platform: "esp32-s3", width: 1024 };
+    expect(await reportedHardwareToKeep(db, other.frame.id, wider)).toEqual(wider);
+    expect((await pull(drawn.frame.id, drawn.token, panel, { "if-none-match": '"none"' })).status).toBe(200);
+  });
+
+  it("takes a place the plan has, once, and says so of a frame that has one already", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 2);
+    const drawn = await createFrame(accountId);
+    const other = await createFrame(accountId, { interval: 900 });
+    const third = await createFrame(accountId, { interval: 900 });
+
+    // Room for one more: kept, and written behind the count's lock.
+    expect(await reportedHardwareToKeep(db, other.frame.id, thin)).toEqual(thin);
+    expect(await hardwareOf(other.frame.id)).toEqual(thin);
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(2);
+    // The frame that has its place reports as often as it likes.
+    const later = { ...thin, width: 400 };
+    expect((await registerAgain(other.frame, other.token, later)).status).toBe(200);
+    expect(await hardwareOf(other.frame.id)).toEqual(later);
+    // So does one the cloud draws for by its setting: one place a frame.
+    expect(await reportedHardwareToKeep(db, drawn.frame.id, thin)).toEqual(thin);
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(2);
+    // The plan is full now.
+    expect(await reportedHardwareToKeep(db, third.frame.id, thin)).toBeUndefined();
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(2);
+    expect((await pull(drawn.frame.id, drawn.token, panel)).status).toBe(200);
+
+    // Two frames after the last place at once: one gets it.
+    await db.update(frames).set({ hardware: { platform: "esp32-s3" } }).where(eq(frames.id, other.frame.id));
+    const racing = await Promise.all([
+      reportedHardwareToKeep(db, other.frame.id, thin),
+      reportedHardwareToKeep(db, third.frame.id, thin),
+    ]);
+    expect(racing.filter(Boolean)).toHaveLength(1);
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(2);
+  });
+
+  it("is nothing to ask the plan about for a board with its own renderer, or a frame that is gone", async () => {
+    const accountId = await signIn();
+    const { frame } = await createFrame(accountId, { interval: 900 });
+    const report = { height: 600, platform: "esp32-s3", width: 1024 };
+    expect(await reportedHardwareToKeep(db, frame.id, report)).toBe(report);
+    expect(await reportedHardwareToKeep(db, frame.id, null)).toBeUndefined();
+    expect(await reportedHardwareToKeep(db, randomUUID(), thin)).toBeUndefined();
+    // The free plan has no frame drawn by the cloud.
+    expect(await reportedHardwareToKeep(db, frame.id, thin)).toBeUndefined();
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(0);
   });
 });
 

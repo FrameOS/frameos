@@ -53,7 +53,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 5.2 The Pi's system agent in its own process | not started | |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
 | 5.4 The device agent in C on both | not started | |
-| 5.5 The engine's Nim in C | four modules, then stopped | −24,368 B; no port for its own sake (0.1) |
+| 5.5 The engine's Nim in C | four modules, then where a UI's boxes go (2026-12-26, with the image back at 94.6 %) | −24,368 B, then −1,888 B; no port for its own sake (0.1) |
 | 5.6 The last Nim module out | not planned | 0.1 |
 | 5.7 Shared rules from the wasm build | not started | |
 | 6.1 Drivers as data | in part | the runs as tables (#1311, −4,064 B); the quirks are left |
@@ -241,7 +241,7 @@ fork. With one thread owning the engine (decision 7) and the policy in JS
 this repo already runs.
 
 **Decided** (0.1): gradually, by replacement, and only where a port gains
-space or speed. The four ports so far are in step 5.5.
+space or speed. The ports so far are in step 5.5.
 
 ## 2. Native code is mechanism; policy and all UI are JS bytecode
 

@@ -141,6 +141,24 @@ proc scaledFitPlacement*(fit: ScaledDecodeFit): string =
   of fitBottomCenter: "bottom-center"
   of fitBottomRight: "bottom-right"
 
+const TiledPlacement = ord(ScaledDecodeFit.high) + 1
+
+proc placementFit*(scalingMode: string): int =
+  ## Which fit a placement names, as that fit's number: the names are
+  ## scaledFitPlacement's, the one list of them. "tiled", which no decode
+  ## does, is TiledPlacement, and what is no placement is -1.
+  for fit in ScaledDecodeFit:
+    if scaledFitPlacement(fit) == scalingMode:
+      return ord(fit)
+  if scalingMode == "tiled": TiledPlacement else: -1
+
+proc placementOffset(placement, targetWidth, targetHeight, srcWidth, srcHeight: int): tuple[x, y: int] =
+  ## Where a picture drawn 1:1 goes: in the middle, as any word that is no
+  ## placement has it too, or at the edge or the corner the placement names.
+  let anchor = oneToOneAnchor(
+    if placement in ord(fitTopLeft) .. ord(fitBottomRight): ScaledDecodeFit(placement) else: fitCenter)
+  ((targetWidth - srcWidth) * anchor.x div 2, (targetHeight - srcHeight) * anchor.y div 2)
+
 proc boundedRequestedDimensions*(width, height: int, plain = false): tuple[width: int, height: int] =
   ## A scene-requested raster size (an SVG's `width`/`height`, a plain
   ## canvas) held to the same ceiling as a decoded image: DisplayDecodeMaxEdge
@@ -540,7 +558,12 @@ when defined(frameosEmbedded):
     let dimensions = decodeImageDimensions(data, len)
     let rgbaBytes = dimensions.width.int64 * dimensions.height.int64 * 4'i64
     if rgbaBytes > EmbeddedMaxDirectRgbaBytes:
-      failPixie(&"Direct on-device {format} decode would allocate {rgbaBytes div 1024}K RGBA for {dimensions.width}x{dimensions.height}; using low-memory fallback")
+      failPixie("Direct on-device @ decode would allocate #K RGBA for #x#; using low-memory fallback",
+        [rgbaBytes div 1024, dimensions.width.int64, dimensions.height.int64], format)
+
+  proc failPngOverDirect(len: int) {.noinline, noreturn.} =
+    failPixie("Direct on-device PNG decode over #K needs the low-memory media proxy; fetched #K",
+      [int64(EmbeddedMaxDirectPngBytes div 1024), len.int64 div 1024])
 
   proc decodeImageWithFallback*(data: pointer, len: int): Image =
     if data == nil or len <= 0:
@@ -548,7 +571,7 @@ when defined(frameosEmbedded):
     let format = embeddedImageFormat(data, len)
     if len > 8 and equalMem(data, pngSignature[0].unsafeAddr, 8):
       if len > EmbeddedMaxDirectPngBytes:
-        failPixie(&"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {len div 1024}K")
+        failPngOverDirect(len)
       guardEmbeddedDirectDecode(data, len, format)
       GC_fullCollect()
       return decodePng(data, len).convertToImage()
@@ -562,12 +585,14 @@ when defined(frameosEmbedded):
       guardEmbeddedDirectDecode(data, len, format)
       if len <= EmbeddedMaxDirectDecodeCopyBytes:
         return decodeImageWithFallback(copyImageBuffer(data, len))
-      failPixie(&"Direct on-device {format} decode needs a {len div 1024}K source copy; using low-memory fallback")
+      failPixie("Direct on-device @ decode needs a #K source copy; using low-memory fallback",
+        [len.int64 div 1024], format)
     if format == "WEBP":
-      failPixie(&"Direct on-device decode for {format} images uses the low-memory media proxy")
+      failPixie("Direct on-device decode for WEBP images uses the low-memory media proxy")
     if len <= EmbeddedSmallDecodeCopyBytes:
       return decodeImageWithFallback(copyImageBuffer(data, len))
-    failPixie(&"Direct on-device decode for {format} images over {EmbeddedSmallDecodeCopyBytes div 1024}K needs a low-memory decoder; fetched {len div 1024}K")
+    failPixie("Direct on-device decode for @ images over #K needs a low-memory decoder; fetched #K",
+      [int64(EmbeddedSmallDecodeCopyBytes div 1024), len.int64 div 1024], format)
 
   proc decodeImageWithFallback*(data: pointer, len: int, target: Image,
       fit = fitCover): Image =
@@ -586,7 +611,7 @@ when defined(frameosEmbedded):
         failPixie(&"Direct on-device JPEG scaling is not available in this Pixie build; fetched {len div 1024}K")
     if format == "PNG" and not target.isNil and target.width > 0 and target.height > 0:
       if len > EmbeddedMaxDirectPngBytes:
-        failPixie(&"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {len div 1024}K")
+        failPngOverDirect(len)
       GC_fullCollect()
       when compiles(decodePngScaledInto(data, len, target, fit)):
         # Streamed scanline decode: pixie's own decode budget guards the
@@ -618,7 +643,7 @@ when defined(frameosEmbedded):
         failPixie(&"Direct on-device JPEG scaling is not available in this Pixie build; fetched {data.len div 1024}K")
     if format == "PNG" and not target.isNil and target.width > 0 and target.height > 0:
       if data.len > EmbeddedMaxDirectPngBytes:
-        failPixie(&"Direct on-device PNG decode over {EmbeddedMaxDirectPngBytes div 1024}K needs the low-memory media proxy; fetched {data.len div 1024}K")
+        failPngOverDirect(data.len)
       GC_fullCollect()
       when compiles(decodePngScaledInto(data, target, fit)):
         # Streamed scanline decode; see the pointer variant above
@@ -762,9 +787,8 @@ proc ensureFileReadBudget(path: string, fileSize: int64) =
   # On an ESP32-class runtime 0 is nothing left under the reserve, not
   # "unknown": a buffer there is an out-of-memory abort.
   if (available > 0 or runsAsEmbedded()) and fileSize > available.int64 div 2:
-    failPixie("Image file " & path & " is " & $(fileSize div 1024) &
-      "K; only " & $(available div 1024) &
-      "K of render memory is available")
+    failPixie("Image file @ is #K; only #K of render memory is available",
+      [fileSize div 1024, available.int64 div 1024], path)
 
 proc boundedDecodeDims*(srcWidth, srcHeight, boundWidth, boundHeight: int):
     tuple[width, height: int] =
@@ -848,22 +872,11 @@ proc readImageWithDisplayBounds*(path: string,
   decodeImageWithDisplayBounds(data, maxEdge, maxPixels)
 
 proc scalingModeToFit(scalingMode: string): Option[ScaledDecodeFit] =
-  case scalingMode
-  of "cover": some(fitCover)
-  of "contain": some(fitContain)
-  of "stretch": some(fitStretch)
-  # 1:1 in the middle, or pinned to an edge or a corner: a photo larger than
-  # the frame decodes only the window that shows (pixie's OneToOneFits), not
-  # the whole of it.
-  of "center": some(fitCenter)
-  of "top-left": some(fitTopLeft)
-  of "top-center": some(fitTopCenter)
-  of "top-right": some(fitTopRight)
-  of "center-left": some(fitCenterLeft)
-  of "center-right": some(fitCenterRight)
-  of "bottom-left": some(fitBottomLeft)
-  of "bottom-center": some(fitBottomCenter)
-  of "bottom-right": some(fitBottomRight)
+  # Cover, contain, stretch, and 1:1 in the middle or pinned to an edge or a
+  # corner: a photo larger than the frame decodes only the window that shows
+  # (pixie's OneToOneFits), not the whole of it.
+  let placement = placementFit(scalingMode)
+  if placement in 0 .. ord(ScaledDecodeFit.high): some(ScaledDecodeFit(placement))
   else: none(ScaledDecodeFit)
 
 proc decodeIntoTargetWithDegrade*(target: Image, fit: ScaledDecodeFit,
@@ -1324,7 +1337,8 @@ when defined(frameosEmbedded):
         proc() = file.setFilePos(0), collectBeforeDecode = true,
         seekable = true):
       return target
-    failPixie(&"Spilled {format} download ({totalLen div 1024}K) has no file-backed streaming decoder")
+    failPixie("Spilled @ download (#K) has no file-backed streaming decoder",
+      [totalLen.int64 div 1024], format)
 
   proc decodeImageChunks(chunks: seq[HttpBodyChunk], totalLen: int,
       target: Image, fit: ScaledDecodeFit): Image =
@@ -2162,20 +2176,20 @@ when defined(frameosEmbedded):
     var drawX = offsetX.float32
     var drawY = offsetY.float32
 
-    case scalingMode:
-    of "cover":
+    case placementFit(scalingMode)
+    of ord(fitCover):
       let ratio = max(scaleX, scaleY)
       scaleX = ratio
       scaleY = ratio
       drawX = -((srcImage.width.float32 * ratio - targetImage.width.float32) / 2) + offsetX.float32
       drawY = -((srcImage.height.float32 * ratio - targetImage.height.float32) / 2) + offsetY.float32
-    of "contain":
+    of ord(fitContain):
       let ratio = min(scaleX, scaleY)
       scaleX = ratio
       scaleY = ratio
       drawX = ((targetImage.width.float32 - srcImage.width.float32 * ratio) / 2) + offsetX.float32
       drawY = ((targetImage.height.float32 - srcImage.height.float32 * ratio) / 2) + offsetY.float32
-    of "stretch":
+    of ord(fitStretch):
       discard
     else:
       return false
@@ -2213,44 +2227,26 @@ proc drawnImageRect*(targetWidth, targetHeight, srcWidth, srcHeight: int, scalin
   if srcWidth == targetWidth and srcHeight == targetHeight:
     (x, y, w, h) = (offsetX.float, offsetY.float, srcWidth.float, srcHeight.float)
   else:
-    case scalingMode
-    of "cover":
+    let placement = placementFit(scalingMode)
+    case placement
+    of ord(fitCover):
       let ratio = max(targetWidth / srcWidth, targetHeight / srcHeight)
       let scaledWidth = srcWidth.float * ratio
       let scaledHeight = srcHeight.float * ratio
       x = -(scaledWidth - targetWidth.float) / 2 + offsetX.float
       y = -(scaledHeight - targetHeight.float) / 2 + offsetY.float
       (w, h) = (scaledWidth, scaledHeight)
-    of "contain":
+    of ord(fitContain):
       let ratio = min(targetWidth / srcWidth, targetHeight / srcHeight)
       w = srcWidth.float * ratio
       h = srcHeight.float * ratio
       x = (targetWidth.float - w) / 2
       y = (targetHeight.float - h) / 2
-    of "stretch", "tiled":
+    of ord(fitStretch), TiledPlacement:
       (x, y, w, h) = (0.0, 0.0, targetWidth.float, targetHeight.float)
-    of "top-left":
-      (x, y, w, h) = (offsetX.float, offsetY.float, srcWidth.float, srcHeight.float)
-    of "top-center":
-      (x, y, w, h) = (((targetWidth - srcWidth) div 2 + offsetX).float, offsetY.float, srcWidth.float, srcHeight.float)
-    of "top-right":
-      (x, y, w, h) = ((targetWidth - srcWidth + offsetX).float, offsetY.float, srcWidth.float, srcHeight.float)
-    of "center-left":
-      (x, y, w, h) = (offsetX.float, ((targetHeight - srcHeight) div 2 + offsetY).float, srcWidth.float, srcHeight.float)
-    of "center-right":
-      (x, y, w, h) = ((targetWidth - srcWidth + offsetX).float, ((targetHeight - srcHeight) div 2 + offsetY).float,
-        srcWidth.float, srcHeight.float)
-    of "bottom-left":
-      (x, y, w, h) = (offsetX.float, (targetHeight - srcHeight + offsetY).float, srcWidth.float, srcHeight.float)
-    of "bottom-center":
-      (x, y, w, h) = (((targetWidth - srcWidth) div 2 + offsetX).float, (targetHeight - srcHeight + offsetY).float,
-        srcWidth.float, srcHeight.float)
-    of "bottom-right":
-      (x, y, w, h) = ((targetWidth - srcWidth + offsetX).float, (targetHeight - srcHeight + offsetY).float,
-        srcWidth.float, srcHeight.float)
-    else: # "center"
-      (x, y, w, h) = (((targetWidth - srcWidth) div 2 + offsetX).float, ((targetHeight - srcHeight) div 2 + offsetY).float,
-        srcWidth.float, srcHeight.float)
+    else: # 1:1, at an edge, in a corner or in the middle
+      let at = placementOffset(placement, targetWidth, targetHeight, srcWidth, srcHeight)
+      (x, y, w, h) = ((at.x + offsetX).float, (at.y + offsetY).float, srcWidth.float, srcHeight.float)
   let
     left = max(0, x.floor.int)
     top = max(0, y.floor.int)
@@ -2272,8 +2268,9 @@ proc scaleAndDrawImage*(targetImage: Image, srcImage: Image, scalingMode: string
     when defined(frameosEmbedded):
       if drawScaledNearest(targetImage, srcImage, scalingMode, offsetX, offsetY, blendMode):
         return
-    case scalingMode:
-    of "cover":
+    let placement = placementFit(scalingMode)
+    case placement
+    of ord(fitCover):
       let scaleRatio = max(
         targetImage.width.float32 / srcImage.width.float32,
         targetImage.height.float32 / srcImage.height.float32
@@ -2289,7 +2286,7 @@ proc scaleAndDrawImage*(targetImage: Image, srcImage: Image, scalingMode: string
         blendMode
       )
 
-    of "contain":
+    of ord(fitContain):
       let scaleRatio = min(
         targetImage.width.float32 / srcImage.width.float32,
         targetImage.height.float32 / srcImage.height.float32
@@ -2304,7 +2301,7 @@ proc scaleAndDrawImage*(targetImage: Image, srcImage: Image, scalingMode: string
         blendMode
       )
 
-    of "stretch":
+    of ord(fitStretch):
       targetImage.draw(
         srcImage,
         scale(vec2(
@@ -2314,44 +2311,9 @@ proc scaleAndDrawImage*(targetImage: Image, srcImage: Image, scalingMode: string
         blendMode
       )
 
-    of "tiled":
+    of TiledPlacement:
       targetImage.drawTiled(srcImage, translate(vec2(offsetX.float32, offsetY.float32)))
 
-    of "top-left":
-      targetImage.draw(srcImage, translate(vec2(offsetX.float32, offsetY.float32)))
-
-    of "top-center":
-      let xOffset = (targetImage.width - srcImage.width) div 2
-      targetImage.draw(srcImage, translate(vec2(xOffset.float32 + offsetX.float32, offsetY.float32)))
-
-    of "top-right":
-      let xOffset = targetImage.width - srcImage.width
-      targetImage.draw(srcImage, translate(vec2(xOffset.float32 + offsetX.float32, offsetY.float32)))
-
-    of "center-left":
-      let yOffset = (targetImage.height - srcImage.height) div 2
-      targetImage.draw(srcImage, translate(vec2(offsetX.float32, yOffset.float32 + offsetY.float32)))
-
-    of "center-right":
-      let yOffset = (targetImage.height - srcImage.height) div 2
-      let xOffset = targetImage.width - srcImage.width
-      targetImage.draw(srcImage, translate(vec2(xOffset.float32 + offsetX.float32, yOffset.float32 + offsetY.float32)))
-
-    of "bottom-left":
-      let yOffset = targetImage.height - srcImage.height
-      targetImage.draw(srcImage, translate(vec2(offsetX.float32, yOffset.float32 + offsetY.float32)))
-
-    of "bottom-center":
-      let xOffset = (targetImage.width - srcImage.width) div 2
-      let yOffset = targetImage.height - srcImage.height
-      targetImage.draw(srcImage, translate(vec2(xOffset.float32 + offsetX.float32, yOffset.float32 + offsetY.float32)))
-
-    of "bottom-right":
-      let xOffset = targetImage.width - srcImage.width
-      let yOffset = targetImage.height - srcImage.height
-      targetImage.draw(srcImage, translate(vec2(xOffset.float32 + offsetX.float32, yOffset.float32 + offsetY.float32)))
-
-    else: # "center"
-      let xOffset = (targetImage.width - srcImage.width) div 2
-      let yOffset = (targetImage.height - srcImage.height) div 2
-      targetImage.draw(srcImage, translate(vec2(xOffset.float32 + offsetX.float32, yOffset.float32 + offsetY.float32)))
+    else: # 1:1, at an edge, in a corner or in the middle
+      let at = placementOffset(placement, targetImage.width, targetImage.height, srcImage.width, srcImage.height)
+      targetImage.draw(srcImage, translate(vec2(at.x.float32 + offsetX.float32, at.y.float32 + offsetY.float32)))

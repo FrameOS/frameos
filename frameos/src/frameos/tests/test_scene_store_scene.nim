@@ -233,9 +233,14 @@ suite "the Scene store scene":
     logger.frameConfig = config
     init("scene-store".SceneId, config, logger, %*{})
 
-  proc settle(ms = 3000): int =
+  proc settle(ms = 60_000): int =
     ## The runner's loop: answers pumped until nothing is pending; the
-    ## renders the scene asked for.
+    ## renders the scene asked for. `ms` is no time an answer is given: it
+    ## ends a test whose answer never comes, and says so. At three seconds
+    ## it gave up on a busy machine with answers still on their way (up to
+    ## 25 of them) and the test went on as if they were in: "Latest on a
+    ## wide window" found no scene to open, three times in four days on CI's
+    ## shard 2 (2026-12-23 to 26).
     let started = getMonoTime()
     while (getMonoTime() - started).inMilliseconds < ms:
       discard pumpJsAsync()
@@ -243,8 +248,9 @@ suite "the Scene store scene":
         let (ok, message) = eventChannel.tryRecv()
         if not ok: break
         if message[1] == "render": inc result
-      if jsAsyncPending() == 0: break
+      if jsAsyncPending() == 0: return
       sleep(5)
+    doAssert false, "settle: " & $jsAsyncPending() & " answer(s) still on their way after " & $ms & " ms"
 
   const
     # An 800x480 store: the categories down the left (200 wide), the first
@@ -272,9 +278,11 @@ suite "the Scene store scene":
     withLock requestsLock: requests = @[]
     let config = frame(800, 480)
     let scene = load(config)
-    let started = getMonoTime()
     discard draw(scene, config, "loading")
-    check (getMonoTime() - started).inMilliseconds < 150
+    # The page is still on its way when the picture is drawn: the render
+    # asked for it and did not wait. (A clock said so before, 150 ms for
+    # the draw, which a busy machine takes without any wait in it.)
+    check jsAsyncPending() > 0
     check asked.len == 0 # nothing of the host
     check settle() >= 1
     let pages = requested("/api/store/device/scenes?")

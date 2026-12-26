@@ -768,7 +768,9 @@ behaviour change.
   scene reader, event loop, event fixtures and interpreter suites also pass
   built through the patch. Tuples (57 of the `setLen` copies) could take the
   zero path too, but `fields` is not visible yet where `system` includes this
-  file.
+  file. (Tried 2026-12-26 and 416 bytes bigger: "A seq's delete, del, insert
+  and add of a seq move bytes in one place" below, which is also where
+  `setLen` and `shrink` changed again.)
 - **Log builders**: `runNode` 29.1 KB → 22.9 KB, `logInputError` and
   `logGraphStop` 1.1 KB; every line has the keys it had, in the same order.
   The other `%*` sites in `app_runtime` are one shape each: folding them would
@@ -2652,6 +2654,95 @@ tables the image keeps for `frameos.timeZone` anyway.
 
 ---
 
+# A decoder's refusal is one call, a chunk's name a number: −9,216 (2026-12-26)
+
+The picture decoders (pixie's `jpeg`, `webp`, `png`, `bmp`, `gif`, its two
+font readers) and FrameOS's `utils/image.nim` decode what they did and say
+what they said, word for word. What was bigger than what it does:
+
+- **A refusal that names sizes.** "PNG decode of 4000x3000 needs 46875K of
+  decode buffers, over the 2048K memory budget" was five `$` and their joins
+  where it was raised, 150 to 480 bytes a site, at 21 sites.
+  `failPixie(msg, numbers, name)` (pixie's `common.nim`) writes each `#` of
+  the message as the next number and each `@` as the name, so a site is the
+  message's address and its numbers. The budget's sentence, the same for
+  four formats, is one proc (`failOverDecodeBudget`, `decodebudget.nim`).
+- **`failInvalid` is a proc.** In the five decoders and the two font readers
+  it was a template, `failPixie("Invalid JPEG, " & reason)` at every use,
+  which the compiler made a literal of with the prefix in it each time. As
+  a `noinline, noreturn` proc the prefix stands once and a use is a call.
+  ("A failure is one call" made `failPixie` that call; this is the layer
+  above it.)
+- **A PNG chunk's type is a number.** Both PNG parsers (the whole file and
+  the stream) made a string of the four letters for every chunk and had a
+  `case` of strings over it. The four bytes are a `uint32` compared with
+  five constants, and the check of a `tRNS` chunk's length, written out in
+  both, is one proc.
+- **A WebP chunk's kind is found once**, by one walk of the nine signatures
+  end to end, where `chunkKind` and then `decodeWebpInfo` each had a `case`
+  of nine strings.
+- **A placement is found once** (`utils/image.nim`): `scaleAndDrawImage`,
+  `drawnImageRect`, the board's `drawScaledNearest` and `scalingModeToFit`
+  each had a `case` over the twelve placement words with a branch for each
+  of the nine 1:1 anchors. `placementFit` gives the placement as a number,
+  off `scaledFitPlacement` (the words' one list), and the nine anchors are
+  one branch (`placementOffset`, by `oneToOneAnchor`).
+
+| | in the image |
+|---|---:|
+| `utils/image.nim` (on its object: the refusals −1,971, the placements −1,791) | −2,649 |
+| `jpeg.nim` | −1,758 |
+| `webp.nim` (on its object: the refusals −1,263, the chunk kinds −732) | −1,737 |
+| `png.nim` | −1,080 |
+| `bmp.nim` | −629 |
+| `utils/app_images.nim` | −525 |
+| `filefont.nim`, `indexedfont.nim` | −519 |
+| `gif.nim` | −169 |
+| `common.nim` and `decodebudget.nim`: the two new procs, less the two messages `common` joined | +69 |
+| helpers folded to one copy that changed home, alignment | −219 |
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,402,592 | 94.40 % |
+
+**Speed**: a picture drawn finds its placement by comparing its word with up
+to twelve, where a hash and one comparison did: once a picture, never a
+pixel. A refusal is no path a render waits on, and a chunk's type compared
+as a number is less work than its hash was.
+
+**Held by**: `tests/test_refusals.nim` (new: the call's numbers and name,
+what each of the PNG reader's four ways in takes a known, an unknown
+ancillary and an unknown critical chunk for, `tRNS` lengths, WebP chunk
+kinds, each format's refusal for lack of memory), which passes on main's
+decoders too; and before the change went in, 41,489 decodes by main's
+decoders and these: every BMP, GIF, JPEG, PNG, PPM and WebP of pixie's tests,
+whole and changed nine ways (a byte anywhere or in the head, a run cut out,
+the end cut off, a big number, a chunk's letters in the other case, a
+marker doubled, zeroes, two bytes swapped), each through every way in (its size, whole, a GIF's frames, scaled, into a
+target under five fits, from segments, from a stream) with room and with
+40 K: the same pixels or the same refusal, word for word, for every one.
+The placements: 10,149 calls over 93 words by main's `utils/image.nim` and
+this one in one process, none differs.
+
+**Looked at, not built:**
+
+- What is left of the refusals is their words: the reasons' literals are
+  2.4 KB in `webp.nim`, 2.0 KB in `jpeg.nim` and 0.8 KB each in `png.nim`
+  and `filefont.nim`, and a person reads them in a log.
+- PNG's 16-bit twins (`decodeImageData16` 654, `writePixels16` 562): one
+  routine for both depths would put a test of the depth in the 8-bit loop.
+- The decoders' `=destroy` hooks (webp 848, jpeg 540, png 287): what a type
+  of seqs costs.
+- `embeddedImageFormat`'s and `streamDecodeInto`'s format names as strings
+  (about 150 bytes as an enum; `streamDecodeInto(format: string)` is what
+  its tests call).
+- `fonts.nim`'s `typeset` (3.3 KB), `exifSummary` (1.6 KB) and the JPEG
+  frame header's planning: each is what it does.
+- No writer is in the image (`encodePng`, `encodeBmp`: the link drops them).
+
+---
+
 # The scene host without nodes: −9,840 (2026-12-17)
 
 Every scene is one app since the graph's old runtime went: its own, or the
@@ -2720,6 +2811,33 @@ One build; what each part saved is read off the two linker maps.
 
 ---
 
+# An int's `clamp` where the compiler sees it: −480 (2026-12-26)
+
+Nim's `clamp` is generic and not inline: one proc for the whole program
+(`clamp__pureZstreams_u845`, 15 bytes), and every use a call with three
+arguments. The image had 170 of them for an int, pixie's paths (31) and
+images (10) and the display list (12) among them. pixie's `common.nim` now
+has an inline `clamp(x, a, b: int)` with system's own statements, which
+every module that imports pixie takes before the generic one: 158 uses are
+written out where they stand (a MIN and a MAX where the bounds are numbers,
+two branches where they are not), and 16 in modules without pixie stay
+calls.
+
+| | Image | |
+|---|---:|---:|
+| Before (main `04a716636`) | 3,411,808 | |
+| `clamp` of an int inline | 3,411,328 | −480 |
+
+Three bytes a use: a call with two constants was not much longer than the
+two instructions. What it buys beside the bytes is the call itself, in loops
+that ran it per segment and per pixel; no board was timed.
+
+Held to system's on five million random triples and the edges (`a > b`
+included): the same. The float ones (`vmath`'s, 34 uses, and a double's, 32)
+stay calls: written out, a float's compares are longer than its call.
+
+---
+
 # The scene reader's own strings and numbers: −4,064 (2026-12-17)
 
 The scene reader (`interpreter.nim`, "Reading scenes.json") has been a loop
@@ -2759,6 +2877,198 @@ By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
 - jsony stays the Linux runtime's reader of `frame.json` (`config.nim`), which
   the ESP32 never linked. The three `dumpHook`s `interpreter.nim` had for it
   wrote scenes for nobody and are gone.
+
+## Where a UI's boxes go, in C: −1,888 (2026-12-26)
+
+`ui/layout.nim` is 62.5 KB of the image at 04a716636 and
+`ui/display_list.nim` 34.8 KB. What a port to C makes smaller is arithmetic
+and rules over plain values (the four ports of greenfield 5.5: 21 to 37 %),
+so the two were read for where that is. By function, linked:
+
+| `ui/layout.nim` | bytes | works on |
+|---|---:|---|
+| a node into the display list's items and regions: `emit` 7,872, `emitField`, `selectionChrome`, `emitText`, `emitSvg`, `emitPaint`, `emitGlyphs` and their helpers | 18,416 | refs and seqs: items made, or taken back from the last list |
+| **where the boxes go**: `layoutFlex` 5,400, `answer` 1,233, `takesLastAnswers` 697, `layoutAbsolute` 619, `minContentW` 584, `intrinsic` 299, eight under 160 | 9,465 | floats in the node's own fields |
+| the tree from elements: `layoutUi` 2,982, `build` 2,566, `buildField`, `readClasses` | 9,001 | strings, refs |
+| the keyboard on the screen and the popups | 4,451 | items |
+| text set in type: `ensureSpans`, `wrapMoved`, `arrangeUncached`, `measureText` | 5,378 | pixie's typesetting |
+| holes, spots, the link card, the keys' ring, a page turning | 6,296 | regions, items |
+| motion: `motionValues`, `startMotion`, `bezier`, `mixed` | 2,056 | floats and a seq of moves |
+| the node type's own `=sink`, `=destroy`, `=wasMoved`, `=copy` | 2,581 | |
+| string literals | 1,498 | |
+| 48 more, each under 280 | 3,328 | |
+
+| `ui/display_list.nim` | bytes | works on |
+|---|---:|---|
+| what changed and what only moved: `diffLists` 4,218, `groupMove` 3,903, `scrollMove` 3,261, `boundsUnder` 2,176, `movable` 1,486 and fifteen they call | 21,979 | the items (a variant object holding refs and seqs), rectangles |
+| drawing: `drawLeaf` 2,753, `renderPlaced` 1,130 | 6,254 | pixie |
+| bounds: `coversOpaque`, `glyphBounds`, `pixelBoxes` | 3,177 | |
+| the rest | 3,359 | |
+
+Three candidates, estimated before anything was written (the generated C's
+object sizes, the ports' 21 to 37 %, less the glue):
+
+- **Where the boxes go.** 10,109 B of object code (text 9,361, literals
+  748). The node's fields it reads and writes are plain already, so the C
+  can read the node where it lies; six things it has to ask the Nim (a text
+  set in type, its longest word, its width as last set, a picture's size,
+  two boxes compared, a ref let go). Written first for the Xtensa alone, to have a number and
+  not a ratio: 7,222 B, and about 520 B of glue. **−2.3 KB.**
+- **`emit`** makes items, takes the last list's back and fills regions:
+  refs and seqs in every line. It stays Nim. **0.**
+- **The display list's diff** (the three big ones and what only they call,
+  14.7 KB): −3.1 to −5.4 KB at the ports' ratio, before a glue that is the
+  heaviest of any port so far. An item is a variant object of nine kinds (a
+  path, a glyph run with its seq, a picture's ref, an `<svg>`'s parse, a
+  group), so the C
+  needs a mirror of every arm or a callback an item, and the rules call
+  back for a text's damage, an item's bounds and an `<svg>`'s damage. A
+  wrong rule there is a stale pixel on an LCD, which no host test of today
+  would see. **−2.3 to −4.6 KB, the riskiest of the three.**
+
+The first was built, and came out under its estimate; the third was not
+started (below).
+
+| | image | |
+|---|---:|---:|
+| main at 04a716636 | 3,411,808 | 94.65 % of the slot |
+| where the boxes go in C (`ui/fos_layout.c`) | 3,409,920 | **−1,888**, 94.60 % |
+
+By object: `ui/layout.nim` −8,742 (62,494 → 53,752), `fos_layout.c` +6,841,
+pixie's `paths.nim` +80 (calls that got long; 4,925 calls left long → 4,914
+in all, `link_order.txt` not touched). The Nim that went was 9,405 B and its
+C is 6,841, 27 % smaller, as the ports before; 663 B came back as the six
+things the C asks (`fos_layout_host_least_text` 257 and
+`fos_layout_host_intrinsic` 256 are the Nim they were, now with a name of
+their own). The estimate counted 748 B of the Nim's literals, of which the
+linker had already dropped most (a call's address, once the call is short),
+and 520 B of glue for 663. The wasm runtime is 2,359 B smaller
+(5,563,180 → 5,560,821).
+
+**What moved.** `ui/fos_layout.c`, one file for every host: a block's, a
+flex container's and a grid's three passes (lines, CSS's flexible lengths,
+the cross axis), `absolute` children, the min-content width, the five
+answers a node keeps, the relayout boundary. It reads `UiNodeObj` where it
+lies: the fields a layout reads and writes stand first in the type, in the
+order of `fos_layout.h`'s `fos_ui_node_t`, and `layout.nim`'s `sameInC`
+refuses a build where an offset or a size differs (as `ui/events.nim` does
+for its three). `layout.nim` keeps its API (`layoutUi`, `layout`, `placed`),
+the tree's build, the typesetting and the display list.
+
+**No allocation.** The Nim made two seqs a flex container (its lines, and
+each line's cross size). The C marks a line's first item with a bit of the
+item's `autos` and keeps the line's cross size in that item's `base`, which
+nothing reads after the main axis is done. A nesting level of flex takes
+272 B of the render task's stack where it took 528 (`layout` 48, `answer`
+144, `layoutFlex` 336).
+
+**The same boxes, to the bit.** A size stays a `float` where the Nim worked
+in `float32`, and the two comparisons the Nim made in a double (a wrapping
+line's hundredth of a pixel, the flexible lengths' loop) are doubles. Nim's
+`min` and `max` are written out (the first where the second is no number).
+Held to main's `layout.nim` by a harness that is not in the tree: random
+trees of elements and Tailwind classes (every display, direction, wrap,
+gap, grow, shrink, basis, min and max, percentages, `absolute`, auto
+margins, scrollers, texts, pictures, fields, selects; panels from 1 px
+wide), each laid out seven times (changed, hovered and pressed, a field
+focused with the keyboard up, another size, changed again) so the kept
+answers and the boundary run, every node's every layout field compared as
+bits (x, y, size, overflow, margins, the flex values, the five answers and
+their stamps), with the regions and the list's length:
+
+| | layouts | nodes | differing |
+|---|---:|---:|---:|
+| x86-64, `-d:release` | 623,000 | 25,201,995 | 0 |
+| of them with the list drawn and the picture compared (panels up to 400,000 pixels) | 30,411 | 1,225,468 | 0 |
+| wasm32 (emcc, as the wasm runtime is built), under node | 56,000 | 2,221,030 | 0 |
+
+and both sides worked out the same number of layouts (not answered from a
+kept answer) in every run. Over 1,500 of those trees gcov has every branch
+of the C executed and 97.4 % of the outcomes taken. Not taken: `force`,
+which no caller sets; a number that is no number in `min` and `max`; the
+flexible lengths' loop ending by its count, where its own rule ends it
+first; a node asked before any pass; a text never set in type asked for its
+width; and reasons of the boundary to stop that these trees do not make (a
+kind or a key that changed under a parent that was kept).
+
+To see that the harness would say so, fourteen changes were made to the C,
+one at a time, and run against main (with nothing changed, no layout
+differs). Eight show in the first 2,100 layouts: a centred line's half made
+a third (468 of them), a minimum not held at zero (1,845), the count of a
+node's questions off by one (587), an answer's stamp (158), a line's share
+of a set height (125), an answer not carried across the boundary (103), a
+border left out of what scrolls (103), three floats subtracted in another
+order (21). A wrapping line's hundredth of a pixel made two shows in 18 of
+140,000. Five show nowhere: two change nothing a tree can reach (`max`
+without its arm for no number, a scroller's clamp of a height that is set
+anyway), two are the doubles written as floats (no comparison of 140,000
+layouts falls between the two), and a line's `used + (gap + size)` added
+in the other order moved no line break in 140,000.
+
+**One thing differs on a board, by design.** GCC fuses a multiply and an add
+into one rounding where the chip can (`-ffp-contract=fast` is its default;
+no build of FrameOS says otherwise), so the firmware's `layoutFlex` had
+three `madd.s` and `minContentW` one (a shrink's weight, a line's gaps, a
+grid item's width over the columns it spans) where the host tests and the
+wasm preview round twice. The C turns that off for itself (`#pragma STDC
+FP_CONTRACT OFF`, GCC's `optimize("fp-contract=off")`): no `madd.s` or
+`msub.s` in the object, and a board, a 64-bit Pi, the host and the browser
+now lay a UI out to the same bits. On the ESP32 that is a last-bit change
+in those four expressions, toward what the tests hold. The other 42 fused
+operations of `layout.nim` (`emit`, motion, the popups) are as they were.
+
+**Speed.** On the host (x86-64, `-d:release`, CPU time, the best of 15,
+three runs each, on a busy machine), a tree asked again for a size it was not
+asked before, so what depends on the size is worked out again and neither
+the build nor the display list runs:
+
+| | worked out a layout | main | the C |
+|---|---:|---:|---:|
+| 9,332 boxes: rows, columns, grids, wrapping rows, `absolute` | 5,292 | 1,260 to 1,333 µs | 720 to 792 µs |
+| 342 boxes | 193 | 24.4 to 30.5 µs | 12.5 to 13.0 µs |
+| 2,852 boxes and texts (setting the texts in type is the time, and is the Nim it was) | 2,001 | 3,203 to 3,364 µs | 3,132 to 3,400 µs |
+
+The whole of `layoutUi` (build, layout, list) over the differential run's
+trees took the same on both sides within what the machine's load moved it
+(four runs of 140,000 layouts and one of 42,000, main / the C: 69.1 / 70.6 s,
+143.5 / 138.8, 316.8 / 309.6, 349.2 / 336.4, 86.4 / 99.0). Not measured on
+a board: there the C has no allocation where the Nim had two a container,
+one stack frame a level for three, no copy of the tree, and the same float
+instructions but the four multiply-adds.
+
+**Tests.** The repo's tests pass as they are: the layout's own 77
+(`ui/tests/test_ui_layout.nim`), the keys', the JSX layer's, the scenes'
+layouts and the windowed desktops, the frame's keyboard, the system apps':
+34 test files. Under AddressSanitizer and UBSan the harness's 10,500
+layouts of 1,500 trees (752,184 layout calls worked out, the same output as
+main's release build) run without a report, and eleven of those test files
+(the layout's own, the keys', the JSX layer's, the scenes' layouts, the
+frame's keyboard, the two system apps') pass with none from the C.
+
+The UX bench (`tools/ux-bench`: every sample, every step) in the wasm
+runtime before and after, twice each, on the SenseCAP Indicator's 480×480
+LCD, the reTerminal E1002's 800×480 colour e-paper and the reTerminal
+Sticky's e-paper upright, 480×800. Of 4,040 pictures, 2,973 are the same in all four runs; 857 are
+not the same twice with one runtime (clocks, games, the network); 204 only
+some runs have (a tap's picture is kept when the tap changed something, and
+a game's board is random: Sudoku's 4 key did something in four runs of five
+with the C and in none with main, each time exactly where the cell picked
+before it was empty); 6 differed by runtime in both runs (Internet
+radio's stations, Brick breaker's ball), and four more runs of those two
+scenes with each runtime gave both pictures with both. The first render's
+press map (every element there is to press, and its box) is the same in all
+four runs for 509 of the 513 scenes on a panel, and differs by runtime for
+none.
+
+**Not built: the display list's diff.** Measured against the first
+candidate (27 % off the code, a quarter of that back as glue), 14.7 KB would
+give 2 to 3 KB at best, for mirrors of nine kinds of item and a dozen
+callbacks. Cheaper there, and not done here: `diffLists` copies items by
+value (64 `=destroy` and 8 `=copy` calls, 19 block zeroings and copies in
+1,661 instructions); reading them through `lent` or a pointer is a change to
+the Nim alone, worth perhaps 1 to 2 KB. Motion's arithmetic (2.1 KB) and a
+page turn's (1.3 KB) are the same story at a smaller size: under 0.5 KB
+each.
 
 ## Looked at with it, not built
 
@@ -2806,6 +3116,117 @@ By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
   (it is in the next section).
 
 ---
+
+# The link order names newlib's and cJSON's objects too: −5,504 (2026-12-26)
+
+The order had FrameOS's own five archives and left everything else where the
+linker puts it, after them. Its own code calls a few of those others from
+everywhere: newlib's `__errno` was 256 long calls in main's image, libm's
+`roundf` 186, then `memchr`, `strstr`, `gpio_set_level`, cJSON's builders,
+`heap_caps_get_free_size`, `pthread_mutex_lock`. Such a function stands at
+one end of 1.5 MB of callers, and each call past 512 KB is six bytes.
+
+- **`NEAR_ARCHIVES`** (`tools/link_order.py`): `optimize` may move the
+  objects of newlib (`libc.a`, `libm.a`), cJSON, the GPIO driver, the heap,
+  pthread and the VFS like FrameOS's own, and the order names where they
+  stand: 164 of them in the file now (libm 83, libc 68, the rest 13).
+- **Never an object ESP-IDF's linker script places itself.** `sections.ld`
+  names the objects whose code it sends to IRAM or keeps out of flash's rule
+  (`*libheap.a:multi_heap.*(...)`), and a line of the order ahead of that
+  rule would take the code for flash. `optimize` leaves those objects where
+  they are, and `link_order.py verify` (new, run by `ci_build_image.sh` after
+  the build and before the image is taken) fails a build whose order names
+  one. The IRAM, DRAM and RTC sections of the image are byte for byte the
+  size they were.
+- **Their own calls out of flash go through the islands around them.**
+  `veneer_calls.py` counted every ESP-IDF object as part of the block after
+  FrameOS's own and sent its calls to ROM and IRAM through island d, in the
+  middle of that block. One the order names stands among FrameOS's code now,
+  up to a megabyte from d: it is counted where the order puts it and calls
+  through the nearest of islands a to c, like its neighbours (−256 of the
+  total).
+
+The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| main's order computed again, the five archives as before | 3,411,872 | +64 |
+| the order with the seven more archives | 3,406,560 | −5,248 |
+| and their calls through the islands around them | 3,406,304 | −5,504 |
+
+Calls between functions in flash that are still long: 4,925 → 3,278. The
+file is the second order `optimize` wrote, from the build of its first: the
+first was −5,264, the same within what the model sees. With the two changes of the same day that make
+more calls shrinkable (the shell's calls through the islands, −3,216, and
+the Wi-Fi libraries' and newlib's code free to shrink, −13,984) the three
+together are −22,960, 256 more than their sum: libm's calls, which this
+order brings near, could not shrink before.
+
+Measured and not done: an order computed again from that combined build was
+480 bytes worse than this one carried over, so the file is the one from
+main. lwIP, mbedTLS and the drivers call into FrameOS's code from too few
+places to move (their long calls are 620 of the 3,278). And the libraries
+that come built (the Wi-Fi libraries, the rest of newlib) calling ROM and
+IRAM through island d, for their objects that are all flash's, tried on
+that combined build: 129 calls made short and the image 336 bytes bigger,
+because the veneers they alone use are kept for them.
+
+# The scene host and the event loop, said shorter: −2,256 (2026-12-26)
+
+`single_scene_host.nim`, `event_loop.nim`, `ui/events.nim` and
+`frame_page.nim`: the same kind of change as "The embedded entry points,
+said once", in the modules the ESP32 shares with the browser's preview. They
+stay Nim. The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the host and the loop | 3,409,552 | −2,256 |
+
+| What changed (the linker maps, by symbol) | Bytes |
+|---|---:|
+| **The host asks for one scene.** `getInterpretedScenes()` hands out a copy of the interpreter's whole table, and the host called it in nine places to look one scene up: `interpreter.loadedScene(id)` reads the table where it is. `windowScene` −179, `drawLockScene` −175, `takeWindow` −68, `buildForInput` −41, `loadedSceneListing` −31, and part of `ensureScene` below | −494 |
+| `loadedScene` | +103 |
+| **`ensureScene` has one way on**: its three endings (the scene that was covered, the one in a window, the one started) each applied the switch's state, put the layout on and built the payload of "open". One block and one tail, no proc of its own (it would be a frame under the app's `open`): 1,204 → 888 | −316 |
+| **`put(key, "text")` and `put(key, true)`** for `put(key, newJString(...))` and `put(key, newJBool(...))`, 27 places in `event_loop.nim` (the built-in scenes' state, a scene's fields for its settings, the log lines): a node made and let go at each. `builtInScene` −228, `settingsWindows` −160, `settingsOf` −140, `process` −57, `layoutAround` −38 | −623 |
+| `event_loop.put` | +44 |
+| The same in `frame_page.nim`, 12 places: `pageFacts` −220, `framePage` −35 | −255 |
+| `frame_page.put` | +89 |
+| **`uiAction` has one way out**, and reading its target is `actionTarget`: it let the target's text, its two slices and the event go at each of five returns. 1,351 → 561 + 365 | −425 |
+| **`carryPoints` and `walkedTo` have no closure** (`addPoints`, `sooner` are procs that take what they captured): the environments' type information and destructors | −113 |
+
+- **Nothing a scene or a log reader sees changes.** `loadedScene` gives the
+  scene `getInterpretedScenes()[id]` gave, nil where `hasKey` was false. The
+  typed `put`s make the node the call made before.
+- **The stack under a render**: nothing is added between a render and an
+  app's code. `ensureScene` is on the way to an app's `open`, which is why
+  its tail is a block and not a proc; `loadedScene` and `actionTarget`
+  return before any scene runs.
+- Two of the rows are under the 300 bytes this pass asks of a change
+  (`frame_page.nim` −166, the closures −113). They are in because they are
+  the idiom of the rows above them, and the closure in `carryPoints` was a
+  block off the heap at every pointer move that replaced a queued one.
+
+Looked at, not built:
+
+- **One way out for `windowScene`** (49 destructor calls for 11 values) **and
+  the loop's `selectScene`** (47 for 16), `settingsWindows` (35 for 17),
+  `process` (34 for 13), `deliverInput` (32 for 14): about 12 bytes a call,
+  200 to 450 bytes each, for nesting the procs that decide what an event
+  does. `windowScene`'s early returns stand before `makeRoom` and
+  `startScene`, which run an app's `close` and its start: a proc for the
+  part before them would be a frame on that path.
+- **`host.sceneId == some(sceneId)`**: an `Option` made to be compared, the
+  id copied into it and let go. Five places, about 60 bytes each.
+- **The closures of `newEventLoop`, `start` and `setWindowed`**: the
+  callbacks the loop and the layouts keep.
+- **`ui/events.nim`'s kept UI state** (`entry["focus"] = newJInt(...)`, the
+  module's one run of JSON built key by key) is the plane's, between pulls:
+  not in the firmware.
+- **`input_state.nim`** reads an input's fields by a table already
+  (`readFields`), and **`scene_rhythm.nim`** builds its two log lines once
+  each.
 
 # The graph interpreter's bytecode, deflated: −20,208 (2026-12-17)
 
@@ -2877,6 +3298,114 @@ The S3 generic image, against main cb606cfcc:
 
 ---
 
+# The embedded entry points, said once: −6,256 (2026-12-26)
+
+`embedded_main.nim` and `embedded_runtime.nim` are the Nim behind the
+firmware's C: fifty-five `fos_nim_*_impl` procs that each catch what the
+runtime raised, two renders that differ in where the picture goes, six
+packers that check the buffer they were handed. What they said twice they
+say once now, and the modules stay Nim. The S3 generic image, against main
+04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the entry points | 3,405,552 | −6,256 |
+
+| What changed (the linker maps, by symbol) | Bytes |
+|---|---:|
+| **One handler where a boundary had two.** Fifteen `try`s ended in `except Defect as e: log("X failed (defect): " & e.msg)` and `except Exception as e: log("X failed: " & e.msg)` with the same lines after; they end in one `except Exception: failed("X")` now (`embedded_runtime.failed`, which says "(defect)" when it is one and answers whether it was, for the four that collect only then). Ten entry points −146 to −178 each, `fos_nim_tick_impl`, which has two, −301, and `fos_nim_load_tz_data_impl` −156; the two renders' are in their row | −2,037 |
+| `failed` | +155 |
+| **The two renders share their start and their end** (`beginRender`: the stale request, the decode budget, the palette, the probe; `renderDone`: the count, the render line, the reserve; `handBack` for the buffer of one that failed, where the three ways the second one fails are one now): `fos_nim_render_impl` 1,990 → 609, `fos_nim_render_alloc_impl` 2,509 → 1,202 | −2,688 |
+| `renderDone` 981, `beginRender` 122 | +1,103 |
+| **A packer's size check is one call** (`sized`, not inlined: the six packers are -O2, where a `&"..."` line written out was 120 to 190 bytes each) | −994 |
+| `sized` | +142 |
+| The strings of the lines that are gone | −728 |
+| `loadScene`: the desktop's branch is a proc (`loadBesideWindows`), so the common path stops repeating its cleanup at every way out: 1,702 → 784 + 776 | −142 |
+| `setSceneCatalog`: the index is parsed in `readIndex`, the loop has no `continue` and the proc one way out: 2,312 → 1,804 + 215 | −293 |
+| `sceneInfoJson`: one `addScene` for its two loops: 1,606 → 1,124 + 235 | −247 |
+| `selectScene` and the desktop's check ask for one scene (`interpreter.loadedScene`) where `getInterpretedScenes()` handed them a copy of the whole table | −98 |
+
+Symbols that moved 90 bytes or more. The rest of the 6,256 is the objects
+around them: what moved leaves 103 fewer calls long.
+
+- **Nothing a log reader sees changes**: every line says what it said, a
+  Defect's with "(defect)", and what ran after each handler runs after it
+  (`GC_fullCollect` on a Defect alone, where it was). No bench tool, firmware
+  C or doc reads the lines.
+- **`copyPacked` is gone**: nothing called it, and the linker had dropped it.
+- **The stack under a render**: `beginRender` returns before the scene runs
+  and `renderDone` starts after it, so nothing stands between a render and an
+  app's code that did not, and the two entry points' frames hold fewer
+  locals.
+
+Looked at, not built:
+
+- **The four handlers with no twin** (`set rotation failed`, `repack failed`,
+  `idle work failed`, `open home failed`): 45 bytes each through `failed`,
+  which would add "(defect)" to their line in a Defect's case. Left as
+  written.
+- **The three `... ignored, does not parse` handlers** (colors, the event
+  map, the palette): a helper for them measured 50 bytes.
+- **One wrapper proc for every entry point**, taking the body as a closure:
+  not built. A handler is 40 bytes now (a call and the answer), and a
+  closure is an environment and an indirect call at each site.
+- **`mergePersistedSceneState`'s loop over a state's keys**: such a loop is
+  250 to 300 bytes where it is written (std/json's `pairs`, inlined), and
+  there is one here. A proc for it would be one for one site.
+
+---
+
+# The interpreter, said shorter: −2,784 (2026-12-26)
+
+`interpreter.nim` is the scene host's largest module (47,885 B in the
+image). Four things it wrote out wherever it needed them are procs now, and
+it stays Nim. The S3 generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| the interpreter | 3,409,024 | −2,784 |
+
+| What changed (the linker maps, by symbol) | Bytes |
+|---|---:|
+| **A state that takes another's keys is one loop** (`setAll`). `for key, value in a.pairs: b[key] = value` stood in five places, and each was std/json's `pairs` written out with its check that the table kept its length: `startLayout` −697 (with the line below), `renderEmbeddedScene` −290, `unwornLayout` −273, `wornState` −265, `runGraphScene` −240 | −1,765 |
+| `setAll` | +288 |
+| **`wornState` is a proc, not a closure of `startLayout`**: a closure made that proc keep its arguments in an environment off the heap, at every layout started | in the 697 |
+| **A pointer's route reads the event where it is.** `routePointer` and `keysTake` began with `let event = context.event` and `let payload = context.payload`, a copy of a string and a count on a ref, let go again at each of their ways out; they read `context` now. The press a UI over a scene takes (`uiPresses`) is `uiTakes`, called before any scene hears of the event: `routePointer` 1,604 → 1,070, `keysTake` 1,435 → 1,248 | −721 |
+| `uiTakes` | +310 |
+| **A scene asks for a render in one call** (`askRender(due)`): `rhythmMarkDue(x)` and `sendEvent("render", %*{}, eoScene)` stood in eleven places. `runEvent` −158, `runEventInner` −58, `runEventApps` −58, `keysTo` −48 | −322 |
+| `askRender` | +56 |
+| **The scene reader sets a text field in one call** (`text(into, s, i)` for `into = readText(s, i)`: nineteen branches of its `case`s, each a temporary, a check and a sink): `readField` −204, `readSettings` −79, `readOption` −52, `readEdge` −32, `readScene` −31 | −398 |
+| `text` | +34 |
+
+- **Nothing a scene sees changes**: the same statements run in the same
+  order. `context.event` and `context.payload` are set when an
+  `ExecutionContext` is made and by nothing after, so reading them later in
+  a proc reads what the copy held.
+- **The stack under a render**: `setAll`, `askRender`, `uiTakes` and `text`
+  are called and return before any app's code runs (`uiTakes` asks the UI's
+  C where a press is, and runs no handler), and `routePointer`'s and
+  `keysTake`'s frames hold two locals fewer. The test of that name counts
+  what it counted.
+
+Looked at, not built:
+
+- **One way out for the procs that repeat the most cleanup**:
+  `renderEmbeddedScene` writes 49 destructor calls for 19 values and
+  `runEvent` 35 for 16, about 12 bytes a call. 300 bytes each at best, for
+  nesting the two procs of the module that most need reading.
+- **`startLayout`'s other loop** (the carried state, only the keys the new
+  state has not): one site, so a proc for it saves nothing.
+- **The comparisons of `context.event` with a name** (ten in the module):
+  about 20 bytes each as written; an event's `EventId` read once would be a
+  field on every context for 200 bytes.
+- **The closures of `initGraph` and `initInterpretedApp`**: they are the
+  callbacks an app keeps (`reload`, `getDataNode`, `execNode`), and their
+  environments are what they are for.
+
+---
+
 # The error flag a word, and zeroes the compiler can see: −48,336 (2026-12-17)
 
 Two things Nim writes thousands of times in its C, each a few bytes longer
@@ -2942,6 +3471,59 @@ more. By module (the linker maps): pixie's `images` −8,742 and `paths`
 
 ---
 
+# libm's names are the functions, not their errno wrappers: −1,856 (2026-12-26)
+
+newlib's `pow`, `sqrt`, `log` and their like are two functions each: the
+arithmetic (`__ieee754_pow`) and, under the public name, a wrapper that calls
+it and then looks at the argument and the result again to set errno. On the
+S3 that looking is soft-float: after every `sqrt` an `__unorddf2` and an
+`__ltdf2`, around `pow` twelve calls (three compares with zero, six
+`finite`). Eighteen of them were in the image, 1,805 bytes with the
+`finite` and `nan` they alone used.
+
+Who calls them is in the map's cross-reference table: QuickJS's `Math`,
+pixie's paths and paints, the color and layout modules, `math.nim`, chrono,
+the mixer, the piezo and the input rules. No ESP-IDF object does. None of
+them reads errno after (QuickJS's one `errno` is an include; the Nim modules
+that read it are the file ones), so the wrapper's work was for nobody.
+
+The link gives the names to the functions (`FOS_LIBM_NAMES` in the project's
+CMakeLists.txt, one `--defsym` each), and the wrappers are not linked.
+A newlib without one of the functions fails that link by name.
+
+| | Image | |
+|---|---:|---:|
+| Before (main `04a716636`) | 3,411,808 | |
+| The eighteen names linked to their functions | 3,409,952 | −1,856 |
+
+22 objects of libm are gone from the map (the wrappers, `finite`, `nan` and
+their float twins), 1,805 bytes, and nothing else changed by more than 20.
+Beside the newlib whose calls the linker shortens (the section on the Wi-Fi
+libraries' and newlib's calls) the wrappers are 1,509 bytes, and a relink of
+that tree with the link order as it was written measured −848: the order
+names the wrappers' objects, and 56 calls became long where the code after
+them moved, until the order is written again.
+
+**Is it the same number?** newlib itself is asked, as for the formatter:
+`main/tests/libm_names.c`, built with the firmware's compiler against the
+toolchain's newlib and run under ESP-IDF's QEMU, calls every name and the
+function under it on the values where a wrapper has a branch (zeros, ones,
+infinities, NaN, the ends of each domain, where `exp` overflows and
+underflows, odd and even integers, subnormals; for two arguments every pair
+of them) and on random ones. 40,029,865 pairs in the long run: all the same
+bits, but for three where both are NaN of opposite sign (`log`, `log10`,
+`sqrt` of minus infinity), which no caller can tell: QuickJS keeps one NaN
+and the formatter writes no sign for one. The firmware job's QEMU leg runs
+the short form (429,868 pairs, two seconds) on every build, so a toolchain
+whose wrappers do more refuses the image. With one name pointed at the wrong
+function on purpose (`sinh` at `__ieee754_cosh`) the program counts 13,073
+different.
+
+Left as they are: `sqrtf` (the toolchain's libm has no function under its
+wrapper to name), and every chip but the S3 (their newlib was not asked).
+
+---
+
 # Five passes off: −11,392 (2026-12-18)
 
 GCC's -Os still runs passes that are about speed, and on the S3 five of them
@@ -3001,6 +3583,129 @@ modules; `test_esp32_hot_loops.py` holds it to `FOS_COLD_OPTIONS`): 3,241,296
 → 3,241,616 bytes, the fit 75 ms and the pack 516 ms again.
 
 ---
+
+## The calls the compiler writes in the shell, through the islands: −3,216 (2026-12-26)
+
+The shell's and the display component's calls to ROM and IRAM go through
+veneers by a header that renames them (`main/fos_veneers.h`). A header
+renames what the source names. A `= {0}` is a `memset` the compiler writes, a
+64-bit division `__divdi3`, a `double` a soft-float helper, and none of them
+has a name in the source: 1,100 calls from `libmain.a` and 440 from
+`libframeos_display.a` were still six bytes each, 186 + 75 of them `memset`,
+106 + 23 `__divdi3` (a microsecond clock divided by 1,000), 63 + 48 `memcpy`,
+the rest mostly `__floatunsidf`, `__floatsidf`, `__divdf3`, `__divsf3`.
+
+`tools/veneer_calls.py` renames such calls in the objects of the Nim runtime
+and QuickJS, to the nearest of islands a, b and c. Now it is given the shell,
+the display component and monocypher too (one line of the project's
+CMakeLists.txt): 5,307 calls in 224 objects go through the islands, where
+4,157 in 118 did, and the calls out of flash that stay long are 4,931 of
+6,021. An object with IRAM code keeps its direct calls, as before: in the
+shell `fos_touch.c`, `fos_codec.c`, `fos_mic.c`, `fos_buzzer_pcm.c` and
+`fos_restart.c` (checked in the archive after the build: no island's name in
+them); the display component has none.
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,408,592 | 94.56 % |
+
+A veneer is a jump more per call (`l32r a9; jx a9`). None of these files is
+a frame rate's loop (those are the -O2 Nim modules, `quickjs_hot.c` and
+`fos_rows.c`, which keep their direct calls by `FOS_VENEER_KEEP`); the
+callers with the most are `fos_client.c`, `fos_cloud.c`, `fos_console.c` and
+the AMOLED driver's setup. The one per-sample caller is the buzzer's level
+filter (`fos_piezo.c`, a float division at 24 kHz at most): 24,000 jumps a
+second. Not run on a board.
+
+What is left out of flash's reach: the -O2 modules and `quickjs_hot.c` (kept
+direct on purpose, 1,300), the Wi-Fi and Bluetooth blobs (`libnet80211.a` 519,
+`libpp.a` 246, `libbtdm_app.a` 238, `libphy.a`: prebuilt archives outside the
+build's components, with IRAM code by linker fragment), lwIP's 354 and
+newlib's own 173.
+
+**Measured and not done: lwIP through island d.** `liblwip.a` holds two
+members named `sntp.c.obj` (lwIP's and ESP-IDF's), and the tool leaves an
+archive alone when two of its members share a name, because neither the order
+nor `ar` can tell them apart; `libefuse.a`, `libhal.a` and `liblog.a` are the
+same. Skipping only the two members and renaming the other 91 sent 401 more
+calls through island d, and the image grew by 400 bytes (3,408,992): the
+order then names lwIP's objects in the block after FrameOS's own, the block
+grows from 571 to 650 KB, and 403 calls across it go long.
+
+# The SVG reader's keywords are lists, its shapes one way in: −7,696 (2026-12-26)
+
+pixie's `fileformats/svg.nim` was the biggest reader in the image, 58,240
+bytes of it. It reads and draws what it did. Five places where the code was
+bigger than what it does are written shorter, in Nim with its checks on:
+
+| | svg.nim's object |
+|---|---:|
+| A keyword is a word of a list: font sizes and their units, font weights, line caps and joins, font styles, text anchors, baselines, the named entities, a `<text>`'s children | −2,735 |
+| The shapes share one read of their properties and one place that adds the element, and an element's name is read once | −3,887 |
+| A `<text>`'s glyphs are added where they go, not handed back in a seq | −1,749 |
+| A `transform`'s name and numbers are read once for its four functions | −756 |
+| A product of two matrices takes them by address | −1,203 |
+
+Each as it was made, on the module's object as the firmware compiles it:
+74,167 → 63,816 in all, its code −7,687, its constants −852 and its literal
+pools −1,812. A pool names an address once a function and the link keeps one
+of each, so the image's number is the smaller one:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (04a716636) | 3,411,808 | 94.65 % |
+| this | 3,404,112 | 94.44 % |
+
+- **Keywords.** A `case` of strings is a hash of the value, a jump on it and
+  a comparison with each literal, and a literal is a header, its text and
+  the address of both: about 40 bytes a keyword. `wordIndex("butt round
+  square inherit", value)` is one list and one loop for all of them, and
+  where the words stand in an enum's order (`LineCap`, `LineJoin`,
+  `SvgTextAnchor`, the element names in `SvgTag`) the index is the value. An
+  element's name was compared again for the shapes that can move, for a
+  `<defs>`' children and inside the shapes; `svgTag` reads it once.
+- **Shapes.** `<line>`, `<polyline>`, `<polygon>`, `<rect>`, `<circle>`,
+  `<ellipse>`, `<path>` and `<image>` each read their properties and added
+  their element in a branch of their own, a `<rect>` with a second copy of
+  its properties. `parseSvgNode` reads the properties, `parseSvgShape` gives
+  the path, one line adds it.
+- **Text.** `parseSvgText` handed back a seq of paths with their properties
+  for its one caller to make elements of. It adds them itself.
+- **Transforms.** `matrix(`, `translate(`, `rotate(` and `scale(` each cut
+  their own numbers out of the text and had their own refusal. The name is
+  found in a list and the numbers are split once.
+- **Matrices.** vmath takes a `Mat3` by value: 36 bytes copied for each side
+  of a product, 40 products in the module. Two procs of the module take them
+  by address and make the same product.
+
+**The parse is as fast as it was**, which the first version was not: a list
+is walked where a hash jumped. Main's reader and this one parsing pixie's
+fifteen test drawings turn by turn in one process on the host (built -Os,
+the least of 60 runs each): 7 to 19 % more time a drawing as first written,
+and from 2.4 % less (the tiger) to 5 % more, 0.9 % less over the fifteen,
+with an empty value answered before any walk (most attributes of most
+nodes) and the names of a drawing's many elements first in their list. Not
+timed on a board.
+
+**Held by**: `tests/test_svg_words.nim` (new: the keywords and what is
+refused, transforms by where a square lands, every shape, an `<image>`),
+which passes on main's reader too; and before the change went in, 9,330
+drawings (pixie's fifteen test SVGs and ten written for the purpose, each
+with a byte, an attribute's value, an element's name or a piece of it
+changed) read and drawn by both readers, again over the parse before and
+again with late paths: the same pixels or the same refusal, word for word,
+for every one.
+
+**Looked at, not built:**
+
+- `SvgProperties`' hooks (`=copy` 703, `=destroy` 788, `=sink` 664, `=dup`
+  443 in the image, a field at a time): its plain values as one object inside
+  it would be copied as a block, about −1.1 KB, for thirty accessors over a
+  type the UI's rasterizer reads too.
+- The five entities the markup reader names (`readEntity`): −130 as a list.
+- A `<rect>`'s arithmetic in single precision: it would move a corner by a
+  rounding.
 
 # ESP-IDF's calls through island d: −10,400 (2026-12-18)
 
@@ -3145,6 +3850,118 @@ ESP32's image links the same two sets of libraries for its chip. And the
 libraries built with `-gdwarf-4` upstream would make this step print
 `0 objects unmarked` and cost nothing.
 
+## A color profile's arithmetic in C: −3,104 (2026-12-26)
+
+What a photo's sidecar and the frame's own fit do to a pixel is arithmetic on
+doubles, and an ESP32-S3 has no instruction for one: each sum, product and
+comparison is a call into the ROM, 342 of them in
+`frameos/utils/asset_colors.nim`, 20,440 bytes of the image. The arithmetic
+is C now, `fos_asset_colors.c` beside the module, one file for every host (a
+Pi, the wasm runtime and the tests through the module's `{.compile.}`, the
+firmware through the component's CMake): the sliders on one pixel, the table
+a linear profile is, the histogram and its ties, the end points of a fit,
+and a fitted photo's rows (read, blur, sum, sharpen). The Nim module is its
+thin side and keeps the rest as it was: the sidecar's JSON, the palette,
+which rectangle is fitted, the tables pixie's packers fill, the calls into
+`ink_light.nim`. The C reads a profile's 41 numbers where the Nim object
+lies (the build compares the two layouts), a row is a pointer and a width,
+and nothing else crosses.
+
+Local builds of the 8 MB S3 image, against main 04a716636:
+
+| | Bytes | |
+|---|---:|---:|
+| main | 3,411,808 | 94.65 % |
+| The arithmetic in C | 3,408,704 | −3,104 |
+| With the new object in the link order (not in this change) | 3,408,048 | −656 |
+
+`asset_colors.nim` 20,440 → 11,629 and `fos_asset_colors.c.obj` 5,626; the
+module's calls for a double 342 → 176. Where the bytes were:
+
+| | Before | After |
+|---|---:|---:|
+| The sliders on one pixel, the linear table | 4,179 | 3,269 |
+| A picture's pixels through the sliders | 2,133 | 907 |
+| Whether a profile does anything, and whether it is linear | 466 | 94 |
+| The end points | 1,656 | 1,349 |
+| The histogram and the table's rows | 3,351 | 3,066 |
+| A fitted photo's rows | 1,849 | 1,842 |
+| The rest of the module | 6,806 | 6,728 |
+
+- `max`, `min`, a clamp and `!= 0` on a double were a call each. The C reads
+  them off the bits (`clamp01`, `nonzero`, `level_of`), with the answer the
+  comparison gives for every double there is, a NaN, an infinity and −0.0
+  among them. Whether a profile does anything was 41 such calls.
+- A picture's pixels went to doubles and back where pixie reads and writes a
+  pixel of any format, written out there; it is one function of 78 bytes.
+
+**The same numbers.** The C does the Nim's operations in the Nim's order and
+width, and before the Nim went a differential test held the one to the other
+(the oracle a copy of main's module, so the test is not in the tree):
+184,922,021 comparisons, none different. The sliders on a pixel bit for bit,
+through 12,000 profiles (in range, at their ends, linear only, one tonal or
+hue range alone, and any double at all: NaNs, infinities, −0.0, denormals; a
+NaN was held to be a NaN, not to its sign and payload) and each of the 41
+numbers alone, 1.5 million pixels; the histogram bin of every one of the
+16,777,216 colors; the end points of 60,000 histograms and palettes; each
+row loop on the same bytes at widths 0 to 39 and on to 700; and 16,200
+pictures through a profile and through both fits, in RGBX, RGB565 with and
+without the dither, 8-bit and 4-bit grey. The same test at a third of the
+length ran under AddressSanitizer and UBSan, and `test_asset_colors.nim`
+(the parity vectors the editor's port shares) passes as it was.
+
+**No multiply-add is fused**, in the file itself (`#pragma STDC FP_CONTRACT
+OFF` for clang, `optimize("fp-contract=off")` for GCC), because no build
+says so on a command line: there is no `-ffp-contract` and no `-ffast-math`
+in the tree. On x86-64, in the firmware (soft doubles) and in wasm nothing
+could be fused before either. On aarch64 the Nim could: GCC 16 at -O3 fused
+56 multiply-adds in the old module's C, 32 of them in `adjustPixel`, so a
+Pi or an Android frame could differ from the editor's port in a double's
+last bit. The C fuses none anywhere. How much that was, estimated on x86-64
+with FMA turned on (no ARM run): of 8,000,000 pixels through 4,000 profiles
+no byte differs, of 256,000 linear table entries none, and of the 167,806
+colors whose luminance ends in .50, 15,720 fall in the neighbouring
+histogram bin when the sum is fused.
+
+**Not slower, as far as a host and the generated code say; no board was
+timed.** Instructions per pixel in each loop's body on the S3, the Nim's
+`{.hotLoop.}` against the C under the same `optimize("O2")`: the histogram
+35 → 32 (RGB565) and 27 → 25 (RGBX), the table 25 → 23 and 16 → 13, a
+photo's row read 23 and 18 as before, the blur 35 as before, the sum byte
+for byte the same, the sharpening 27 where there is nothing to add (with no
+taken jump now) and about 49 → 45 where there is. No loop body calls for a
+double, before or after. On x86-64 (GCC -O3 both, CPU time, the best of 40,
+four runs on a busy machine) the C takes 74 to 104 % of the Nim's time over
+21 cases, 48 to 61 % for the sharpening, and 95 to 112 % for a photo's row
+read in RGBX, whose loop is the same instructions on both sides there, as it
+is on the S3.
+
+Two things GCC does that the file is written around:
+
+- Its `optimize("fp-contract=off")` pragma is an `optimize` of its own for
+  every function after it, and a loop's `optimize("O2")` did not win against
+  it where the loop had an array parameter (`const uint8_t lut[256]`): that
+  loop was compiled for size. The loops stand before the pragma, the
+  floating point after it. `test_esp32_hot_loops.py` holds each row loop to
+  the attribute.
+- At -O2 it worked a sharpened pixel's three channels out before asking
+  whether there is anything to add (17 instructions a pixel more than the
+  Nim's): the test is said to be likely, and so is a histogram bin that is
+  no tie.
+
+**Owed to the link order.** `link_order.txt`'s `*` stands for Nim modules,
+so the new object stands where the linker puts it, 2.2 MB from its caller:
+its 167 calls for a double go to the ROM the long way and the calls into it
+are long. Named after `asset_colors.nim` it is −656 more (measured, the
+table's last row); the next `link_order.py optimize` writes that line.
+
+**Looked at, left alone:** the 565 tables a linear profile is applied
+through (`applyLut`, 870) and a photo's row store (`storePhotoRow`, 413) are
+pixie's packers called per entry, whose rule is pixie's; `lightFitLut` (504)
+is the Warm dither's and reads `ink_light.nim`; the sidecar's JSON (about
+4 KB) is JSON, which does not shrink in C. The image's cold options
+(`FOS_COLD_OPTIONS`) on this file would be 67 bytes.
+
 ## The Waveshare ESP32-S3-Touch-AMOLED-2.06 (2026-12-21)
 
 The preset (#1475), a watch: its CO5300 AMOLED is the AMOLED 1.75's QSPI
@@ -3263,6 +4080,221 @@ ESP-IDF's included, and left 4,798 calls between functions in flash long
 fb6bd765b, then the image built again: 4,018 long (3,246), and the S3
 generic image 3,244,192 → 3,241,296, 89.9 % of the 3520 KB slot.
 
+## A seq's delete, del, insert and add of a seq move bytes in one place: −8,512 (2026-12-26)
+
+`patched_seqs_v2.nim` shared how a seq grows ("Seqs" above). What a seq does
+with the elements it holds was still written per element type, most of it in
+system.nim itself, which no `patchFile` reaches. On main 04a716636 (the S3
+map, after the fold):
+
+| per element type | bytes | copies |
+| --- | ---: | ---: |
+| `delete(x, i)`: its IndexDefect's message built in place, the elements moved one at a time through the type's hooks | 4,553 | 18 |
+| `setLen`: `default(T)` stored per new slot for every object and tuple | 4,637 | 87 |
+| `add`, the one that takes an openArray among them, an element at a time | 2,364 | 47 |
+| `reset`, which `shrink` called per element | 1,301 | 69 |
+| `del(x, i)` | 943 | 8 |
+| `insert(x, item, i)` | 594 | 3 |
+
+- **`delete`, `del`, `insert`, `add` of a seq** are four overloads at the end
+  of the patched file. system.nim's take the index as a `Natural` and the
+  added elements as an `openArray`, so a call that hands an `int` or a seq
+  matches the new ones exactly and those by a conversion: nothing is taken
+  out of system.nim, and a call with an index that is a `Natural` already, or
+  an `insert` that names none, still gets its copy (it compiles as before,
+  and shares nothing). What a new one keeps per type is the element it lets
+  go; the moving is `fosSeqCloseGap`, `fosSeqTakeLast`, `fosSeqOpenGap` and
+  `fosSeqAppend`, in bytes, which is how the block a seq's elements are in
+  is grown already. An index out of range raises what it raised: the
+  RangeDefect of the conversion, `delete`'s own message
+  (`fosSeqDeleteFail`), and for `del` and `insert` the compiler's own bound
+  check, made against a seq that has a length and nothing else
+  (`fosSeqIndexFail`); a failed `insert` leaves the seq one longer and never
+  lets its item go, as system.nim's does. At compile time they call
+  system.nim's.
+- **`setLen`** of a type that is plain memory (no hook, at most 128 bytes) is
+  one call for every such type: `fosSeqSetLen` gets `default(T)` as a value
+  and stores it per new slot, or zeroes them in one go when the value is all
+  zero bytes, which it looks at. Two element types in the image are bigger
+  (360 and 1,072 bytes) and keep the loop.
+- **`shrink`** destroys and marks each element it drops, which is what
+  `reset` did, without a `reset` per type.
+
+| S3 generic image | bytes | of the 3520 KB slot |
+| --- | ---: | ---: |
+| main 04a716636 | 3,411,808 | 94.65 % |
+| this | 3,403,296 | 94.42 % |
+| | **−8,512** | |
+
+In system.nim's object (32,766 → 25,210): `delete` 4,553 → 841 (18 copies of
+41 to 162 bytes: the check, the element's destroy, the call), `setLen` 4,637
+→ 2,748, `reset` 1,301 → 144, `add` 2,364 → 1,473, `del` 943 → 361
+(`fosSeqDel`), `insert` 594 → 300 (one of system.nim's own, and
+`fosSeqInsert`); `shrink` 1,931 → 2,413 (it holds what `reset` held); the
+seven shared procs are 569 bytes together. One `initTable` and one
+`fosEnlarge` lost their twin in the fold (+178). The rest is at the calls: a
+`delete` no longer converts its index there, and 89 calls came within a
+short call's reach in the new layout (4,925 long ones on main, 4,836 here),
+which the next change of layout may take or give.
+
+**When a caller sees a Defect is part of what a proc is.** With panics off a
+caller checks the error flag only after a call the compiler takes to raise,
+and a Defect is not in a proc's effects: `delete` is marked for it in
+system.nim (`systemRaisesDefect`), `del` and `insert` are not, so a caller
+of those raises the RangeDefect of an index below 0 itself, before the call,
+and notices their IndexDefect only at its next check. The first version of
+this had the three alike, none marked and the conversion inside: a caller
+ran on past a failed `delete` to its next check, and past an index below 0
+that it used to stop at, and what it made on the way was lost. The same
+output, and 247,856 bytes leaked under AddressSanitizer where system.nim's
+leak 152,830 (the random run below). So `delete` is marked as system.nim's
+is, and `del` and `insert` are templates over procs that are not, with the
+conversion at the call. A patched stdlib proc keeps the mark the stock one
+has, and its conversions where they were.
+
+**Tuples stay off the zero path.** The note under "Seqs" says a tuple's
+`setLen` could zero its new slots without asking. It can, and the image was
+416 bytes bigger for it: `fold_identical_code.py` had been folding those
+`setLen`s, and the `initTable`s and `fosEnlarge`s that call them, with their
+neighbours, and a tuple's own shape of code matched fewer. The look at the
+value at run time costs nothing per type and keeps them alike.
+
+Checked: `tests/test_patched_seqs.nim` (thirteen tests: a churn of every
+operation against a fixed-array model for seven element types, destroy
+counts, every message, where a failure stops its caller, a seq added to
+itself, the compile-time path), under AddressSanitizer too; and a random run
+of 30,000 operations for each of twelve element types built twice, with this
+file and with Nim's own seqs_v2, whose output (every length, every element,
+every exception's type and message, every destroy count) is the same text
+on x86-64, as a 32-bit program (i386 under qemu: the board's word size) and
+under AddressSanitizer, where the two leak the same 152,830 bytes in 11,142
+allocations (what a Defect caught with panics off leaves behind, in both).
+That run is what found the failed `insert`'s item, which a first version
+destroyed, and the leaks above. (`--skipProjCfg` does not skip a program's
+own `.nims`: the stock build of such a pair has to be a copy of the program
+with no `.nims` beside it.) Eight host suites built through the patched
+file by a `.nims` of their own pass as they do without it (`test_ui_layout`,
+`test_ui_keys`, `test_jsx_events`, `test_event_loop`,
+`test_graph_interpreter`, `test_async_js`, `test_scroll_layers`,
+`test_runner_windows`). Not run on a board.
+
+**Speed.** Every proc changed here was a generic instance in system.nim's
+object already, called out of line and built at -Os; the ten -O2 modules
+call what they called (pixie's paths.nim has two `del`s, of its coverage
+cache's oldest entry, and `add`s of one seq of numbers to another while a
+path is put together) and their code moved by the few bytes a new layout
+moves it. A `delete` or an `insert` is now one `memmove` where it was a loop
+of moves; a `setLen` that grows looks at up to 128 bytes of the default
+before one `memset`. None of them is called per pixel or per glyph.
+
+**Left**: what a `delete` or `del` keeps per type (41 bytes where the
+element owns nothing: a shared check would save under 0.4 KB); `shrink`'s
+loop per type (a destroy passed as a pointer needs a thunk per type, which
+is the loop's size); `==` of an object (4,144 bytes in 44 copies: a `memcmp`
+is wrong for floats and for padding); the compiler's hooks.
+
+## A table's put finds its slot in one place: −4,528 (2026-12-26)
+
+The probe loop and the rehash of std/tables are shared since 2026-11-08
+("One probe loop for all the tables" above: `fos_table_probe.nim`). What was
+still written per `Table[K, V]` pair was everything around them. On main 04a716636 (the S3
+map, after the fold; bytes and copies):
+
+| per pair | bytes | copies |
+| --- | ---: | ---: |
+| `[]=`: the first slots made in place, the probe, the load factor asked, the grow and the probe again, `rawInsert` | 3,332 | 16 |
+| `getOrDefault` | 1,268 | 14 |
+| `del` | 1,223 | 6 |
+| `rawGet`, where it was not inlined | 1,153 | 13 |
+| `[]` | 1,042 | 13 |
+| `fosEnlarge` | 968 | 11 |
+| `rawInsert`, where it was not inlined | 709 | 12 |
+| `initTable` | 630 | 7 |
+| `hasKey` | 617 | 13 |
+| `clear` | 411 | 5 |
+
+- **A put is one call.** `[]=`, `mgetOrPut` and `hasKeyOrPut` of a plain
+  Table keyed by a string or a machine word ask `fosTablePutString` /
+  `fosTablePutWord` where the key's value goes: the slot that has the key,
+  an empty one for the caller to fill, or nil when the table has to grow
+  first (it has no slots yet, or one more key is past std/tables' load
+  factor), and then the caller grows it and asks again. That is the order
+  std/tables goes in (a key the table has never grows it, and a new key
+  grows it before it is stored), with one probe for a new key where there
+  were two. What stays per pair is what depends on the pair: the hash (a
+  module's own `hash(string)` is the one a table of that module uses, so it
+  cannot be asked inside a shared proc), the stores of the key and the
+  value, the count. The value handed to `mgetOrPut` and `hasKeyOrPut` is
+  copied before the key is stored, as the one handed to `rawInsert` was: a
+  copy that raises leaves the slot empty of both.
+- **The probes take the slot count and the key's own hash.** That a table
+  has no slots, and that a hash of 0 is kept under another value (0 marks an
+  empty slot), were a test each at every lookup of every pair; they are in
+  `fosTableProbeString` / `fosTableProbeWord` now (15 bytes each).
+- **Where the key is in a slot is a constant** (`offsetOf`). It was one
+  address taken from another, a checked subtraction at every probe, whose
+  overflow branch also made every `rawGet` a proc that can raise, with an
+  error check after each call of it.
+- **`fosEnlarge` makes a table's first slots too**, so a put has no second
+  way to allocate, and `fosTableRehash` returns at once from no slots.
+- **No bound check on an index the probe answered with, or a loop over the
+  slots made**: `getOrDefault`, `mgetOrPut`'s result, `del`, `clear`; and no
+  overflow check on `del`'s count of a slot it found filled. Each says so
+  where it is.
+- **`initTable`'s two range checks** (of the size asked for, of the seq's
+  length) are in one proc, `fosSlotsFor`, for every table type.
+- At compile time `del` runs std/tables' own code as the rest does: the
+  patched one cast an address there, which the VM refuses (no table in the
+  firmware is deleted from at compile time, so nothing showed it).
+
+| S3 generic image | bytes | of the 3520 KB slot |
+| --- | ---: | ---: |
+| main 04a716636 | 3,411,808 | 94.65 % |
+| this | 3,407,280 | 94.53 % |
+| | **−4,528** | |
+
+std/tables' object 15,495 → 11,201, `fos_table_probe.nim` 355 → 532: `[]=`
+3,332 → 1,903, `rawGet` 1,153 → 356, `rawInsert` 709 → 324, `initTable` 630
+→ 308, `[]` 1,042 → 748, `fosEnlarge` 968 → 693, `getOrDefault` 1,268 →
+1,016, `hasKey` 617 → 397, `clear` 411 → 268, `del` 1,223 → 1,097. The other
+0.4 KB of the image is mostly calls that came within a short call's reach
+(4,925 long ones on main, 4,826 here), which the next change of layout may
+take or give.
+
+Checked: `tests/test_patched_tables.nim`, on x86-64, as a 32-bit program
+(i386 under qemu) and under AddressSanitizer: tables never set up, moved
+from and cleared, word keys, a key written over at every count around the
+load factor (the table's order of keys must not change: it would have
+grown), destroy counts, a value whose copy raises before a rehash (the
+key of a failed put left in its slot is lost by the rehash, which
+AddressSanitizer reports: an earlier order of the stores did that), keys
+whose hash is 0, `initTable(-1)`, the compile-time path. And a random run
+built twice, with these files and with Nim's own: 23 pairs of key and value
+types (strings, ints, pointers, distinct keys with a hash of their own,
+tuples and objects as keys, values with destructors, defaults, 328 bytes),
+a raising copy on every path that copies one, sizes that are no size, a
+table of tables, OrderedTable, TableRef, CountTable and HashSet, a table
+made at compile time; the same 8,899 lines of output on x86-64, on i386
+and under AddressSanitizer, with no leak in either. Eight host suites built
+through the patched files pass (`test_ui_layout`, `test_ui_keys`,
+`test_jsx_events`, `test_event_loop`, `test_graph_interpreter`,
+`test_async_js`, `test_scroll_layers`, `test_runner_windows`). Not run on a
+board.
+
+**Speed.** A lookup is what it was, a hash and one call of the probe, with
+its two tests moved into the probe. A put of a new key probes once where it
+probed twice. None of the ten -O2 modules uses a Table (their C names none
+of these procs).
+
+**Left**: `[]`'s KeyError (`raiseKeyError`, 422 bytes in 4 copies) and an
+OrderedTable's own insert, grow and `del` are in tables.nim itself, which
+is not patched: a patched copy of its 2,900 lines for under 1 KB. A grow
+that does not know the pair's type (about 1 KB of `fosEnlarge`) needs the
+seq's block allocated and freed by size, which is the seqs' patch's to
+offer. A proc that takes the hash too: std's string hash is not one
+`drop_nim_dead_checks.py` can call clean, so a check stays after it either
+way.
+
 ## The display list (greenfield 4.4), and its cost cut: +41,488 → +26,976 (2026-12-20)
 
 The display list (#1458, `ui/display_list.nim`) took the UI's SVG emit and
@@ -3284,6 +4316,80 @@ compare and keyed pairing, each of which buys speed a frame (`docs/jsx-ui.md`
 the size of the list again) and the field checks outside the list (255): both
 are what keeps a reader of bytes the frame did not make safe, the owner's
 call (`docs/greenfield.md` decision 0.1).
+
+## The contract's rules and the settings' names, each written once: −4,416 (2026-12-26)
+
+Two of the tables `generate_cloud_contract.py` writes for the firmware said
+the same thing many times. Each is read by one walker and nothing else, and
+both walkers are pure C whose host tests replay the contract's corpus. The S3
+generic image, against main 04a716636:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,411,808 | |
+| both tables | 3,407,392 | −4,416 |
+
+- **A `set_settings` rule written many times is one row**
+  (`fos_cloud_contract_gen.h`, walked by `fos_cloud_contract.c`): −2,968. The
+  table had a row for every place the contract writes a rule, 101 of 36
+  bytes: 18 of them "a number from −100 to 100", 10 "a boolean", 7 "a pin".
+  A rule is read only by its index (a setting's, an object's key, an array's
+  items), so a rule written again is the row it was first given: 57 rows, and
+  28 object keys of 36. A row is 16 bytes: each field as wide as what it
+  holds, and the two bounds, a float each in every row, one byte that names a
+  row of the 17 pairs that differ. The generator refuses a contract that
+  outgrows a field and names the field (`C_RULE_FIELD_RANGES`): widen the
+  struct there. A setting's companion is its row's index and a verb's scope
+  one of the three there are, where each was a pointer.
+- **A setting's name is written once in its row**
+  (`fos_settings_store_gen.h`, read by `fos_setting_name` alone): −1,448. A
+  row names its setting five ways in one packed text (console, NVS, contract,
+  frame.json, log line), and 148 of the 430 names were a word the row had
+  already ("sleep_mark" four times): 1,759 of the text's 3,772 bytes. Such a
+  name is one byte that says which of the row's names it is.
+
+Each number is its object's, linked alone, and the two are the image's delta
+to the byte. Looked at and not done: a settings row of 20 bytes for its 28
+(the bounds and the enum's names by index, as the rules' now are: about −400
+after the reader's cost, over 22 places that read a row), and the contract's
+54 setting keys, which the settings rows' contract names repeat (about 700
+bytes of text, in two modules that do not know each other).
+## Ed25519 hashes with the SHA-512 the image has: −2,703 (2026-12-26)
+
+The image held SHA-512 twice: Mbed TLS's for TLS (on an S3 the chip's SHA
+engine, `esp_sha512.c`) and Monocypher's own under its Ed25519, for the
+release's signature, a minisign comment and the cloud identity
+(`sha512_compress` 1,279 bytes, its 80 constants 640, the streaming around
+them 919). In `components/monocypher/monocypher-ed25519.c` the three
+`crypto_sha512_*` functions are Mbed TLS's hash under
+`MONOCYPHER_SHA512_MBEDTLS` (ESP-IDF 5) and PSA's under
+`MONOCYPHER_SHA512_PSA` (ESP-IDF 6, the S31: Mbed TLS 4 has no other way to a
+hash); the component's CMakeLists.txt sets one of the two. It is the vendored
+file's one change, marked there, and with neither define the file is
+upstream's. `monocypher-ed25519.c.obj` 3,210 → 507 bytes on the S3, and
+nothing of Mbed TLS came into the image for it; by the map of a local build
+that held this cut and the two beside it, base64 and pixie's inflater
+(3,411,808 → 3,404,352 together).
+
+Upstream's functions cannot fail and Mbed TLS's return an error. A digest
+that is not the message's must never be taken for it (a signature checked
+over a hash that left the signature out is forged with no key), so a hash
+that fails is `abort()`, never an answer. On ESP-IDF 5 nothing in it can
+fail: `update` is handed 128 bytes at a time, which the SHA engine hashes in
+place, where a longer run goes by DMA and asks for memory. ESP-IDF locks the
+engine per call, so the OTA task, the boot's check and the cloud link may
+hash at once.
+
+`main/tests/test_monocypher_sha512.c` asks the same known answers of all
+three builds on a host (FIPS 180's, the lengths around a block's edges, ten
+kilobytes in pieces of every awkward size, RFC 4231's HMACs, RFC 8032's
+signatures and each one changed), and under the PSA build fails each PSA call
+of a signature check in turn: the program stops every time.
+`test_fos_minisig.c`, a real release's signature, runs over both hashes. The
+same file ran as an ESP-IDF app under QEMU, from one task and from three at
+once on both cores: on an emulated ESP32-S3 and classic ESP32 with ESP-IDF
+5.5.4 (the SHA engines' drivers), and on an emulated S3 and C3 with ESP-IDF
+6.1.1 (PSA itself). No board ran it, and there is no emulator of the S31.
 
 ## LittleFS beside SPIFFS: +25,296 (2026-12-22)
 
@@ -3408,6 +4514,88 @@ with and without it: 3,466,288 → 3,470,368. The sample timer is set on its
 registers: ESP-IDF's gptimer driver alone was 2.7 KB more, on the bench build
 before it.
 
+## JSON is parsed from the string it is in: −2,128 (2026-12-26)
+
+std/json's `parseJson(text)` copied the text into a StringStream and handed
+that to std/parsejson, whose lexer (std/lexbase) pulled it back out through
+the stream's procs into a buffer of its own, 8 KB at first and doubled until
+it held a whole line. The image carried all of it for that one call:
+`cut_reach.py` on the stock `parseJson` left 6,553 bytes unreachable
+(parsejson 2,685, lexbase 1,249, json's three `parseJson` 1,050, 103 of
+streams, and 1,466 of strutils: its `%` formatter, which only parsejson's
+error message called).
+
+The embedded build's std/json is now `src/embedded/patched/json.nim`
+(`config.nims` `patchFile`): Nim's file with one proc changed.
+`parseJson(buffer: string)` runs a lexer over the string itself, 2.8 KB
+(`parseValue` 760, `lexString` 442, `nextToken` 411, `textError` 382,
+`lexNumber` 333, `skipBlanks` 153 and five small ones). It is parsejson's
+lexer token for token and the stock tree builder after it, so it gives the
+same `JsonNode` for every text and the same `JsonParsingError` with the same
+words where there is none. No quirk of the stock lexer was dropped: comments,
+a comma before a closing bracket, `.5` and `5.`, a `-` alone kept as text, a
+line break or a control character inside a string (a CR LF there as its CR),
+`\v` and `\'`, an escape that is none kept with its backslash, a `\u` cut
+short ending its string as a string, the second half of a pair alone, a byte
+order mark, whatever follows a NUL, a depth of 1000. The stock lexer counted
+lines as it went, for an error's words; here they are counted when an error
+wants them. Every read is inside the string (`at`, which gives a NUL past the
+end, as the stock buffer held one), with Nim's checks on. The Stream
+overloads and `parseFile` are the stock ones: nothing in the firmware calls
+them and the link drops them. `std/streams` stays, for the stream API of
+JavaScript apps and the spool.
+
+| | Bytes |
+|---|---:|
+| std/parsejson (75 left) | −2,839 |
+| std/lexbase | −1,268 |
+| strutils' `%` formatter | −1,421 |
+| std/json → `patched/json.nim` (the three `parseJson` out, the lexer in) | +1,236 |
+| the four together | −4,292 |
+| the rest of the image | +2,164 |
+
+The generic S3 image against main 04a716636: 3,411,808 → 3,409,680. The rest
+of the image grew because the object has a new name: `link_order.txt` has a
+line for `nim/lib/pure/json.nim` among its callers and none for
+`patched/json.nim`, so the object stands with the unnamed modules and 491 of
+the calls to it became long (5,416 long calls, from 4,925). The file was left
+alone here. A build with that one line renamed had 5,010 long calls and came
+to about −3.4 KB: the order written again brings that back.
+
+What holds it: `src/embedded/tests/test_patched_json.nim` parses every text
+with both parsers in one binary (the patched module imported by its path
+beside std/json) and compares the trees node by node (kind, key order, a
+whole number or a float and its bits, a string's bytes, a number kept as
+text) or the error's type and words: a list of what the stock lexer takes and
+refuses, nesting to 1,500, 6,000 generated documents whole and 6,000 damaged,
+12,000 runs of tokens in no order, every prefix of 40 documents, texts whose
+ends and line breaks fall at lexbase's 8,192-byte buffer and its doublings,
+and the repository's own JSON (twelve samples as a frame gets them, the 83
+e2e scenes, six fixture files: 2.5 MB) whole, damaged and cut short. Each of
+sixteen deliberate changes to the lexer (a CR LF in a string, an error's
+column, the depth, a comment's end, `nulls` read as `null`, …) fails it. A
+hundred times the generated cases agree, and ten times under AddressSanitizer
+is clean. `test_patched_json_readers.nim` runs the readers' own tests
+(json_depth, json_text, the tz slices) with the patched module in std/json's
+place, as the firmware compiles them.
+
+Besides the bytes, a text is not held twice more while it is parsed (the
+stream's copy, and lexbase's buffer, which for a document on one line grows
+to hold all of it): on the host one string of 4 MB on one line peaked 4.2 MB
+lower (22.7 → 18.5 MB resident).
+
+It is not built on `frameos/utils/json_text.nim`: those are jsony's readings
+(what the scene reader's typed fields took), another set of leniencies than
+parsejson's, and std/json's callers are held to parsejson's.
+
+Looked at and left, the writer and the accessors (main's map): `toUgly` 714,
+`copy` 536, `escapeJsonUnquoted` 458, `==` 391, `hash` 346, `%` 297, `{}`
+216, `$` 182, `delete` 181, `escapeJson` 156, the rest under 90 each. Each
+has callers that run on a frame (`hash`: the event loop's and the rhythm's
+state keys; `delete`: a persisted state and a layout's props; `escapeJson`:
+four writers of text for a plane); `pretty` is not in the image, and the
+inline ones are one copy already (`fold_nim_inlines.py`).
+
 ## Back at 97 % after 2026.12.8: the cuts that change nothing (2026-12-24)
 
 The generic S3 image by release: 2026.12.6 3,242,160 (89.9 %), 2026.12.7
@@ -3449,6 +4637,80 @@ Looked at and left on, because something could notice:
 - ESP-IDF's logs at ERROR, the flash driver in ROM, no CCM / RSA key exchange /
   P-521: each loses something (a log line, newer flash chips, a server).
 
+## pixie inflates with the ROM's tinfl: −3,165 (2026-12-26)
+
+The image inflated two ways: the ROM's tinfl (miniz 1.15's, 4.4 KB that cost
+no flash) for a gzip'd HTTP body, the scenes over USB and the bytecode the
+image holds deflated, and pixie's own `inflatestream.nim` for a PNG's rows,
+the built-in face's glyph blocks, a file's deflated slice (a zip's entry, a
+PDF's stream) and the time zone aliases. Under `frameosEmbedded` every stream
+of that module now goes through `tinfl_decompress` (`romInflateStream`), and
+its own machinery (the Huffman tables, the block loop, the bit reader) is not
+linked: `inflatestream.nim` 4,633 → 1,708 bytes, std's `reverseBits` 136 and
+104 bytes of words nothing says any more; by the map of a local build that
+held this cut and the two beside it (3,411,808 → 3,404,352 together). The
+module's calls, and what they hand to whom, are as they were, and a host, the
+wasm runtime and a Pi run its own code as before.
+
+**Memory.** A stream (a PNG) takes one block of 43,768 bytes from Nim's heap
+(PSRAM first): tinfl's state, 10,992, and the 32 KB window. It took a
+65,824-byte buffer and 5.6 KB of the render task's stack for the tables
+(`inflateBlockStream`'s frame); the stack under a PNG or a glyph is now 400
+bytes of the inflater's own, tinfl's 288 among them. A block of a known size
+up to the window (a glyph block of the built-in face, 2 KB against a 7.8 KB
+dictionary) is inflated in room of its own size as before, but tinfl's state
+and a copy of the dictionary stand before it: 21 KB for the call where it
+was 2.3.
+
+**Speed.** Not measured on a board. Under QEMU's instruction count (an
+emulated S3, the module at -Os as the firmware builds it, the ROM's own
+tinfl): a photo's stream (474 KB to 787 KB) runs 3.4 times fewer instructions
+through tinfl, the built-in face's 26 blocks 1.45 times fewer, the state
+zeroed and the dictionary copied for each. QEMU has no cache and no PSRAM:
+tinfl's tables are in the block in PSRAM where pixie's were on the stack.
+
+**The ROM's tinfl cannot be mended**, and three things it does with a stream
+no deflater writes are handled where it is called (the comment over
+`romInflateStream`, a stream of each in `pixie/tests/test_inflate_rom.nim`):
+
+- a length code of 286 or 287 is a match of no bytes whose copy loop writes
+  three before it looks, up to three past the room it was given: the room has
+  eight bytes more than tinfl is told, and an output that says it went past
+  is refused;
+- a tree of one code makes every other bit pattern "a zero, of no bits", so
+  such a stream writes zeros for ever and reads nothing: a call that filled
+  half a window and took no input is refused;
+- told no more input follows it reads zeros past the end: it is always told
+  more follows, and a stream cut short is refused when there is none.
+
+What it inflates differently from pixie's own code is on such streams alone.
+A reference back past the first byte of a stream of unknown length reads
+zeros where pixie's code refuses the stream; a 286 or 287 with room is a
+match of three bytes; and a refusal's words can be the other of the two
+("Cannot read further, at end of buffer", "Invalid buffer, unable to
+uncompress"), which nothing matches on. A block of a known size that comes
+out up to 288 bytes longer than it said is handed over in a few cases
+pixie's code refused. A PNG's rows are still checked against its header, and
+a glyph block against its length.
+
+**How it is tested without a board.** `-d:pixieRomInflater` builds the same
+path on a host over miniz 1.15's own `tinfl_decompress`
+(`pixie/tests/tinfl`, cut out of miniz.c with the ROM's build options), and
+`make test-pixie` runs the inflater's tests, the PNG suite and the indexed
+font's a second time that way (`<test>@rom`); `make fuzz-pixie` runs
+`fuzz_inflate`, `fuzz_png` and `fuzz_indexed_font` a second time under
+AddressSanitizer. That the ROM is that source was checked once: 3,230 broken
+variants of 14 streams, each through a wrapping window in pieces and through
+a sized buffer, gave the same statuses, counts, bytes and overruns from the
+miniz source on a host and from the ROMs QEMU has (ESP32-S3, classic ESP32,
+ESP32-C3). **The fuzzers do not run on the ESP32's path itself**: no fuzzer
+runs on a board or against a ROM, and the S31's ROM was not compared (there
+is no emulator of it).
+
+`link_order.txt` names `nim/lib/pure/bitops.nim`, which the image no longer
+has (`link_order: 1 entries ... match no object now`): the next
+`link_order.py optimize` drops the line.
+
 ## The new code of 2026.12.7 and .8, written shorter: −13,648 (2026-12-24)
 
 The same pictures, sounds and answers, less code. On a local build of
@@ -3469,11 +4731,298 @@ without it (−564 for all of them together, −2,929 for the best of each).
 `fos_mix.c` and `fos_piezo.c` would win 510 more and were left alone, because
 their loops run for every sample.
 
+## base64 as one loop each way: −1,369 (2026-12-26)
+
+Nim's `std/base64` as the firmware has it (`src/embedded/patched/base64.nim`:
+a data URL's picture, a request's or an answer's body and an asset's bytes to
+and from a scene's JavaScript) wrote its encoder out four times and its
+decoder three: the loop over whole groups and each tail, the encoder once for
+the usual alphabet and once for the URL-safe one. One loop each way now takes
+a group of any size, the alphabet picked when it runs: `encode` 1,073 → 181
+bytes, `decode` 959 → 482, by the map of a local build that held this cut and
+the two around it (3,411,808 → 3,404,352 together).
+
+Every answer is the stock module's, its errors too (the invalid character's
+message, and the `IndexDefect` of a text that white space leaves ending inside
+a group): `tests/test_patched_base64_stock.nim` has both modules in one
+program and holds the patched one to `std/base64` on every length to 300 both
+ways, every text to four characters over fifteen that decode tells apart, to
+seven over six of them, and 200,000 random ones (16 million texts with
+`-d:base64Long`, a character longer each). It is not slower: on a host at
+`-Os`, 3 MB are encoded in 6.7 ms where the stock code takes 23.2, and decoded
+in 13.0 where it takes 17.1.
+
+The image's other base64s stay, because each reads its own texts: Mbed TLS's
+(819 bytes: certificates and the WebSocket key, in constant time, no white
+space but a line's end), QuickJS's (2.1 KB: `Uint8Array`'s `toBase64` and
+`fromBase64`, with their own alphabets, options and errors) and
+`fos_minisig.c`'s (175 bytes, a signature's two lines). None could stand in
+for Nim's without changing which texts a scene's `decode` takes.
+
 ## The climate sensor for scenes: +1,088 (2026-12-25)
 
 `frameos.climate()` and `app.frame.climate` (docs/climate.md), the console's
 `climate` and the reading kept between them; the SHT4x driver was in the image
 for the e-paper waveforms. `esp32-s3-32mb`: 3,458,464 → 3,459,552.
+
+## The rasterizer's setup is built for size: −3,792 (2026-12-26)
+
+`pixie/paths.nim` is the largest of the ten modules compiled at -O2 for their
+loops (73,386 bytes of object), and half of it is no loop: a fill's and a
+stroke's setup, the parse of a path's text, the coverage and glyph caches, a
+path's own commands, each larger at -O2 for nothing. The cuts of 2026-12-24
+marked four of its procs `{.rarely.}` (GCC's `cold`: that function compiled
+for size, `common.nim` `rarelyDecl`): a stroke's shapes, a rounded
+rectangle. Now the mark is the rule in that module and no mark the
+exception: 56 more of the procs the firmware links, and nine it does not
+link today.
+
+| | main 04a716636 | with the marks | |
+|---|---:|---:|---:|
+| generic S3 image | 3,411,808 (94.65 %) | 3,408,016 (94.55 %) | −3,792 |
+| `paths.nim` in the map | 65,930 | 62,197 | −3,733 |
+| its 62 functions built for size, linked | 30,160 | 26,398 | −3,762 |
+| its 75 others, linked | 34,735 | 34,760 | +25 |
+| its object by the S31's compiler (RISC-V), one file | 73,102 | 65,648 | −7,454 |
+
+**Which procs stay at -O2 is a profile's answer.** A host benchmark
+(`-d:release`, no SIMD, under callgrind) drew every repo sample that renders
+offline and the frame bench's benchmark scenes through the interpreter, 199
+scenes into an 800x480 canvas of each format the firmware draws in (RGB565,
+four bits of grey, eight of luma, RGBX), with the glyph and coverage caches
+as an 8 MB board sets them: 106.3 G instructions, 25.8 % of them in
+`paths.nim` (QuickJS and the other C 34.6 %, the JPEG decoder 28.4 %,
+`paints` 1.9 %, `common` 1.9 %, `internal` 0.6 %, `blends` 0.5 %,
+`resample` 0.4 %, `images` 0.3 %). A proc with a tenth of a percent or more
+is left as it was:
+
+| proc | of the profile | bytes |
+|---|---:|---:|
+| `fillShapes` (a scanline's coverage is compiled into it) | 9.09 % | 6,022 |
+| `fillCoverageGrey` | 4.04 % | 1,779 |
+| `gradientFillRows` | 2.98 % | 1,848 |
+| `fillCoverage565` | 1.36 % | 1,465 |
+| `blendLineCoverageNormal` | 1.20 % | 271 |
+| `partitionSegments` | 1.16 % | 2,200 |
+| `blitGlyph` | 0.80 % | 412 |
+| `shapesToSegments` | 0.57 % | 551 |
+| `storeGreyLine` | 0.53 % | 942 |
+| `fillHits565` | 0.50 % | 1,781 |
+| `transform` (a path's, a shape's) | 0.32 % | 969 |
+| `blendSpanGrey` | 0.31 % | 1,660 |
+| `addCubic` | 0.26 % | 1,082 |
+| `computeBounds` (of segments) | 0.25 % | 687 |
+| `fillHitsGrey` | 0.25 % | 819 |
+| `blendLineNormal` | 0.25 % | 185 |
+| `addJoin` | 0.21 % | 1,247 |
+| `fillCoverage` | 0.19 % | 523 |
+| `fillHits` | 0.18 % | 1,315 |
+| `rasterizeMask` | 0.10 % | 1,282 |
+| `blitMask` | 0.10 % | 438 |
+| `addSegment` | 0.10 % | 258 |
+
+With them, unmarked: what they call on the way to their loops and in them
+(`parameterCount`, `initPartitionEntry`, `requiresAntiAliasing`,
+`maxEntryCount`, `addQuadratic`, `addRoundJoin`, `makeCircle`, `makeRect`),
+the rest of their families that these scenes did not reach (a row blended as
+a mask or overwritten, `storeColor`, `spanFill`, `clearUnsafe`), and
+`fillWholePixels` with `onWholePixels` before it (0.09 %): every box and
+bevel of a desktop is its rows, a dragged window's frame is mostly that, and
+the benchmark drags nothing. That is 25.1 of the 25.8 %.
+
+The other 0.65 % is in procs now built for size: `commandsToShapes` 0.08
+(a path's commands one by one; the flattening it calls is in the table),
+`strokeShapes` 0.08 (marked on 2026-12-24), the parse of a path's text 0.08,
+`rasterizeGlyph` 0.07 (a glyph not in the cache), `fillPath` 0.04,
+`findCoverage` 0.04, and **a glyph's way from the cache to its blit**:
+`fillGlyph` 0.08, `fromGlyphCache` 0.03, `findGlyph` 0.02, 0.13 % together
+beside `blitGlyph`'s 0.80. At -O2 `fillGlyph` held two copies of `blitGlyph`
+and now calls it, a call a glyph more. Not measured on a board.
+
+| built for size now | S3 object | by the S31's compiler |
+|---|---:|---:|
+| `fillPath` | −229 | −2,118 |
+| `fillFromCoverageCache` | −401 | −922 |
+| `fillGradientBox` | −376 | −760 |
+| `rasterizeGlyph` | −556 | −578 |
+| `fillGlyph` | −516 | −590 |
+| `closedShapes` | −181 | −250 |
+| `parsePath` with its number and command readers | −184 | −398 |
+| `fillPathText`, `strokePathText`, `strokeSolidShapes` | −432 | −510 |
+| `commandsToShapes`, `addArc`, `endpointToCenterArcParams` | −464 | −180 |
+| `shapeBounds`, `computeBounds` (of a path), `localBounds` | −280 | −282 |
+| the two caches' own (find, keep, evict, rehash, clear; 15 procs) | −259 | −576 |
+| the other 23 | −157 | −258 |
+| | −4,035 | −7,422 |
+
+**A call of a cold function is taken for one that seldom happens**, in the
+proc that makes it: the branch that leads to the call is laid out as the
+unlikely one, and where the call is on every way through, what follows it is
+compiled for size too. `fillWholePixels` asks `onWholePixels` first; with
+that marked, its rows went from 640 instructions to 619, few of them the
+same. So what a loop's proc calls before its loop or in it is not marked, and
+`test_esp32_nim_hot_modules.py` holds the list of the module's unmarked
+procs: one added there is marked, or named in the test. The same reaches the
+modules that call into `paths`: twelve functions of `svg`, `opentype`,
+`fonts`, `layout`, `qr` and `memory` now stand in `.text.unlikely`, the code
+they were (+13 bytes together; those modules are built for size anyway).
+An `{.inline.}` proc that only marked procs call is compiled as they are.
+
+**The loops are the code they were.** Function by function, main's object
+against the new one (objdump, addresses and the assembler's alignment
+padding aside): of the 88 not marked, on the S3 75 are the same to the
+instruction and 11 but for an instruction the assembler widened to align
+another; by the S31's compiler 87 are the same. `addQuadratic` has two float
+registers exchanged and two literals in the other order, the same 204
+instructions (S3 alone). `makeCircle`, a round join's circle, has the setup
+of a stroke's first circle laid out for size (it calls three marked procs
+there; 307 → 248 bytes linked); its copy loop is the same. No board has run
+it.
+
+**The other way round was built first, and is not what merged**: `paths` off
+the -O2 list, built for size like the rest of the image, its loops marked
+`{.hotLoop.}`. It measured 3,405,904 (−5,904), 2.1 KB more than the marks:
+a stroke's joins and a mask's rasterizing were built for size in it too, and
+the hooks the compiler writes (2.3 KB at -O2 here), which no mark reaches.
+What it taught:
+
+- A function with `optimize("O2")` in a file compiled -Os is not the function
+  an -O2 file gives. Three things are decided once a file and hold inside
+  the attribute: register allocation by region (`-fira-region=one` under
+  -Os; `"ira-region=mixed"` in the attribute restores it), how short a
+  common tail two branches are joined for (`--param=min-crossjump-insns`, 1
+  under -Os and 5 at -O2: only the file's command line can say it, and
+  without it a loop lost its zero-overhead `loop` instruction), and the
+  assembler's `-mtarget-align`. With all three, 28 of 33 marked procs were
+  the instructions the -O2 module has.
+- A marked proc and an unmarked one have different options to the inliner.
+  An unmarked `{.inline.}` helper is still compiled into a marked proc, but
+  decides about its own callees for size: a helper two inline procs down
+  came back as a call (vmath's `fractional`, system's `zeroMem`, chroma's
+  `asRgbx`). A marked proc is never compiled into an unmarked caller. A hook
+  the compiler writes (`=destroy`) cannot be marked.
+- **On RISC-V the attribute does not bring -O2's code at all.** GCC's RISC-V
+  backend picks its cost table from the command line when it starts: in a
+  file compiled -Os a division by a constant is a `divu` in every function,
+  marked or not, where the -O2 file has a multiply and a shift
+  (`blendLineMask`: four `divu` a pixel for four `mulhu`; `fillCoverageGrey`
+  19 for 1). So on the S31 the module would have had to stay on the -O2
+  list, and gain nothing. The same holds today for the `{.hotLoop.}` procs
+  of FrameOS's own packers, dithers and color fits on the S31, which stand
+  in files compiled -Os: not measured on a board.
+
+The marks need no option of their own, take 7 KB off the S31's object, and
+leave a proc nobody classified at -O2, where the mistake costs bytes and not
+frames.
+
+**The checks in a `{.hotLoop.}` proc.** `drop_nim_dead_checks.py` did not
+take a definition that starts with `__attribute__((optimize("O2", ...)))`
+for a definition (the strings in it), so the 33 procs marked `{.hotLoop.}`
+kept every error check, and each caller kept the check after calling one.
+It reads them now: 5,580 → 5,628 checks dropped, 760 → 772 procs that
+cannot raise; `asset_colors` −86 in the map.
+
+All of the above is measured on 04a716636. On a52a8dc8e, after "No error
+check after making an object" below: the object 73,625 → 69,302 (−4,323) on
+the S3 and 73,076 → 65,618 by the S31's compiler, the same 86 and 87
+functions the same; 6,084 → 6,134 checks dropped after 825 → 838 procs.
+
+**The other -O2 modules have no such remainder.** Compiled for size whole,
+`images` is −8,084, and it is `blendLineAny`, `blendSampleLineAny`,
+`getRgbaSmooth` and the draws: loops. `common` −1,981 (its row copies and
+grey fills about 1,050, the hooks the compiler writes 540, constructors and
+conversions about 400), `paints` −2,522 (`row` and `greyRow` 1,664, hooks
+210; a gradient's setup was marked on 2026-12-24). Half a KB each at most
+that a mark could take on the S3: left as they are. `blends` is the modes
+("The -O2 modules, per module").
+By the S31's compiler -O2 costs more in each (`images` −10,082 for size,
+`common` −3,204, `paints` −3,014, `blends` −1,180), most of it in the same
+loops.
+
+Looked at, not taken: `cold` with `optimize("Os")` beside it in `rarelyDecl`
+(−385 on `paths`, with the inliner's rules above between every marked proc
+and what calls it); the five passes of `FOS_COLD_OPTIONS` named off for the
+marked procs (+309: they pay in this module).
+
+## Nim's library where the image did not need it: −8,272 (2026-12-26)
+
+Three things the firmware carried from Nim's library for work it does not
+do, or does with a subtraction. The generic S3 image against main 04a716636:
+3,411,808 → 3,403,536.
+
+| | Bytes |
+|---|---:|
+| The interpreter's checkpoints compile to nothing | −3,315 |
+| Time taken is a difference of the clock's ticks | −4,188 |
+| `&"{text}"` adds the string as it is | −769 |
+
+**The checkpoints.** The interpreter marks where a render is (`node:start`,
+`node:done`, `event:start`) for a Pi's metrics, which say after a crash what
+was running (`runtime_diagnostics.nim`). An ESP32 starts no such record
+(`markRuntimeStart` is the Linux runner's) and has no reader of it, so each
+mark returned at its first line, behind a lock. But the module made a boot
+id at start with std/random, and with it came `reboot_reason.nim`, which
+reads systemd's note of the service's last exit under `/srv/frameos`. Under
+`frameosEmbedded` the mark is a template that compiles to nothing:
+`reboot_reason.nim` 1,722, `runtime_diagnostics.nim` 668, std/random 523,
+`hal/entropy.nim` 37, and 365 at the interpreter's three marks, whose
+arguments are no longer made.
+
+**The clock.** `getMonoTime() - start` is a std/times `Duration`: the
+difference split into seconds and nanoseconds and normalized, and
+`inMilliseconds` puts the two back together through `convert`. That was
+2,085 bytes of std/times and std/monotimes for a subtraction and a division
+(`initDuration` 596, `convert` 521, `normalize` 273, `inMilliseconds` 232,
+`inNanoseconds` 126, `inSeconds` 63, a table 64, monotimes' `-`, `+` and
+`<=` 210), called from every place that times something, with two or three
+calls and their checks at each. Now
+`hal/clock.nim` has `nanosSince`, `millisSince` and `millisBetween`, one call
+where one is asked (189 bytes for the three; std/monotimes' `ticks` is a call
+too, so the arithmetic written out at each place was no smaller than the
+Duration), a timed phase ends with one call (`probeEnd`, pixie's
+`pathProbeEnd`, `readTook`), and the JavaScript budget's deadline and a
+`frameos.sleep`'s end are kept as ticks. The places that timed something are
+2.5 KB smaller for it (`app_runtime.nim` 634, `svg_frames.nim` 469,
+`single_scene_host.nim` 237, pixie's `paths.nim` 218, `embedded_main.nim`
+203, …). Milliseconds are cut off toward zero, as `inMilliseconds` cut them:
+`hal/tests/test_clock.nim` holds the helpers to the Duration for 20,000
+differences either way round. With the probe off a render runs what it ran;
+with it on, and at every native call a script makes, the clock costs less
+than it did.
+
+**`&"{text}"`.** strformat's `formatValue` for a string with no format of
+its own handed it to `alignString` with a width of 0, which returns a copy:
+`alignString` 382, the `validateUtf8` it counts runes with 249 and its
+`runeLen` 38, `repeat` 67, and `formatValue` itself 102 → 73. The embedded
+build's strformat is `src/embedded/patched/strformat.nim`: Nim's file, where
+an empty format, known when compiling, adds the string. A `{name:>8}` is
+formatted as before (`test_patched_strformat.nim`).
+
+Measured and left, with what `cut_reach.py` and the map say of main:
+
+- **std/streams** 2,496. A stream's procs nobody calls are kept by their
+  addresses in `newFileStream` and `newStringStream` (`fsReadLine` with
+  syncio's `readLine` 416, `fsPeekData`, `ssPeekData`, `fsReadDataStr`,
+  `ssReadDataStr`: 1,000 together). A patched module could leave them nil,
+  but `readLine`'s fallback then reads a lone CR another way than a file's
+  own does; without that one it is 546.
+- **syncio** 2,285, **ospaths2** 1,668, **pathnorm** 1,072, **osdirs** 489,
+  **oserrors** 448: the assets API of JavaScript apps, `resolveAssetPath`'s
+  `normalizedPath` and `isAbsolute`, the fonts, the spool. In use.
+  `changeFileExt` and `extractFilename` with what only they call are 636,
+  for one or two callers each: local helpers would take back about 0.4 KB.
+- **envvars** 250: none of it is the module's own code. Nim puts the hooks of
+  a few generic types there, and `app_runtime.nim`, `jsx.nim`, `layout.nim`
+  and others call them.
+- **uri** 609 with `decode_helpers` 185: `encodeUrl` for a picture's query
+  and `decodeUrl` for a `data:` URL.
+- **algorithm** 844: `sort` for a `seq[string]`, the font list and the asset
+  list. A smaller sort is a quadratic one, slow on a card with many files.
+- **std/unicode**: `strip` is 2,108 (three copies of the UTF-8 decoder
+  inline), called from pixie's SVG reader and the UI's spans, and `toUTF8`
+  706 for three callers, where `json_text.nim` does the same in 207. A
+  patched std/unicode with one decoder would be about 1.7 KB less, by
+  estimate: not built.
 
 ## A failure is one call, and strtod is QuickJS's: −22,704 (2026-12-24)
 
@@ -3560,6 +5109,130 @@ because the flag may be pending from a call before it with no check of its
 own (2,300 of those at a label, where they are needed), and the rest follow
 calls that do raise: `failedAssertAt` 490, `failPixie` 464, std/json's `{}`
 233, a cyclic ref's destructor.
+
+## The shell reads a cJSON field in one call: −1,360 (2026-12-26)
+
+The C in `main/` reads and builds JSON with cJSON, and a field was read in
+three steps written out where it happened: `cJSON_GetObjectItem`, a
+`cJSON_IsString` (or `IsNumber`, `IsObject`, `IsArray`, `IsBool`, `IsTrue`),
+then the value. Its 20 files that use cJSON found an item in 249 places and
+asked its kind in 279. `main/fos_json.h` has those steps once for each kind,
+made of cJSON's own calls, so an answer is what the written-out code gave: a
+missing key, a NULL object and a value of another kind are all "not there".
+
+| | |
+|---|---|
+| `fos_json_str` | a string field's text, or NULL |
+| `fos_json_number`, `fos_json_object`, `fos_json_array` | the item when it is one, or NULL |
+| `fos_json_int(object, key, fallback)` | a number's `valueint`, or the fallback |
+| `fos_json_bool` | 1 or 0, and -1 for what is neither |
+| `fos_json_true` | `cJSON_IsTrue` of the field |
+| `fos_json_number_in(object, key, lo, hi, &out)` | a number within the two, compared as the doubles they are |
+| `fos_json_add_number(object, key, value)` | `cJSON_AddNumberToObject` for a whole number |
+
+The last one is the writing side. `cJSON_AddNumberToObject` takes a double
+and the S3 has no double FPU, so each place that added an `int`, a
+`uint32_t`, a `size_t` or an `int64_t` first called libgcc for the double
+(`__floatsidf`, `__floatunsidf`, `__floatdidf`: 114 such calls in the
+shell). `fos_json_add_number` picks by the value's own type (`_Generic`) one
+of three functions that take the integer and make the double once; a
+`double`, a `float` and a `uint64_t` go to cJSON as they did, so what is
+written is what `cJSON_AddNumberToObject(object, key, value)` writes.
+
+Three more shapes went with them: a message of the cloud link sent and let go
+(`ws_send_json`, `cJSON_Delete`: 16 places, now `ws_send_and_free`), the
+head of an asset verb's answer (its id where it has one, its type: 7 places,
+`asset_message`), and in the frame document of the HTTP API an object made
+and added with the one call cJSON has for it (`cJSON_AddObjectToObject`,
+`cJSON_AddArrayToObject`: 15 places that wrote `cJSON_CreateObject` and
+`cJSON_AddItemToObject`).
+
+The S3 generic image, against main 04a716636. The first and the last row are
+whole builds; the steps between are the build's own link run again with the
+objects changed so far, which gave a whole build's size to the byte both
+times the two were compared. The last column is the same objects linked with
+the helpers' object beside `fos_cloud.c.obj` (below):
+
+| | Image | Δ | helpers in reach |
+|---|---:|---:|---:|
+| main | 3,411,808 (94.65 %) | | |
+| a field read in one call (184 places in 14 files) | 3,411,232 | −576 | −1,136 |
+| a whole number added without a double at the place (73) | 3,410,688 | −544 | −736 |
+| a message sent and let go, an asset answer's head (23) | 3,410,592 | −96 | |
+| the frame document's objects added as they are made (15) | 3,410,448 (94.62 %) | −144 | −256 for the two |
+| | | **−1,360** | −2,128 |
+
+Still written out where they are: 77 `cJSON_GetObjectItem` (of 249), 90
+questions of a kind (of 279), 8 `cJSON_AddNumberToObject` (of 81) and 49
+calls for a double (of 114).
+
+By file, the code and literals of each object as the build compiles it:
+`fos_cloud` −1,215, `fos_http` −694, `fos_frame_settings` −624,
+`fos_settings` −492, `fos_scene_store` −295, `fos_scenes` −236, `fos_voice`
+−168, `fos_commands` −111, `fos_voice_binding` −90, `fos_schedule` −79,
+`fos_store` −76, `fos_console` −49, `fos_emdx` −30, `fos_assets` −25,
+`fos_ota` −9, `fos_sound` +1, and the helpers themselves +496: −3,696. An
+object is assembled with every call long (6 bytes and a 4-byte literal for
+each function called), and the linker makes the ones in reach 3 bytes, so
+the image moves by about a third of what the objects do.
+
+**A new object stands out of reach of half its callers.**
+`link_order.txt` does not name `fos_json.c.obj`, so it stands where the
+file's `*` puts it, after everything ordered: 470 to 630 KB from `fos_http`,
+`fos_scenes`, `fos_frame_settings`, `fos_store`, `fos_voice`,
+`fos_voice_binding`, `fos_schedule` and `fos_console`, whose calls to it
+stay 6 bytes and a literal, and in reach of `fos_cloud`, `fos_settings`,
+`fos_scene_store`, `fos_commands` and the rest. Linked with it beside
+`fos_cloud.c.obj` the same objects are 3,409,680 bytes, 768 fewer: what the
+file gives once it is written again from a finished build. The build's own
+count says the same: 200 calls between functions in flash fewer (87,875 →
+87,675) and 149 more of them long (4,925 → 5,074). The file is not touched
+here (stale costs bytes, never correctness), and the bodies were not put in
+one of the callers to get there: where an object stands is the link order's
+to say.
+
+**What a place is worth**, with the helpers in reach and their own 496
+bytes paid: a field read 6 bytes (3 as built), a whole number added 10 (7).
+The reads were estimated at 2 to 3 KB by counting a call as the 10 bytes it
+is in an object.
+
+Off the firmware the helpers are the header's own (`static inline` without
+`ESP_PLATFORM`): the host tests of `fos_scene_store.c`,
+`fos_voice_binding.c` and `fos_sound.c` are built from fixed lists of files,
+and need no new one.
+
+Two things are not what they were, neither one a document's bytes. Where an
+empty object was made inside the call that added it, the written-out code
+leaked it when the add found no memory, and cJSON's own call lets it go. And
+a string item whose text is NULL, which no parse makes, is no string to any
+reader now: some places asked that already (`&& item->valuestring`), the
+others would have read through it.
+
+Left as written:
+
+- a place that needs the item for more than one answer: a `payload`, a
+  `schedule` or its `events` that is an object, a null or absent, a
+  `renderScale` that is null or a number, a store `version` that is a string
+  or a number, `show` (anything but false), the frame API's bools that may
+  be numbers (`json_bool_item`);
+- `ws_handle_set_settings`' own items and `fos_settings_table.c`,
+  `fos_cloud_contract.c` and `fos_config_parse.c` (the settings table's
+  walks, with tests that read them), `fos_client.c`'s one read;
+- lines a test reads as text (`cJSON_GetObjectItem(root, "scopes")`, the
+  pushed scene's `scene_id` and `state`, a patch's `checksum`);
+- a number that is a double already (`renderScale`, `refreshInterval`), a
+  `uint64_t` (`capacityBytes`) and an asset's `size` chosen from two widths;
+- `ws_ack(id, false, "...")` and `ws_ack(id, true, NULL)` as two functions
+  of fewer arguments: 72 places, about 0.15 KB, and no JSON.
+
+Checked: `tests/test_fos_json.c` holds each reader to the calls it stands
+for over a field of every kind (and no field, and no object), and each
+width's add to `cJSON_AddNumberToObject` of the same value, the text printed
+and both numbers kept, at the ends of every integer type the shell adds
+(945 checks; `test_esp32_json.py` builds it where there is an ESP-IDF
+checkout, as `test_esp32_sound.py` does its own). The scene store's host
+test prints what it printed on main to the byte, and the voice binding's and
+the sound's pass, each built with its own command line. Not run on a board.
 
 ## A string or a seq let go is one call: −21,888 with the link order (2026-12-25)
 
@@ -3827,3 +5500,58 @@ modules (428,474 bytes of code) unless it says otherwise:
   `-fno-optimize-sibling-calls` +1,780, `-fno-ivopts` +1,096.
 - **The link**: `--gc-sections` and the linker's relaxation are on, and
   866 accesses go through `gp`. Nothing to turn on.
+## ESP32-S31: what ESP-IDF 6.1 turns on and a frame does not use (−10.5 KB)
+
+`sdkconfig.defaults` is written in ESP-IDF 5.5's keys, and the S31 builds on
+6.1. Read in the S31's generated `sdkconfig`: no key the two share has
+another value there, and the base config's keys that 6.1 no longer has are
+gone with what they named (the P-192 and P-224 curves, static ECDH, PKCS#7:
+none of them is in the image) or name nothing in the S31's Bluetooth
+controller, which is another one. What 6.1 adds and turns on, and a frame
+does not use, is three things, set in `sdkconfig.defaults.esp32s31`:
+
+| | by object, from the maps |
+|---|---:|
+| `CONFIG_MBEDTLS_AES_FEWER_TABLES=y` | −6,144 |
+| `CONFIG_MBEDTLS_CIPHER_MODE_CFB`, `_OFB`, `_XTS` off | −1,804 |
+| `CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP` off | −2,612 |
+
+| CI's builds | bytes | of the slot |
+|---|---:|---:|
+| main (`a52a8dc8e`) | 3,849,568 | 93.24 % |
+| this | 3,838,784 | 92.98 % |
+
+The three were measured together; the split is by the objects that changed
+between the two maps (`aes.c.obj`'s tables are the first row's, its code,
+−604, the net of the first two).
+
+- **The software AES.** Mbed TLS 4 links one beside the chip's AES
+  peripheral (the S3's image, on 5.5, has none): 13,174 bytes, 8,744 of
+  them its tables. In the linked image TLS records go `psa_aead_encrypt` →
+  `esp_crypto_aes_gcm_encrypt`, CBC and wpa_supplicant's AES `psa_cipher_*`
+  → `esp_aes_cipher_*`, CMAC `esp_cmac_*`: all the peripheral. The software
+  one is called from the cipher layer's tables alone, where PSA lands when a
+  driver declines (CCM, an encrypted PEM key, a PBES2 key file). With fewer
+  tables it keeps one each way and rotates for the other three, on a path
+  nothing waits on: 8,744 → 2,600.
+- **CFB, OFB, XTS.** No TLS suite, Wi-Fi handshake or key file uses one,
+  nothing of FrameOS names one, and NVS and flash encryption, XTS's users
+  in ESP-IDF, are off.
+- **OWE on the setup hotspot.** The base config already turns off SAE on
+  the hotspot (it is WPA2-PSK), SAE-PK and OWE as a station; 6.1 has OWE on
+  the hotspot as well. All 2,612 bytes are wpa_supplicant's.
+
+Looked at and left:
+
+- **`CONFIG_SD_ENABLE_SDIO_SUPPORT` off: −1,148** (`sdmmc_io.c.obj` whole).
+  A memory card is then not asked whether it is an SDIO card (CMD52, CMD5)
+  when it is mounted. It is the one candidate that changes what goes over a
+  wire, and no S31 with a card is on the bench: not taken.
+- The Bluetooth LE controller (245,836 bytes against the S3's 64,867) is a
+  blob; the host over it is already a central that scans and reads, with
+  the 5.0 features off. Its remaining switches are behaviours (the
+  duplicate filter, vendor events), not code.
+- `psa_crypto_ffdh.c.obj` (3,813, its groups' primes) is linked though
+  `MBEDTLS_DHM_C` is off; no switch for it was found.
+- P-521, CCM, deterministic ECDSA and the RSA key exchange stay, as the
+  S3's notes above say of each.

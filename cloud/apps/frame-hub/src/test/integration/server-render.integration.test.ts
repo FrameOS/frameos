@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import {
   accounts,
+  billingPlans,
   createDb,
   frames,
   frameSceneAssignments,
@@ -17,8 +18,10 @@ import {
   linkedClients,
   storeScenes,
   storeSceneVersions,
+  subscriptions,
 } from "@frameos-cloud/db";
 import { frameManagedScope } from "../../../../auth-web/src/lib/frames";
+import { accountLimits, countCloudRenderedFramesForAccount } from "../../../../auth-web/src/lib/usage";
 import type { SceneRenderOptions, SceneRenderResult } from "../../../../auth-web/src/lib/scene-render";
 import { hashSecret } from "../../../../auth-web/src/lib/secrets";
 import { pullServerRender, type PrerenderOutcome } from "../../../../auth-web/src/lib/server-render";
@@ -300,5 +303,147 @@ describe("a sleeping frame the cloud renders for", () => {
     await sleepFor(hub.port, token, privateKey, 1, Math.floor(Date.now() / 1000) - 10);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(renders).toEqual([]);
+  });
+});
+
+// A board that says it has no renderer of its own is one of the plan's
+// cloud-rendered frames, and the render pull stops drawing for an account
+// over its plan, every frame of it. So what a device says at hello, or in a
+// state, never takes the account there (usage.ts reportedHardwareToKeep).
+describe("what a device says of its hardware", () => {
+  const s3 = { height: 480, platform: "esp32-s3", width: 800 };
+  const thin = { height: 480, localRenderSupported: false, platform: "esp32-c3", width: 800 };
+
+  // A paid plan the way "Sync plans" writes one, in place of the one before.
+  async function subscribe(accountId: string, cloudRendered: number) {
+    const code = `hub-render-${cloudRendered}`;
+    await db
+      .insert(billingPlans)
+      .values({
+        code,
+        entitlements: { cloud_rendered_frames: cloudRendered, frames: 40 },
+        marginBasisPoints: 3000,
+        name: "Private",
+        priceMicros: BigInt(cloudRendered + 1) * 1_000_000n,
+      })
+      .onConflictDoNothing();
+    await db.delete(subscriptions).where(eq(subscriptions.accountId, accountId));
+    await db.insert(subscriptions).values({ accountId, planCode: code });
+  }
+
+  // Another board of the account, one that draws its own scenes.
+  async function boardOf(accountId: string, status: "active" | "pending" = "active") {
+    const token = `fc_link_${randomBytes(24).toString("base64url")}`;
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const [linkedClient] = await db
+      .insert(linkedClients)
+      .values({
+        accountId,
+        clientKind: "frame",
+        providerClientMetadata: { requestedScopes: [frameManagedScope] },
+        publicDisplayName: "Study",
+        tokenReference: hashSecret(token),
+      })
+      .returning();
+    const [frame] = await db
+      .insert(frames)
+      .values({
+        accountId,
+        hardware: s3,
+        linkedClientId: linkedClient!.id,
+        name: "Study",
+        publicKey: Buffer.from(String(publicKey.export({ format: "jwk" }).x), "base64url").toString("base64"),
+        status,
+      })
+      .returning();
+    return { frame: frame!, privateKey, token };
+  }
+
+  // Connect as the device and say hello with `hardware`; then, with
+  // `stateVersion`, a state that says the same (and that version, so that
+  // the test knows the hub has read it).
+  async function report(
+    port: number,
+    board: { frame: { id: string }; privateKey: KeyObject; token: string },
+    hardware: Record<string, unknown>,
+    stateVersion?: string,
+  ) {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/frames/ws`, {
+      headers: { authorization: `Bearer ${board.token}` },
+    });
+    const messages: Record<string, unknown>[] = [];
+    ws.on("message", (data) => messages.push(JSON.parse(String(data)) as Record<string, unknown>));
+    const closed = new Promise<void>((resolve) => ws.on("close", () => resolve()));
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", () => resolve());
+      ws.once("error", reject);
+    });
+    const challenge = await waitFor(() => messages.find((msg) => msg.type === "challenge"), "challenge");
+    ws.send(JSON.stringify({ frameos_version: "2026.12.8", hardware, id: randomUUID(), type: "hello" }));
+    ws.send(
+      JSON.stringify({
+        id: randomUUID(),
+        signature: sign(null, Buffer.from(String(challenge.nonce), "base64"), board.privateKey).toString("base64"),
+        type: "auth",
+      }),
+    );
+    await waitFor(() => messages.find((msg) => msg.type === "ready"), "ready");
+    if (stateVersion) {
+      ws.send(JSON.stringify({ frameos_version: stateVersion, hardware, id: randomUUID(), type: "state" }));
+      await waitFor(
+        async () =>
+          (await db.select({ version: frames.frameosVersion }).from(frames).where(eq(frames.id, board.frame.id)))[0]
+            ?.version === stateVersion || undefined,
+        "the state",
+      );
+    }
+    ws.close();
+    await closed;
+  }
+
+  const hardwareOf = async (frameId: string) =>
+    (await db.select({ hardware: frames.hardware }).from(frames).where(eq(frames.id, frameId)))[0]?.hardware;
+
+  it("takes no cloud-rendered frame the plan does not have, at hello or in a state", async () => {
+    const hub = await startHub();
+    // The plan's one frame drawn by the cloud.
+    const drawn = await createFrame({ render_mode: "remote" });
+    const accountId = drawn.frame.accountId;
+    await subscribe(accountId, 1);
+    const withinPlan = async () =>
+      (await countCloudRenderedFramesForAccount(db, accountId)) <= (await accountLimits(db, accountId)).cloudRenderedFrames;
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(1);
+
+    // Another board of the account says it has no renderer of its own.
+    const other = await boardOf(accountId);
+    await report(hub.port, other, thin, "2026.12.9");
+    expect(await hardwareOf(other.frame.id)).toEqual(s3);
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(1);
+    expect(await withinPlan()).toBe(true);
+
+    // So does one nobody has confirmed yet.
+    const pending = await boardOf(accountId, "pending");
+    await report(hub.port, pending, thin);
+    expect(await hardwareOf(pending.frame.id)).toEqual(s3);
+    expect(await withinPlan()).toBe(true);
+
+    // What a board says besides is kept as ever.
+    const wider = { ...s3, width: 1024 };
+    await report(hub.port, other, wider, "2026.12.10");
+    expect(await hardwareOf(other.frame.id)).toEqual(wider);
+
+    // With a place in the plan, the report is the frame's, and it is one of
+    // the plan's frames; the next has none again.
+    await subscribe(accountId, 2);
+    await report(hub.port, other, thin);
+    expect(await hardwareOf(other.frame.id)).toEqual(thin);
+    expect(await countCloudRenderedFramesForAccount(db, accountId)).toBe(2);
+    await db.update(frames).set({ status: "active" }).where(eq(frames.id, pending.frame.id));
+    await report(hub.port, pending, thin, "2026.12.11");
+    expect(await hardwareOf(pending.frame.id)).toEqual(s3);
+    expect(await withinPlan()).toBe(true);
+    // A frame that has its place says so as often as it likes.
+    await report(hub.port, other, { ...thin, width: 400 }, "2026.12.12");
+    expect(await hardwareOf(other.frame.id)).toEqual({ ...thin, width: 400 });
   });
 });

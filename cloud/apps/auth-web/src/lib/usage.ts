@@ -14,7 +14,12 @@
 // Defaults are deliberately generous; paid tiers can raise them later (the
 // limits ride along in every usage payload so UIs never hardcode them).
 
-import { cloudRenderedMinIntervalSeconds, cloudRenderedPlatformPrefixes } from "./cloud-rendered";
+import {
+  cloudRenderedMinIntervalSeconds,
+  cloudRenderedPlatformPrefixes,
+  hardwareIsCloudRendered,
+  reportTakesCloudRenderedPlace,
+} from "./cloud-rendered";
 import { and, eq, gt, or, sql } from "drizzle-orm";
 import {
   accountAiUsage,
@@ -88,6 +93,7 @@ export {
   cloudRenderedPlatformPrefixes,
   frameIsCloudRendered,
   hardwareIsCloudRendered,
+  reportTakesCloudRenderedPlace,
   settingsRenderOnServer,
 } from "./cloud-rendered";
 
@@ -428,6 +434,83 @@ export async function countCloudRenderedFramesForAccount(
       ),
     );
   return row?.count ?? 0;
+}
+
+/** Whether the plan has a cloud-rendered frame left, asked behind the lock
+ *  every taker of one counts under (a settings push to remote, a new virtual
+ *  frame, a device's report), so that two cannot both take the last. The
+ *  lock is the transaction's: write what takes the place before it ends. */
+export async function planHasCloudRenderedPlace(
+  tx: FramesDatabase,
+  accountId: string,
+): Promise<boolean> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`virtual-frames:${accountId}`}, 0))`);
+  const limits = await accountLimits(tx, accountId);
+  return (await countCloudRenderedFramesForAccount(tx, accountId)) < limits.cloudRenderedFrames;
+}
+
+/**
+ * A device's hardware report as the plane keeps it: `reported`, or undefined
+ * when the frame's record stays as it is.
+ *
+ * What a device says of itself decides whether the cloud draws for it (a
+ * board with no renderer of its own, hardwareIsCloudRendered), and such a
+ * frame is one of the plan's cloud-rendered frames. Enrollment counts before
+ * it makes one; this is the same count for every report after it (the hub's
+ * hello and state, a frame that registers again). The render route stops
+ * drawing for an account over its plan, every frame of it, so only a change
+ * of plan may take an account there, never what a frame says: a report that
+ * would take a place the plan does not have is not kept, that frame stays
+ * what the plane had it as, and nobody else's pictures stop. A place taken
+ * is written here, behind the count's lock. Every writer of frames.hardware
+ * from a device goes through this.
+ */
+export async function reportedHardwareToKeep(
+  db: FramesDatabase,
+  frameId: string,
+  reported: Record<string, unknown> | null | undefined,
+): Promise<Record<string, unknown> | undefined> {
+  if (!reported) {
+    return undefined;
+  }
+  // Most reports are of a board that draws its own, and most of the others
+  // from a frame that has its place: neither waits for the account's lock.
+  if (!hardwareIsCloudRendered(reported)) {
+    return reported;
+  }
+  const frameNow = async (from: FramesDatabase) =>
+    (
+      await from
+        .select({ accountId: frames.accountId, hardware: frames.hardware, settings: frames.settings })
+        .from(frames)
+        .where(eq(frames.id, frameId))
+        .limit(1)
+    )[0];
+  const before = await frameNow(db);
+  if (!before) {
+    return undefined;
+  }
+  if (!reportTakesCloudRenderedPlace(before, reported)) {
+    return reported;
+  }
+  return db.transaction(async (tx) => {
+    const place = await planHasCloudRenderedPlace(tx, before.accountId);
+    // Read again behind the lock: another report of this frame, or its
+    // owner's setting, may have given it its place since.
+    const frame = await frameNow(tx);
+    if (!frame) {
+      return undefined;
+    }
+    if (!reportTakesCloudRenderedPlace(frame, reported)) {
+      return reported;
+    }
+    if (!place) {
+      logWarn("frames.cloud_rendered_report_refused", { accountId: frame.accountId, frameId });
+      return undefined;
+    }
+    await tx.update(frames).set({ hardware: reported }).where(eq(frames.id, frameId));
+    return reported;
+  });
 }
 
 export async function frameLogBytesForAccount(

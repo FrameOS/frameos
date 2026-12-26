@@ -94,6 +94,15 @@ static bool is_integer_number(const cJSON *value)
            fabs(value->valuedouble) < 9007199254740992.0;
 }
 
+/* A number against its rule's bounds (k_fos_rule_bounds: {min, max}). */
+static bool within_bounds(const fos_rule_t *rule, double n)
+{
+    const float *bounds = k_fos_rule_bounds[rule->bounds];
+    if (rule->has_min && n < (double)bounds[0]) return false;
+    if (rule->has_max && n > (double)bounds[1]) return false;
+    return true;
+}
+
 static bool validate_rule(int16_t index, const cJSON *value)
 {
     if (index < 0 || value == NULL) return false;
@@ -106,8 +115,7 @@ static bool validate_rule(int16_t index, const cJSON *value)
         case FOS_RULE_INT: {
             if (!is_integer_number(value)) return false;
             double n = value->valuedouble;
-            if (rule->has_min && n < (double)rule->min) return false;
-            if (rule->has_max && n > (double)rule->max) return false;
+            if (!within_bounds(rule, n)) return false;
             if (rule->enum_count > 0) {
                 for (int i = 0; i < rule->enum_count; i++) {
                     if ((double)k_fos_rule_int_enums[rule->enum_start + i] == n) return true;
@@ -118,10 +126,7 @@ static bool validate_rule(int16_t index, const cJSON *value)
         }
         case FOS_RULE_NUMBER: {
             if (!cJSON_IsNumber(value)) return false;
-            double n = value->valuedouble;
-            if (rule->has_min && n < (double)rule->min) return false;
-            if (rule->has_max && n > (double)rule->max) return false;
-            return true;
+            return within_bounds(rule, value->valuedouble);
         }
         case FOS_RULE_STRING: {
             if (!cJSON_IsString(value) || value->valuestring == NULL) return false;
@@ -256,7 +261,8 @@ const char *fos_cloud_contract_check_settings(const cJSON *settings)
         if (!validate_rule(setting->rule, entry) || !extra_checks(setting->key, entry)) {
             return "invalid_settings";
         }
-        if (setting->companion && cJSON_GetObjectItem(settings, setting->companion) == NULL) {
+        if (setting->companion != FOS_CONTRACT_NO_COMPANION &&
+            cJSON_GetObjectItem(settings, k_fos_contract_settings[setting->companion].key) == NULL) {
             return "invalid_settings";
         }
     }
@@ -270,7 +276,7 @@ bool fos_cloud_contract_verb(const char *verb, const char **scope, bool *content
     if (verb == NULL) return false;
     for (int i = 0; i < FOS_CONTRACT_VERBS_COUNT; i++) {
         if (strcmp(k_fos_contract_verbs[i].verb, verb) == 0) {
-            if (scope) *scope = k_fos_contract_verbs[i].scope;
+            if (scope) *scope = k_fos_contract_scopes[k_fos_contract_verbs[i].scope];
             if (content) *content = k_fos_contract_verbs[i].content;
             return true;
         }

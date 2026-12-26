@@ -69,6 +69,80 @@ namespace MONOCYPHER_CPP_NAMESPACE {
 typedef uint8_t u8;
 typedef uint64_t u64;
 
+#if defined(MONOCYPHER_SHA512_MBEDTLS) || defined(MONOCYPHER_SHA512_PSA)
+///////////////
+/// SHA 512 ///
+///////////////
+// FrameOS, not upstream Monocypher. The ESP32 firmware links Mbed TLS for
+// TLS, SHA-512 with it (on an ESP32-S3 the chip's own SHA engine), so
+// Monocypher's copy of the hash (its compression function and the 80
+// constants, 2.7 KB of flash) was the image's second. Under either define
+// the three functions Ed25519, the HMAC and the HKDF below hash through
+// are Mbed TLS's: mbedtls_sha512_* where it has them (Mbed TLS 3, ESP-IDF
+// 5), PSA's psa_hash_* where it does not (Mbed TLS 4, ESP-IDF 6). The
+// component's CMakeLists.txt sets one of the two; with neither this file is
+// upstream's, which is what a host builds (main/tests/
+// test_monocypher_sha512.c builds it all three ways and asks each the same
+// known answers).
+//
+// Upstream's functions cannot fail and return nothing. Mbed TLS's return an
+// error, and a digest that is not the message's must never be taken for it:
+// a signature check over a hash that left the signature out is forged with
+// no key. So a hash that fails stops the program. On ESP-IDF 5 it has no way
+// to: update() takes a block (128 bytes) at a time, which the SHA engine
+// hashes in place, where a longer run goes by DMA and can find no memory.
+#include <stdlib.h>
+
+static void sha512_done(int error)
+{
+	if (error != 0) {
+		abort();
+	}
+}
+
+void crypto_sha512_init(crypto_sha512_ctx *ctx)
+{
+#if defined(MONOCYPHER_SHA512_MBEDTLS)
+	mbedtls_sha512_init(&ctx->mbedtls);
+	sha512_done(mbedtls_sha512_starts(&ctx->mbedtls, 0));
+#else
+	ctx->psa = psa_hash_operation_init();
+	sha512_done(psa_hash_setup(&ctx->psa, PSA_ALG_SHA_512) != PSA_SUCCESS);
+#endif
+}
+
+void crypto_sha512_update(crypto_sha512_ctx *ctx,
+                          const u8 *message, size_t message_size)
+{
+	while (message_size > 0) {
+		size_t size = MIN(message_size, 128);
+#if defined(MONOCYPHER_SHA512_MBEDTLS)
+		sha512_done(mbedtls_sha512_update(&ctx->mbedtls, message, size));
+#else
+		sha512_done(psa_hash_update(&ctx->psa, message, size) != PSA_SUCCESS);
+#endif
+		message      += size;
+		message_size -= size;
+	}
+}
+
+void crypto_sha512_final(crypto_sha512_ctx *ctx, u8 hash[64])
+{
+#if defined(MONOCYPHER_SHA512_MBEDTLS)
+	sha512_done(mbedtls_sha512_finish(&ctx->mbedtls, hash));
+	// The classic ESP32's SHA engine is one hash's at a time: this hands it
+	// back if finish() did not.
+	mbedtls_sha512_free(&ctx->mbedtls);
+#else
+	size_t size = 0;
+	sha512_done(psa_hash_finish(&ctx->psa, hash, 64, &size) != PSA_SUCCESS
+	            || size != 64);
+#endif
+	WIPE_CTX(ctx);
+}
+
+#else // Monocypher's own SHA-512, as upstream has it
+
 // Returns the smallest positive integer y such that
 // (x + y) % pow_2  == 0
 // Basically, it's how many bytes we need to add to "align" x.
@@ -300,6 +374,8 @@ void crypto_sha512_final(crypto_sha512_ctx *ctx, u8 hash[64])
 
 	WIPE_CTX(ctx);
 }
+
+#endif // MONOCYPHER_SHA512_MBEDTLS || MONOCYPHER_SHA512_PSA
 
 void crypto_sha512(u8 hash[64], const u8 *message, size_t message_size)
 {

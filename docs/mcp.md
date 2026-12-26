@@ -51,9 +51,12 @@ How it plugs in (`backend/app/api/auth.py`):
   `connect`, `poll`, `disconnect`, `identity/*`, `local-fallback`,
   `features*`, `backup-features`, `backup-key*`) takes a browser session
   only (`require_session_credential`, `403 api_token_not_allowed`), because
-  those are the steps a session is made from. Frame credentials (SSH
-  password, admin login, agent secret, Wi-Fi) are not settable through the
-  MCP either, by tool design rather than by route.
+  those are the steps a session is made from. For the same reason
+  `GET /api/cloud/status` answers a token without the code that approves a
+  pending link or feature change (`user_code` and the two verification
+  links are null); everything else in it reads as it does to a session. Frame
+  credentials (SSH password, admin login, agent secret, Wi-Fi) are not
+  settable through the MCP either, by tool design rather than by route.
 - No token reads stored keys back: `GET settings?reveal=1` answers a token
   masked, and a frame's `scene_preview_settings` refuses one.
 - A read-only token reads no credentials at all. Its frames come without

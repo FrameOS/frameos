@@ -88,6 +88,12 @@ static void test_table(void)
         if (row->type == FOS_ST_I8 || row->type == FOS_ST_U8) CHECK(row->size == 1, "byte row %zu", i);
         if (row->type == FOS_ST_U16) CHECK(row->size == 2, "u16 row %zu", i);
         if (row->type == FOS_ST_U32) CHECK(row->size == 4, "u32 row %zu", i);
+        /* A name a row has twice is written once and pointed at: every name
+         * read is a name or none, never the byte that points. */
+        for (int which = FOS_SN_CONSOLE; which <= FOS_SN_DESCRIBE; which++) {
+            const char *name = fos_setting_name(row, (fos_setting_name_t)which);
+            CHECK(name[0] == '\0' || (name[0] >= 'a' && name[0] <= 'z'), "row %zu name %d: %s", i, which, name);
+        }
         for (size_t j = 0; j < i; j++) {
             const char *a = fos_setting_name(row, FOS_SN_NVS);
             CHECK(!a[0] || strcmp(a, fos_setting_name(&k_fos_settings[j], FOS_SN_NVS)) != 0, "NVS key %s twice", a);
@@ -98,6 +104,13 @@ static void test_table(void)
     CHECK(row && strcmp(fos_setting_name(row, FOS_SN_FRAME), "awakeAfterInputSeconds") == 0, "frame name");
     CHECK(row && strcmp(fos_setting_name(row, FOS_SN_CONSOLE), "awake_input") == 0, "console name");
     CHECK(row && strcmp(fos_setting_name(row, FOS_SN_NVS), "awake_input") == 0, "nvs name");
+    CHECK(row && strcmp(fos_setting_name(row, FOS_SN_DESCRIBE), "awake_after_input_seconds") == 0, "log name");
+    row = fos_setting_find(FOS_SN_FRAME, "name");
+    CHECK(row && strcmp(fos_setting_name(row, FOS_SN_NVS), "hostname") == 0 &&
+              strcmp(fos_setting_name(row, FOS_SN_SETTING), "name") == 0 &&
+              strcmp(fos_setting_name(row, FOS_SN_DESCRIBE), "name") == 0 && !fos_setting_name(row, FOS_SN_CONSOLE)[0],
+          "a name found by its second and third copies");
+    row = fos_setting_find(FOS_SN_SETTING, "awake_after_input_seconds");
     CHECK(row && row->min == 0 && row->max == 3600, "the contract's range");
     row = fos_setting_find(FOS_SN_SETTING, "battery_pin");
     CHECK(row && (row->flags & FOS_SF_RESTART) && row->max == FOS_GPIO_PIN_MAX, "battery_pin restarts, any GPIO");

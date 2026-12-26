@@ -156,7 +156,8 @@ def leave_desktop(con, frame, shown, put) -> bool:
 def suite_layouts(ctx, frame):
     """The deepest samples in a layout, and in a split in a layout: each drawn,
     none with an error on the panel."""
-    from .benchmarks import ISOLATED_BACKEND, _journal, frame_layout, isolate, note_scene, restore
+    from .benchmarks import (ISOLATED_BACKEND, _journal, frame_layout, isolate, note_layout, note_scene, restore,
+                             set_frame_layout)
     from .suites import (_sample_scene, incidents_since, issue, recover_after_boot, render_timeout, samples_root,
                          status, switch_scene, wait_render)
     if frame['kind'] != 'local':
@@ -169,6 +170,15 @@ def suite_layouts(ctx, frame):
     if backend_url == ISOLATED_BACKEND:  # a killed run's: the journal has the real one
         backend_url = (_journal().get(frame['port']) or {}).get('backend') or frame.get('backend_url') or ''
     issues, results = [], []
+    # The frame's own choice of `none` (its frame page's Layout; `set layout
+    # none`) takes every scene's layout away, and nothing says so: no status,
+    # and no line at the boot, where a chosen layout shows by being worn. A
+    # board's own console alone can change it.
+    asks_choice = not getattr(con, 'linux', False) and not getattr(con, 'network', False)
+    chosen = None
+
+    def wears(since):
+        return any('initInterpretedDone' in x and layout['id'] in x for x in con.history_since(since))
 
     def put(scene):
         sent = payload(scene)
@@ -184,8 +194,8 @@ def suite_layouts(ctx, frame):
     try:
         # A layout chosen on the frame goes around every scene in place of the
         # scene's own: off for the suite, and put back after.
-        isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None,
-                frame_layout(con, before, frame))
+        chosen = frame_layout(con, before, frame)
+        isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None, chosen)
         if put(layout):
             plain_on = leave_desktop(con, frame, before, put)
             todo = wrapped[:1] if ctx.quick else wrapped
@@ -220,6 +230,41 @@ def suite_layouts(ctx, frame):
                     continue
                 ok, t_cmd, t_done, line, w = switch_scene(con, frame, scene['id'], scene['name'])
                 con.idle(2)
+                worn_since = t0
+                if not results and ok and asks_choice and chosen is None and not wears(t0):
+                    # The layout is on the board and its scene came up without
+                    # it: the frame's choice is `none` (a choice of a layout
+                    # would have shown at the boot, and one of a layout the
+                    # board does not hold counts for nothing). Each scene's own
+                    # for the suite, and `none` put back after: the 4.2" was
+                    # left on it by a session's clean-up, and the release bench
+                    # read a firmware that lost its layouts (2026-12-26).
+                    chosen = 'none'
+                    note_layout(frame, chosen)
+                    # Worn since the choice went: the board starts again on the
+                    # scene it showed, which puts its layout on at that boot,
+                    # and the switch back from a scene of none takes that same
+                    # instance (single_scene_host.nim `takeParkedLayout`),
+                    # which starts nothing the log shows. Asked only of the
+                    # switch, the 4.2" still read as a layout not worn.
+                    worn_since = time.time()
+                    set_frame_layout(con, frame, '-')
+                    plain_on = plain_on or put(plain())
+                    if plain_on:
+                        con.send(f'scene {plain()["id"]}')
+                        wait_render(con, render_timeout(frame))
+                    t0 = time.time()
+                    ok, t_cmd, t_done, line, w = switch_scene(con, frame, scene['id'], scene['name'])
+                    con.idle(2)
+                    if wears(worn_since):
+                        issues.append(issue('note', 'frame_layout_none', where,
+                                            "the frame's own layout choice was none, so no scene wore its layout: "
+                                            "each scene's own for the suite, and none put back after"))
+                    else:
+                        # Not the choice, then: nothing to put back, and the
+                        # scene's failure is said below.
+                        chosen = None
+                        note_layout(frame, None)
                 said = con.history_since(t_cmd)
                 free = [int(m.group(1)) for x in said if (m := STACK_FREE.search(x))]
                 errors = scene_errors(said)
@@ -229,8 +274,7 @@ def suite_layouts(ctx, frame):
                                 'render_stack_free': min(free, default=None), 'errors': [x[:300] for x in errors[:3]]})
                 if not ok:
                     issues.append(issue('fail', 'layouts_switch', where, (line or 'no render within timeout')[:200]))
-                if (len(results) == 1 or alone) and not any('initInterpretedDone' in x and layout['id'] in x
-                                                            for x in con.history_since(t0)):
+                if (len(results) == 1 or alone) and not wears(worn_since):
                     # Drawn without it, the scenes test nothing. The first one
                     # starts it; the next ones wear the same instance. Since
                     # before the put: a Linux frame shows what is uploaded to

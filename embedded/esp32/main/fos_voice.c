@@ -24,6 +24,7 @@
 #include "fos_mem.h"
 #include "fos_codec.h"
 #include "fos_events.h"
+#include "fos_json.h"
 #include "fos_audio_pcm.h"
 #include "fos_mic.h"
 #include "fos_mix.h"
@@ -345,10 +346,10 @@ static bool progress_line(const char *line)
 {
     cJSON *json = cJSON_Parse(line);
     const cJSON *stage = cJSON_GetObjectItem(json, "progress");
-    const cJSON *text = cJSON_GetObjectItem(json, "text");
-    if (cJSON_IsString(stage) && cJSON_IsString(text)) {
+    const char *text = fos_json_str(json, "text");
+    if (cJSON_IsString(stage) && text) {
         char folded[VOICE_LOG_TEXT_MAX + 1];
-        ascii_fold(text->valuestring, folded, sizeof(folded));
+        ascii_fold(text, folded, sizeof(folded));
         printf("voice: %s\n", stage->valuestring);
         fos_client_voice_progress(folded);
     }
@@ -442,34 +443,30 @@ static void handle_reply(const char *body, int status, uint32_t recorded_ms)
         cJSON_Delete(json);
         return;
     }
-    const cJSON *ok = cJSON_GetObjectItem(json, "ok");
-    if (!cJSON_IsTrue(ok)) {
-        const cJSON *error = cJSON_GetObjectItem(json, "error");
-        const cJSON *detail = cJSON_GetObjectItem(json, "detail");
-        voice_log_error(cJSON_IsString(error) ? error->valuestring : "failed",
-                        cJSON_IsString(detail) ? detail->valuestring : "");
+    if (!fos_json_true(json, "ok")) {
+        const char *error = fos_json_str(json, "error");
+        const char *detail = fos_json_str(json, "detail");
+        voice_log_error(error ? error : "failed", detail ? detail : "");
         cJSON_Delete(json);
         return;
     }
-    const cJSON *transcript = cJSON_GetObjectItem(json, "transcript");
-    const cJSON *reply = cJSON_GetObjectItem(json, "reply");
-    const cJSON *tools = cJSON_GetObjectItem(json, "tools");
+    const char *transcript = fos_json_str(json, "transcript");
+    const char *reply = fos_json_str(json, "reply");
+    const cJSON *tools = fos_json_array(json, "tools");
     char heard[VOICE_LOG_TEXT_MAX + 1] = "";
     char said[VOICE_LOG_TEXT_MAX + 1] = "";
-    if (cJSON_IsString(transcript)) bounded_copy(heard, sizeof(heard), transcript->valuestring);
-    if (cJSON_IsString(reply)) bounded_copy(said, sizeof(said), reply->valuestring);
+    if (transcript) bounded_copy(heard, sizeof(heard), transcript);
+    if (reply) bounded_copy(said, sizeof(said), reply);
     cJSON *fields = cJSON_CreateObject();
     if (fields) {
         cJSON_AddStringToObject(fields, "transcript", heard);
         cJSON_AddStringToObject(fields, "reply", said);
-        if (cJSON_IsArray(tools)) {
-            cJSON_AddItemToObject(fields, "tools", cJSON_Duplicate(tools, true));
-        }
-        cJSON_AddNumberToObject(fields, "ms", recorded_ms);
+        if (tools) cJSON_AddItemToObject(fields, "tools", cJSON_Duplicate(tools, true));
+        fos_json_add_number(fields, "ms", recorded_ms);
     }
     voice_log("voice:reply", fields);
     printf("voice: heard \"%s\" -> \"%s\"\n", heard, said);
-    bool acted = cJSON_IsArray(tools) && cJSON_GetArraySize(tools) > 0;
+    bool acted = cJSON_GetArraySize(tools) > 0;
     /* What the plane picked from the screen digest (docs/voice-chat.md
      * "Voice actions"): events the frame does itself, in order, from the
      * origin `voice` — an element pressed or typed into, a scene switched,
@@ -477,10 +474,10 @@ static void handle_reply(const char *body, int status, uint32_t recorded_ms)
      * drawn by the render the release below lets go. */
     const cJSON *event;
     cJSON_ArrayForEach(event, cJSON_GetObjectItem(json, "events")) {
-        const cJSON *name = cJSON_GetObjectItem(event, "name");
-        if (!cJSON_IsString(name)) continue;
+        const char *name = fos_json_str(event, "name");
+        if (!name) continue;
         char *payload = cJSON_PrintUnformatted(cJSON_GetObjectItem(event, "payload"));
-        fos_events_dispatch_from_plane(FOS_ORIGIN_VOICE, name->valuestring, payload);
+        fos_events_dispatch_from_plane(FOS_ORIGIN_VOICE, name, payload);
         cJSON_free(payload);
         acted = true;
     }
@@ -670,9 +667,9 @@ static void relay_task(void *arg)
             uint32_t recorded_ms = (uint32_t)((uint64_t)s_written * 1000 / FOS_MIC_BYTES_PER_SECOND);
             cJSON *fields = cJSON_CreateObject();
             if (fields) {
-                cJSON_AddNumberToObject(fields, "ms", recorded_ms);
-                cJSON_AddNumberToObject(fields, "bytes", (double)s_written);
-                cJSON_AddNumberToObject(fields, "chunks", up.seq);
+                fos_json_add_number(fields, "ms", recorded_ms);
+                fos_json_add_number(fields, "bytes", s_written);
+                fos_json_add_number(fields, "chunks", up.seq);
             }
             voice_log("voice:sent", fields);
             handle_reply(reply ? reply : "", status, recorded_ms);

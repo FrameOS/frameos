@@ -11,7 +11,7 @@ const
   LCS_sRGB = 0x73524742
   bmpStreamReadBytes = 16384
 
-template failInvalid() =
+proc failInvalid() {.noinline, noreturn, raises: [PixieError].} =
   failPixie("Invalid BMP buffer, unable to load")
 
 proc colorMaskShift(color, mask: uint32): uint8 {.inline.} =

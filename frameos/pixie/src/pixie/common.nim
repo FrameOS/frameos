@@ -7,6 +7,16 @@ var renderBreathe*: proc() {.nimcall, gcsafe, raises: [].}
   ## task on its core tripped the task watchdog (FrameOS: the hardware bench,
   ## reTerminal E1003, 2026-11-15). nil everywhere else; set once at start.
 
+func clamp*(x, a, b: int): int {.inline.} =
+  ## system's `clamp` for an int, where the C compiler can see it. The
+  ## generic one is a single proc for the whole program, so each use was a
+  ## call with three arguments (170 of them in an ESP32 image, paths' and
+  ## images' loops among them); seen, it is a MIN and a MAX. The statements
+  ## are system's own, so the answer is the same for any `a` and `b`.
+  if x < a: a
+  elif x > b: b
+  else: x
+
 template breathe*() =
   ## One call: nothing unless a host set `renderBreathe`.
   {.cast(gcsafe).}:
@@ -45,6 +55,13 @@ proc runRows*(fn: RowsProc, ctx: pointer, rows, blockRows: int, shared: bool) {.
 # a blend mode nothing draws a frame with), in a module the firmware compiles
 # at -O2 for its loops: GCC compiles a cold function for size. Every other
 # host compiles it as it did.
+#
+# The compiler also takes a call of a cold function for one that seldom
+# happens, in the proc that makes it: a branch that leads to the call is laid
+# out as the unlikely one, and where the call is on every way through, what
+# comes after it is compiled for size too. So a proc that a loop's proc calls
+# on its way to the loop is not marked (paths.nim's `onWholePixels` before
+# `fillWholePixels`' rows), nor one it calls inside the loop.
 const rarelyDecl* = "__attribute__((cold)) $# $#$#"
 when defined(frameosEmbedded):
   {.pragma: rarely, codegenDecl: rarelyDecl.}
@@ -212,6 +229,25 @@ proc failPixie*(msg: string) {.noinline, noreturn, raises: [PixieError].} =
   ## Every failure is one call: a raise written where it happens is the
   ## error object made and filled in there, 60 bytes and more a site.
   raise newException(PixieError, msg)
+
+proc failPixie*(
+  msg: string, numbers: openArray[int64], name = ""
+) {.noinline, noreturn, raises: [PixieError].} =
+  ## A failure that says sizes is one call too: `msg` with each '#' the next
+  ## of `numbers` and each '@' `name`. Its words are put together here, not
+  ## where it is raised: five `$` and their joins were 450 bytes a site.
+  var
+    text = newStringOfCap(msg.len + name.len + 12 * numbers.len)
+    next = 0
+  for c in msg:
+    if c == '#' and next < numbers.len:
+      text.addInt numbers[next]
+      inc next
+    elif c == '@':
+      text.add name
+    else:
+      text.add c
+  failPixie(text)
 
 const OneToOneFits* = {fitCenter, fitTopLeft, fitTopCenter, fitTopRight,
   fitCenterLeft, fitCenterRight, fitBottomLeft, fitBottomCenter, fitBottomRight}
@@ -1051,7 +1087,7 @@ proc newImageFrom*(
   if width <= 0 or height <= 0:
     failPixie("Image width and height must be > 0")
   if data.len < width * height:
-    failPixie("Buffer is too small for " & $width & "x" & $height)
+    failPixie("Buffer is too small for #x#", [width.int64, height.int64])
   result = Image()
   result.width = width
   result.height = height
@@ -1212,8 +1248,8 @@ proc view*(image: Image, x, y, w, h: int): Image {.raises: [PixieError], rarely.
   if w <= 0 or h <= 0:
     failPixie("View width and height must be > 0")
   if x < 0 or y < 0 or x + w > image.width or y + h > image.height:
-    failPixie("View " & $w & "x" & $h & " at " & $x & "," &
-      $y & " does not fit inside " & $image.width & "x" & $image.height)
+    failPixie("View #x# at #,# does not fit inside #x#",
+      [w.int64, h.int64, x.int64, y.int64, image.width.int64, image.height.int64])
   result = Image()
   result.width = w
   result.height = h

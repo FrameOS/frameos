@@ -30,6 +30,18 @@ type
     b: int64
   Tiny = object # size 3, alignment 1
     a, b, c: int8
+  PlainDefaults = object # plain memory whose default is not zero
+    a: int = 3
+    b: float = 1.5
+  Big = object # too big for setLen to hold a default of on its stack
+    pad: array[40, int]
+    mark: int = 5
+    name: string = "big"
+  BigPlain = object
+    pad: array[40, int]
+    mark: int = 5
+  Tm {.importc: "struct tm", header: "<time.h>".} = object # a size only C knows
+    tm_year: cint
 
 proc `==`(a, b: Id): bool {.borrow.}
 
@@ -73,6 +85,17 @@ suite "patched seqs":
     checkNewSlotsAreDefault(Plain)
     checkNewSlotsAreDefault(WithDefaults)
     checkNewSlotsAreDefault((string, int))
+    checkNewSlotsAreDefault((int, float))
+    checkNewSlotsAreDefault(Odd)
+    checkNewSlotsAreDefault(Tiny)
+    checkNewSlotsAreDefault(PlainDefaults)
+    checkNewSlotsAreDefault(Big)
+    checkNewSlotsAreDefault(BigPlain)
+    var times: seq[Tm]
+    times.setLen(3)
+    check times.len == 3 and times[2].tm_year == 0
+    times.setLen(1)
+    check times.len == 1
     # Nim 2.2's default for an enum or a range is zero, even outside it.
     var kinds: seq[Kind]
     kinds.setLen(3)
@@ -175,6 +198,229 @@ suite "patched seqs":
       check s[i].id == 0
     s = @[]
     check freed == 50
+
+  test "delete, del, insert and a seq added match a fixed-array model":
+    template churn(T: typedesc; make: untyped) =
+      block:
+        var s: seq[T]
+        var model: array[300, T]
+        var modelLen = 0
+        var seed = 987654321
+        for step {.inject.} in 0 ..< 20000:
+          seed = (seed * 1103515245 + 12345) and 0x7fffffff
+          let pick = seed shr 8
+          case seed mod 8
+          of 0, 1, 2:
+            if modelLen < model.len:
+              let at = pick mod (modelLen + 1)
+              s.insert(make, at)
+              for i in countdown(modelLen, at + 1):
+                model[i] = model[i - 1]
+              model[at] = make
+              inc modelLen
+          of 3:
+            if modelLen + 3 <= model.len:
+              let more = @[make, make, make]
+              s.add(more)
+              for i in 0 ..< 3:
+                model[modelLen + i] = more[i]
+              modelLen += 3
+          of 4, 5:
+            if modelLen > 0:
+              let at = pick mod modelLen
+              s.delete(at)
+              for i in at ..< modelLen - 1:
+                model[i] = model[i + 1]
+              dec modelLen
+          of 6:
+            if modelLen > 0:
+              let at = pick mod modelLen
+              s.del(at)
+              model[at] = model[modelLen - 1]
+              dec modelLen
+          else:
+            let n = pick mod (modelLen + 1)
+            s.setLen(n)
+            modelLen = n
+          check s.len == modelLen
+          if s.len != modelLen:
+            break
+          for i in 0 ..< modelLen:
+            if s[i] != model[i]:
+              check s[i] == model[i]
+              break
+    churn(int, step)
+    churn(string, "s" & $step)
+    churn(Odd, Odd(a: int8(step mod 100), b: int64(step) * 1_000_000_007))
+    churn(Tiny, Tiny(a: int8(step mod 7), b: int8(step mod 11), c: int8(step mod 13)))
+    churn(seq[int], @[step, step + 1])
+    churn((string, int), ($step, step))
+    churn(WithDefaults, WithDefaults(count: step, name: $step))
+
+  test "delete, del and insert destroy what they drop, once":
+    freed = 0
+    var s: seq[Tracked]
+    for i in 1 .. 10:
+      s.add(Tracked(id: i))
+    s.delete(3) # 4 goes
+    check freed == 1
+    s.del(0) # 1 goes, 10 in its place
+    check freed == 2
+    check s[0].id == 10 and s.len == 8
+    s.del(s.len - 1) # 9, the last one
+    check freed == 3
+    s.delete(s.len - 1) # 8, the last one
+    check freed == 4
+    s.insert(Tracked(id: 99), 2)
+    s.insert(Tracked(id: 98), s.len)
+    s.insert(Tracked(id: 97), 0)
+    check freed == 4
+    var ids: array[9, int]
+    for i in 0 ..< s.len:
+      ids[i] = s[i].id
+    check ids == [97, 10, 2, 99, 3, 5, 6, 7, 98]
+    # An insert that fails has grown the seq and, as system.nim's, never
+    # lets its item go.
+    expect IndexDefect:
+      s.insert(Tracked(id: 50), 20)
+    check freed == 4
+    check s.len == 10 and s[9].id == 0
+    s = @[]
+    check freed == 13
+
+  test "an index out of range raises what the stock procs raised":
+    template raised(body: untyped): string =
+      var said = "nothing"
+      try:
+        body
+      except Defect as e:
+        said = $e.name & ": " & e.msg
+      said
+    var s = @[1, 2, 3]
+    var minus = -1
+    let notNatural = "RangeDefect: value out of range: -1 notin 0 .. " & $high(int)
+    check raised(s.delete(3)) == "IndexDefect: index out of bounds: '3' < '3' failed"
+    check raised(s.delete(minus)) == notNatural
+    check raised(s.del(3)) == "IndexDefect: index 3 not in 0 .. 2"
+    check raised(s.del(minus)) == notNatural
+    check raised(s.insert(9, minus)) == notNatural
+    check s == @[1, 2, 3]
+    # The stock insert has grown the seq by the time its store fails.
+    check raised(s.insert(9, 5)) == "IndexDefect: index 5 not in 0 .. 3"
+    check s == @[1, 2, 3, 0]
+    var empty: seq[string]
+    check raised(empty.delete(0)) == "IndexDefect: index out of bounds: '0' < '0' failed"
+    check raised(empty.del(0)) == "IndexDefect: index out of bounds, the container is empty"
+    check raised(empty.insert("x", 0)) == "nothing"
+    check empty == @["x"]
+    # An index that is a Natural already, and an insert that names none, are
+    # still system.nim's own procs.
+    let first: Natural = 0
+    s.delete(first)
+    s.del(first)
+    s.insert(7)
+    s.insert(8, first)
+    check s == @[8, 7, 0, 3]
+
+  test "a failure stops its caller where the stock procs' did":
+    # `delete` is marked systemRaisesDefect in system.nim: its caller looks
+    # when it returns. An index below 0 never reached `del` or `insert`: the
+    # caller raised that one itself. (What `del` and `insert` raise for an
+    # index past the end is seen at the caller's next check, there as here:
+    # the differential run holds that, this does not.)
+    var s = @[1, 2, 3]
+    var past = 7
+    var minus = -1
+    var reached = 0
+    try:
+      s.delete(past)
+      reached += 1
+    except IndexDefect:
+      discard
+    try:
+      s.delete(minus)
+      reached += 10
+    except RangeDefect:
+      discard
+    try:
+      s.del(minus)
+      reached += 100
+    except RangeDefect:
+      discard
+    try:
+      s.insert(4, minus)
+      reached += 1000
+    except RangeDefect:
+      discard
+    check reached == 0
+    check s == @[1, 2, 3]
+
+  test "a seq added to a seq":
+    var a = @[1, 2, 3]
+    a.add(@[4, 5])
+    a.add(newSeq[int]())
+    a.add(a) # itself: its block moves under the copy
+    check a == @[1, 2, 3, 4, 5, 1, 2, 3, 4, 5]
+    const literal = @[7, 8]
+    var b: seq[int]
+    b.add(literal)
+    b.add(9)
+    b.add([10, 11]) # an array: system.nim's own
+    check b == @[7, 8, 9, 10, 11]
+    var c = literal
+    c.add(c)
+    check c == @[7, 8, 7, 8]
+    check literal == @[7, 8]
+    var odd: seq[Odd]
+    var oddModel: array[400, Odd]
+    for round in 0 ..< 100:
+      var more: seq[Odd]
+      for i in 0 ..< 4:
+        more.add(Odd(a: int8(round), b: int64(round * 4 + i)))
+        oddModel[round * 4 + i] = more[i]
+      odd.add(more)
+    check odd.len == 400
+    for i in 0 ..< 400:
+      check odd[i] == oddModel[i]
+    # Elements that own something are copied, each its own.
+    var strings = @["a", "b"]
+    let more = @["c", "d"]
+    strings.add(more)
+    strings[2].add("!")
+    check strings == @["a", "b", "c!", "d"]
+    check more == @["c", "d"]
+    var nested = @[@[1], @[2]]
+    let extra = @[@[3, 4]]
+    nested.add(extra)
+    nested[2].add(5)
+    check nested == @[@[1], @[2], @[3, 4, 5]]
+    check extra == @[@[3, 4]]
+    freed = 0
+    block:
+      var tracked: seq[Tracked]
+      tracked.add(Tracked(id: 1))
+      let others = @[Tracked(id: 2), Tracked(id: 3)]
+      tracked.add(others)
+      check tracked.len == 3 and tracked[2].id == 3
+      check freed == 0
+    check freed == 5
+
+  test "at compile time they are system.nim's own":
+    const made = block:
+      var s = @[1, 2, 3, 4, 5]
+      var at = 1
+      s.delete(at)
+      s.del(0)
+      s.insert(9, at)
+      s.add(@[7, 8])
+      var strings = @["a", "b", "c"]
+      strings.delete(at)
+      strings.insert("z", 0)
+      strings.add(@["q"])
+      strings.del(at)
+      (s, strings)
+    check made[0] == @[5, 9, 3, 4, 7, 8]
+    check made[1] == @["z", "q", "c"]
 
   test "nested seqs and setLenUninit":
     var nested: seq[seq[int]]

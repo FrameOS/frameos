@@ -74,12 +74,14 @@ elif defined(frameosEmbedded):
   patchFile("chroma", "names", "src/embedded/patched_chroma_names")
 
   # std/tables copies its probe loop and rehash into the image once per
-  # Table[K, V] pair (47 of them); these two share them (fos_table_probe.nim).
+  # Table[K, V] pair (47 of them); these two share them, and where a put's
+  # value goes (fos_table_probe.nim).
   patchFile("stdlib", "hashcommon", "src/embedded/patched_hashcommon")
   patchFile("stdlib", "tableimpl", "src/embedded/patched_tableimpl")
 
   # The same for seqs: `add`, `setLen` and `shrink` per element type (338 of
-  # them) share one proc that grows the block.
+  # them) share one proc that grows the block, and `delete`, `del`, `insert`
+  # and `add` of a seq the ones that move the elements.
   patchFile("stdlib", "seqs_v2", "src/embedded/patched_seqs_v2")
 
   # The error flag read after every call that can raise is a word, not a bool:
@@ -90,6 +92,10 @@ elif defined(frameosEmbedded):
   # js_dtoa, linked anyway, finds the same shortest digits.
   patchFile("stdlib", "dragonbox", "src/embedded/patched_dragonbox")
 
+  # `&"...{text}..."` adds a string as it is, not through alignString with a
+  # width of 0: that proc, its UTF-8 validation and `repeat` leave the image.
+  patchFile("stdlib", "strformat", "src/embedded/patched/strformat")
+
   # A failed assert says where it is, not what it checked: the condition's
   # source text was a literal per site and module (-20.2 KB).
   patchFile("stdlib", "assertions", "src/embedded/patched/assertions")
@@ -97,6 +103,11 @@ elif defined(frameosEmbedded):
   # base64's decode builds its error message out of line, not at nine reads.
   # (The file keeps the module's name: callers write `base64.encode`.)
   patchFile("stdlib", "base64", "src/embedded/patched/base64")
+
+  # `parseJson(text)` reads the text where it is, not through a StringStream,
+  # std/lexbase's buffer and std/parsejson's procs: the same tree and the
+  # same errors (src/embedded/tests/test_patched_json.nim).
+  patchFile("stdlib", "json", "src/embedded/patched/json")
 
 when defined(testing):
   # Test binaries (testament passes -d:testing) are built without C

@@ -141,16 +141,22 @@ const svgTooDeep = "elements nested more than " & $maxSvgDepth & " deep"
 template failInvalid() =
   failPixie("Invalid SVG data")
 
-proc newSvgElement(path: Path, props: SvgProperties): SvgElement =
+# vmath hands a matrix over by value, 36 bytes of it at every product: these
+# take it by its address and make the same product, 40 call sites of this
+# module a third the size on an ESP32.
+proc `*`(a {.byref.}, b {.byref.}: Mat3): Mat3 {.noinline.} =
+  vmath.`*`(a, b)
+
+proc `*`(a {.byref.}: Mat3, b: Vec2): Vec2 {.noinline.} =
+  vmath.`*`(a, b)
+
+proc newSvgElement(path: Path, props: SvgProperties, late: SvgNode = nil): SvgElement =
   # An element is never changed once made, its path neither: shared, so its
   # bounds and flattened shapes are kept, and a fill that draws it again (a
   # kept icon's <circle> or <line>) blends its kept coverage (paths.nim).
   if not path.isNil:
     path.share()
-  SvgElement(path: path, props: props, bounds: rect(0, 0, -1, -1))
-
-proc newSvgElement(element: (Path, SvgProperties)): SvgElement =
-  newSvgElement(element[0], element[1])
+  SvgElement(path: path, late: late, props: props, bounds: rect(0, 0, -1, -1))
 
 var svgTypefaceResolverImpl: SvgTypefaceResolver
 
@@ -203,6 +209,48 @@ proc attrOrDefault(node: SvgNode, name, default: string): string =
   if result.len == 0:
     result = default
 
+proc wordIndex(words: string, value: openArray[char], atEnd = false): int =
+  ## Which word of `words` (one space between them) `value` is, or with
+  ## `atEnd` ends with: the first that fits, counted from 0, and -1 for none
+  ## (an empty value and one with a space in it are no word). The keywords of
+  ## an attribute are one list and this loop: in a `case` of strings each was
+  ## a literal with a header and a comparison of its own, about 40 bytes of an
+  ## ESP32's flash a keyword. The list is walked to the word that fits, so
+  ## the words met most stand first where their order is free.
+  if value.len == 0:
+    return -1 # most attributes of most nodes: not worth a walk
+  var start = 0
+  while start < words.len:
+    var stop = start
+    while stop < words.len and words[stop] != ' ':
+      inc stop
+    let
+      len = stop - start
+      at = value.len - len
+    if at == 0 or (atEnd and at > 0):
+      var same = 0
+      while same < len and value[at + same] == words[start + same]:
+        inc same
+      if same == len:
+        return
+    inc result
+    start = stop + 1
+  -1
+
+proc wordAt(words: string, index: int): string =
+  ## The word of `words` that wordIndex counts as `index`.
+  var
+    start = 0
+    left = index
+  while left > 0 and start < words.len:
+    if words[start] == ' ':
+      dec left
+    inc start
+  var stop = start
+  while stop < words.len and words[stop] != ' ':
+    inc stop
+  words[start ..< stop]
+
 var fillColors {.threadvar.}: seq[(string, Color)] # 64 slots, made on first use
   ## Colour strings parsed lately, by hash: a UI's nodes say the same few
   ## colours over and over, and parseHtmlColor was ~0.1 ms a call on an ESP32.
@@ -237,32 +285,27 @@ proc parseSvgFontSize(value: string, inherited: float32): float32 =
   var v = value.strip()
   if v.len == 0:
     return inherited
-  case v
-  of "xx-small": return 9
-  of "x-small": return 10
-  of "small": return 13
-  of "medium": return 16
-  of "large": return 18
-  of "x-large": return 24
-  of "xx-large": return 32
-  of "larger": return inherited * 1.2
-  of "smaller": return inherited / 1.2
-  of "inherit": return inherited
-  else: discard
+  const
+    absolute = [9'f32, 10, 13, 16, 18, 24, 32] # xx-small to xx-large
+    unitChars = [2, 3, 2, 2, 2, 2, 2, 2, 1]
+    unitPixels = [1'f32, 0, 0, 96 / 72, 16, 96, 96 / 2.54, 96 / 25.4, 0]
+      ## what one of each unit is in pixels; 0: it goes by the inherited size
+  let word = wordIndex("xx-small x-small small medium large x-large xx-large larger smaller inherit", v)
+  if word >= 0:
+    return
+      if word < absolute.len: absolute[word]
+      elif word == 7: inherited * 1.2
+      elif word == 8: inherited / 1.2
+      else: inherited
 
   var scale: float32 = 1
-  template cut(suffix: string, factor: float32) =
-    v.setLen(v.len - suffix.len)
-    scale = factor
-  if v.endsWith("px"): cut("px", 1)
-  elif v.endsWith("rem"): cut("rem", inherited)
-  elif v.endsWith("em"): cut("em", inherited)
-  elif v.endsWith("pt"): cut("pt", 96 / 72)
-  elif v.endsWith("pc"): cut("pc", 16)
-  elif v.endsWith("in"): cut("in", 96)
-  elif v.endsWith("cm"): cut("cm", 96 / 2.54)
-  elif v.endsWith("mm"): cut("mm", 96 / 25.4)
-  elif v.endsWith("%"): cut("%", inherited / 100)
+  let unit = wordIndex("px rem em pt pc in cm mm %", v, atEnd = true) # "rem" before "em"
+  if unit >= 0:
+    v.setLen(v.len - unitChars[unit])
+    scale =
+      if unitPixels[unit] != 0: unitPixels[unit]
+      elif unit == 8: inherited / 100
+      else: inherited
 
   try:
     result = parseFloat(v.strip()) * scale
@@ -272,16 +315,18 @@ proc parseSvgFontSize(value: string, inherited: float32): float32 =
     result = 0
 
 proc parseSvgFontWeight(value: string, inherited: int): int =
-  case value.strip():
-  of "": inherited
-  of "normal", "book", "regular": 400
-  of "bold": 700
-  of "bolder": min(inherited + 300, 900)
-  of "lighter": max(inherited - 300, 100)
-  of "inherit": inherited
+  let v = value.strip()
+  if v.len == 0:
+    return inherited
+  case wordIndex("normal book regular bold bolder lighter inherit", v)
+  of 0 .. 2: 400
+  of 3: 700
+  of 4: min(inherited + 300, 900)
+  of 5: max(inherited - 300, 100)
+  of 6: inherited
   else:
     try:
-      clamp(parseInt(value.strip()), 1, 1000)
+      clamp(parseInt(v), 1, 1000)
     except ValueError:
       inherited
 
@@ -292,66 +337,53 @@ proc splitArgs(s: string): seq[string] =
     if entry.len > 0:
       result.add(entry)
 
+proc number(values: seq[string], i: int): float =
+  parseFloat(values[i])
+
 proc parseSvgTransform(transform: string): Mat3 =
   ## A `transform` (or `gradientTransform`) attribute: a list of matrix,
   ## translate, rotate and scale functions, composed left to right.
-  template failInvalidTransform(transform: string) =
-    failPixie("Unsupported SVG transform: " & transform)
-
   result = mat3()
   var remaining = transform
   while remaining.len > 0:
-    let index = remaining.find(")")
-    if index == -1:
-      failInvalidTransform(transform)
-    let f = remaining[0 .. index].strip()
+    # One function: its name is what stands before its "(", its numbers what
+    # stands between that and the ")" that ends it.
+    let
+      index = remaining.find(")")
+      f = if index < 0: "" else: remaining[0 .. index].strip()
+      open = f.find('(')
+      function = wordIndex("matrix translate rotate scale", f.toOpenArray(0, max(open, 0) - 1))
+      values = if function < 0: newSeq[string]() else: splitArgs(f[open + 1 .. ^2])
+    if function < 0 or (function == 0 and values.len != 6):
+      failPixie("Unsupported SVG transform: " & transform)
     remaining = remaining[index + 1 .. ^1]
+    template value(i: int): float = values.number(i)
 
-    if f.startsWith("matrix("):
-      let arr = splitArgs(f[7 .. ^2])
-      if arr.len != 6:
-        failInvalidTransform(transform)
+    case function
+    of 0: # matrix
       var m = mat3()
-      m[0, 0] = parseFloat(arr[0])
-      m[0, 1] = parseFloat(arr[1])
-      m[1, 0] = parseFloat(arr[2])
-      m[1, 1] = parseFloat(arr[3])
-      m[2, 0] = parseFloat(arr[4])
-      m[2, 1] = parseFloat(arr[5])
+      for i in 0 .. 5:
+        m[i div 2, i mod 2] = value(i)
       result = result * m
-    elif f.startsWith("translate("):
+    of 1: # translate
       let
-        components = splitArgs(f[10 .. ^2])
-        tx = parseFloat(components[0])
-        ty =
-          if components.len == 1:
-            0.0
-          else:
-            parseFloat(components[1])
+        tx = value(0)
+        ty = if values.len == 1: 0.0 else: value(1)
       result = result * translate(vec2(tx, ty))
-    elif f.startsWith("rotate("):
-      let
-        values = splitArgs(f[7 .. ^2])
-        angle: float32 = parseFloat(values[0]) * PI / 180
+    of 2: # rotate
+      let angle: float32 = value(0) * PI / 180
       var cx, cy: float32
       if values.len > 1:
-        cx = parseFloat(values[1])
+        cx = value(1)
       if values.len > 2:
-        cy = parseFloat(values[2])
+        cy = value(2)
       let center = vec2(cx, cy)
       result = result * translate(center) * rotate(angle) * translate(-center)
-    elif f.startsWith("scale("):
+    else: # scale
       let
-        values = splitArgs(f[6 .. ^2])
-        sx: float32 = parseFloat(values[0])
-        sy: float32 =
-          if values.len > 1:
-            parseFloat(values[1])
-          else:
-            sx
+        sx: float32 = value(0)
+        sy: float32 = if values.len > 1: value(1) else: sx
       result = result * scale(vec2(sx, sy))
-    else:
-      failInvalidTransform(transform)
 
 const
   PathCacheEntries = 32
@@ -581,32 +613,21 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
   if strokeLineCap == "":
     discard # Inherit
   else:
-    case strokeLineCap:
-    of "butt":
-      result.strokeLineCap = ButtCap
-    of "round":
-      result.strokeLineCap = RoundCap
-    of "square":
-      result.strokeLineCap = SquareCap
-    of "inherit":
-      discard
-    else:
+    # LineCap's values in their order, then what leaves it as it is.
+    let cap = wordIndex("butt round square inherit", strokeLineCap)
+    if cap < 0:
       failPixie("Invalid stroke-linecap value " & strokeLineCap)
+    if cap <= ord(LineCap.high):
+      result.strokeLineCap = LineCap(cap)
 
   if strokeLineJoin == "":
     discard # Inherit
   else:
-    case strokeLineJoin:
-    of "miter":
-      result.strokeLineJoin = MiterJoin
-    of "round":
-      result.strokeLineJoin = RoundJoin
-    of "bevel":
-      result.strokeLineJoin = BevelJoin
-    of "inherit":
-      discard
-    else:
+    let join = wordIndex("miter round bevel inherit", strokeLineJoin) # LineJoin's, as above
+    if join < 0:
       failPixie("Invalid stroke-linejoin value " & strokeLineJoin)
+    if join <= ord(LineJoin.high):
+      result.strokeLineJoin = LineJoin(join)
 
   if strokeMiterLimit == "":
     discard
@@ -619,27 +640,22 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
   result.fontSize = parseSvgFontSize(fontSize, inherited.fontSize)
   result.fontWeight = parseSvgFontWeight(fontWeight, inherited.fontWeight)
 
-  case fontStyle.strip():
-  of "": discard # Inherit
-  of "italic", "oblique": result.fontItalic = true
-  of "normal": result.fontItalic = false
-  else: discard # Unknown font-style: keep inheriting rather than fail
+  # None of the three, or a word that is none of its list: inherited, not
+  # refused.
+  let style = wordIndex("italic oblique normal", fontStyle.strip())
+  if style >= 0:
+    result.fontItalic = style < 2
 
-  case textAnchor.strip():
-  of "": discard # Inherit
-  of "middle": result.textAnchor = MiddleAnchor
-  of "end": result.textAnchor = EndAnchor
-  of "start": result.textAnchor = StartAnchor
-  else: discard
+  let anchor = wordIndex("start middle end", textAnchor.strip()) # SvgTextAnchor's order
+  if anchor >= 0:
+    result.textAnchor = SvgTextAnchor(anchor)
 
-  case baseline.strip():
-  of "": discard # Inherit
-  of "middle", "central": result.baseline = MiddleBaseline
-  of "hanging", "text-before-edge", "top": result.baseline = HangingBaseline
-  of "text-after-edge", "ideographic", "bottom":
-    result.baseline = IdeographicBaseline
-  of "auto", "alphabetic", "baseline", "mathematical":
-    result.baseline = AlphabeticBaseline
+  case wordIndex("middle central hanging text-before-edge top text-after-edge ideographic bottom " &
+      "auto alphabetic baseline mathematical", baseline.strip())
+  of 0 .. 1: result.baseline = MiddleBaseline
+  of 2 .. 4: result.baseline = HangingBaseline
+  of 5 .. 7: result.baseline = IdeographicBaseline
+  of 8 .. 11: result.baseline = AlphabeticBaseline
   else: discard
 
   if strokeDashArray == "":
@@ -669,26 +685,12 @@ proc svgEntityText(name: string): string =
   ## so what reaches an entity node is a named entity. These are the ones that
   ## turn up in hand-written and generated SVG; anything else contributes
   ## nothing rather than failing the drawing.
-  case name
-  of "nbsp": " " # A normal space: fonts often lack U+00A0 and would draw tofu
-  of "ndash": "–"
-  of "mdash": "—"
-  of "hellip": "…"
-  of "lsquo": "‘"
-  of "rsquo": "’"
-  of "ldquo": "“"
-  of "rdquo": "”"
-  of "bull": "•"
-  of "middot": "·"
-  of "times": "×"
-  of "deg": "°"
-  of "copy": "©"
-  of "reg": "®"
-  of "trade": "™"
-  of "euro": "€"
-  of "pound": "£"
-  of "yen": "¥"
-  else: ""
+  if name == "nbsp":
+    return " " # A normal space: fonts often lack U+00A0 and would draw tofu
+  let entity = wordIndex(
+    "ndash mdash hellip lsquo rsquo ldquo rdquo bull middot times deg copy reg trade euro pound yen", name)
+  if entity >= 0:
+    result = wordAt("– — … ‘ ’ “ ” • · × ° © ® ™ € £ ¥", entity)
 
 proc collapseSvgWhitespace(text: string, lastWasSpace: var bool): string =
   ## XML whitespace inside `<text>` is layout, not content: newlines and the
@@ -764,26 +766,23 @@ proc walkSvgText(
     pending.dy += parseSvgCoordinate(dy)
 
   for child in node.children:
-    case child.tag
-    of "":
+    if child.tag.len == 0:
       let text = collapseSvgWhitespace(child.text, lastWasSpace)
       if text.len > 0:
         runs.add SvgTextRun(text: text, props: props, pos: pending)
         pending = SvgTextPosition()
-    of "&":
+    elif child.tag == "&":
       if child.text.len > 0:
         lastWasSpace = false
         runs.add SvgTextRun(text: child.text, props: props, pos: pending)
         pending = SvgTextPosition()
-    of "tspan", "text", "a":
+    elif wordIndex("tspan text a", child.tag) >= 0:
       child.walkSvgText(props, runs, lastWasSpace, pending)
-    else:
-      # <textPath>, <title>, <desc>, <tref>: no v1 support, and dropping the
-      # element is better than losing the document it sits in.
-      discard
+    # Anything else (<textPath>, <title>, <desc>, <tref>) has no v1 support,
+    # and dropping the element is better than losing the document it sits in.
 
 proc addColorGlyphs(
-  elements: var seq[(Path, SvgProperties)], arrangement: Arrangement, font: Font,
+  elements: var seq[SvgElement], arrangement: Arrangement, font: Font,
   origin: Vec2, props: SvgProperties
 ) =
   ## The run's colour (emoji) glyphs as `<image>` elements where the pen puts
@@ -808,14 +807,14 @@ proc addColorGlyphs(
     p.imageBox = rect(round(at.x), round(at.y), image.width.float32, image.height.float32)
     let box = newPath()
     box.rect(p.imageBox) # its bounds (damage); never filled
-    elements.add (box, p)
+    elements.add newSvgElement(box, p)
 
 proc parseSvgText(
-  node: SvgNode, props: SvgProperties
-): seq[(Path, SvgProperties)] =
-  ## Turns a `<text>` element into glyph outlines. They are ordinary paths from
-  ## there on: fill, stroke, gradients, opacity and transforms all apply exactly
-  ## as they do to a `<path>`.
+  node: SvgNode, props: SvgProperties, elements: var seq[SvgElement]
+) =
+  ## Turns a `<text>` element into glyph outlines, added to `elements`. They
+  ## are ordinary paths from there on: fill, stroke, gradients, opacity and
+  ## transforms all apply exactly as they do to a `<path>`.
   if svgTypefaceResolver() == nil:
     # No font source installed. Skipping the text keeps the rest of the
     # drawing, which is what a missing font should cost.
@@ -841,7 +840,8 @@ proc parseSvgText(
     chunkStarts: seq[int]
     pen: Vec2
 
-  for i, run in runs:
+  for i in 0 ..< runs.len:
+    template run: untyped = runs[i] # where it is, not a copy of it
     if run.pos.hasX:
       pen.x = run.pos.x
       chunkStarts.add i
@@ -877,7 +877,8 @@ proc parseSvgText(
     for i in start .. stop:
       origins[i].x += shift
 
-  for i, run in runs:
+  for i in 0 ..< runs.len:
+    template run: untyped = runs[i]
     if fonts[i] == nil or run.text.strip().len == 0:
       continue
     let
@@ -906,13 +907,13 @@ proc parseSvgText(
           continue
         var props = run.props
         props.transform = props.transform * translate(origin + arrangement.positions[j])
-        result.add (glyph, props)
-      result.addColorGlyphs(arrangement, font, origin, run.props)
+        elements.add newSvgElement(glyph, props)
+      elements.addColorGlyphs(arrangement, font, origin, run.props)
       continue
     let path = arrangements[i].computePath()
     path.transform(translate(origin))
-    result.add (path, run.props)
-    result.addColorGlyphs(arrangements[i], font, origin, run.props)
+    elements.add newSvgElement(path, run.props)
+    elements.addColorGlyphs(arrangements[i], font, origin, run.props)
 
 proc parseSvgLength(value: string, reference: float32): float32 =
   ## A gradient coordinate: a user-space number, or a percentage of
@@ -1029,10 +1030,11 @@ proc pictureBox*(image: Image, x, y, w, h: float32, aspect: string): tuple[box: 
     result.box = rect(x + (w - fw) * ax, y + (h - fh) * ay, fw, fh)
     result.clip = slice
 
-proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
+proc parseSvgImage(node: SvgNode, props: var SvgProperties): Path =
   ## An `<image>` whose picture the caller decoded (`SvgNode.image`): drawn
   ## into its x/y/width/height box (the picture's own size when absent), fitted
-  ## as pictureBox says.
+  ## as pictureBox says. Its picture and boxes into `props`; nil for a box of
+  ## no size, which draws nothing.
   let image = node.image
   if image.isNil or image.width <= 0 or image.height <= 0:
     failPixie("Unsupported SVG tag: image")
@@ -1042,21 +1044,20 @@ proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
     w = parseSvgCoordinate(node.attr("width"), image.width.float32)
     h = parseSvgCoordinate(node.attr("height"), image.height.float32)
   if w <= 0 or h <= 0:
-    return
-  result[1] = props
+    return nil
   let (box, clip) = pictureBox(image, x, y, w, h, node.attr("preserveAspectRatio"))
-  result[1].imageClip = clip
-  result[1].image = image
-  result[1].imagePixelated = node.attr("image-rendering") == "pixelated"
-  result[1].imageOpaque = image.format == pfRgb565
-  result[1].imageBox = box
-  result[1].rectX = x
-  result[1].rectY = y
-  result[1].rectW = w
-  result[1].rectH = h
+  props.imageClip = clip
+  props.image = image
+  props.imagePixelated = node.attr("image-rendering") == "pixelated"
+  props.imageOpaque = image.format == pfRgb565
+  props.imageBox = box
+  props.rectX = x
+  props.rectY = y
+  props.rectW = w
+  props.rectH = h
   # The element's box, for its bounds (damage); never filled.
-  result[0] = newPath()
-  result[0].rect(x, y, w, h)
+  result = newPath()
+  result.rect(x, y, w, h)
 
 proc parseSvgViewBox(
   root: SvgNode, width, height: int
@@ -1163,10 +1164,22 @@ proc contextOf(outer: (uint64, uint64), node: SvgNode): (uint64, uint64) =
     mixS(value, moves)
   (h or 1, m or 1)
 
-const MovableShapes = ["path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image"]
-  ## A node that is its own elements, each under its own `transform` and
-  ## what it inherited: under a group that moved, the same elements with that
-  ## transform (parseSvgElement).
+type SvgTag = enum
+  ## The elements parseSvgNode reads: svgTagNames' words in their order.
+  stOther, stG, stPath, stRect, stCircle, stLine, stEllipse, stPolyline,
+  stPolygon, stImage, stText, stSvg, stDefs, stLinearGradient, stRadialGradient,
+  stTitle, stDesc
+
+const
+  svgTagNames = "g path rect circle line ellipse polyline polygon image text svg defs " &
+    "linearGradient radialGradient title desc" # a drawing's many first
+  MovableShapes = {stPath .. stImage}
+    ## A node that is its own elements, each under its own `transform` and
+    ## what it inherited: under a group that moved, the same elements with that
+    ## transform (parseSvgElement).
+
+proc svgTag(node: SvgNode): SvgTag =
+  SvgTag(wordIndex(svgTagNames, node.tag) + 1)
 
 proc slotOf(spans: seq[SvgSpan], lookup: var seq[int32], node: SvgNode): int =
   ## The slot of `lookup` (spans by node, open addressing) that holds the
@@ -1236,7 +1249,7 @@ proc parseSvgElement(
       return
     if reuse.lookup[k] != 0 and before.spans[reuse.lookup[k] - 1].moved == unmoved and
         before.spans[reuse.lookup[k] - 1].moved != 0 and before.spans[reuse.lookup[k] - 1].inner == 0 and
-        node.tag in MovableShapes and node.children.len == 0 and node.attr("style").len == 0:
+        node.svgTag in MovableShapes and node.children.len == 0 and node.attr("style").len == 0:
       # A shape under a group that moved (the DVD logo's): what it inherited
       # but the transforms is the same, so its elements are the ones before
       # under the new transform, made as the parse makes it (what it inherits,
@@ -1271,6 +1284,124 @@ proc parseSvgElement(
     svg.spans[at].context = 0
     svg.spans[at].moved = 0
 
+proc num(node: SvgNode, name: string): float =
+  ## A number a shape's attribute gives, 0 when it has none.
+  parseFloat(node.attrOrDefault(name, "0"))
+
+proc parseSvgShape(node: SvgNode, tag: SvgTag, props: var SvgProperties): Path =
+  ## The path of a `<line>`, a `<polyline>` or `<polygon>`, a `<rect>`, a
+  ## `<circle>` or an `<ellipse>`; nil for one that draws nothing (a
+  ## rectangle of no size).
+  case tag
+  of stLine:
+    let
+      x1 = node.num("x1")
+      y1 = node.num("y1")
+      x2 = node.num("x2")
+      y2 = node.num("y2")
+
+    result = shapeCached(shapeKey(node, ["x1", "y1", "x2", "y2"])):
+      let p = newPath()
+      p.moveTo(x1, y1)
+      p.lineTo(x2, y2)
+      p
+
+  of stPolyline, stPolygon:
+    let
+      points = node.attr("points")
+      words = points.split(" ")
+
+    var vecs: seq[Vec2]
+    if points.contains(","):
+      for pair in words:
+        let parts = pair.split(",")
+        if parts.len != 2:
+          failInvalid()
+        vecs.add(vec2(parseFloat(parts[0]), parseFloat(parts[1])))
+    else:
+      if words.len mod 2 != 0:
+        failInvalid()
+      for i in 0 ..< words.len div 2:
+        vecs.add(vec2(parseFloat(words[i * 2]), parseFloat(words[i * 2 + 1])))
+
+    if vecs.len == 0:
+      failInvalid()
+
+    result = shapeCached("\x01" & node.tag & " " & points):
+      let p = newPath()
+      p.moveTo(vecs[0])
+      for i in 1 ..< vecs.len:
+        p.lineTo(vecs[i])
+      # The difference between polyline and polygon is whether we close the
+      # path and fill or not
+      if tag == stPolygon:
+        p.closePath()
+      p
+
+  of stRect:
+    let
+      x = node.num("x")
+      y = node.num("y")
+      width = node.num("width")
+      height = node.num("height")
+
+    if width == 0 or height == 0:
+      return nil
+
+    var
+      rx = max(node.num("rx"), 0)
+      ry = max(node.num("ry"), 0)
+
+    if rx > 0 or ry > 0:
+      let roundKey = shapeKey(node, ["x", "y", "width", "height", "rx", "ry"])
+      result = cachedPathFor(roundKey)
+      if not result.isNil:
+        return
+      if rx == 0:
+        rx = ry
+      elif ry == 0:
+        ry = rx
+      rx = min(rx, width / 2)
+      ry = min(ry, height / 2)
+
+      result = newPath()
+      result.moveTo(x + rx, y)
+      result.lineTo(x + width - rx, y)
+      result.ellipticalArcTo(rx, ry, 0, false, true, x + width, y + ry)
+      result.lineTo(x + width, y + height - ry)
+      result.ellipticalArcTo(rx, ry, 0, false, true, x + width - rx, y + height)
+      result.lineTo(x + rx, y + height)
+      result.ellipticalArcTo(rx, ry, 0, false, true, x, y + height - ry)
+      result.lineTo(x, y + ry)
+      result.ellipticalArcTo(rx, ry, 0, false, true, x + rx, y)
+      keepPath(roundKey, result)
+    else:
+      result = newPath()
+      result.rect(x, y, width, height)
+      props.isRect = true
+      props.rectX = x
+      props.rectY = y
+      props.rectW = width
+      props.rectH = height
+
+  else: # stCircle, stEllipse
+    let
+      cx = node.num("cx")
+      cy = node.num("cy")
+
+    var rx, ry: float32
+    if tag == stCircle:
+      rx = parseFloat(node.attr("r"))
+      ry = rx
+    else:
+      rx = node.num("rx")
+      ry = node.num("ry")
+
+    result = shapeCached(shapeKey(node, ["cx", "cy", "r", "rx", "ry"])):
+      let p = newPath()
+      p.ellipse(cx, cy, rx, ry)
+      p
+
 proc parseSvgNode(
   node: SvgNode, svg: Svg, propertiesStack: var seq[SvgProperties],
   elements: var seq[SvgElement]
@@ -1278,22 +1409,29 @@ proc parseSvgNode(
   if node.isText:
     return
 
-  case node.tag:
-  of "title", "desc":
+  let tag = node.svgTag
+  case tag
+  of stTitle, stDesc:
     discard
 
-  of "defs":
+  of stDefs:
     # Where documents keep their gradients. Anything else defined here
     # (patterns, clip paths, symbols) is not drawn, as before.
     for child in node.children:
-      if child.tag in ["linearGradient", "radialGradient"]:
+      if child.svgTag in {stLinearGradient, stRadialGradient}:
         child.parseSvgGradient(svg)
 
-  of "g", "svg":
+  of stLinearGradient, stRadialGradient:
+    node.parseSvgGradient(svg)
+
+  of stText:
+    node.parseSvgText(propertiesStack[^1], elements)
+
+  of stG, stSvg:
     if propertiesStack.len > maxSvgDepth:
       failPixie("Invalid SVG: " & svgTooDeep)
     var props = node.parseSvgProperties(propertiesStack[^1])
-    if node.tag == "svg" and not node.nestedViewport(props):
+    if tag == stSvg and not node.nestedViewport(props):
       return
     propertiesStack.add(props)
     let reuse = svg.reuse
@@ -1305,153 +1443,29 @@ proc parseSvgNode(
     if not reuse.isNil:
       discard reuse.contexts.pop()
 
-  of "text":
-    for element in node.parseSvgText(propertiesStack[^1]):
-      elements.add newSvgElement(element)
-
-  of "image":
-    let element = node.parseSvgImage(node.parseSvgProperties(propertiesStack[^1]))
-    if not element[0].isNil:
-      elements.add newSvgElement(element)
-
-  of "path":
-    let props = node.parseSvgProperties(propertiesStack[^1])
-    if svg.lateData and node.attrLen("d") * 4 > PathCacheMaxChars:
+  of stPath .. stImage:
+    # What draws: its properties read under what it inherits, then its path.
+    var
+      props = node.parseSvgProperties(propertiesStack[^1])
+      path: Path
+      late: SvgNode
+    if tag == stImage:
+      path = node.parseSvgImage(props)
+    elif tag != stPath:
+      path = node.parseSvgShape(tag, props)
+    elif svg.lateData and node.attrLen("d") * 4 > PathCacheMaxChars:
       # Too long for the path cache, in a document drawn once: its commands
       # are made when it is drawn and go when it has been (pathOf), instead
       # of every such path's standing beside the others from the parse to
       # the last fill. A map of 49,000 points was 1.15 MB of them at once,
       # twelve bytes a point, on a frame with 2 MB to draw it in.
-      elements.add SvgElement(late: node, props: props, bounds: rect(0, 0, -1, -1))
+      late = node
     else:
-      elements.add newSvgElement(parsePathCached(node.attr("d")), props)
+      path = parsePathCached(node.attr("d"))
+    if not path.isNil or not late.isNil:
+      elements.add newSvgElement(path, props, late)
 
-  of "line":
-    let
-      props = node.parseSvgProperties(propertiesStack[^1])
-      x1 = parseFloat(node.attrOrDefault("x1", "0"))
-      y1 = parseFloat(node.attrOrDefault("y1", "0"))
-      x2 = parseFloat(node.attrOrDefault("x2", "0"))
-      y2 = parseFloat(node.attrOrDefault("y2", "0"))
-
-    let path = shapeCached(shapeKey(node, ["x1", "y1", "x2", "y2"])):
-      let p = newPath()
-      p.moveTo(x1, y1)
-      p.lineTo(x2, y2)
-      p
-
-    elements.add newSvgElement(path, props)
-
-  of "polyline", "polygon":
-    let
-      props = node.parseSvgProperties(propertiesStack[^1])
-      points = node.attr("points")
-
-    var vecs: seq[Vec2]
-    if points.contains(","):
-      for pair in points.split(" "):
-        let parts = pair.split(",")
-        if parts.len != 2:
-          failInvalid()
-        vecs.add(vec2(parseFloat(parts[0]), parseFloat(parts[1])))
-    else:
-      let points = points.split(" ")
-      if points.len mod 2 != 0:
-        failInvalid()
-      for i in 0 ..< points.len div 2:
-        vecs.add(vec2(parseFloat(points[i * 2]), parseFloat(points[i * 2 + 1])))
-
-    if vecs.len == 0:
-      failInvalid()
-
-    let path = shapeCached("\x01" & node.tag & " " & points):
-      let p = newPath()
-      p.moveTo(vecs[0])
-      for i in 1 ..< vecs.len:
-        p.lineTo(vecs[i])
-      # The difference between polyline and polygon is whether we close the
-      # path and fill or not
-      if node.tag == "polygon":
-        p.closePath()
-      p
-
-    elements.add newSvgElement(path, props)
-
-  of "rect":
-    let
-      props = node.parseSvgProperties(propertiesStack[^1])
-      x = parseFloat(node.attrOrDefault("x", "0"))
-      y = parseFloat(node.attrOrDefault("y", "0"))
-      width = parseFloat(node.attrOrDefault("width", "0"))
-      height = parseFloat(node.attrOrDefault("height", "0"))
-
-    if width == 0 or height == 0:
-      return
-
-    var
-      rx = max(parseFloat(node.attrOrDefault("rx", "0")), 0)
-      ry = max(parseFloat(node.attrOrDefault("ry", "0")), 0)
-
-    var path = newPath()
-    var rectProps = props
-    if rx > 0 or ry > 0:
-      let roundKey = shapeKey(node, ["x", "y", "width", "height", "rx", "ry"])
-      let cachedRound = cachedPathFor(roundKey)
-      if not cachedRound.isNil:
-        elements.add newSvgElement(cachedRound, rectProps)
-        return
-      if rx == 0:
-        rx = ry
-      elif ry == 0:
-        ry = rx
-      rx = min(rx, width / 2)
-      ry = min(ry, height / 2)
-
-      path.moveTo(x + rx, y)
-      path.lineTo(x + width - rx, y)
-      path.ellipticalArcTo(rx, ry, 0, false, true, x + width, y + ry)
-      path.lineTo(x + width, y + height - ry)
-      path.ellipticalArcTo(rx, ry, 0, false, true, x + width - rx, y + height)
-      path.lineTo(x + rx, y + height)
-      path.ellipticalArcTo(rx, ry, 0, false, true, x, y + height - ry)
-      path.lineTo(x, y + ry)
-      path.ellipticalArcTo(rx, ry, 0, false, true, x + rx, y)
-      keepPath(roundKey, path)
-    else:
-      path.rect(x, y, width, height)
-      rectProps.isRect = true
-      rectProps.rectX = x
-      rectProps.rectY = y
-      rectProps.rectW = width
-      rectProps.rectH = height
-
-    elements.add newSvgElement(path, rectProps)
-
-  of "circle", "ellipse":
-    let
-      props = node.parseSvgProperties(propertiesStack[^1])
-      cx = parseFloat(node.attrOrDefault("cx", "0"))
-      cy = parseFloat(node.attrOrDefault("cy", "0"))
-
-    var rx, ry: float32
-    if node.tag == "circle":
-      rx = parseFloat(node.attr("r"))
-      ry = rx
-    else:
-      rx = parseFloat(node.attrOrDefault("rx", "0"))
-      ry = parseFloat(node.attrOrDefault("ry", "0"))
-
-    let path = shapeCached(shapeKey(node, ["cx", "cy", "r", "rx", "ry"])):
-      let p = newPath()
-      p.ellipse(cx, cy, rx, ry)
-      p
-
-    elements.add newSvgElement(path, props)
-
-  of "linearGradient", "radialGradient":
-    node.parseSvgGradient(svg)
-
-  else:
+  of stOther:
     failPixie("Unsupported SVG tag: " & node.tag)
 
 proc parseSvg*(

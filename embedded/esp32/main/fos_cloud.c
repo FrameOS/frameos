@@ -43,6 +43,7 @@
 #include "fos_codec.h"
 #include "fos_gauge.h"
 #include "fos_imu.h"
+#include "fos_json.h"
 #include "fos_emdx.h"
 #include "fos_rotation.h"
 #include "fos_touch.h"
@@ -540,12 +541,12 @@ static void add_hardware_json(cJSON *parent)
      * too so the value is unambiguous for esp32 firmware. */
     cJSON_AddStringToObject(hw, "device", config->panel);
     cJSON_AddStringToObject(hw, "panel", config->panel);
-    cJSON_AddNumberToObject(hw, "width", fos_display_present() ? fos_display_width() : 0);
-    cJSON_AddNumberToObject(hw, "height", fos_display_present() ? fos_display_height() : 0);
+    fos_json_add_number(hw, "width", fos_display_present() ? fos_display_width() : 0);
+    fos_json_add_number(hw, "height", fos_display_present() ? fos_display_height() : 0);
     /* The panel's packed format (fos_pixel_format_t): what the control
      * plane's render check needs to know the canvas this frame draws in (a
      * grey panel past RGBX draws in luma; frontend/src/utils/deviceLimits.ts). */
-    if (fos_display_present()) cJSON_AddNumberToObject(hw, "pixelFormat", (int)fos_display_format());
+    if (fos_display_present()) fos_json_add_number(hw, "pixelFormat", (int)fos_display_format());
 
     /* The board bundle `set hardware` applied (empty on a custom build) and
      * the GPIO button map the firmware runs with, in the status JSON's
@@ -562,7 +563,7 @@ static void add_hardware_json(cJSON *parent)
         for (size_t i = 0; i < config->gpio_button_count; i++) {
             cJSON *button = cJSON_CreateObject();
             if (!button) break;
-            cJSON_AddNumberToObject(button, "pin", config->gpio_buttons[i].pin);
+            fos_json_add_number(button, "pin", config->gpio_buttons[i].pin);
             cJSON_AddStringToObject(button, "label", config->gpio_buttons[i].label);
             cJSON_AddItemToArray(buttons, button);
         }
@@ -591,7 +592,7 @@ static void add_hardware_json(cJSON *parent)
      * an LED that follows the notes): the planes offer the sounds only then. */
     cJSON_AddBoolToObject(hw, "sounds", fos_buzzer_sounds());
     /* The clock the setting gave (main.c, at boot). */
-    cJSON_AddNumberToObject(hw, "cpuMhz", (double)(esp_clk_cpu_freq() / 1000000));
+    fos_json_add_number(hw, "cpuMhz", esp_clk_cpu_freq() / 1000000);
     /* Where the scenes run (docs/server-rendering.md): this board's runtime,
      * when it has one that fits the panel, or the cloud's. */
     cJSON_AddBoolToObject(hw, "localRenderSupported", fos_client_local_render_capable());
@@ -654,30 +655,28 @@ static void add_hardware_json(cJSON *parent)
     esp_chip_info_t chip;
     esp_chip_info(&chip);
     /* revision is major*100 + minor (esp_chip_info.h) */
-    cJSON_AddNumberToObject(hw, "chipRevision", chip.revision);
-    cJSON_AddNumberToObject(hw, "chipCores", chip.cores);
+    fos_json_add_number(hw, "chipRevision", chip.revision);
+    fos_json_add_number(hw, "chipCores", chip.cores);
 
     cJSON *memory = cJSON_AddObjectToObject(hw, "memory");
     if (memory) {
-        cJSON_AddNumberToObject(memory, "internalHeapBytes",
-                                (double)heap_caps_get_total_size(MALLOC_CAP_INTERNAL));
-        cJSON_AddNumberToObject(memory, "psramBytes",
-                                (double)heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
+        fos_json_add_number(memory, "internalHeapBytes", heap_caps_get_total_size(MALLOC_CAP_INTERNAL));
+        fos_json_add_number(memory, "psramBytes", heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
     }
 
     fos_storage_info_t info;
     fos_http_collect_storage_info(&info);
     cJSON *storage = cJSON_AddObjectToObject(hw, "storage");
     if (storage) {
-        cJSON_AddNumberToObject(storage, "flashBytes", info.flash_bytes);
-        cJSON_AddNumberToObject(storage, "nvsBytes", info.nvs_bytes);
-        cJSON_AddNumberToObject(storage, "otadataBytes", info.otadata_bytes);
-        cJSON_AddNumberToObject(storage, "phyBytes", info.phy_bytes);
-        cJSON_AddNumberToObject(storage, "factorySlotBytes", info.factory_slot_bytes);
-        cJSON_AddNumberToObject(storage, "otaSlots", info.ota_slots);
-        cJSON_AddNumberToObject(storage, "otaSlotBytes", info.ota_slot_bytes);
-        cJSON_AddNumberToObject(storage, "otaBytes", info.ota_bytes);
-        cJSON_AddNumberToObject(storage, "stateBytes", info.state_bytes);
+        fos_json_add_number(storage, "flashBytes", info.flash_bytes);
+        fos_json_add_number(storage, "nvsBytes", info.nvs_bytes);
+        fos_json_add_number(storage, "otadataBytes", info.otadata_bytes);
+        fos_json_add_number(storage, "phyBytes", info.phy_bytes);
+        fos_json_add_number(storage, "factorySlotBytes", info.factory_slot_bytes);
+        fos_json_add_number(storage, "otaSlots", info.ota_slots);
+        fos_json_add_number(storage, "otaSlotBytes", info.ota_slot_bytes);
+        fos_json_add_number(storage, "otaBytes", info.ota_bytes);
+        fos_json_add_number(storage, "stateBytes", info.state_bytes);
     }
     /* What is in /state, not its size on the map: the owner sees it fill. */
     s_store_generation_reported = fos_scenes_store_generation();
@@ -685,7 +684,7 @@ static void add_hardware_json(cJSON *parent)
     cJSON *ota = cJSON_AddObjectToObject(hw, "ota");
     if (ota) {
         cJSON_AddBoolToObject(ota, "supported", info.ota_slots > 0);
-        cJSON_AddNumberToObject(ota, "slotBytes", info.ota_slot_bytes);
+        fos_json_add_number(ota, "slotBytes", info.ota_slot_bytes);
     }
     cJSON *sd = cJSON_AddObjectToObject(hw, "sd");
     if (sd) {
@@ -1189,15 +1188,13 @@ static uint32_t link_begin(const char *base, uint32_t gen)
                     s_link_device_code[strcspn(s_link_device_code, "\"\\")] == '\0' &&
                     json_field_str(json, "user_code", code, sizeof(code)) &&
                     json_field_str(json, "verification_uri_complete", uri, sizeof(uri));
-    const cJSON *interval = cJSON_GetObjectItem(json, "interval");
-    const cJSON *window = cJSON_GetObjectItem(json, "expires_in");
-    s_link_interval_ms = cJSON_IsNumber(interval) && interval->valueint >= 1 && interval->valueint <= 60
-                             ? (uint32_t)interval->valueint * 1000
-                             : 5000;
+    const int interval = fos_json_int(json, "interval", 0);
+    const int window = fos_json_int(json, "expires_in", 600);
+    s_link_interval_ms = interval >= 1 && interval <= 60 ? (uint32_t)interval * 1000 : 5000;
     /* The provider's window, held to 15 minutes from the press (the Pi's
      * PANEL_LINK_SECONDS): the code lives only while somebody is at the
      * panel. It is in RAM alone, so no restart brings it back. */
-    int64_t window_s = cJSON_IsNumber(window) && window->valueint >= 30 ? window->valueint : 600;
+    int64_t window_s = window >= 30 ? window : 600;
     if (window_s > 15 * 60) window_s = 15 * 60;
     cJSON_Delete(json);
     if (!ok) {
@@ -1440,6 +1437,13 @@ static void ws_send_json(cJSON *msg)
     cJSON_free(text);
 }
 
+/* Sent, and let go. */
+static __attribute__((noinline)) void ws_send_and_free(cJSON *msg)
+{
+    ws_send_json(msg);
+    cJSON_Delete(msg);
+}
+
 /* Runs on whatever task produced the log line (render, HTTP, Nim): copy the
  * line into the queue and get out. Anything that cannot be taken right now
  * — session down, scope missing, queue full, allocation failure — is left
@@ -1582,8 +1586,7 @@ static void ws_poll_logs(void)
     }
     cJSON_AddStringToObject(msg, "type", "log_batch");
     cJSON_AddItemToObject(msg, "logs", logs);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 /* Parse a log line into the {"timestamp"?, "payload"} entry shape log_batch
@@ -1620,8 +1623,8 @@ static void ws_handle_get_logs(const cJSON *root, const cJSON *id)
         return;
     }
     size_t limit = FOS_NIM_LOG_RING_CAP;
-    const cJSON *limit_item = cJSON_GetObjectItem(root, "limit");
-    if (cJSON_IsNumber(limit_item) && limit_item->valuedouble >= 1 &&
+    const cJSON *limit_item = fos_json_number(root, "limit");
+    if (limit_item && limit_item->valuedouble >= 1 &&
         limit_item->valuedouble < FOS_NIM_LOG_RING_CAP) {
         limit = (size_t)limit_item->valuedouble;
     }
@@ -1829,7 +1832,7 @@ static void add_state_fields(cJSON *msg, nim_snapshot_t *snap, bool with_hardwar
      * offers its owner the import. A frame that moved here from a backend,
      * or that installed scenes from its own store, otherwise looked empty to
      * the cloud, and the cloud's first push replaced everything it held. */
-    if (scenes_worth_offering()) cJSON_AddNumberToObject(msg, "scene_count", fos_scenes_held_count());
+    if (scenes_worth_offering()) fos_json_add_number(msg, "scene_count", fos_scenes_held_count());
 }
 
 /* Tell the provider when the render task moves to another scene. hello only
@@ -1858,8 +1861,7 @@ static void ws_poll_active_scene(void)
         if (msg) {
             cJSON_AddStringToObject(msg, "type", "state");
             add_state_fields(msg, &snap, true);
-            ws_send_json(msg);
-            cJSON_Delete(msg);
+            ws_send_and_free(msg);
             strlcpy(s_active_scene_reported, snap.scene_id, sizeof(s_active_scene_reported));
         }
     }
@@ -1875,8 +1877,7 @@ static void ws_send_hello(void)
     if (msg) {
         cJSON_AddStringToObject(msg, "type", "hello");
         add_state_fields(msg, &snap, true);
-        ws_send_json(msg);
-        cJSON_Delete(msg);
+        ws_send_and_free(msg);
     }
     /* The hello just carried whatever scene is current (possibly none yet);
      * the poll only needs to speak up when that changes. A hello that had to
@@ -1891,16 +1892,15 @@ static void ws_send_hello(void)
  * Ed25519 key, proving key possession beyond the bearer token. */
 static void ws_send_auth(const cJSON *root)
 {
-    const cJSON *nonce_item = cJSON_GetObjectItem(root, "nonce");
-    if (!cJSON_IsString(nonce_item) || !nonce_item->valuestring) {
+    const char *nonce_text = fos_json_str(root, "nonce");
+    if (!nonce_text) {
         ESP_LOGW(TAG, "challenge without nonce");
         return;
     }
     uint8_t nonce[FOS_CLOUD_NONCE_MAX];
     size_t nonce_len = 0;
     if (mbedtls_base64_decode(nonce, sizeof(nonce), &nonce_len,
-                              (const unsigned char *)nonce_item->valuestring,
-                              strlen(nonce_item->valuestring)) != 0 ||
+                              (const unsigned char *)nonce_text, strlen(nonce_text)) != 0 ||
         nonce_len == 0) {
         ESP_LOGW(TAG, "challenge nonce decode failed");
         return;
@@ -1924,8 +1924,7 @@ static void ws_send_auth(const cJSON *root)
     if (!msg) return;
     cJSON_AddStringToObject(msg, "type", "auth");
     cJSON_AddStringToObject(msg, "signature", signature_b64);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 static void ws_ack(const cJSON *id, bool ok, const char *error)
@@ -1936,8 +1935,7 @@ static void ws_ack(const cJSON *id, bool ok, const char *error)
     cJSON_AddStringToObject(msg, "type", "ack");
     cJSON_AddBoolToObject(msg, "ok", ok);
     if (!ok && error) cJSON_AddStringToObject(msg, "error", error);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 /* get_state reply. The hub takes a `state` message without `states` as the
@@ -1953,8 +1951,7 @@ static bool ws_send_state(const cJSON *id)
         if (id) cJSON_AddItemToObject(msg, "id", cJSON_Duplicate(id, 1));
         cJSON_AddStringToObject(msg, "type", "state");
         add_state_fields(msg, &snap, true);
-        ws_send_json(msg);
-        cJSON_Delete(msg);
+        ws_send_and_free(msg);
         sent = true;
     }
     nim_snapshot_release(&snap);
@@ -1975,14 +1972,13 @@ bool fos_cloud_announce_sleep(uint32_t wake_in_seconds, int64_t next_render_at,
     cJSON *msg = cJSON_CreateObject();
     if (!msg) return false;
     cJSON_AddStringToObject(msg, "type", "sleep");
-    cJSON_AddNumberToObject(msg, "wake_in_seconds", (double)wake_in_seconds);
+    fos_json_add_number(msg, "wake_in_seconds", wake_in_seconds);
     if (next_render_at > 0) {
-        cJSON_AddNumberToObject(msg, "next_render_at", (double)next_render_at);
+        fos_json_add_number(msg, "next_render_at", next_render_at);
     }
     cJSON_AddStringToObject(msg, "reason", reason ? reason : "");
     cJSON_AddBoolToObject(msg, "wake_check", wake_check);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
     return true;
 }
 
@@ -1996,8 +1992,7 @@ bool fos_cloud_announce_render(const char *scene_id)
     /* No snapshot files on this profile: the image is the framebuffer,
      * fetched with image_get. */
     cJSON_AddStringToObject(msg, "image", "image_get");
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
     return true;
 }
 
@@ -2074,8 +2069,7 @@ static void ws_send_scene_ack(const char *checksum)
     nim_snapshot_take(&snap);
     if (snap.ok) cJSON_AddStringToObject(msg, "active_scene", snap.scene_id);
     nim_snapshot_release(&snap);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 /* ------------------------------------------------------------- asset verbs */
@@ -2133,12 +2127,21 @@ static QueueHandle_t asset_jobs_create(void)
                               &s_asset_jobs_queue);
 }
 
-static void asset_job_run_list(const asset_job_t *job)
+/* An asset verb's answer, begun: its command's id, where it had one, then
+ * its type. NULL without memory. */
+static __attribute__((noinline)) cJSON *asset_message(const char *id, const char *type)
 {
     cJSON *msg = cJSON_CreateObject();
+    if (!msg) return NULL;
+    if (id[0]) cJSON_AddStringToObject(msg, "id", id);
+    cJSON_AddStringToObject(msg, "type", type);
+    return msg;
+}
+
+static void asset_job_run_list(const asset_job_t *job)
+{
+    cJSON *msg = asset_message(job->id, "assets");
     if (!msg) return;
-    if (job->id[0]) cJSON_AddStringToObject(msg, "id", job->id);
-    cJSON_AddStringToObject(msg, "type", "assets");
     cJSON *assets = cJSON_AddArrayToObject(msg, "assets");
     bool truncated = false;
     if (assets) fos_assets_list_json(assets, &truncated);
@@ -2146,21 +2149,17 @@ static void asset_job_run_list(const asset_job_t *job)
     /* Which places a panel may browse, and which this listing is. */
     fos_assets_storages_json(cJSON_AddArrayToObject(msg, "storages"));
     cJSON_AddStringToObject(msg, "storage", fos_assets_storage());
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 static void asset_chunk_send_error(const char *id, const char *error)
 {
-    cJSON *msg = cJSON_CreateObject();
+    cJSON *msg = asset_message(id, "asset_chunk");
     if (!msg) return;
-    if (id[0]) cJSON_AddStringToObject(msg, "id", id);
-    cJSON_AddStringToObject(msg, "type", "asset_chunk");
     cJSON_AddStringToObject(msg, "storage", fos_assets_storage());
     cJSON_AddStringToObject(msg, "error", error);
     cJSON_AddBoolToObject(msg, "done", true);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 static void asset_job_run_get(const asset_job_t *job)
@@ -2213,20 +2212,18 @@ static void asset_job_run_get(const asset_job_t *job)
         b64[b64_len] = '\0';
         sent += r;
         bool done = sent >= total || r == 0;
-        cJSON *msg = cJSON_CreateObject();
+        cJSON *msg = asset_message(job->id, "asset_chunk");
         if (!msg) {
             asset_chunk_send_error(job->id, "no_memory");
             failed = true;
             break;
         }
-        if (job->id[0]) cJSON_AddStringToObject(msg, "id", job->id);
-        cJSON_AddStringToObject(msg, "type", "asset_chunk");
-        cJSON_AddNumberToObject(msg, "seq", seq);
+        fos_json_add_number(msg, "seq", seq);
         cJSON_AddStringToObject(msg, "data", b64);
         cJSON_AddBoolToObject(msg, "done", done);
         if (seq == 0) {
-            cJSON_AddNumberToObject(msg, "size", (double)total);
-            cJSON_AddNumberToObject(msg, "mtime", (double)st.st_mtime);
+            fos_json_add_number(msg, "size", total);
+            fos_json_add_number(msg, "mtime", st.st_mtime);
             cJSON_AddStringToObject(msg, "content_type", fos_assets_content_type(job->path));
         }
         if (!s_ws_client || !s_ws_ready) {
@@ -2236,8 +2233,7 @@ static void asset_job_run_get(const asset_job_t *job)
             failed = true;
             break;
         }
-        ws_send_json(msg);
-        cJSON_Delete(msg);
+        ws_send_and_free(msg);
         seq++;
         if (done) break;
     } while (true);
@@ -2276,19 +2272,17 @@ static bool image_stream_flush(image_stream_t *st, bool done)
         return false;
     }
     st->b64[b64_len] = '\0';
-    cJSON *msg = cJSON_CreateObject();
+    cJSON *msg = asset_message(st->id, "asset_chunk");
     if (!msg) {
         st->failed = true;
         return false;
     }
-    if (st->id[0]) cJSON_AddStringToObject(msg, "id", st->id);
-    cJSON_AddStringToObject(msg, "type", "asset_chunk");
-    cJSON_AddNumberToObject(msg, "seq", st->seq);
+    fos_json_add_number(msg, "seq", st->seq);
     cJSON_AddStringToObject(msg, "data", st->b64);
     cJSON_AddBoolToObject(msg, "done", done);
     if (st->seq == 0) {
-        cJSON_AddNumberToObject(msg, "size", (double)st->total);
-        cJSON_AddNumberToObject(msg, "mtime", (double)(esp_timer_get_time() / 1000000));
+        fos_json_add_number(msg, "size", st->total);
+        fos_json_add_number(msg, "mtime", esp_timer_get_time() / 1000000);
         cJSON_AddStringToObject(msg, "content_type", st->content_type ? st->content_type : "image/bmp");
     }
     if (!s_ws_client || !s_ws_ready) {
@@ -2296,8 +2290,7 @@ static bool image_stream_flush(image_stream_t *st, bool done)
         st->failed = true;
         return false;
     }
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
     st->seq++;
     st->sent += st->raw_len;
     st->raw_len = 0;
@@ -2440,15 +2433,12 @@ static void asset_job_run_scenes(const asset_job_t *job)
  * writes happen on the cloud task like every other asset job. */
 static void asset_job_ack(const char *id, bool ok, const char *error)
 {
-    cJSON *msg = cJSON_CreateObject();
+    cJSON *msg = asset_message(id, "ack");
     if (!msg) return;
-    if (id[0]) cJSON_AddStringToObject(msg, "id", id);
-    cJSON_AddStringToObject(msg, "type", "ack");
     cJSON_AddBoolToObject(msg, "ok", ok);
     cJSON_AddStringToObject(msg, "storage", fos_assets_storage());
     if (!ok && error) cJSON_AddStringToObject(msg, "error", error);
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 static void asset_job_run_put(const asset_job_t *job)
@@ -2459,10 +2449,8 @@ static void asset_job_run_put(const asset_job_t *job)
         return;
     }
     struct stat st;
-    cJSON *msg = cJSON_CreateObject();
+    cJSON *msg = asset_message(job->id, "ack");
     if (!msg) return;
-    if (job->id[0]) cJSON_AddStringToObject(msg, "id", job->id);
-    cJSON_AddStringToObject(msg, "type", "ack");
     cJSON_AddBoolToObject(msg, "ok", true);
     cJSON_AddStringToObject(msg, "storage", fos_assets_storage());
     cJSON *asset = cJSON_AddObjectToObject(msg, "asset");
@@ -2471,11 +2459,10 @@ static void asset_job_run_put(const asset_job_t *job)
         bool have_stat = fos_assets_stat(job->path, &st) == ESP_OK;
         cJSON_AddNumberToObject(asset, "size",
                                 have_stat ? (double)st.st_size : (double)job->data_len);
-        cJSON_AddNumberToObject(asset, "mtime", have_stat ? (double)st.st_mtime : 0);
+        fos_json_add_number(asset, "mtime", have_stat ? st.st_mtime : 0);
         cJSON_AddBoolToObject(asset, "is_dir", false);
     }
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 /* asset_put_chunk: one offset-addressed write into `<root>/.uploads/<id>.part`
@@ -2502,10 +2489,8 @@ static void asset_job_run_put_chunk(const asset_job_t *job)
         asset_job_ack(job->id, false, err ? err : "write_failed");
         return;
     }
-    cJSON *msg = cJSON_CreateObject();
+    cJSON *msg = asset_message(job->id, "ack");
     if (!msg) return;
-    if (job->id[0]) cJSON_AddStringToObject(msg, "id", job->id);
-    cJSON_AddStringToObject(msg, "type", "ack");
     cJSON_AddBoolToObject(msg, "ok", true);
     cJSON_AddStringToObject(msg, "storage", fos_assets_storage());
     if (job->complete) {
@@ -2516,14 +2501,13 @@ static void asset_job_run_put_chunk(const asset_job_t *job)
             cJSON_AddStringToObject(asset, "path", job->path);
             cJSON_AddNumberToObject(asset, "size",
                                     have_stat ? (double)st.st_size : (double)received);
-            cJSON_AddNumberToObject(asset, "mtime", have_stat ? (double)st.st_mtime : 0);
+            fos_json_add_number(asset, "mtime", have_stat ? st.st_mtime : 0);
             cJSON_AddBoolToObject(asset, "is_dir", false);
         }
     } else {
-        cJSON_AddNumberToObject(msg, "received", (double)received);
+        fos_json_add_number(msg, "received", received);
     }
-    ws_send_json(msg);
-    cJSON_Delete(msg);
+    ws_send_and_free(msg);
 }
 
 /* Drain queued asset jobs. Called from the cloud task — file I/O over SPI
@@ -2618,8 +2602,7 @@ static void ws_handle_asset_verb_in(asset_job_kind_t kind, const cJSON *root, co
         strlcpy(job.id, id->valuestring, sizeof(job.id));
     }
     if (kind == ASSET_JOB_GET) {
-        const cJSON *path_item = cJSON_GetObjectItem(root, "path");
-        const char *raw = cJSON_IsString(path_item) ? path_item->valuestring : NULL;
+        const char *raw = fos_json_str(root, "path");
         if (!fos_assets_sanitize_path(raw, job.path, sizeof(job.path))) {
             ws_ack(id, false, "invalid_path");
             return;
@@ -2645,8 +2628,7 @@ static void ws_handle_asset_verb_in(asset_job_kind_t kind, const cJSON *root, co
          * the original bytes are the reply (docs/cloud-frames.md). */
     } else if (kind == ASSET_JOB_PUT || kind == ASSET_JOB_MKDIR ||
                kind == ASSET_JOB_DELETE) {
-        const cJSON *path_item = cJSON_GetObjectItem(root, "path");
-        const char *raw = cJSON_IsString(path_item) ? path_item->valuestring : NULL;
+        const char *raw = fos_json_str(root, "path");
         if (!fos_assets_sanitize_write_path(raw, job.path, sizeof(job.path))) {
             ws_ack(id, false, "invalid_path");
             return;
@@ -2656,25 +2638,22 @@ static void ws_handle_asset_verb_in(asset_job_kind_t kind, const cJSON *root, co
         /* upload_id names the part on the card ([A-Za-z0-9_-], bounded);
          * offset says where the bytes land; the destination path is only
          * needed — and only checked — on the final (`complete`) chunk. */
-        const cJSON *upload_item = cJSON_GetObjectItem(root, "upload_id");
-        const char *upload_id = cJSON_IsString(upload_item) ? upload_item->valuestring : NULL;
+        const char *upload_id = fos_json_str(root, "upload_id");
         if (!fos_assets_valid_upload_id(upload_id) || strlen(upload_id) >= sizeof(job.dst)) {
             ws_ack(id, false, "invalid_upload_id");
             return;
         }
         strlcpy(job.dst, upload_id, sizeof(job.dst));
-        const cJSON *offset_item = cJSON_GetObjectItem(root, "offset");
-        if (!cJSON_IsNumber(offset_item) || offset_item->valuedouble < 0 ||
+        const cJSON *offset_item = fos_json_number(root, "offset");
+        if (!offset_item || offset_item->valuedouble < 0 ||
             offset_item->valuedouble != (double)(long long)offset_item->valuedouble) {
             ws_ack(id, false, "invalid_offset");
             return;
         }
         job.offset = (long long)offset_item->valuedouble;
-        const cJSON *complete_item = cJSON_GetObjectItem(root, "complete");
-        job.complete = cJSON_IsTrue(complete_item);
+        job.complete = fos_json_true(root, "complete");
         if (job.complete) {
-            const cJSON *path_item = cJSON_GetObjectItem(root, "path");
-            const char *raw = cJSON_IsString(path_item) ? path_item->valuestring : NULL;
+            const char *raw = fos_json_str(root, "path");
             if (!fos_assets_sanitize_write_path(raw, job.path, sizeof(job.path))) {
                 ws_ack(id, false, "invalid_path");
                 return;
@@ -2686,10 +2665,8 @@ static void ws_handle_asset_verb_in(asset_job_kind_t kind, const cJSON *root, co
         }
         ack_now = false;
     } else if (kind == ASSET_JOB_RENAME) {
-        const cJSON *src_item = cJSON_GetObjectItem(root, "src");
-        const cJSON *dst_item = cJSON_GetObjectItem(root, "dst");
-        const char *src = cJSON_IsString(src_item) ? src_item->valuestring : NULL;
-        const char *dst = cJSON_IsString(dst_item) ? dst_item->valuestring : NULL;
+        const char *src = fos_json_str(root, "src");
+        const char *dst = fos_json_str(root, "dst");
         if (!fos_assets_sanitize_write_path(src, job.path, sizeof(job.path)) ||
             !fos_assets_sanitize_write_path(dst, job.dst, sizeof(job.dst))) {
             ws_ack(id, false, "invalid_path");
@@ -2698,8 +2675,7 @@ static void ws_handle_asset_verb_in(asset_job_kind_t kind, const cJSON *root, co
         ack_now = false;
     }
     if (kind == ASSET_JOB_PUT || kind == ASSET_JOB_PUT_CHUNK) {
-        const cJSON *data_item = cJSON_GetObjectItem(root, "data");
-        const char *b64 = cJSON_IsString(data_item) ? data_item->valuestring : NULL;
+        const char *b64 = fos_json_str(root, "data");
         size_t b64_len = b64 ? strlen(b64) : 0;
         if (!b64 || b64_len == 0) {
             ws_ack(id, false, "invalid_data");
@@ -2755,8 +2731,7 @@ static void ws_handle_asset_verb_in(asset_job_kind_t kind, const cJSON *root, co
  * task (ws_process_asset_jobs). A storage this frame lacks is refused. */
 static void ws_handle_asset_verb(asset_job_kind_t kind, const cJSON *root, const cJSON *id)
 {
-    const cJSON *storage = cJSON_GetObjectItem(root, "storage");
-    const char *name = cJSON_IsString(storage) ? storage->valuestring : NULL;
+    const char *name = fos_json_str(root, "storage");
     if (kind == ASSET_JOB_IMAGE) name = NULL; /* image_get: the panel's picture */
     if (!fos_assets_use_storage(name)) {
         fos_assets_use_storage(NULL);
@@ -2824,7 +2799,7 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
      * frame whose scenes came from elsewhere. Sent whole, that push was the
      * provider's list (nothing) plus the preview, and every other scene went.
      * `remove` (ids) takes scenes the provider put there off again. */
-    bool keep = patch && cJSON_IsTrue(cJSON_GetObjectItem(root, "keep"));
+    bool keep = patch && fos_json_true(root, "keep");
     if (keep) {
         const cJSON *put = cJSON_GetObjectItem(root, "put");
         const cJSON *gone = cJSON_GetObjectItem(root, "remove"), *one = NULL;
@@ -2846,10 +2821,10 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
             return;
         }
     } else if (patch) {
-        const cJSON *base = cJSON_GetObjectItem(root, "base_checksum");
+        const char *base = fos_json_str(root, "base_checksum");
         bool from_cloud = fos_scenes_from_cloud();
         const char *refused = NULL;
-        if (!cJSON_IsString(checksum) || !cJSON_IsString(base)) {
+        if (!cJSON_IsString(checksum) || !base) {
             refused = "invalid_patch";
         } else if (from_cloud && strcmp(checksum->valuestring, s_applied_scenes_checksum) == 0) {
             /* A redelivered patch this frame already applied, or a push of the
@@ -2866,7 +2841,7 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
                 ws_send_scene_ack(checksum->valuestring);
             }
             return;
-        } else if (!from_cloud || strcmp(base->valuestring, s_applied_scenes_checksum) != 0) {
+        } else if (!from_cloud || strcmp(base, s_applied_scenes_checksum) != 0) {
             refused = "base_mismatch";
         } else {
             err = fos_scenes_apply_patch(cJSON_GetObjectItem(root, "put"), cJSON_GetObjectItem(root, "order"),
@@ -2878,8 +2853,8 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
             return;
         }
     } else {
-        const cJSON *scenes = cJSON_GetObjectItem(root, "scenes");
-        if (!cJSON_IsArray(scenes)) {
+        const cJSON *scenes = fos_json_array(root, "scenes");
+        if (!scenes) {
             ws_ack(id, false, "not_interpreted");
             return;
         }
@@ -3063,8 +3038,8 @@ static int set_settings_reserved_pin(const cJSON *settings, const char **key, co
     const cJSON *buttons = cJSON_GetObjectItem(settings, "gpio_buttons");
     const cJSON *button = NULL;
     cJSON_ArrayForEach(button, buttons) {
-        const cJSON *pin = cJSON_IsObject(button) ? cJSON_GetObjectItem(button, "pin") : NULL;
-        if (!cJSON_IsNumber(pin)) continue;
+        const cJSON *pin = cJSON_IsObject(button) ? fos_json_number(button, "pin") : NULL;
+        if (!pin) continue;
         const char *reason = fos_config_gpio_pin_reserved((int)pin->valuedouble);
         if (reason != NULL) {
             *key = "gpio_buttons";
@@ -3077,8 +3052,8 @@ static int set_settings_reserved_pin(const cJSON *settings, const char **key, co
 
 static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
 {
-    const cJSON *settings = cJSON_GetObjectItem(root, "settings");
-    if (!cJSON_IsObject(settings)) {
+    const cJSON *settings = fos_json_object(root, "settings");
+    if (!settings) {
         ws_ack(id, false, "invalid_settings");
         return;
     }
@@ -3233,11 +3208,11 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
      * the cloud, which answers this frame's render pulls. Live: the next
      * pass pulls, or renders, the other way. A board without a runtime
      * stays remote whatever it is told. */
-    const cJSON *render_mode = cJSON_GetObjectItem(settings, "render_mode");
-    bool render_mode_said = cJSON_IsString(render_mode);
+    const char *render_mode = fos_json_str(settings, "render_mode");
+    bool render_mode_said = render_mode != NULL;
     if (render_mode_said) {
         fos_render_mode_t was = config->render_mode;
-        config->render_mode = strcmp(render_mode->valuestring, "remote") == 0 || !fos_client_local_render_capable()
+        config->render_mode = strcmp(render_mode, "remote") == 0 || !fos_client_local_render_capable()
                                   ? FOS_RENDER_REMOTE
                                   : FOS_RENDER_LOCAL;
         /* A USB disk keeps a canvas, at a size by its memory, only where it
@@ -3362,8 +3337,8 @@ static void ws_handle_set_current_scene(const cJSON *root, const cJSON *id, fos_
     if (payload != NULL && cJSON_AddStringToObject(payload, "sceneId", scene_id) != NULL) {
         /* Optional public scene-state values. Referenced, not copied: `root`
          * outlives the print below. */
-        cJSON *state = cJSON_GetObjectItem(root, "state");
-        if (!cJSON_IsObject(state) || cJSON_AddItemReferenceToObject(payload, "state", state)) {
+        cJSON *state = fos_json_object(root, "state");
+        if (!state || cJSON_AddItemReferenceToObject(payload, "state", state)) {
             printed = cJSON_PrintUnformatted(payload);
         }
     }
@@ -3394,8 +3369,8 @@ static void ws_handle_set_current_scene(const cJSON *root, const cJSON *id, fos_
  * came of it (no listener, an undeclared custom event) is in the frame log. */
 static void ws_handle_scene_event(const cJSON *root, const cJSON *id, fos_event_origin_t origin)
 {
-    const cJSON *name_item = cJSON_GetObjectItem(root, "name");
-    const char *name = cJSON_IsString(name_item) && name_item->valuestring ? name_item->valuestring : "";
+    const char *name = fos_json_str(root, "name");
+    if (!name) name = "";
     if (name[0] == '\0' || strlen(name) > FOS_CUSTOM_EVENT_MAX_NAME_LENGTH) {
         ws_ack(id, false, "invalid_event");
         return;
@@ -3498,17 +3473,15 @@ static void ws_handle_lan_access_challenge(const cJSON *id)
  * the state that follows (hardware.lanAccess), not through the ack. */
 static void ws_handle_lan_access_set(const cJSON *root, const cJSON *id)
 {
-    const cJSON *enabled = cJSON_GetObjectItem(root, "enabled");
-    if (!cJSON_IsBool(enabled)) {
+    const int enabled = fos_json_bool(root, "enabled");
+    if (enabled < 0) {
         ws_ack(id, false, "invalid_lan_access");
         return;
     }
-    const bool want = cJSON_IsTrue(enabled);
+    const bool want = enabled;
     if (want) {
-        const cJSON *code = cJSON_GetObjectItem(root, "code");
         fos_lan_access_result_t result = fos_lan_access_consume(
-            cJSON_IsString(code) ? code->valuestring : NULL, fos_lan_access_now(),
-            FOS_LAN_ACCESS_SCOPE_LAN);
+            fos_json_str(root, "code"), fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_LAN);
         if (result != FOS_LAN_ACCESS_OK) {
             const char *token = fos_lan_access_result_token(result);
             lan_access_log("refused", token);
@@ -3594,8 +3567,8 @@ static void dispatch_verb(const char *type, cJSON *root, const cJSON *id,
          * current UTC offset alongside the schedule (the backend poll does the
          * same via the `frame` object). Apply it first: without it a
          * cloud-only frame evaluates every event in UTC. */
-        const cJSON *offset = cJSON_GetObjectItem(root, "utcOffsetMinutes");
-        if (cJSON_IsNumber(offset)) {
+        const cJSON *offset = fos_json_number(root, "utcOffsetMinutes");
+        if (offset) {
             fos_schedule_set_utc_offset_minutes((int)offset->valuedouble);
         }
         const cJSON *schedule = cJSON_GetObjectItem(root, "schedule");
@@ -3683,7 +3656,7 @@ void fos_cloud_request_state(void)
 void fos_cloud_add_device_report(cJSON *msg)
 {
     const fos_config_t *config = fos_config();
-    cJSON_AddNumberToObject(msg, "rotate", config->rotate);
+    fos_json_add_number(msg, "rotate", config->rotate);
     cJSON_AddNumberToObject(msg, "renderScale", config->render_scale_milli / 1000.0);
 }
 
@@ -3697,9 +3670,9 @@ void fos_cloud_add_state_fields(cJSON *msg)
 
 void fos_cloud_dispatch_backend_command(cJSON *root, void (*reply)(cJSON *msg, void *ctx), void *ctx)
 {
-    const cJSON *type_item = cJSON_GetObjectItem(root, "type");
+    const char *type = fos_json_str(root, "type");
     const cJSON *id = cJSON_GetObjectItem(root, "id");
-    const char *type = cJSON_IsString(type_item) && type_item->valuestring ? type_item->valuestring : "";
+    if (!type) type = "";
     dispatch_lock_take();
     s_reply_sink = reply;
     s_reply_sink_ctx = ctx;
@@ -3725,9 +3698,9 @@ static void ws_handle_message(const char *data, size_t len)
         ws_ack_unparseable(data, len);
         return;
     }
-    const cJSON *type_item = cJSON_GetObjectItem(root, "type");
+    const char *type = fos_json_str(root, "type");
     const cJSON *id = cJSON_GetObjectItem(root, "id");
-    const char *type = cJSON_IsString(type_item) ? type_item->valuestring : "";
+    if (!type) type = "";
 
     /* A verb arriving is the provider actively driving this frame: hold off
      * deep sleep briefly so a burst (set_scenes + set_settings + render)
@@ -3762,10 +3735,9 @@ static void ws_handle_message(const char *data, size_t len)
     } else if (strcmp(type, "ready") == 0) {
         /* How many queued verbs follow this frame (the hub drains them in
          * order right after it): what the first render of a boot waits for. */
-        const cJSON *pending = cJSON_GetObjectItem(root, "pending_commands");
+        const cJSON *pending = fos_json_number(root, "pending_commands");
         s_initial_dispatched = 0;
-        s_initial_pending = cJSON_IsNumber(pending) && pending->valuedouble >= 0
-                                ? (int)pending->valuedouble : 0;
+        s_initial_pending = pending && pending->valuedouble >= 0 ? (int)pending->valuedouble : 0;
         /* The ready message is authoritative for what this session may do:
          * its scopes array reflects the provider's current grant, including
          * revocations since enrollment. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send the Nim runtime's and QuickJS's calls to ROM and IRAM through veneers.
+"""Send the calls of FrameOS's own code to ROM and IRAM through veneers.
 
 An Xtensa call is emitted as an L32R of the target's address and a CALLX8
 (-mlongcalls), six bytes, and the linker makes it a three-byte CALL8 when the
@@ -22,6 +22,11 @@ and does two things for FrameOS's own archives, and the same for ESP-IDF's:
   island's target to that of the island nearest the object, when the island
   is within reach of it: `objcopy --redefine-sym memcpy=fos_va_memcpy`.
 
+The archives are the Nim runtime's and QuickJS's, and since 2026-12-26 the
+shell's, the display component's and monocypher's: main/fos_veneers.h
+renames what their source calls by name, and this the calls the compiler
+writes by itself (memset, __divdi3, the soft-float helpers), 1,150 of them.
+
 An object is left alone when any of its sections is IRAM code (a veneer is
 flash: code that runs with the cache off must not call one) or its name
 contains a `--keep` string (the -O2 modules, whose loops are the frame rate).
@@ -43,6 +48,12 @@ are when it has IRAM code (`.iram1`) or when sections.ld (`--sections-ld`)
 sends any code of it anywhere but flash, wholly or one function of it: that
 is how ESP-IDF moves code into IRAM, and it is the linker script ESP-IDF
 generated for this very build.
+
+link_order.txt may name some of those objects itself (libm's `roundf`, cJSON,
+the GPIO driver: what FrameOS's code calls from everywhere stands among it,
+tools/link_order.py NEAR_ARCHIVES). Such an object is no part of the block
+after FrameOS's own: it is counted where the order puts it and calls through
+the nearest of islands a to c, like the objects around it.
 
     veneer_calls.py --objcopy OBJCOPY --ar AR --order-ld link_order.ld
                     --targets fos_veneer_island.h --island-archive libframeos_nim.a
@@ -240,7 +251,7 @@ def run(args: argparse.Namespace) -> int:
     if not any(LINE.match(line) for line in order_lines):
         print("veneer_calls: no link order, nothing done")
         return 0
-    new_order, middle, islands = place([line for line in order_lines if not idf_line(line)], sizes)
+    own_lines = [line for line in order_lines if not idf_line(line)]
     island_archive = Path(args.island_archive).name
     if island_archive not in archives or any(
         ISLAND_MEMBER.format(n) not in dict(members[island_archive]) for n in ISLANDS
@@ -250,9 +261,23 @@ def run(args: argparse.Namespace) -> int:
     idf = None
     if (args.idf or args.idf_copy) and ISLAND_MEMBER.format(IDF_ISLAND) in dict(members[island_archive]):
         idf = idf_objects(args)
+    # ESP-IDF's objects the order names itself stand among FrameOS's own.
+    near: dict[tuple[str, str], int] = {}
     if idf:
-        own_end = sum(int(size * KEPT) for key, size in sizes.items() if key in middle)
-        new_order, idf_middle, idf_island = place_idf(new_order, {(Path(p).name, m): code_bytes(o) for (p, m), o in idf[0].items()}, own_end)
+        named = [match.groups() for match in map(LINE.match, own_lines) if match]
+        for (path, member), obj in idf[0].items():
+            name = Path(path).name
+            if any(archive == name and fnmatch.fnmatchcase(member, pattern) for archive, pattern in named):
+                # (place() takes KEPT of every size: these keep what ESP-IDF's do.)
+                near[(name, member)] = int(code_bytes(obj) * IDF_KEPT / KEPT)
+    new_order, middle, islands = place(own_lines, {**sizes, **near})
+    if idf:
+        own_end = sum(int(size * KEPT) for key, size in {**sizes, **near}.items() if key in middle)
+        new_order, idf_middle, idf_island = place_idf(
+            new_order,
+            {(Path(p).name, m): code_bytes(o) for (p, m), o in idf[0].items() if (Path(p).name, m) not in near},
+            own_end,
+        )
     # Written once, and only when it changed: the link depends on the file.
     if new_order != order_lines:
         args.order_ld.write_text("".join(new_order))
@@ -321,7 +346,7 @@ def run(args: argparse.Namespace) -> int:
     where = ", ".join(f"{n} at ~{at // 1024} KB" for n, at in sorted(islands.items()))
     print(f"veneer_calls: {renamed_calls} calls in {renamed_objects} objects through the islands ({where})")
     if idf:
-        idf_rename(args, idf, idf_middle, idf_island)
+        idf_rename(args, idf, idf_middle, idf_island, {key: middle[key] for key in near if key in middle}, islands, set(targets))
     return 0
 
 
@@ -369,26 +394,48 @@ def idf_objects(args: argparse.Namespace):
     return clean, data
 
 
-def idf_rename(args: argparse.Namespace, idf, middle: dict, island: int) -> None:
-    """ESP-IDF's calls to ROM and IRAM renamed to island d's veneers."""
+def idf_rename(
+    args: argparse.Namespace,
+    idf,
+    middle: dict,
+    island: int,
+    near: dict[tuple[str, str], int] | None = None,
+    islands: dict[str, int] | None = None,
+    own_targets: set[str] | None = None,
+) -> None:
+    """ESP-IDF's calls to ROM and IRAM renamed to island d's veneers, and
+    those of an object the order puts among FrameOS's own (`near`: where it
+    stands) to the nearest of the islands there, which have `own_targets`."""
     clean, data = idf
-    targets = set(read_targets(args.targets, IDF_TARGETS))
+    idf_targets = set(read_targets(args.targets, IDF_TARGETS))
     renamed_calls = 0
+    near_calls = 0
     by_archive: dict[str, dict[str, dict[str, str]]] = {}
     for (path, member), obj in clean.items():
-        if abs(middle[(Path(path).name, member)] - island) > REACH:
+        key = (Path(path).name, member)
+        if near is not None and key in near:
+            name, distance = min(((n, abs(near[key] - at)) for n, at in (islands or {}).items()), key=lambda t: t[1], default=("", REACH + 1))
+            targets = own_targets or set()
+        elif key in middle:
+            name, distance, targets = IDF_ISLAND, abs(middle[key] - island), idf_targets
+        else:
+            continue
+        if distance > REACH:
             continue
         wanted = {s.name for s in obj.symbols if s.shndx == fold.SHN_UNDEF and s.bind != fold.STB_LOCAL and s.name in targets}
         renames = calls_only(obj, wanted) if wanted else set()
         if not renames:
             continue
-        by_archive.setdefault(path, {})[member] = {old: f"fos_v{IDF_ISLAND}_{old}" for old in sorted(renames)}
-        renamed_calls += sum(
+        by_archive.setdefault(path, {})[member] = {old: f"fos_v{name}_{old}" for old in sorted(renames)}
+        calls = sum(
             1
             for entries in obj.relocs.values()
             for _off, typ, symidx, _add in entries
             if typ == fold.R_XTENSA_ASM_EXPAND and obj.symbols[symidx].name in renames
         )
+        renamed_calls += calls
+        if name != IDF_ISLAND:
+            near_calls += calls
     for path, changes in by_archive.items():
         archive = Path(path)
         built = archive.stat()
@@ -404,7 +451,8 @@ def idf_rename(args: argparse.Namespace, idf, middle: dict, island: int) -> None
                 subprocess.run([args.ar, "r", str(archive.resolve()), *changed[start : start + 200]], check=True, cwd=work)
         os.utime(archive, ns=(built.st_atime_ns, built.st_mtime_ns))
     objects = sum(len(c) for c in by_archive.values())
-    print(f"veneer_calls: {renamed_calls} of ESP-IDF's calls in {objects} objects through island d (at ~{island // 1024} KB)")
+    among = f"; {near_calls} of them from objects the order puts among FrameOS's own, through the islands there" if near_calls else ""
+    print(f"veneer_calls: {renamed_calls} of ESP-IDF's calls in {objects} objects through island d (at ~{island // 1024} KB){among}")
 
 
 def main(argv: list[str] | None = None) -> int:

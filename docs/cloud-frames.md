@@ -406,7 +406,12 @@ The hello's `hardware` object is the same shape enrollment sends; a provider
 should persist it on each successful session start so its copy tracks the
 device (cloud.frameos.net does, size-capped at the same 4 KiB the enroll
 route applies). Without that refresh the enrollment-time snapshot goes stale
-the first time the panel or firmware changes. It also says what can
+the first time the panel or firmware changes. One report is not kept as it
+comes: a device's word is its own, so a report that would make the provider
+draw for a frame it did not draw for (a board with no renderer where the
+frame had one) is kept only while the account's plan has a cloud-rendered
+frame left, counted as at enrollment; otherwise the frame stays what it was
+("The plan" under "Hardware the cloud renders for"). It also says what can
 change on the frame itself, on its own screen (docs/scene-settings.md "The
 frame page"): `rotate` and `renderScale`, in every hello and `state`. A
 provider's settings mirror should follow them unless a `set_settings` is still
@@ -1630,7 +1635,16 @@ POST, the same, with {nowMs, edges?, events?} (at most 16 KiB) when the device h
   the plane's setting makes a frame one of these: a board set to remote over
   its own console is refused at the pull and renders that pass itself. An
   account over its plan (a downgrade) keeps its frames and gets `403` at the
-  pull: the frame keeps the picture it shows.
+  pull: the frame keeps the picture it shows. Only a change of plan takes an
+  account there, never a frame: wherever a frame becomes one the cloud draws
+  for, the plan is asked first, and that includes what a device says of
+  itself after it enrolled (a hello, a `state` or a re-enrollment whose
+  `hardware` names a board with no renderer). One module decides it,
+  `reportedHardwareToKeep` in `src/lib/usage.ts`, behind the same lock: with
+  no place left the report is not kept, the frame stays the hardware the
+  plane had it as, and its own pull is the one refused
+  (`not_server_rendered`). A new writer of `frames.hardware` from a device
+  goes through it.
 - **What a pull costs.** The pull reuses the last picture while the scene,
   the revision and the panel are the same and the plan's floor has not
   passed since it was drawn; takes the picture the hub drew before the wake

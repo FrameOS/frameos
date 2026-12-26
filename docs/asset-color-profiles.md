@@ -10,7 +10,7 @@ stay in step:
 
 | Side | Code | Pinned by |
 |---|---|---|
-| Runtime (Pi, ESP32, wasm) | `frameos/src/frameos/utils/asset_colors.nim` | `utils/tests/test_asset_colors.nim` (parity vectors) |
+| Runtime (Pi, ESP32, wasm) | `frameos/src/frameos/utils/fos_asset_colors.c` (the arithmetic, one file for every host) under `utils/asset_colors.nim` (the sidecar's JSON, the palette, which rectangle is fitted) | `utils/tests/test_asset_colors.nim` (parity vectors) |
 | Editor preview | `frontend/src/utils/assetColors/{profile,adjust,dither,devicePalette}.ts` | `cloud/apps/auth-web/src/test/shared-spa/asset-colors.test.ts` (same vectors) |
 
 ## Why

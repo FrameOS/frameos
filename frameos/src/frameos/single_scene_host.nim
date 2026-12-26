@@ -14,7 +14,7 @@
 ## The Linux runner holds many scenes on a thread of its own and is its own
 ## host (frameos/runner.nim).
 
-import std/[json, monotimes, options, sequtils, tables, times]
+import std/[json, monotimes, options, sequtils, tables]
 import pixie
 import ./event_loop
 import ./interpreter
@@ -387,7 +387,7 @@ proc takeWindow(host: SingleSceneHost, sceneId: SceneId): bool =
   host.scene = kept
   host.exported =
     if isBuiltInScene(sceneId.string): systemSceneExport(sceneId.string)
-    else: getInterpretedScenes().getOrDefault(sceneId, nil)
+    else: loadedScene(sceneId)
   if not kept.wornLayout.isNil and not parkedLayout.isNil and kept.wornLayout != parkedLayout and
       kept.wornLayout.id == parkedLayout.id:
     cleanupScene(kept.wornLayout)
@@ -523,32 +523,32 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
     host.drawn.add sceneId
   if not result.isNil or isBuiltInScene(sceneId.string):
     return
-  var scenes = getInterpretedScenes()
-  if sceneId in host.failedWindows or scenes.hasKey(sceneId) and scenes[sceneId].isLayout:
+  var exported = loadedScene(sceneId)
+  if sceneId in host.failedWindows or not exported.isNil and exported.isLayout:
     return nil
-  if not scenes.hasKey(sceneId) and (host.sceneOrder.isNil or sceneId notin host.sceneOrder()):
+  if exported.isNil and (host.sceneOrder.isNil or sceneId notin host.sceneOrder()):
     return nil
   if not host.makeRoom(forced = false):
     if sceneId notin host.refusedWindows:
       host.refusedWindows.add sceneId
       host.say("scene " & sceneId.string & " not started: " & $windowLimit() & " run at once")
     return nil
-  if not scenes.hasKey(sceneId):
+  if exported.isNil:
     # On an ESP32 a scene is on flash until it runs (embedded_runtime.nim).
     if sceneLoader.isNil or not sceneLoader(sceneId):
       return nil
-    scenes = getInterpretedScenes()
-    if not scenes.hasKey(sceneId) or scenes[sceneId].isLayout:
+    exported = loadedScene(sceneId)
+    if exported.isNil or exported.isLayout:
       return nil
   try:
-    result = host.startScene(sceneId, scenes[sceneId], persisted = true)
+    result = host.startScene(sceneId, exported, persisted = true)
     host.windows[sceneId] = result
     host.windowOrder.add sceneId
     host.drawn.add sceneId
     let refused = host.refusedWindows.find(sceneId)
     if refused >= 0:
       host.refusedWindows.delete(refused)
-    host.say("scene \"" & scenes[sceneId].name & "\" initialized in a window")
+    host.say("scene \"" & exported.name & "\" initialized in a window")
   except Exception as e:
     # Once: a window does not try again on every pass until the scenes change.
     host.failedWindows.add sceneId
@@ -557,17 +557,16 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
 
 proc loadedSceneCategory*(sceneId: SceneId, at: int): string =
   ## A scene's category off the scenes held whole (EventHost `sceneCategory`).
-  let scene = getInterpretedScenes().getOrDefault(sceneId, nil)
+  let scene = loadedScene(sceneId)
   if not scene.isNil: result = scene.category
 
 proc loadedSceneListing*(order: seq[SceneId]): seq[SwitcherEntry] =
   ## The switcher's tiles and `app.frame.scenes` off the scenes held whole
   ## (the browser's payload, an ESP32 without a scene index), in `order`:
   ## each with its name, window size, icon, category and the types it opens.
-  let scenes = getInterpretedScenes()
   for sceneId in order:
     var entry = SwitcherEntry(id: sceneId.string)
-    let scene = scenes.getOrDefault(sceneId, nil)
+    let scene = loadedScene(sceneId)
     if not scene.isNil:
       entry.name = scene.name
       entry.windowSize = scene.windowSize
@@ -665,56 +664,57 @@ proc ensureScene*(host: SingleSceneHost): bool =
     return false
   let sceneId = host.sceneId.get()
   inc host.starts
-  if host.coveredId == some(sceneId) and not host.covered.isNil:
-    if heldDefinition(sceneId, host.coveredExported):
-      # Back from the switcher or the settings to the scene they covered: the
-      # same instance, told it is current again. A switch that carried state
-      # applies it as it would to a fresh one.
-      host.scene = host.covered
-      host.exported = host.coveredExported
-      host.covered = nil
-      host.coveredExported = nil
-      host.coveredId = none(SceneId)
-      host.applyPendingSwitch(sceneId)
-      host.lifecycle("open", %*{"sceneId": sceneId.string})
-      return true
-    # Replaced while it was covered (a push, a store install, the Code
-    # editor's save, an ESP32's scene read off flash again): the way back is
-    # the scene as the frame holds it now. The instance from before kept
-    # running its old apps until a restart (2048 on the CrowPanel 1.46"
-    # rotary, the hardware bench, 2026-11-26).
-    host.dropCovered()
-  if host.windowed and host.takeWindow(sceneId):
-    # The scene it was in a window, or when it was left: the same one,
-    # brought forward. A switch that carried state applies it.
-    host.applyPendingSwitch(sceneId)
-    wearLayout(host.scene)
-    host.lifecycle("open", %*{"sceneId": sceneId.string})
-    return true
-  let builtIn = isBuiltInScene(sceneId.string)
-  if builtIn:
-    # The scene switcher or the scene settings: drawn by the runtime,
-    # nothing to parse, no state of its own to start from.
-    # A scene's own settings on a desktop too (event_loop.settingsWindows).
-    host.exported = systemSceneExport(sceneId.string)
-  else:
-    let scenes = getInterpretedScenes()
-    if not scenes.hasKey(sceneId):
-      host.say("scene not found: " & sceneId.string)
-      return false
-    host.exported = scenes[sceneId]
-    # Brought to the front where only so many run at once: the window kept
-    # longest ago goes first.
-    if host.windowed:
-      discard host.makeRoom(forced = true)
-  when defined(memProbe): memProbe("  SCENE INIT " & sceneId.string)
-  host.scene = host.startScene(sceneId, host.exported, persisted = not builtIn)
-  when defined(memProbe): memProbe("  ensureScene: init done")
-  host.say("scene \"" & host.sceneName & "\" initialized")
-  # The order runner.nim keeps: the switch's state is applied (public fields
-  # only, by the scene's own `setCurrentScene` handling), then "open".
+  # Its layout goes on at once where scenes run side by side; the scene that
+  # comes back from under a built-in one kept its own on.
+  var wear = host.windowed
+  block resident:
+    if host.coveredId == some(sceneId) and not host.covered.isNil:
+      if heldDefinition(sceneId, host.coveredExported):
+        # Back from the switcher or the settings to the scene they covered: the
+        # same instance, told it is current again. A switch that carried state
+        # applies it as it would to a fresh one.
+        host.scene = host.covered
+        host.exported = host.coveredExported
+        host.covered = nil
+        host.coveredExported = nil
+        host.coveredId = none(SceneId)
+        wear = false
+        break resident
+      # Replaced while it was covered (a push, a store install, the Code
+      # editor's save, an ESP32's scene read off flash again): the way back is
+      # the scene as the frame holds it now. The instance from before kept
+      # running its old apps until a restart (2048 on the CrowPanel 1.46"
+      # rotary, the hardware bench, 2026-11-26).
+      host.dropCovered()
+    if host.windowed and host.takeWindow(sceneId):
+      # The scene it was in a window, or when it was left: the same one,
+      # brought forward. A switch that carried state applies it.
+      break resident
+    let builtIn = isBuiltInScene(sceneId.string)
+    if builtIn:
+      # The scene switcher or the scene settings: drawn by the runtime,
+      # nothing to parse, no state of its own to start from.
+      # A scene's own settings on a desktop too (event_loop.settingsWindows).
+      host.exported = systemSceneExport(sceneId.string)
+    else:
+      let exported = loadedScene(sceneId)
+      if exported.isNil:
+        host.say("scene not found: " & sceneId.string)
+        return false
+      host.exported = exported
+      # Brought to the front where only so many run at once: the window kept
+      # longest ago goes first.
+      if host.windowed:
+        discard host.makeRoom(forced = true)
+    when defined(memProbe): memProbe("  SCENE INIT " & sceneId.string)
+    host.scene = host.startScene(sceneId, host.exported, persisted = not builtIn)
+    when defined(memProbe): memProbe("  ensureScene: init done")
+    host.say("scene \"" & host.sceneName & "\" initialized")
+  # One way on for the three (the same lines three times were three payloads
+  # built). The order runner.nim keeps: the switch's state is applied (public
+  # fields only, by the scene's own `setCurrentScene` handling), then "open".
   host.applyPendingSwitch(sceneId)
-  if host.windowed:
+  if wear:
     wearLayout(host.scene)
   host.lifecycle("open", %*{"sceneId": sceneId.string})
   true
@@ -841,7 +841,7 @@ proc buildForInput(host: SingleSceneHost) =
     return
   let sceneId = host.sceneId.get()
   if not host.unbuilt.isNil and not isBuiltInScene(sceneId.string) and
-      getInterpretedScenes().getOrDefault(sceneId, nil) == host.unbuilt:
+      loadedScene(sceneId) == host.unbuilt:
     return
   try:
     discard host.ensureScene()
@@ -880,8 +880,7 @@ proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: J
   let started = if probeOn: getMonoTime() else: MonoTime()
   result = host.events.dispatchNow(origin, event, payload)
   if probeOn:
-    inputNs += (getMonoTime() - started).inNanoseconds
-    inc inputCount
+    probeInputEnd(started)
 
 proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEvent): bool =
   ## `send` for an input event a device made, as values (input_event.nim: the
@@ -894,8 +893,7 @@ proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEve
   let started = if probeOn: getMonoTime() else: MonoTime()
   result = host.events.dispatchInputNow(origin, event)
   if probeOn:
-    inputNs += (getMonoTime() - started).inNanoseconds
-    inc inputCount
+    probeInputEnd(started)
 
 proc tick*(host: SingleSceneHost): bool =
   ## Time passing with nothing sent: a held pointer or button becomes a long
@@ -993,17 +991,16 @@ proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionCon
   let id = SceneId(sceneId)
   if isBuiltInScene(sceneId) or host.sceneId == some(id):
     return nil
-  let held = getInterpretedScenes().hasKey(id)
+  let held = not loadedScene(id).isNil
   # On an ESP32 a scene is on flash until it runs (embedded_runtime.nim).
   if not held and (sceneLoader.isNil or not sceneLoader(id)):
     return nil
   var scene: FrameScene
   let pumped = asyncPumped
   try:
-    let scenes = getInterpretedScenes()
-    if not scenes.hasKey(id) or scenes[id].isLayout:
+    let exported = loadedScene(id)
+    if exported.isNil or exported.isLayout:
       return nil
-    let exported = scenes[id]
     if runsAsEmbedded():
       # Room for it: the idle interpreters of the scene underneath go, as
       # they do when memory is short, and where one scene runs at a time
@@ -1100,4 +1097,4 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
       host.dropCovered()
     host.reportInterpreterDiscards(context, result)
   if probeOn:
-    probeAdd(phSettle, (getMonoTime() - settleStart).inNanoseconds)
+    probeEnd(phSettle, settleStart)

@@ -28,6 +28,7 @@
 #include "fos_rotation.h"
 #include "fos_restart.h"
 #include "fos_events_gen.h"
+#include "fos_json.h"
 #include "fos_json_guard.h"
 #include "fos_mem.h"
 #include "fos_scene_state.h"
@@ -1034,13 +1035,9 @@ static int load_scene_index(void)
     if (index == NULL) return 0;
     {
         /* Missing key = pre-upgrade index = local. */
-        const cJSON *source = cJSON_GetObjectItem(index, "source");
-        s_source = scene_source_from_str(
-            cJSON_IsString(source) ? source->valuestring : NULL);
-        const cJSON *fallback = cJSON_GetObjectItem(index, "default");
-        if (cJSON_IsString(fallback) && fallback->valuestring != NULL) {
-            snprintf(s_default_scene_id, sizeof(s_default_scene_id), "%s", fallback->valuestring);
-        }
+        s_source = scene_source_from_str(fos_json_str(index, "source"));
+        const char *fallback = fos_json_str(index, "default");
+        if (fallback != NULL) snprintf(s_default_scene_id, sizeof(s_default_scene_id), "%s", fallback);
     }
     const cJSON *scenes = cJSON_GetObjectItem(index, "scenes");
     int listed = cJSON_GetArraySize(scenes);
@@ -1049,16 +1046,13 @@ static int load_scene_index(void)
         const cJSON *entry = NULL;
         cJSON_ArrayForEach(entry, scenes) {
             if (s_slot_count >= listed) break;
-            const cJSON *id = cJSON_GetObjectItem(entry, "id");
-            const cJSON *slot = cJSON_GetObjectItem(entry, "slot");
-            if (!cJSON_IsString(id) || id->valuestring == NULL ||
-                !cJSON_IsNumber(slot)) {
-                continue;
-            }
-            snprintf(s_slots[s_slot_count].id, SCENE_ID_LEN, "%s", id->valuestring);
+            const char *id = fos_json_str(entry, "id");
+            const cJSON *slot = fos_json_number(entry, "slot");
+            if (id == NULL || slot == NULL) continue;
+            snprintf(s_slots[s_slot_count].id, SCENE_ID_LEN, "%s", id);
             s_slots[s_slot_count].slot = (int)slot->valuedouble;
-            s_slots[s_slot_count].is_layout = cJSON_IsTrue(cJSON_GetObjectItem(entry, "isLayout"));
-            s_slots[s_slot_count].is_default = cJSON_IsTrue(cJSON_GetObjectItem(entry, "default"));
+            s_slots[s_slot_count].is_layout = fos_json_true(entry, "isLayout");
+            s_slots[s_slot_count].is_default = fos_json_true(entry, "default");
             s_slot_count++;
         }
     }
@@ -2352,11 +2346,11 @@ static void scene_sizes_refresh_locked(void)
     cJSON *index = fos_scene_store_read_index();
     const cJSON *entry = NULL;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItem(index, "scenes")) {
-        const cJSON *id = cJSON_GetObjectItem(entry, "id");
-        const cJSON *bytes = cJSON_GetObjectItem(entry, "bytes");
-        if (!cJSON_IsString(id) || !cJSON_IsNumber(bytes)) continue;
+        const char *id = fos_json_str(entry, "id");
+        const cJSON *bytes = fos_json_number(entry, "bytes");
+        if (id == NULL || bytes == NULL) continue;
         size_t footprint = fos_state_fs_footprint((size_t)bytes->valuedouble);
-        cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)footprint);
+        fos_json_add_number(s_scene_sizes, id, footprint);
         s_scenes_footprint += footprint;
         s_scene_sizes_count++;
     }
@@ -2377,9 +2371,9 @@ static void scene_sizes_refresh_locked(void)
     int count = json != NULL && items != NULL ? scan_array_elements(json, len, items, SCENES_SET_MAX) : -1;
     for (int i = 0; i < count; i++) {
         cJSON *scene = cJSON_ParseWithLength(items[i].json, items[i].len);
-        const cJSON *id = cJSON_GetObjectItem(scene, "id");
-        if (cJSON_IsString(id) && id->valuestring != NULL) {
-            cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)fos_state_fs_footprint(items[i].len));
+        const char *id = fos_json_str(scene, "id");
+        if (id != NULL) {
+            fos_json_add_number(s_scene_sizes, id, fos_state_fs_footprint(items[i].len));
             s_scene_sizes_count++;
         }
         cJSON_Delete(scene);
@@ -2399,10 +2393,10 @@ void fos_scenes_add_storage_json(cJSON *report)
     size_t scenes_bytes = s_scenes_footprint;
     int count = s_scene_sizes_count > 0 ? s_scene_sizes_count : s_loaded;
     store_unlock();
-    cJSON_AddNumberToObject(report, "stateTotalBytes", (double)total);
-    cJSON_AddNumberToObject(report, "stateUsedBytes", (double)used);
-    cJSON_AddNumberToObject(report, "scenesBytes", (double)scenes_bytes);
-    cJSON_AddNumberToObject(report, "sceneCount", count);
+    fos_json_add_number(report, "stateTotalBytes", total);
+    fos_json_add_number(report, "stateUsedBytes", used);
+    fos_json_add_number(report, "scenesBytes", scenes_bytes);
+    fos_json_add_number(report, "sceneCount", count);
     if (sizes != NULL) cJSON_AddItemToObject(report, "sceneBytes", sizes);
 }
 
@@ -2496,15 +2490,15 @@ static esp_err_t apply_backend_patch(const fos_scene_set_t *set, const char *eta
 {
     if (!fos_json_depth_ok(set->rest, set->rest_len, FOS_JSON_MAX_DEPTH)) return ESP_ERR_INVALID_ARG;
     cJSON *patch = cJSON_ParseWithLength(set->rest, set->rest_len);
-    const cJSON *base = cJSON_GetObjectItem(patch, "base");
-    const cJSON *order = cJSON_GetObjectItem(patch, "order");
+    const char *base = fos_json_str(patch, "base");
+    const cJSON *order = fos_json_array(patch, "order");
     esp_err_t err;
     char held[ETAG_LEN];
     etag_get(held, sizeof(held));
-    if (!cJSON_IsString(base) || base->valuestring == NULL || strcmp(base->valuestring, held) != 0) {
+    if (base == NULL || strcmp(base, held) != 0) {
         s_sync_requested = true;
         err = patch == NULL ? ESP_ERR_NO_MEM : ESP_ERR_INVALID_STATE;
-    } else if (!cJSON_IsArray(order)) {
+    } else if (order == NULL) {
         s_sync_requested = true;
         err = ESP_ERR_INVALID_ARG;
     } else {

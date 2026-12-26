@@ -48,6 +48,8 @@ export const excludedTemplates = new Set([
   "OpenAI image",
   // A Hue Bridge on the home network, paired by its button.
   "Philips Hue",
+  // A PhotoPrism server of one's own.
+  "PhotoPrism",
   // A Plex account, signed in on the frame, and a Plex Media Server.
   "Plex",
   // Video plays on a Pi (docs/video.md): the browser's runtime has no ffmpeg.

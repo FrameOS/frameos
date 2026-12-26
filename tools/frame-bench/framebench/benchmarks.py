@@ -234,6 +234,17 @@ def isolate(con, frame, backend_url: str, layout=None):
         con.command(f'set backend {ISOLATED_BACKEND}', 1.5)
 
 
+def note_layout(frame, layout):
+    """A choice found only once the suite ran (`none`, which no log line says:
+    the layouts suite's scene came up without its layout): what `restore`
+    puts back, a killed run's too."""
+    with _LOCK:
+        j = _journal()
+        if frame['port'] in j:
+            j[frame['port']]['layout'] = layout
+            _write_journal(j)
+
+
 def note_scene(frame, sid):
     with _LOCK:
         j = _journal()
