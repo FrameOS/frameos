@@ -873,6 +873,16 @@
   `test_json_text.nim` holds them to what jsony read), and jsony is the Linux
   runtime's reader of `frame.json` alone: nothing the ESP32 links imports it
   (its untyped pieces were 5.7 KB, its typed parse 27).
+- **pixie inflates through the ROM on the ESP32** (`pixie/inflatestream.nim`
+  "The ROM's inflater": tinfl, miniz 1.15's, behind the module's own calls,
+  whose own machinery the firmware does not link). `-d:pixieRomInflater`
+  builds that path on a host over `pixie/tests/tinfl`, and `make test-pixie`
+  and `make fuzz-pixie` run what reads through the inflater both ways
+  (`<test>@rom`): a new test or fuzzer of it joins their `rom_inflater`
+  lists. tinfl writes up to three bytes past the room it is given and can
+  write zeros for ever on a stream no deflater makes
+  (`tests/test_inflate_rom.nim`): a new caller of it leaves the spill room
+  and refuses the stall as `romInflateStream` does.
 - **A failure in the firmware's Nim is one call**, never a
   `raise newException(...)` written out where it happens (about 30 bytes a
   site): `failPixie` in pixie, `failValue` / `failIo`

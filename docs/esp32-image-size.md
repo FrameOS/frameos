@@ -3507,6 +3507,80 @@ Looked at and left on, because something could notice:
 - ESP-IDF's logs at ERROR, the flash driver in ROM, no CCM / RSA key exchange /
   P-521: each loses something (a log line, newer flash chips, a server).
 
+## pixie inflates with the ROM's tinfl: −3,165 (2026-12-26)
+
+The image inflated two ways: the ROM's tinfl (miniz 1.15's, 4.4 KB that cost
+no flash) for a gzip'd HTTP body, the scenes over USB and the bytecode the
+image holds deflated, and pixie's own `inflatestream.nim` for a PNG's rows,
+the built-in face's glyph blocks, a file's deflated slice (a zip's entry, a
+PDF's stream) and the time zone aliases. Under `frameosEmbedded` every stream
+of that module now goes through `tinfl_decompress` (`romInflateStream`), and
+its own machinery (the Huffman tables, the block loop, the bit reader) is not
+linked: `inflatestream.nim` 4,633 → 1,708 bytes, std's `reverseBits` 136 and
+104 bytes of words nothing says any more; by the map of a local build that
+held this cut and the two beside it (3,411,808 → 3,404,352 together). The
+module's calls, and what they hand to whom, are as they were, and a host, the
+wasm runtime and a Pi run its own code as before.
+
+**Memory.** A stream (a PNG) takes one block of 43,768 bytes from Nim's heap
+(PSRAM first): tinfl's state, 10,992, and the 32 KB window. It took a
+65,824-byte buffer and 5.6 KB of the render task's stack for the tables
+(`inflateBlockStream`'s frame); the stack under a PNG or a glyph is now 400
+bytes of the inflater's own, tinfl's 288 among them. A block of a known size
+up to the window (a glyph block of the built-in face, 2 KB against a 7.8 KB
+dictionary) is inflated in room of its own size as before, but tinfl's state
+and a copy of the dictionary stand before it: 21 KB for the call where it
+was 2.3.
+
+**Speed.** Not measured on a board. Under QEMU's instruction count (an
+emulated S3, the module at -Os as the firmware builds it, the ROM's own
+tinfl): a photo's stream (474 KB to 787 KB) runs 3.4 times fewer instructions
+through tinfl, the built-in face's 26 blocks 1.45 times fewer, the state
+zeroed and the dictionary copied for each. QEMU has no cache and no PSRAM:
+tinfl's tables are in the block in PSRAM where pixie's were on the stack.
+
+**The ROM's tinfl cannot be mended**, and three things it does with a stream
+no deflater writes are handled where it is called (the comment over
+`romInflateStream`, a stream of each in `pixie/tests/test_inflate_rom.nim`):
+
+- a length code of 286 or 287 is a match of no bytes whose copy loop writes
+  three before it looks, up to three past the room it was given: the room has
+  eight bytes more than tinfl is told, and an output that says it went past
+  is refused;
+- a tree of one code makes every other bit pattern "a zero, of no bits", so
+  such a stream writes zeros for ever and reads nothing: a call that filled
+  half a window and took no input is refused;
+- told no more input follows it reads zeros past the end: it is always told
+  more follows, and a stream cut short is refused when there is none.
+
+What it inflates differently from pixie's own code is on such streams alone.
+A reference back past the first byte of a stream of unknown length reads
+zeros where pixie's code refuses the stream; a 286 or 287 with room is a
+match of three bytes; and a refusal's words can be the other of the two
+("Cannot read further, at end of buffer", "Invalid buffer, unable to
+uncompress"), which nothing matches on. A block of a known size that comes
+out up to 288 bytes longer than it said is handed over in a few cases
+pixie's code refused. A PNG's rows are still checked against its header, and
+a glyph block against its length.
+
+**How it is tested without a board.** `-d:pixieRomInflater` builds the same
+path on a host over miniz 1.15's own `tinfl_decompress`
+(`pixie/tests/tinfl`, cut out of miniz.c with the ROM's build options), and
+`make test-pixie` runs the inflater's tests, the PNG suite and the indexed
+font's a second time that way (`<test>@rom`); `make fuzz-pixie` runs
+`fuzz_inflate`, `fuzz_png` and `fuzz_indexed_font` a second time under
+AddressSanitizer. That the ROM is that source was checked once: 3,230 broken
+variants of 14 streams, each through a wrapping window in pieces and through
+a sized buffer, gave the same statuses, counts, bytes and overruns from the
+miniz source on a host and from the ROMs QEMU has (ESP32-S3, classic ESP32,
+ESP32-C3). **The fuzzers do not run on the ESP32's path itself**: no fuzzer
+runs on a board or against a ROM, and the S31's ROM was not compared (there
+is no emulator of it).
+
+`link_order.txt` names `nim/lib/pure/bitops.nim`, which the image no longer
+has (`link_order: 1 entries ... match no object now`): the next
+`link_order.py optimize` drops the line.
+
 ## The new code of 2026.12.7 and .8, written shorter: −13,648 (2026-12-24)
 
 The same pictures, sounds and answers, less code. On a local build of

@@ -21,6 +21,13 @@
 #       value instead, which is the input.
 #   PIXIE_FUZZ_DEFINES="-d:pixieFuzzSizedOverrun" ...   see "open findings"
 #
+# The ESP32 firmware inflates through its ROM's tinfl, not through pixie's own
+# inflater (pixie/inflatestream.nim, "The ROM's inflater"), and no fuzzer runs
+# on a board. So the fuzzers that read through the inflater run a second time
+# as `<name>@rom`, built with -d:pixieRomInflater: the firmware's path, over
+# miniz 1.15's tinfl (tests/tinfl), which is the ROM's code as far as its
+# source says. `PIXIE_FUZZERS="inflate@rom"` names one.
+#
 # A fuzzer passes by finishing its rounds or by its time running out. Anything
 # else is a crash: a Defect (which a release would not raise: the check is
 # off there), a sanitizer report, a round that never ends (tests/fuzzing.nim
@@ -49,11 +56,13 @@ jobs="${PIXIE_FUZZ_JOBS:-1}"
 open=" "
 # Not fuzzers of a reader: drawing loops that need -d:pixieLeakCheck.
 never=" leaks leaks2 leaks3 "
+# Read through the inflater: run again as the firmware inflates.
+rom_inflater=" inflate png indexed_font "
 
 names=()
 if [ -n "${PIXIE_FUZZERS:-}" ]; then
   for name in $PIXIE_FUZZERS; do
-    [ -f "tests/fuzz_$name.nim" ] || { echo "no tests/fuzz_$name.nim" >&2; exit 2; }
+    [ -f "tests/fuzz_${name%@rom}.nim" ] || { echo "no tests/fuzz_${name%@rom}.nim" >&2; exit 2; }
     names+=("$name")
   done
 else
@@ -66,6 +75,9 @@ else
       continue
     fi
     names+=("$name")
+    if [[ "$rom_inflater" == *" $name "* ]]; then
+      names+=("$name@rom")
+    fi
   done
 fi
 [ "${#names[@]}" -gt 0 ] || { echo "no fuzzers to run" >&2; exit 2; }
@@ -93,14 +105,16 @@ export PIXIE_FUZZ_DEFINES="${PIXIE_FUZZ_DEFINES:-}"
 run_one() {
   local name="$1"
   local bin="$build/fuzz_$name" log="$logs/fuzz_$name.log"
+  local source="tests/fuzz_${name%@rom}.nim" defines="$PIXIE_FUZZ_DEFINES"
+  [[ "$name" == *@rom ]] && defines="$defines -d:pixieRomInflater"
   # No -d:release: that is the point. --opt:speed keeps the rounds coming,
   # the traces say where, and the frame pointers are for the sanitizer's.
-  # shellcheck disable=SC2086  # PIXIE_FUZZ_DEFINES is a list of flags
+  # shellcheck disable=SC2086  # the defines are a list of flags
   if ! nim c --hints:off --warnings:off --opt:speed --stackTrace:on --lineTrace:on \
     -d:useMalloc --debugger:native \
     --passC:-fsanitize=address --passC:-fno-omit-frame-pointer --passL:-fsanitize=address \
-    --parallelBuild:"$parallel_build" $PIXIE_FUZZ_DEFINES \
-    --nimcache:"$build/cache_$name" --out:"$bin" "tests/fuzz_$name.nim" >"$log.build" 2>&1; then
+    --parallelBuild:"$parallel_build" $defines \
+    --nimcache:"$build/cache_$name" --out:"$bin" "$source" >"$log.build" 2>&1; then
     echo "build" >"$log.status"
     return 0
   fi
