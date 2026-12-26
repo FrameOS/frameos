@@ -959,6 +959,13 @@
   name and its function are still the same numbers is asked of newlib itself
   (`main/tests/libm_names.c`, in the firmware job's QEMU leg), and a name
   added to the list is added to that program (`test_esp32_libm_names.py`).
+- **The bytecode the image holds deflated is written by zopfli**, which
+  `tools/prelude_bytecode.nim` loads where it runs (`libzopfli1`): zlib's
+  streams are 4.4 KB more, and the tool uses them, saying so in a line, on a
+  host without the library. Whatever builds firmware for CI or a release has
+  it and sets `FRAMEOS_REQUIRE_ZOPFLI=1`, under which the build stops when it
+  does not load (the Dockerfile's `esp-idf-toolchain` and
+  `esp32-s31-toolchain` stages): a new build image does both.
 
 ## What a waiting ESP32 draws: `docs/idle-power.md`
 

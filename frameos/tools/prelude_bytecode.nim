@@ -168,17 +168,114 @@ proc zlibDeflated(bytes: string): string =
     if compress2(addr buffer[0], addr size, unsafeAddr bytes[0], culong(bytes.len), 9) == 0 and size > 6:
       return buffer[2 ..< size.int - 4] # without zlib's two bytes of header and its Adler-32
 
+type
+  ZopfliOptions = object
+    ## zopfli.h's `ZopfliOptions` (zopfli 1.0.3, the library's one ABI): six
+    ## ints, filled in by `ZopfliInitOptions`.
+    verbose, verboseMore, numIterations, blockSplitting, blockSplittingLast, blockSplittingMax: cint
+  ZopfliInitOptions = proc (options: ptr ZopfliOptions) {.cdecl.}
+  ZopfliCompress = proc (options: ptr ZopfliOptions, format: cint, input: pointer, inSize: csize_t,
+    output: ptr pointer, outSize: ptr csize_t) {.cdecl.}
+
+const
+  ZopfliLibraries = ["libzopfli.so.1", "libzopfli.1.dylib", "libzopfli.dylib",
+    "/opt/homebrew/lib/libzopfli.dylib", "/usr/local/lib/libzopfli.dylib", "libzopfli.so"]
+    ## Debian's and Ubuntu's `libzopfli1`, Homebrew's `zopfli`.
+  ZopfliFormatDeflate = 2.cint
+    ## `ZOPFLI_FORMAT_DEFLATE`: a raw stream, no container.
+  ZopfliIterations = 100
+    ## zopfli's own default is 15. On the nine scripts of 2026-12-26: 69,292 B
+    ## at 15 in 2.3 s, 69,271 at 100 in 4.0 s, 69,211 at 1000 in 24 s.
+  ZopfliMaxBlocks = 15
+    ## zopfli's own default, and the dial between flash and a start's time:
+    ## most of what it gains is a script split into blocks with Huffman tables
+    ## of their own, which the frame's inflater builds once a block
+    ## (docs/esp32-image-size.md "The bytecode in the image, deflated by
+    ## zopfli" has the table: at 3, 358 B more and under half the slowdown).
+
+var
+  zopfliName = ""
+  zopfliInit: ZopfliInitOptions
+  zopfliCompress: ZopfliCompress
+
+proc loadZopfli() =
+  ## The host's zopfli, where there is one to load: no header and no package
+  ## of Nim's, as with zlib.
+  for name in ZopfliLibraries:
+    let lib = loadLib(name)
+    if lib.isNil: continue
+    zopfliInit = cast[ZopfliInitOptions](lib.symAddr("ZopfliInitOptions"))
+    zopfliCompress = cast[ZopfliCompress](lib.symAddr("ZopfliCompress"))
+    if not zopfliInit.isNil and not zopfliCompress.isNil:
+      zopfliName = name
+      return
+
+proc cFree(p: pointer) {.importc: "free", header: "<stdlib.h>".}
+
+proc zopfliDeflated(bytes: string): string =
+  ## `bytes` as a raw deflate stream from the host's zopfli, "" where there
+  ## is none: the format zlib writes, some 6 % smaller on bytecode for
+  ## seconds of this build and nothing on the frame.
+  if zopfliName.len == 0 or bytes.len == 0: return ""
+  var options: ZopfliOptions
+  zopfliInit(addr options)
+  options.numIterations = ZopfliIterations
+  options.blockSplittingMax = ZopfliMaxBlocks
+  # zopfli appends to an array it allocates with malloc: none yet.
+  var
+    buffer: pointer = nil
+    size: csize_t = 0
+  zopfliCompress(addr options, ZopfliFormatDeflate, unsafeAddr bytes[0], csize_t(bytes.len), addr buffer, addr size)
+  if buffer.isNil: return ""
+  result = newString(size.int)
+  if size > 0:
+    copyMem(addr result[0], buffer, size)
+  cFree(buffer)
+
+type Deflater = enum byZippy = "zippy", byZlib = "zlib -9", byZopfli = "zopfli"
+
+var deflatedBy: array[Deflater, tuple[won, bytes: int]]
+  ## Per encoder: the scripts its stream was the smallest of, and what all of
+  ## them come to as it writes them (for the line this tool ends on).
+
 proc deflated(bytes: string): string =
   ## `bytes` as the image holds them: a raw deflate stream, which the ROM's
   ## tinfl reads whoever wrote it (runtime.nim `imageInflated`). zlib's is
   ## 5 % smaller than zippy's on bytecode (26.5 KB against 27.9 KB for the
-  ## graph interpreter's files), so the host's zlib writes it where there is
-  ## one, and zippy reads back whichever it is before it goes in the image.
-  result = compress(bytes, BestCompression, dfDeflate)
-  let other = zlibDeflated(bytes)
-  if other.len > 0 and other.len < result.len:
-    result = other
+  ## graph interpreter's files) and zopfli's 6 % smaller again, so the
+  ## smallest of what this host can write goes in, and zippy reads back
+  ## whichever it is before it does.
+  let streams: array[Deflater, string] = [compress(bytes, BestCompression, dfDeflate), zlibDeflated(bytes),
+    zopfliDeflated(bytes)]
+  var best = byZippy
+  for by, stream in streams:
+    deflatedBy[by].bytes += stream.len
+    if stream.len > 0 and stream.len < streams[best].len: best = by
+  inc deflatedBy[best].won
+  result = streams[best]
   doAssert uncompress(result, dfDeflate) == bytes, "a deflated script does not inflate to itself"
+
+proc deflatersLine(): string =
+  ## Which encoder wrote the deflated scripts, and what a host without
+  ## zopfli costs the image: a release built without it should be noticed.
+  var smallest = 0
+  for by in Deflater:
+    if deflatedBy[by].won > 0:
+      result.add (if result.len > 0: ", " else: "") & $deflatedBy[by].won & " by " & $by
+  result = "prelude bytecode: deflated " & result & " ("
+  for by in Deflater:
+    let bytes = deflatedBy[by].bytes
+    if bytes > 0:
+      result.add (if by > byZippy: ", " else: "") & $by & " " & $bytes & " B"
+      if smallest == 0 or bytes < smallest: smallest = bytes
+  result.add ")"
+  if zopfliName.len > 0:
+    result.add "; zopfli is " & zopfliName
+  else:
+    # What zopfli took off zlib's streams where it was measured (73,667 ->
+    # 69,271 B, 2026-12-26).
+    result.add "\nprelude bytecode: NO ZOPFLI on this host (libzopfli.so.1: apt install libzopfli1, " &
+      "brew install zopfli), so the image is about " & $(smallest * 6 div 100) & " B bigger than a release's"
 
 const SystemApps = [("sceneSwitcher", "src/system/apps/sceneSwitcher/app.tsx"),
   ("sceneSettings", "src/system/apps/sceneSettings/app.tsx"),
@@ -198,6 +295,13 @@ proc nimStringLiteral(bytes: string): string =
 
 proc main() =
   let version = readFile(FrameosDir / "quickjs" / "VERSION").strip()
+  loadZopfli()
+  if zopfliName.len == 0 and getEnv("FRAMEOS_REQUIRE_ZOPFLI") notin ["", "0"]:
+    # The images CI and a release build the firmware in say so (the
+    # Dockerfile): there a library that no longer loads is an image 4 KB
+    # bigger that nobody asked for.
+    quit("prelude bytecode: FRAMEOS_REQUIRE_ZOPFLI is set and no zopfli loads (tried " &
+      ZopfliLibraries.join(", ") & ")", 1)
   let js = newQuickJS()
   JS_SetStripInfo(js.runtime, JS_STRIP_DEBUG)
   let
@@ -253,5 +357,6 @@ const preludeBytecodeQuickjsVersion* = """ & "\"" & version & "\"" & "\n"
     " B, deflated ", graphDeflated.mapIt($it.len).join(" + "),
     " B; QuickJS ", version,
     systemNote, " -> ", OutPath
+  echo deflatersLine()
 
 main()

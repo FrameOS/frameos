@@ -119,6 +119,16 @@ RUN set -eux; \
     qemu-system-xtensa --version; \
     rm -rf "${IDF_TOOLS_PATH}/dist"
 
+# zopfli, which frameos/tools/prelude_bytecode.nim loads when it runs to
+# write the bytecode the image holds deflated: 4.4 KB of flash under zlib's
+# (docs/esp32-image-size.md). A build in this image refuses to go on without
+# it; anywhere else the tool says what its absence costs and uses zlib. After
+# ESP-IDF's layer, so adding it left that one as it was in the layer cache.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libzopfli1 \
+    && rm -rf /var/lib/apt/lists/*
+ENV FRAMEOS_REQUIRE_ZOPFLI=1
+
 FROM nim-toolchain AS app-builder
 
 ARG FRAMEOS_ARCHIVE_BASE_URL=https://archive.frameos.net
@@ -324,11 +334,21 @@ COPY --from=app-builder /app/frameos /app/frameos
 # The ESP32-S31's firmware (the Espressif ESP-Mosaico's) builds on ESP-IDF
 # 6.1, where the chip is a preview target; the S3 and C3 stay on the 5.5
 # above. Espressif's own image of 6.1.1 (Ubuntu 24.04, every target's
-# toolchain), pinned by digest, with esp32-ci's Nim and sources. After
-# app-builder on purpose: the toolchain hash (embedded/esp32/ci_toolchain_image.sh)
-# stops there, and that script's `esp32-s31` reads this FROM line for the PR
-# job, which pulls the image and mounts the checkout as it does for the S3.
-FROM espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 AS esp32-s31-ci
+# toolchain), pinned by digest, and zopfli as in esp-idf-toolchain. After
+# app-builder on purpose: the S3's toolchain hash
+# (embedded/esp32/ci_toolchain_image.sh) stops there, and that script's
+# `esp32-s31` hashes this stage's lines for the PR job, which builds the stage
+# and mounts the checkout as it does for the S3.
+FROM espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 AS esp32-s31-toolchain
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libzopfli1 \
+    && rm -rf /var/lib/apt/lists/*
+ENV FRAMEOS_REQUIRE_ZOPFLI=1
+
+# The release's image for the S31: that toolchain with esp32-ci's Nim and
+# sources.
+FROM esp32-s31-toolchain AS esp32-s31-ci
 
 ENV PATH="/opt/nim/bin:${PATH}"
 

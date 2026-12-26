@@ -4758,6 +4758,116 @@ space but a line's end), QuickJS's (2.1 KB: `Uint8Array`'s `toBase64` and
 `fromBase64`, with their own alphabets, options and errors) and
 `fos_minisig.c`'s (175 bytes, a signature's two lines). None could stand in
 for Nim's without changing which texts a scene's `decode` takes.
+## The bytecode in the image, deflated by zopfli: −4,400 (2026-12-26)
+
+The nine scripts the image holds deflated (the graph interpreter's six files
+and the three system apps, 140,976 B of QuickJS bytecode) were the host
+zlib's level 9 streams, 73,667 B. zopfli writes the same format in 69,271 B.
+Nothing on the frame is different code: the ROM's tinfl reads a deflate stream
+whoever wrote it, and gets the same bytes. The S3 generic image, local builds
+against main 04a716636:
+
+| | Image | Of the 3520 KB slot |
+|---|---:|---:|
+| main | 3,411,808 | 94.65 % |
+| the bytecode by zopfli | 3,407,408 (−4,400) | 94.53 % |
+
+| Script | Bytecode | zlib -9 | zopfli | Blocks |
+|---|---:|---:|---:|---:|
+| the interpreter's core | 30,878 | 16,665 | 15,843 | 1 → 8 |
+| its five parts | 3,754, 3,385, 4,592, 2,727, 3,955 | 2,251, 2,078, 2,873, 1,800, 2,446 | 2,133, 1,960, 2,710, 1,704, 2,327 | 1 → 2 (one 3) |
+| the scene switcher | 26,445 | 13,067 | 12,300 | 1 → 4 |
+| the scene settings | 54,366 | 26,745 | 25,092 | 2 → 14 |
+| the status screen | 10,874 | 5,742 | 5,202 | 1 → 4 |
+
+By the maps: `system/apps.nim` −2,956, `assets/prelude_bytecode.nim` −1,436.
+
+- **The tool takes the smallest of three**: zippy's stream, the host zlib's
+  and now the host zopfli's (`tools/prelude_bytecode.nim` `deflated`), found
+  like zlib with `std/dynlib` (`libzopfli.so.1`, Debian's and Ubuntu's
+  `libzopfli1`; Homebrew's `zopfli`), and zippy still reads the winner back
+  before it goes into the image. Its last line says which encoder wrote the
+  scripts and what each one's total was. 100 iterations: 69,292 B at zopfli's
+  own 15 (2.3 s for the nine), 69,271 at 100 (4.0 s), 69,211 at 1,000 (24 s).
+- **A host without the library builds what it built before**, and the tool
+  says so: `NO ZOPFLI on this host ... the image is about 4420 B bigger than
+  a release's`. The images that build firmware have it: the Dockerfile's
+  `esp-idf-toolchain` stage (what a PR's S3, C3 and classic legs run in, and
+  what `esp32-ci`, the release's, starts from) and a new
+  `esp32-s31-toolchain` stage, Espressif's image with the one package, which
+  the release's `esp32-s31-ci` starts from and a PR's S31 leg now builds
+  where it pulled the bare image (`ci_toolchain_image.sh esp32-s31` names
+  it by a hash of its lines). Both set `FRAMEOS_REQUIRE_ZOPFLI=1`, under
+  which the tool stops the build when no zopfli loads: a base image that one
+  day ships another library name is a red build, not 4 KB nobody noticed.
+- **What it costs a frame: a slower inflate, by the blocks.** Two thirds of
+  the gain is zopfli splitting a script into blocks with Huffman tables of
+  their own (without splitting it writes 72,177 B: −1,490), and an inflater
+  builds its tables once a block. Not measured on a board. On the host, the
+  nine streams through miniz 1.14's `tinfl_decompress` (the ROM's is 1.15)
+  with the flag and the exact buffer `fos_inflate_image` gives it, the best
+  of 2,000 rounds each:
+
+  | zopfli, at most | All nine | Against zlib | Inflating all nine | The core |
+  |---|---:|---:|---:|---:|
+  | 1 block (no splitting) | 72,177 | −1,490 | ±0 % | ±0 % |
+  | 2 | 70,259 | −3,408 | +5 % | +7 % |
+  | 3 | 69,629 | −4,038 | +10 % | +12 % |
+  | 4 | 69,498 | −4,169 | +13 % | +21 % |
+  | 6 | 69,404 | −4,263 | +18 % | +23 % |
+  | 15, its default (built) | 69,271 | −4,396 | +24 % | +27 % |
+
+  A part, which goes from one block to two, takes 21 to 37 % longer, the
+  scene switcher 12 %, the settings 25 %, the status screen 32 %. By the
+  times measured on an S3 for "The graph interpreter's bytecode, deflated"
+  (13.3 ms for the core, 2.6 ms a part, 0.47 ms a KB inflated) that would be
+  about 3.6 ms more for the core and 0.5 to 1 ms a part where a graph's
+  interpreter starts, in a start of over a second, and about 1.5 ms more to
+  open the scene list, 6 ms the settings and 1.6 ms the status screen. An
+  estimate: on a board the decompressor's tables are in PSRAM, and what a
+  block costs there was not measured. The dial is one constant,
+  `ZopfliMaxBlocks` in the tool: at 3 the cut is 358 B less and the slowdown
+  under half.
+- **Checked**: every stream of the built image through miniz's tinfl as
+  above (1.14 and 3.0.2, under AddressSanitizer), the same bytes; the
+  longest distance in one is 32,735, inside the window.
+- **The other deflated data in the image, with zopfli**: the built-in face's
+  26 blocks, deflated against their preset dictionary (`ZopfliDeflatePart`
+  takes the dictionary as the bytes before), 29,374 → 28,477 (−897), not
+  done: `generate_indexed_font.py --check` builds the committed file again
+  in the backend suite, which would need the library or a check that no
+  longer compares bytes, for under 1 KB. The time zone aliases 2,462 → 2,335
+  (−127). The setup page's gzip 2,445 → 2,399 (−46).
+
+## Counted, not built: the console's help deflated (2026-12-26)
+
+"The console's help 13.6 KB" of "Looked at, not worth it" above was every
+string of `fos_console.c`, and its help is a small part of them. In main
+04a716636 the file is 37,647 B of the image, 18,068 of it 601 strings:
+
+| What | Strings | Bytes |
+|---|---:|---:|
+| `printf` formats | 156 | 6,256 |
+| the help column of the command table, one line a command | 30 | 1,936 |
+| other text of 40 bytes or more with no format in it (a command's usage, a refusal) | 70 | 5,051 |
+| words (keys, labels, the `usb_api` markers) | 345 | 4,825 |
+
+- **The help alone**, a text file deflated at build time and inflated into a
+  block for the length of one `help`: 1,936 B and the table's 120 B of
+  pointers against 1,080 B deflated and some 300 B of code: about **−0.7 KB**.
+  Not built. `fos_inflate_image` keeps tinfl's 11 KB of state in PSRAM, so a
+  C3 or a classic ESP32 would need it in internal RAM for the command.
+- **With the 70 messages**, each one a number at its call site: 6,987 →
+  3,127 B, about −3.6 KB. Not built: a refusal would no longer stand in the
+  code that makes it.
+- **All 601**, formats through a table as well: 18,068 → 7,682 B deflated as
+  one block, some −10 KB, 18 KB inflated for every console command (the
+  flasher's `status` and each `usb_api` call among them), and a format no
+  longer beside its arguments. Not proposed.
+- Nothing else in `main/` is text read rarely and whole: its strings of 150
+  bytes or more are 7,068 B in 27, and 17 of them are formats (the status
+  JSON's is 1,610 B). The ten that are not come to 2,330 B over five files.
+  The setup page is gzip already.
 
 ## The climate sensor for scenes: +1,088 (2026-12-25)
 

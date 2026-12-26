@@ -252,8 +252,9 @@ jobs:
             build_dir: build-ci-esp32
             qemu: '0'
             size: ''
-          # The ESP32-S31 (the ESP-Mosaico), on ESP-IDF 6.1: Espressif's image,
-          # pulled (ci_toolchain_image.sh esp32-s31 reads the pin).
+          # The ESP32-S31 (the ESP-Mosaico), on ESP-IDF 6.1: Espressif's image
+          # and zopfli, the Dockerfile's esp32-s31-toolchain stage
+          # (ci_toolchain_image.sh esp32-s31 names it).
           - leg: esp32-s31
             platform: esp32-s31
             build_dir: build-ci-s31
@@ -348,7 +349,9 @@ jobs:
           TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
           if [ "$TOOLCHAIN" = "esp32-s31" ]; then
-            docker pull "$TAG"
+            # Espressif's image pulled by its digest, then one apt install:
+            # not in the esp32-ci layer cache, which holds the S3's stages.
+            docker build --target esp32-s31-toolchain -t "$TAG" .
           else
             docker build --target esp-idf-toolchain -t "$TAG" \
               --cache-from type=registry,ref=ghcr.io/frameos/frameos-build-cache:esp32-ci .
