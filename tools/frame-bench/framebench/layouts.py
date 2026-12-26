@@ -230,6 +230,7 @@ def suite_layouts(ctx, frame):
                     continue
                 ok, t_cmd, t_done, line, w = switch_scene(con, frame, scene['id'], scene['name'])
                 con.idle(2)
+                worn_since = t0
                 if not results and ok and asks_choice and chosen is None and not wears(t0):
                     # The layout is on the board and its scene came up without
                     # it: the frame's choice is `none` (a choice of a layout
@@ -240,6 +241,13 @@ def suite_layouts(ctx, frame):
                     # read a firmware that lost its layouts (2026-12-26).
                     chosen = 'none'
                     note_layout(frame, chosen)
+                    # Worn since the choice went: the board starts again on the
+                    # scene it showed, which puts its layout on at that boot,
+                    # and the switch back from a scene of none takes that same
+                    # instance (single_scene_host.nim `takeParkedLayout`),
+                    # which starts nothing the log shows. Asked only of the
+                    # switch, the 4.2" still read as a layout not worn.
+                    worn_since = time.time()
                     set_frame_layout(con, frame, '-')
                     plain_on = plain_on or put(plain())
                     if plain_on:
@@ -248,7 +256,7 @@ def suite_layouts(ctx, frame):
                     t0 = time.time()
                     ok, t_cmd, t_done, line, w = switch_scene(con, frame, scene['id'], scene['name'])
                     con.idle(2)
-                    if wears(t0):
+                    if wears(worn_since):
                         issues.append(issue('note', 'frame_layout_none', where,
                                             "the frame's own layout choice was none, so no scene wore its layout: "
                                             "each scene's own for the suite, and none put back after"))
@@ -266,7 +274,7 @@ def suite_layouts(ctx, frame):
                                 'render_stack_free': min(free, default=None), 'errors': [x[:300] for x in errors[:3]]})
                 if not ok:
                     issues.append(issue('fail', 'layouts_switch', where, (line or 'no render within timeout')[:200]))
-                if (len(results) == 1 or alone) and not wears(t0):
+                if (len(results) == 1 or alone) and not wears(worn_since):
                     # Drawn without it, the scenes test nothing. The first one
                     # starts it; the next ones wear the same instance. Since
                     # before the put: a Linux frame shows what is uploaded to

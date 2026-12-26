@@ -67,6 +67,7 @@ class Board:
     def __init__(self, total, used):
         self.total, self.used, self.held = total, used, {}
         self.sent, self.log, self.boots = [], [], []
+        self.shown = self.worn = self.parked = None
 
     def usb_api_json(self, sub, timeout=20.0):
         if sub == 'scene-list':
@@ -81,6 +82,7 @@ class Board:
         scene = json.loads(payload)
         self.held[scene['id']] = (n, scene)
         self.used += n
+        self.parked = None
         return True, '__FRAMEOS_USB_OK__ scene-put'
 
     def usb_api(self, cmd, timeout=20.0):
@@ -88,9 +90,31 @@ class Board:
         if cmd.startswith('scene-delete '):
             n, _ = self.held.pop(cmd.split()[1], (0, None))
             self.used -= n
+            self.parked = None
 
     def send(self, cmd):
         self.sent.append(cmd)
+        if cmd.startswith('scene '):
+            self.show(cmd.split()[1])
+
+    def show(self, sid, restarted=False):
+        """A scene shown. Its layout starts once: the next scene that wears
+        it, a scene of none between them or not, takes the instance there is
+        (single_scene_host.nim `takeParkedLayout`) and the log says nothing.
+        New scenes let the kept one go (embedded_runtime.nim, a new list), and
+        so does a restart, after which the board starts on the scene it showed."""
+        if restarted:
+            self.worn = self.parked = None
+        self.shown = sid
+        wears = ((self.held.get(sid, (0, {}))[1] or {}).get('layout') or {}).get('sceneId')
+        if getattr(self, 'choice', '') == 'none' or getattr(self, 'broken', False):
+            wears = None
+        if self.worn and self.worn != wears:
+            self.parked, self.worn = self.worn, None
+        if wears and self.worn != wears:
+            if self.parked != wears:
+                self.log.append((time.time(), '{"event":"initInterpretedDone","sceneId":"%s","nodes":3}' % wears))
+            self.parked, self.worn = None, wears
 
     def idle(self, seconds):
         pass
@@ -110,6 +134,7 @@ def run_suite(monkeypatch, board):
     def choose(con, frame, layout):
         con.sent.append(f'set layout {layout}')
         con.choice = '' if layout == '-' else layout
+        con.show(con.shown, restarted=True)  # the restart the choice takes
 
     monkeypatch.setattr(benchmarks, 'set_frame_layout', choose)
     monkeypatch.setattr(suites, 'status', lambda con: {'scenes': {'currentSceneId': 'home'}, 'config': {}})
@@ -118,10 +143,7 @@ def run_suite(monkeypatch, board):
 
     def switch(con, frame, sid, name):
         t = time.time()
-        con.sent.append(f'scene {sid}')
-        wears = (con.held.get(sid, (0, {}))[1] or {}).get('layout') or {}
-        if wears and getattr(con, 'choice', '') != 'none' and not getattr(con, 'broken', False):
-            con.log.append((t, '{"event":"initInterpretedDone","sceneId":"%s","nodes":3}' % wears['sceneId']))
+        con.send(f'scene {sid}')
         return True, t, t, 'render done', {'done': [{'ms': 1000}]}
 
     monkeypatch.setattr(suites, 'switch_scene', switch)
