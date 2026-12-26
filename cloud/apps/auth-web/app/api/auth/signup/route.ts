@@ -144,8 +144,9 @@ export async function POST(request: NextRequest) {
     },
   );
 
-  // No session yet: the account only becomes usable after the emailed
-  // verification link is clicked, then the user signs in normally.
+  // No session yet: the account only becomes usable once the emailed
+  // verification link is opened and this password entered on its page, which
+  // confirms the address and signs in (/api/auth/verify-email).
   return NextResponse.json({
     ok: true,
     verification_sent: verificationSent,

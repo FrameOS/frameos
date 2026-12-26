@@ -27,10 +27,19 @@ is no external identity provider in the login path.
 
 - **Signup** — `POST /api/auth/signup` creates the account plus password
   identity and sends a verification email with a hashed single-use token
-  valid for 24 hours; the link lands on `/verify-email?token=…`, which flips
-  `email_verified` on the password identity. No session is minted at signup:
-  the account cannot log in until the email is verified. A failed send never
-  fails the signup. Duplicate emails return `email_taken`.
+  valid for 24 hours; the link lands on `/verify-email?token=…`, which asks
+  for the password the account was made with and posts both to
+  `POST /api/auth/verify-email`. Only the two together flip `email_verified`
+  on the password identity: the link says who reads the mailbox, the
+  password who made the account, and a link alone would make an account
+  somebody else created under the address live with their password. The
+  right pair is a sign-in and ends as one (the session, or `/login/verify`
+  with a second factor). A wrong password is `wrong_password` (401), leaves
+  the link usable and is capped per account (10 tries in 15 minutes);
+  somebody who holds the mail and not the password uses the reset below,
+  which replaces the password and verifies the address. No session is minted
+  at signup: the account cannot log in until the email is verified. A failed
+  send never fails the signup. Duplicate emails return `email_taken`.
 - **Login** — `POST /api/auth/login` verifies the password (with a dummy-hash
   fallback so unknown emails cost the same time as wrong passwords) and mints
   a session. A correct password with an unverified email is refused with

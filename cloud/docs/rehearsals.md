@@ -7,7 +7,9 @@ Run these before private beta and after auth/provider changes.
 Goal: prove every first-party auth flow works end to end.
 
 1. Run `pnpm db:setup` and `pnpm dev` against a fresh database.
-2. Sign up with email and password, sign out, and sign back in.
+2. Sign up with email and password, open the logged verification link and
+   enter the password on its page (that confirms the address and signs in),
+   sign out, and sign back in.
 3. Request a password reset, follow the logged reset link on `/recovery`, and
    sign in with the new password.
 4. With `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` configured, sign in with

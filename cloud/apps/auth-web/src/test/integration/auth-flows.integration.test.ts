@@ -28,14 +28,17 @@ import { POST as signup } from "../../../app/api/auth/signup/route";
 import { POST as verifyEmail } from "../../../app/api/auth/verify-email/route";
 import { POST as googleLink } from "../../../app/api/auth/link/route";
 import LoginPage from "../../../app/login/page";
-import { confirmEmailVerification } from "../../lib/email-verification";
+import {
+  confirmEmailVerification,
+  emailConfirmationAttempts,
+} from "../../lib/email-verification";
 import { resolveGoogleSignIn } from "../../lib/provider-account";
 import {
   createPendingLinkToken as createPendingGoogleLinkToken,
   pendingLinkCookieName as pendingGoogleLinkCookieName,
   readPendingLinkToken as readPendingGoogleLinkToken,
 } from "../../lib/provider-link";
-import { resetRateLimitForTests } from "../../lib/rate-limit";
+import { checkIdentityRateLimit, resetRateLimitForTests } from "../../lib/rate-limit";
 import { createSecretToken, hashSecret } from "../../lib/secrets";
 import {
   createSession,
@@ -592,8 +595,12 @@ describe("email verification", () => {
       tokenHash: hashSecret(rawToken),
     });
 
-    expect(await confirmEmailVerification(db, rawToken)).toBe("verified");
-    expect(await confirmEmailVerification(db, rawToken)).toBe("invalid");
+    expect(
+      await confirmEmailVerification(db, rawToken, "a long enough password"),
+    ).toMatchObject({ account: { id: accountId }, status: "verified" });
+    expect(
+      await confirmEmailVerification(db, rawToken, "a long enough password"),
+    ).toEqual({ status: "invalid" });
 
     const [after] = await db
       .select({ emailVerified: accountIdentities.emailVerified })
@@ -614,7 +621,7 @@ describe("email verification", () => {
     // A cross-site POST (a link scanner, a forged form) has no app Origin.
     const noOrigin = await verifyEmail(
       new NextRequest(new URL("/api/auth/verify-email", baseUrl), {
-        body: JSON.stringify({ token: rawToken }),
+        body: JSON.stringify({ password: "a long enough password", token: rawToken }),
         headers: { "content-type": "application/json" },
         method: "POST",
       }),
@@ -622,7 +629,10 @@ describe("email verification", () => {
     expect(noOrigin.status).toBe(403);
 
     const verified = await verifyEmail(
-      postJson("/api/auth/verify-email", { token: rawToken }),
+      postJson("/api/auth/verify-email", {
+        password: "a long enough password",
+        token: rawToken,
+      }),
     );
     expect(verified.status).toBe(200);
     const [identity] = await db
@@ -632,10 +642,259 @@ describe("email verification", () => {
     expect(identity?.emailVerified).toBe(true);
 
     const replay = await verifyEmail(
-      postJson("/api/auth/verify-email", { token: rawToken }),
+      postJson("/api/auth/verify-email", {
+        password: "a long enough password",
+        token: rawToken,
+      }),
     );
     expect(replay.status).toBe(400);
     expect(await replay.json()).toMatchObject({ error: "invalid_token" });
+  });
+
+  // The link says who reads the mailbox, the password who made the account:
+  // only the two together make the account live, and they are a sign-in.
+  it("confirms with the account's password and signs in right there", async () => {
+    const { accountId, email } = await signUpUserUnverified({
+      return_to: "/my-scenes?tab=private",
+    });
+    const link = new URL(sentVerificationUrls[0]!);
+
+    const confirmed = await verifyEmail(
+      postJson("/api/auth/verify-email", {
+        password: "a long enough password",
+        return_to: link.searchParams.get("return_to"),
+        token: link.searchParams.get("token"),
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    expect(await readJson(confirmed)).toEqual({
+      ok: true,
+      redirect: "/my-scenes?tab=private",
+    });
+    const cookie = confirmed.cookies.get(sessionCookieName)?.value;
+    expect(cookie).toBeTruthy();
+    cookieJar.set(sessionCookieName, cookie!);
+    expect(await readSession()).toMatchObject({ accountId, email });
+
+    const [identity] = await db
+      .select({ emailVerified: accountIdentities.emailVerified })
+      .from(accountIdentities)
+      .where(eq(accountIdentities.accountId, accountId));
+    expect(identity?.emailVerified).toBe(true);
+    const events = await db
+      .select({ eventType: auditEvents.eventType })
+      .from(auditEvents)
+      .where(eq(auditEvents.accountId, accountId));
+    expect(events.map((event) => event.eventType)).toEqual(
+      expect.arrayContaining(["account.email_verified", "account.signed_in"]),
+    );
+
+    // Somewhere to go that is not this site's is dropped, as at the login.
+    const other = await signUpUserUnverified();
+    const elsewhere = await verifyEmail(
+      postJson("/api/auth/verify-email", {
+        password: "a long enough password",
+        return_to: "https://evil.example/steal",
+        token: new URL(sentVerificationUrls[1]!).searchParams.get("token"),
+      }),
+    );
+    expect(elsewhere.status).toBe(200);
+    expect((await readJson(elsewhere)).redirect).not.toContain("evil.example");
+    expect(other.accountId).not.toBe(accountId);
+  });
+
+  it("a wrong password neither confirms the address nor spends the link", async () => {
+    const { accountId, email } = await signUpUserUnverified();
+    const token = new URL(sentVerificationUrls[0]!).searchParams.get("token");
+    const verified = async () =>
+      (
+        await db
+          .select({ emailVerified: accountIdentities.emailVerified })
+          .from(accountIdentities)
+          .where(eq(accountIdentities.accountId, accountId))
+      )[0]?.emailVerified;
+
+    const wrong = await verifyEmail(
+      postJson("/api/auth/verify-email", { password: "not the password", token }),
+    );
+    expect(wrong.status).toBe(401);
+    expect(await readJson(wrong)).toEqual({ error: "wrong_password" });
+    expect(wrong.cookies.get(sessionCookieName)).toBeUndefined();
+    expect(await verified()).toBe(false);
+
+    // No password at all is no confirmation either: the link alone, which
+    // was the whole of it before, is refused.
+    for (const body of [{ token }, { password: "", token }, { password: 12345678, token }]) {
+      const none = await verifyEmail(postJson("/api/auth/verify-email", body));
+      expect(none.status).toBe(400);
+      expect(await readJson(none)).toEqual({ error: "password_required" });
+      expect(none.cookies.get(sessionCookieName)).toBeUndefined();
+    }
+    expect(await verified()).toBe(false);
+    const [row] = await db
+      .select({ usedAt: emailVerificationTokens.usedAt })
+      .from(emailVerificationTokens)
+      .where(eq(emailVerificationTokens.accountId, accountId));
+    expect(row?.usedAt).toBeNull();
+
+    // The account still cannot sign in, and the refusal is on its record
+    // with no address in it.
+    const blocked = await login(
+      postJson("/api/auth/login", { email, password: "a long enough password" }),
+    );
+    expect(blocked.status).toBe(403);
+    const refusals = await db
+      .select({ actor: auditEvents.actor, metadata: auditEvents.metadata })
+      .from(auditEvents)
+      .where(eq(auditEvents.eventType, "account.email_verification_failed"));
+    expect(refusals).toHaveLength(1);
+    expect(JSON.stringify(refusals[0])).not.toContain(email);
+    expect(refusals[0]?.metadata).toMatchObject({ reason: "wrong_password" });
+
+    // The same link, with the right password, still works.
+    const right = await verifyEmail(
+      postJson("/api/auth/verify-email", { password: "a long enough password", token }),
+    );
+    expect(right.status).toBe(200);
+    expect(await verified()).toBe(true);
+  });
+
+  it("caps the passwords tried against one account, whichever link they come with", async () => {
+    const { accountId } = await signUpUserUnverified();
+    const token = new URL(sentVerificationUrls[0]!).searchParams.get("token")!;
+    const second = createSecretToken("frev", 32);
+    await db.insert(emailVerificationTokens).values({
+      accountId,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      tokenHash: hashSecret(second),
+    });
+
+    // A guess with either link is a try against the account...
+    for (const link of [token, second]) {
+      expect(await confirmEmailVerification(db, link, "a guess")).toEqual({
+        status: "wrong_password",
+      });
+    }
+    // ...so with the rest of the quarter hour's tries spent (each guess is a
+    // password hash: these are spent on the limiter itself), the two above
+    // were the first two of them, and the next is not looked at, right or
+    // wrong, by either link.
+    for (let spent = 2; spent < emailConfirmationAttempts.limit; spent += 1) {
+      expect(
+        (
+          await checkIdentityRateLimit(
+            accountId,
+            emailConfirmationAttempts.action,
+            emailConfirmationAttempts,
+          )
+        ).allowed,
+      ).toBe(true);
+    }
+    expect(
+      await confirmEmailVerification(db, token, "a long enough password"),
+    ).toMatchObject({ status: "rate_limited" });
+    const limited = await verifyEmail(
+      postJson("/api/auth/verify-email", {
+        password: "a long enough password",
+        token: second,
+      }),
+    );
+    expect(limited.status).toBe(429);
+    expect(await readJson(limited)).toMatchObject({ error: "rate_limited" });
+    expect(limited.headers.get("retry-after")).toMatch(/^\d+$/);
+    const [identity] = await db
+      .select({ emailVerified: accountIdentities.emailVerified })
+      .from(accountIdentities)
+      .where(eq(accountIdentities.accountId, accountId));
+    expect(identity?.emailVerified).toBe(false);
+
+    // Another account's link is not held up by it.
+    const other = await signUpUserUnverified();
+    expect(
+      await confirmEmailVerification(
+        db,
+        new URL(sentVerificationUrls[1]!).searchParams.get("token")!,
+        "a long enough password",
+      ),
+    ).toMatchObject({ account: { id: other.accountId }, status: "verified" });
+  });
+
+  it("only one of two confirmations at once gets the link", async () => {
+    const { accountId } = await signUpUserUnverified();
+    const token = new URL(sentVerificationUrls[0]!).searchParams.get("token")!;
+    const outcomes = await Promise.all(
+      [0, 1, 2].map(() => confirmEmailVerification(db, token, "a long enough password")),
+    );
+    expect(outcomes.filter((outcome) => outcome.status === "verified")).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome.status === "invalid")).toHaveLength(2);
+    const verifiedEvents = await db
+      .select({ id: auditEvents.id })
+      .from(auditEvents)
+      .where(eq(auditEvents.eventType, "account.email_verified"));
+    expect(verifiedEvents).toHaveLength(1);
+    expect(accountId).toBeTruthy();
+  });
+
+  // An account made under an address by somebody who does not read its mail:
+  // the one who does cannot make it live for them, and takes it over by the
+  // reset, after which nothing of the first password is left.
+  it("an account made under somebody else's address is theirs only after they choose its password", async () => {
+    const { accountId, email } = await signUpUserUnverified({
+      password: "the password of whoever signed up",
+    });
+    const token = new URL(sentVerificationUrls[0]!).searchParams.get("token")!;
+
+    // The address's owner has the mail and not that password.
+    const pressed = await verifyEmail(
+      postJson("/api/auth/verify-email", { password: "what the owner would type", token }),
+    );
+    expect(pressed.status).toBe(401);
+    const stillOut = await login(
+      postJson("/api/auth/login", { email, password: "the password of whoever signed up" }),
+    );
+    expect(stillOut.status).toBe(403);
+    expect(await readJson(stillOut)).toMatchObject({ error: "email_unverified" });
+
+    // They choose a password of their own through the reset.
+    const rawReset = createSecretToken("frpr", 32);
+    await db.insert(passwordResetTokens).values({
+      accountId,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      tokenHash: hashSecret(rawReset),
+    });
+    const reset = await resetConfirm(
+      postJson("/api/auth/reset/confirm", {
+        password: "the owner's own password",
+        token: rawReset,
+      }),
+    );
+    expect(reset.status).toBe(200);
+
+    // The first password opens nothing: not the login, and not the link that
+    // was sent for it, which takes the account's password as it is now.
+    const stranger = await login(
+      postJson("/api/auth/login", { email, password: "the password of whoever signed up" }),
+    );
+    expect(stranger.status).toBe(401);
+    const strangerLink = await verifyEmail(
+      postJson("/api/auth/verify-email", {
+        password: "the password of whoever signed up",
+        token,
+      }),
+    );
+    expect(strangerLink.status).toBe(401);
+    expect(strangerLink.cookies.get(sessionCookieName)).toBeUndefined();
+
+    const owner = await login(
+      postJson("/api/auth/login", { email, password: "the owner's own password" }),
+    );
+    expect(owner.status).toBe(200);
+    // The old link with the new password is the owner too: mail and password.
+    const ownerLink = await verifyEmail(
+      postJson("/api/auth/verify-email", { password: "the owner's own password", token }),
+    );
+    expect(ownerLink.status).toBe(200);
+    expect(ownerLink.cookies.get(sessionCookieName)?.value).toBeTruthy();
   });
 
   it("rejects expired verification tokens", async () => {
@@ -647,7 +906,9 @@ describe("email verification", () => {
       tokenHash: hashSecret(rawToken),
     });
 
-    expect(await confirmEmailVerification(db, rawToken)).toBe("invalid");
+    expect(
+      await confirmEmailVerification(db, rawToken, "a long enough password"),
+    ).toEqual({ status: "invalid" });
   });
 });
 
