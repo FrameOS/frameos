@@ -47,7 +47,10 @@ compressed bytes nor the full-size pixels are ever resident.
 zippy 0.10.16). PNG scanlines leave a fixed ~64KB window as they are produced,
 are unfiltered in place, and multi-`IDAT` streams are inflated as segments
 rather than concatenated first. The fork depends on stock zippy again as a
-result.
+result. The ESP32 firmware runs the same calls on the inflater in its ROM
+(miniz's tinfl), with none of the module's own machinery linked;
+`-d:pixieRomInflater` builds that path on a host, for the tests and the
+fuzzers (`tests/tinfl`).
 
 **A 16-bit canvas.** `newImage565(w, h)` (and `newImage565Over` for a
 buffer the caller owns) makes an `Image` whose pixels are packed RGB 5/6/5 —
