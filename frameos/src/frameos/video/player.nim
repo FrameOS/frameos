@@ -31,6 +31,7 @@ import pixie
 import frameos/utils/process
 import frameos/utils/canvas_log
 import frameos/utils/redacted_url
+import frameos/net_guard
 export shownName # a source as a message names it (redacted_url.nim)
 import frameos/video/args
 import frameos/video/live_lag
@@ -306,6 +307,14 @@ proc videoAvailable*(): bool =
   let command = ffmpegCommand()
   if command.contains('/'): fileExists(command) else: findExe(command).len > 0
 
+proc held*(source: VideoSource, command: string, args: seq[string]): tuple[command: string, args: seq[string]] =
+  ## What to start for a child that reads `source`: the command itself, or,
+  ## for a URL the private-network deny held, the command under the net
+  ## guard (net_guard.nim), which keeps its redirects and whatever else it
+  ## opens off the local network. EVERY child given a source's `input` is
+  ## started through here (video/tests/test_video_guard.nim reads for it).
+  guardedCommand(command, args, source.reach)
+
 # ------------------------------------------------------- hardware decoding
 
 proc ffmpegSays(args: openArray[string]): string =
@@ -500,6 +509,12 @@ proc cleaned*(text, shown, input: string): string =
     all = all.replace(input, shown)
   var fallback = ""
   let lines = all.splitLines()
+  # What the net guard refused is the reason, whatever ffmpeg made of the
+  # connection it then did not get ("Permission denied").
+  for line in lines:
+    let at = line.find(NetGuardRefusalStart)
+    if at >= 0:
+      return line[at .. ^1].strip()
   for i in countdown(lines.high, 0):
     var line = lines[i].strip()
     if line.startsWith("[") and line.find("] ") > 0:
@@ -519,7 +534,8 @@ proc cleaned*(text, shown, input: string): string =
 proc probeSource(arg: ReaderArg): ProbeResult =
   let timeout = if arg.source.scheme.len == 0: FileProbeTimeoutMs else: ProbeTimeoutMs
   try:
-    let run = runProcessPiped(ffprobeCommand(), probeArgs(arg.source), timeoutMs = timeout,
+    let child = arg.source.held(ffprobeCommand(), probeArgs(arg.source))
+    let run = runProcessPiped(child.command, child.args, timeoutMs = timeout,
       maxOutputBytes = 256 * 1024, maxErrorBytes = 4096)
     if run.timedOut:
       return ProbeResult(duration: -1, error: "the video did not answer in time")
@@ -535,7 +551,8 @@ proc probeSource(arg: ReaderArg): ProbeResult =
 proc keyframeBefore(arg: ReaderArg, at: float): float =
   ## The keyframe at or before `at` in a file (a few tens of milliseconds).
   try:
-    let run = runProcessPiped(ffprobeCommand(), keyframeArgs(arg.source, at), timeoutMs = FileProbeTimeoutMs,
+    let child = arg.source.held(ffprobeCommand(), keyframeArgs(arg.source, at))
+    let run = runProcessPiped(child.command, child.args, timeoutMs = FileProbeTimeoutMs,
       maxOutputBytes = 4096, maxErrorBytes = 4096)
     if run.exitCode == 0: parseKeyframe(run.output, at) else: at
   except CatchableError:
@@ -751,8 +768,8 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
   var relay: ptr FosRelay
   if sound.readFd >= 0:
     try:
-      demux = startProcessSerialized(ffmpegCommand(), relayDemuxArgs(arg.source, startAt, loopFile, sound.writeFd),
-        options = {poUsePath}, passFd = sound.writeFd)
+      let child = arg.source.held(ffmpegCommand(), relayDemuxArgs(arg.source, startAt, loopFile, sound.writeFd))
+      demux = startProcessSerialized(child.command, child.args, options = {poUsePath}, passFd = sound.writeFd)
       discard c_setpriority(0, demux.processID.cuint, 5)
     except CatchableError:
       discard posix.close(sound.readFd)
@@ -775,7 +792,10 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
     staging = newSeq[byte](fb)
   var p: Process
   try:
-    p = startProcessSerialized(ffmpegCommand(), args, options = {poUsePath})
+    var child = (command: ffmpegCommand(), args: args)
+    if demux.isNil: # else fed by the one above: it reads no source and needs no holding
+      child = arg.source.held(child.command, child.args)
+    p = startProcessSerialized(child.command, child.args, options = {poUsePath})
   except CatchableError:
     if not demux.isNil:
       demux.stopProcess()
@@ -1120,8 +1140,8 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
     let ahead = if sound.readFd >= 0: SoundAhead else: StreamAhead
     var p: Process
     try:
-      p = startProcessSerialized(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile, sound.writeFd),
-        options = {poUsePath}, passFd = sound.writeFd)
+      let child = arg.source.held(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile, sound.writeFd))
+      p = startProcessSerialized(child.command, child.args, options = {poUsePath}, passFd = sound.writeFd)
     except CatchableError:
       handOverSound(arg, sound.readFd, false, startAt)
       withLock s.lock:
@@ -1489,8 +1509,8 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
     let ahead = if sound.readFd >= 0: SoundAhead else: StreamAhead
     var p: Process
     try:
-      p = startProcessSerialized(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile, sound.writeFd),
-        options = {poUsePath}, passFd = sound.writeFd)
+      let child = arg.source.held(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile, sound.writeFd))
+      p = startProcessSerialized(child.command, child.args, options = {poUsePath}, passFd = sound.writeFd)
     except CatchableError:
       handOverSound(arg, sound.readFd, false, startAt)
       withLock s.lock:
@@ -2971,7 +2991,8 @@ proc videoStillFile*(source: VideoSource, shownSource: string, at: float, error:
   ## the caller decodes within the bounds it decodes any picture in; empty
   ## and `error` when there is none. `waitMs` as videoStill's.
   try:
-    let run = runProcessPiped(ffmpegCommand(), wholeStillArgs(source, at, waitMs),
+    let child = source.held(ffmpegCommand(), wholeStillArgs(source, at, waitMs))
+    let run = runProcessPiped(child.command, child.args,
       timeoutMs = stillTimeoutMs(source, waitMs), maxOutputBytes = MaxWholeStillBytes, maxErrorBytes = 4096)
     if run.timedOut:
       error = "the video did not answer in time"
@@ -2999,7 +3020,8 @@ proc videoStill*(source: VideoSource, shownSource: string, at: float, width, hei
     bytes = frameBytes(w, h, pixels)
     timeout = stillTimeoutMs(source, waitMs)
   try:
-    let run = runProcessPiped(ffmpegCommand(), stillArgs(source, at, w, h, fit, pixels, waitMs),
+    let child = source.held(ffmpegCommand(), stillArgs(source, at, w, h, fit, pixels, waitMs))
+    let run = runProcessPiped(child.command, child.args,
       timeoutMs = timeout, maxOutputBytes = bytes, maxErrorBytes = 4096)
     if run.timedOut:
       error = "the video did not answer in time"

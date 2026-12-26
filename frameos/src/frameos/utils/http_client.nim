@@ -959,6 +959,9 @@ else:
       if b[0] == 0xff: return true                            # ff00::/8 multicast
       false
 
+  const LanAccessOffStart* = "Local network access is off for this frame"
+    ## How every refusal of the deny starts (the logs panel's match).
+
   proc lanAccessOffMessage*(hostname: string, address: string): string {.gcsafe.} =
     ## What a refused request fails with. The SPA's logs panel matches the
     ## prefix to offer a link to the setting, and the ESP32 (fos_netguard)
@@ -966,7 +969,7 @@ else:
     let target =
       if address.len == 0 or cmpIgnoreCase(hostname, address) == 0: hostname
       else: hostname & " (" & address & ")"
-    "Local network access is off for this frame, so " & target &
+    LanAccessOffStart & ", so " & target &
       " cannot be reached. Turn on local network access in the frame settings."
 
   proc setLocalNetworkPolicy*(blockLocal: bool, exemptHostPorts: seq[string] = @[]) {.gcsafe.} =
