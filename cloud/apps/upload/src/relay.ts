@@ -12,6 +12,8 @@ import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 export interface RelayLimits {
   /** Every file held at once, in bytes. An upload that would pass it waits (503). */
   maxMemoryBytes: number;
+  /** Bytes held at once for the phones behind one address, so no one network has all of it. */
+  maxAddressBytes: number;
   /** One file, whatever a frame asks for. */
   maxFileBytes: number;
   /** Sessions open at once. */
@@ -28,7 +30,7 @@ export interface RelayLimits {
   sessionIdleMs: number;
   /** A session's code changes after this long, whatever happens. */
   sessionMaxAgeMs: number;
-  /** A file the frame does not take in this long after it came in is dropped. */
+  /** A file is dropped this long after it came in, taken by then or not, and an upload not done in this long is ended. */
   fileTtlMs: number;
   /** How long a phone is told what became of a file. */
   keepOutcomeMs: number;
@@ -36,6 +38,7 @@ export interface RelayLimits {
 
 export const defaultLimits: RelayLimits = {
   maxMemoryBytes: 256 * 1024 * 1024,
+  maxAddressBytes: 128 * 1024 * 1024,
   maxFileBytes: 50 * 1024 * 1024,
   maxSessions: 5000,
   maxWaitingFiles: 30,
@@ -81,8 +84,14 @@ export interface RelayFile {
   name: string;
   type: string;
   size: number;
+  /** The phone's address as the budgets count it, for maxAddressBytes. */
+  address: string;
+  /** When its upload started. */
+  startedAt: number;
   /** The bytes, while they are held. Let go at an outcome. */
   data: Buffer | null;
+  /** Answers still sending these bytes: they stay counted until the last one is through. */
+  readers: number;
   /** Bytes the phone has sent. */
   received: number;
   /** The furthest byte the frame has asked for. */
@@ -225,6 +234,8 @@ export class Relay {
   private readonly byTicket = new Map<string, Session>();
   /** Bytes of every file held: what maxMemoryBytes counts. */
   heldBytes = 0;
+  /** The same by the phone's address: what maxAddressBytes counts. */
+  private readonly heldByAddress = new Map<string, number>();
 
   constructor(readonly limits: RelayLimits = defaultLimits) {}
 
@@ -375,8 +386,14 @@ export class Relay {
     return session;
   }
 
-  /** Room for a file the phone is about to send, or why there is none. */
-  begin(session: Session, ticket: string, input: { name: string; type: string; size: number }): RelayFile {
+  /** Room for a file the phone at `address` is about to send, or why there is none. */
+  begin(
+    session: Session,
+    ticket: string,
+    input: { name: string; type: string; size: number },
+    address: string,
+    now: number,
+  ): RelayFile {
     const name = cleanFileName(input.name);
     const size = input.size;
     if (!Number.isSafeInteger(size) || size < 0) throw new RelayError(411, "length_required", "The file's size is missing.");
@@ -404,9 +421,15 @@ export class Relay {
     if (this.heldBytes + size > this.limits.maxMemoryBytes) {
       throw new RelayError(503, "busy", "The upload service is busy. Trying again in a minute.", 60);
     }
+    if ((this.heldByAddress.get(address) ?? 0) + size > this.limits.maxAddressBytes) {
+      throw new RelayError(429, "frame_behind", "Your network has a lot on its way. Wait for the frame to catch up.", 30);
+    }
     const file: RelayFile = {
       id: randomId(9),
       ticket,
+      address,
+      startedAt: now,
+      readers: 0,
       name,
       type: cleanType(input.type),
       size,
@@ -420,7 +443,7 @@ export class Relay {
       takenAt: 0,
       endedAt: 0,
     };
-    this.heldBytes += size;
+    this.count(address, size);
     session.files.set(file.id, file);
     this.trimOutcomes(session);
     return file;
@@ -473,9 +496,11 @@ export class Relay {
         continue;
       }
       for (const file of session.files.values()) {
-        const taking = file.state === "arriving" && now - file.takenAt < 2 * 60 * 1000;
-        if ((file.state === "waiting" || file.state === "arriving") && !taking && now - file.readyAt > this.limits.fileTtlMs) {
+        // However busy the frame is with it: the page promises the half hour.
+        if ((file.state === "waiting" || file.state === "arriving") && now - file.readyAt > this.limits.fileTtlMs) {
           this.end(file, "expired", now, "The frame did not take it in time.");
+        } else if (file.state === "uploading" && now - file.startedAt > this.limits.fileTtlMs) {
+          this.end(file, "failed", now, "The upload took too long.");
         }
       }
       for (const [id, file] of session.files) {
@@ -511,8 +536,30 @@ export class Relay {
 
   private release(file: RelayFile) {
     if (!file.data) return;
-    this.heldBytes -= file.data.length;
     file.data = null;
+    if (file.readers === 0) this.count(file.address, -file.size);
+  }
+
+  private count(address: string, bytes: number) {
+    this.heldBytes += bytes;
+    const held = (this.heldByAddress.get(address) ?? 0) + bytes;
+    if (held > 0) this.heldByAddress.set(address, held);
+    else this.heldByAddress.delete(address);
+  }
+
+  /**
+   * An answer starts sending a file's bytes; the function returned says it is
+   * through. A file let go while an answer still has it is in memory until
+   * then, so it counts until then.
+   */
+  sending(file: RelayFile): () => void {
+    file.readers++;
+    let through = false;
+    return () => {
+      if (through) return;
+      through = true;
+      if (--file.readers === 0 && !file.data) this.count(file.address, -file.size);
+    };
   }
 
   /** At most a hundred files a session are remembered: the oldest outcomes go first. */

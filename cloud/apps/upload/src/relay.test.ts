@@ -15,10 +15,10 @@ function caught(run: () => unknown): RelayError {
 }
 
 /** A frame with a session, a phone in it and a file of `size` bytes sent whole. */
-function withFile(relay: Relay, size = 10, name = "photo.jpg", now = 0) {
+function withFile(relay: Relay, size = 10, name = "photo.jpg", now = 0, address = "net") {
   const session = relay.open({ folder: "Uploads", maxBytes: 5 * MB }, now);
   const { ticket } = relay.join(session.code, now);
-  const file = relay.begin(session, ticket, { name, type: "image/jpeg", size });
+  const file = relay.begin(session, ticket, { name, type: "image/jpeg", size }, address, now);
   file.data!.fill(7);
   file.received = size;
   relay.ready(file, now);
@@ -93,17 +93,30 @@ describe("a file from a phone to the frame", () => {
     expect(caught(() => relay.phoneFile(session, other, fileId)).status).toBe(404);
   });
 
-  it("expires when the frame does not take it, unless the frame is taking it", () => {
+  it("expires when it has not been taken in time, however busy the frame is with it", () => {
     const relay = new Relay(limits({ fileTtlMs: 1000, sessionIdleMs: 60 * 60 * 1000 }));
     const { session, ticket, file } = withFile(relay);
     const second = withFile(relay, 10, "b.jpg");
     relay.take(second.session, second.file.id, 0, 4, 900);
-    relay.sweep(1500);
+    relay.sweep(1000);
+    expect(second.file.state).toBe("arriving");
+    relay.sweep(1001);
     expect(relay.phoneFiles(session, ticket)[0]).toMatchObject({ state: "expired" });
     expect(file.data).toBeNull();
-    expect(second.file.state).toBe("arriving");
-    relay.sweep(900 + 2 * 60 * 1000 + 1);
     expect(second.file.state).toBe("expired");
+    expect(relay.heldBytes).toBe(0);
+  });
+
+  it("ends an upload that is not done in time", () => {
+    const relay = new Relay(limits({ fileTtlMs: 1000, sessionIdleMs: 60 * 60 * 1000 }));
+    const session = relay.open({}, 0);
+    const { ticket } = relay.join(session.code, 0);
+    const file = relay.begin(session, ticket, { name: "a.jpg", type: "", size: 10 }, "net", 500);
+    file.received = 9;
+    relay.sweep(1500);
+    expect(file.state).toBe("uploading");
+    relay.sweep(1501);
+    expect(file.state).toBe("failed");
     expect(relay.heldBytes).toBe(0);
   });
 
@@ -125,9 +138,9 @@ describe("limits", () => {
     const session = relay.open({ maxBytes: MB, accept: ["JPG", ".png", "not a kind!"] }, 0);
     expect(session.frame.accept).toEqual(["jpg", "png"]);
     const { ticket } = relay.join(session.code, 0);
-    expect(caught(() => relay.begin(session, ticket, { name: "a.jpg", type: "", size: MB + 1 })).status).toBe(413);
-    expect(caught(() => relay.begin(session, ticket, { name: "a.pdf", type: "", size: 10 })).status).toBe(415);
-    expect(relay.begin(session, ticket, { name: "a.PNG", type: "", size: 10 }).state).toBe("uploading");
+    expect(caught(() => relay.begin(session, ticket, { name: "a.jpg", type: "", size: MB + 1 }, "net", 0)).status).toBe(413);
+    expect(caught(() => relay.begin(session, ticket, { name: "a.pdf", type: "", size: 10 }, "net", 0)).status).toBe(415);
+    expect(relay.begin(session, ticket, { name: "a.PNG", type: "", size: 10 }, "net", 0).state).toBe("uploading");
   });
 
   it("keep the relay's memory under its cap, across frames", () => {
@@ -135,20 +148,52 @@ describe("limits", () => {
     const a = withFile(relay, 60);
     const b = relay.open({}, 0);
     const phone = relay.join(b.code, 0).ticket;
-    const full = caught(() => relay.begin(b, phone, { name: "x.jpg", type: "", size: 50 }));
+    const full = caught(() => relay.begin(b, phone, { name: "x.jpg", type: "", size: 50 }, "net", 0));
     expect(full.status).toBe(503);
     expect(full.retryAfterSeconds).toBeGreaterThan(0);
     relay.settle(a.session, a.file.id, { savedAs: "photo.jpg" }, 1);
-    expect(relay.begin(b, phone, { name: "x.jpg", type: "", size: 50 }).size).toBe(50);
+    expect(relay.begin(b, phone, { name: "x.jpg", type: "", size: 50 }, "net", 0).size).toBe(50);
+  });
+
+  it("leave room for the others when one address sends all it can", () => {
+    const relay = new Relay(limits({ maxMemoryBytes: 100, maxAddressBytes: 50 }));
+    const a = withFile(relay, 40, "a.jpg", 0, "one");
+    // Another session of the same address has the same room, not its own.
+    const again = caught(() => withFile(relay, 20, "b.jpg", 0, "one"));
+    expect([again.status, again.code]).toEqual([429, "frame_behind"]);
+    expect(withFile(relay, 50, "c.jpg", 0, "two").file.state).toBe("waiting");
+    relay.settle(a.session, a.file.id, { savedAs: "a.jpg" }, 1);
+    expect(withFile(relay, 20, "b.jpg", 0, "one").file.state).toBe("waiting");
+  });
+
+  it("count a file until the last answer with its bytes is through", () => {
+    const relay = new Relay();
+    const { session, file } = withFile(relay, 60);
+    const first = relay.sending(file);
+    const second = relay.sending(file);
+    relay.settle(session, file.id, { savedAs: "photo.jpg" }, 1);
+    expect(file.data).toBeNull();
+    expect(relay.heldBytes).toBe(60);
+    first();
+    first();
+    expect(relay.heldBytes).toBe(60);
+    second();
+    expect(relay.heldBytes).toBe(0);
+    // One through before the file is settled leaves nothing behind either.
+    const other = withFile(relay, 30);
+    relay.sending(other.file)();
+    expect(relay.heldBytes).toBe(30);
+    relay.close(other.session);
+    expect(relay.heldBytes).toBe(0);
   });
 
   it("make a phone wait while the frame has a queue", () => {
     const relay = new Relay(limits({ maxWaitingFiles: 2 }));
     const session = relay.open({}, 0);
     const { ticket } = relay.join(session.code, 0);
-    relay.begin(session, ticket, { name: "1.jpg", type: "", size: 1 });
-    relay.begin(session, ticket, { name: "2.jpg", type: "", size: 1 });
-    const behind = caught(() => relay.begin(session, ticket, { name: "3.jpg", type: "", size: 1 }));
+    relay.begin(session, ticket, { name: "1.jpg", type: "", size: 1 }, "net", 0);
+    relay.begin(session, ticket, { name: "2.jpg", type: "", size: 1 }, "net", 0);
+    const behind = caught(() => relay.begin(session, ticket, { name: "3.jpg", type: "", size: 1 }, "net", 0));
     expect(behind).toMatchObject({ status: 429, code: "frame_behind" });
   });
 
@@ -156,7 +201,7 @@ describe("limits", () => {
     const relay = new Relay(limits({ maxSessionBytes: 15 }));
     const { session, ticket, file } = withFile(relay, 10);
     relay.settle(session, file.id, {}, 1);
-    expect(caught(() => relay.begin(session, ticket, { name: "b.jpg", type: "", size: 10 })).code).toBe("session_full");
+    expect(caught(() => relay.begin(session, ticket, { name: "b.jpg", type: "", size: 10 }, "net", 0)).code).toBe("session_full");
   });
 
   it("make room for a new phone by forgetting the one gone longest", () => {
