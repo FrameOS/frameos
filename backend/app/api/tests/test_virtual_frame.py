@@ -614,3 +614,28 @@ async def test_virtual_scene_events_are_logged_like_a_device(async_client, db, r
     response = await async_client.get(f'/api/frames/{frame.id}/logs')
     lines = [entry['line'] for entry in response.json()['logs']]
     assert any('"event":"event:setSceneState"' in line and '"origin":"http:admin"' in line for line in lines)
+
+
+@pytest.mark.asyncio
+async def test_virtual_scene_events_are_logged_without_secret_fields(async_client, db, redis):
+    frame = await create_virtual_frame(async_client, db)
+    scene = _stateful_scene('scene-a')
+    scene['fields'] = [
+        *scene['fields'],
+        {'name': 'apiKey', 'type': 'string', 'access': 'public', 'persist': 'disk', 'secret': True},
+    ]
+    frame.scenes = [scene]
+    db.add(frame)
+    db.commit()
+    response = await async_client.post(
+        f'/api/frames/{frame.id}/event/setSceneState',
+        json={'sceneId': 'scene-a', 'state': {'word': 'logged', 'apiKey': 'k-123'}},
+        headers={'content-type': 'application/json'})
+    assert response.status_code == 200, response.text
+    response = await async_client.get(f'/api/frames/{frame.id}/logs')
+    lines = [entry['line'] for entry in response.json()['logs']]
+    assert not any('k-123' in line for line in lines)
+    assert any('"apiKey":"[redacted]"' in line and '"word":"logged"' in line for line in lines)
+    # The scene still has it.
+    response = await async_client.get(f'/api/frames/{frame.id}/states')
+    assert response.json()['states']['scene-a']['apiKey'] == 'k-123'

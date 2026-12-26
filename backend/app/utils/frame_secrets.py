@@ -100,6 +100,28 @@ def _copy_touched(frame_dict: dict) -> dict:
     return result
 
 
+def redact_scene_secrets(payload: dict, scenes: Any) -> dict:
+    """An event's payload as the frame log may hold it: the `state` values of
+    the fields a scene marks ``secret`` redacted, as a device's dispatcher
+    does (frameos/src/frameos/event_log.nim). `payload` is left as it is."""
+    state = payload.get("state")
+    if not isinstance(state, dict):
+        return payload
+    names = {
+        field.get("name")
+        for scene in (scenes if isinstance(scenes, list) else [])
+        if isinstance(scene, dict)
+        for field in (scene.get("fields") or [])
+        if isinstance(field, dict) and field.get("secret") is True
+    }
+    return {
+        **payload,
+        "state": {
+            key: "[redacted]" if key in names and value not in (None, "") else value for key, value in state.items()
+        },
+    }
+
+
 def redact_frame_secrets(frame_dict: dict) -> dict:
     """``frame_dict`` with every set secret leaf removed (containers kept;
     an empty value is not a secret and stays so shapes round-trip)."""
