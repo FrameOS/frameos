@@ -77,7 +77,7 @@ from app.models.frame import (
 )
 from app.models.settings import get_settings_dict
 from app.redis import get_redis
-from app.utils.embedded_render import RenderQueueFull, render_scene_rgba_and_state
+from app.utils.embedded_render import RenderQueueFull, render_error_lines, render_scene_rgba_and_state
 from app.utils.embedded_scene_import import scene_import_pending, start_scene_import
 from app.utils.events_contract_gen import BUILT_IN_SCENE_IDS
 from app.utils.frame_commands import pending_command_types, previewed_scenes
@@ -861,12 +861,26 @@ async def _give_back_thin_client_events(redis, frame: Frame, events: list[dict])
         pass
 
 
+async def log_render_errors(db: Session, redis, frame: Frame, lines: list[str]) -> None:
+    """What went wrong while the backend drew the frame's picture
+    (render_error_lines), into the frame log, as the frame's own runtime
+    would have said it. The picture never waits on it."""
+    from app.models.log import new_log
+
+    try:
+        for line in lines:
+            await new_log(db, redis, int(frame.id), "webhook", line)
+    except Exception:
+        db.rollback()
+        logging.getLogger(__name__).warning("could not log a frame's render errors", exc_info=True)
+
+
 async def _log_scene_heard(db: Session, redis, frame: Frame, scene_logs: list[str]) -> None:
     """What the scene heard of a thin client's presses and of the events held
     for it, into the frame log: the dispatcher's `event:*` lines (the `gpio`
     edges, the `button` they made, a custom event, what the scene dispatched
     in turn), as an ESP32's own runtime logs them. Only for a pull that
-    carried any; an ordinary poll logs nothing."""
+    carried any; an ordinary poll logs its errors alone (log_render_errors)."""
     from app.models.log import new_log
 
     for line in scene_logs:
@@ -1332,6 +1346,7 @@ async def _render_thin_client_now(
         await _keep_rendered_scene(redis, frame, plan, rendered_state)
     if rgba is not None:
         await _keep_kept_state(redis, frame, rendered_state)
+    await log_render_errors(db, redis, frame, render_error_lines(scene_logs))
     if relayed or control_events:
         try:
             await _log_scene_heard(db, redis, frame, scene_logs)
@@ -1409,6 +1424,7 @@ async def _embedded_render_response(
             preview = kept.preview
             # Its state is the scene's now: committed when shown, not drawn.
             await _keep_rendered_state(redis, frame, kept.record.get("state"))
+            await log_render_errors(db, redis, frame, kept.record.get("errors") or [])
     if drawn is None:
         drawn = await _render_thin_client_now(
             db, redis, frame, plan, control_events=control_events, relayed=relayed, picture=picture
@@ -1729,6 +1745,7 @@ async def prerender_thin_client(db: Session, redis, frame: Frame, as_of_ms: int)
         return False
     revision = await render_revision(redis, int(frame.id))
     plan = await _thin_client_plan(db, redis, frame)
+    scene_logs: list[str] = []
     photo_palette: list[str] = []
     packed: list[bytes] = []
     started = time.monotonic()
@@ -1742,6 +1759,7 @@ async def prerender_thin_client(db: Session, redis, frame: Frame, as_of_ms: int)
             scenes_override=plan.scenes_override,
             scene_states=plan.scene_states,
             now_ms=as_of_ms,
+            scene_logs=scene_logs,
             frame_json=plan.frame_json,
             render_palette=photo_palette,
             panel_packed=packed,
@@ -1783,6 +1801,9 @@ async def prerender_thin_client(db: Session, redis, frame: Frame, as_of_ms: int)
             "pressMap": press_map_of(rendered_state),
             # The tone the render asked for, at the wake (X-FrameOS-Tone).
             "tones": tones_of(rendered_state),
+            # What went wrong in it, logged by the pull that takes it: a line
+            # in the frame log now would say the sleeping frame was heard from.
+            "errors": render_error_lines(scene_logs),
         },
         body,
         int(as_of_ms),

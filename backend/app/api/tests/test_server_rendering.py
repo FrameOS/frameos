@@ -12,6 +12,7 @@ import time
 import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from PIL import Image
@@ -22,7 +23,7 @@ from app.models.frame import Frame
 from app.models.log import process_log
 from app.tasks.embedded_firmware import is_thin_client_frame
 from app.utils import server_render
-from app.utils.embedded_render import render_scene
+from app.utils.embedded_render import SceneRender, render_scene, thin_client_renderer_available
 from app.utils.frame_commands import enqueue_frame_command
 from app.utils.server_render import (
     PRERENDER_MAX_SKEW_SECONDS,
@@ -1835,3 +1836,104 @@ async def test_the_pull_carries_the_scenes_tone(async_client, no_auth_client, db
         )
         quiet = await no_auth_client.get(url, headers=auth(frame))
         assert 'x-frameos-tone' not in quiet.headers, tones
+
+
+# ------------------------------------------------- what went wrong, in the log
+
+
+def _logged(db, frame: Frame) -> list[dict]:
+    from app.models.log import Log
+
+    db.expire_all()
+    rows = db.query(Log).filter(Log.frame_id == frame.id, Log.type == 'webhook').order_by(Log.id).all()
+    return [json.loads(row.line) for row in rows]
+
+
+def renderer_that_logs(lines: list[str]):
+    async def fake_render(frame_arg, width, height, **kwargs):
+        kwargs['scene_logs'].extend(lines)
+        return bytes((0, 0, 0, 255)) * (width * height), None, None
+
+    return fake_render
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not thin_client_renderer_available(), reason='no node or wasm bundle')
+async def test_a_scenes_error_reaches_the_frames_log(async_client, no_auth_client, db, redis):
+    """The real runtime: an app that throws still leaves a picture, and the
+    reason was lost with the render process."""
+    source = "export function get() { throw new Error('no forecast today') }"
+    config = {'name': 'Broken', 'category': 'data', 'fields': [], 'output': [{'name': 'image', 'type': 'image'}]}
+    frame = await server_rendered_frame(async_client, db)
+    frame.scenes = [{
+        'id': 'broken', 'name': 'Broken', 'default': True, 'settings': {'execution': 'interpreted'}, 'fields': [],
+        'apps': {'broken': {'sources': {'app.ts': source, 'config.json': json.dumps(config)}}},
+        'nodes': [
+            {'id': '1', 'type': 'event', 'data': {'keyword': 'render'}},
+            {'id': '2', 'type': 'app', 'data': {'keyword': 'render/image', 'config': {}}},
+            {'id': '3', 'type': 'app', 'data': {'keyword': 'broken', 'config': {}}},
+        ],
+        'edges': [
+            {'id': 'e1', 'source': '1', 'sourceHandle': 'next', 'target': '2', 'targetHandle': 'prev'},
+            {'id': 'e2', 'source': '3', 'sourceHandle': 'fieldOutput', 'target': '2',
+             'targetHandle': 'fieldInput/image'},
+        ],
+    }]
+    db.add(frame)
+    db.commit()
+
+    response = await no_auth_client.get(f'/api/frames/{frame.id}/embedded/render', headers=auth(frame))
+    assert response.status_code == 200, response.text
+    assert unquote(response.headers['X-FrameOS-Scene']) == 'broken'
+    assert any('no forecast today' in str(line.get('error')) for line in _logged(db, frame))
+
+
+@pytest.mark.asyncio
+async def test_only_the_errors_of_an_ordinary_pull_are_logged(async_client, no_auth_client, db, redis, monkeypatch):
+    frame = await server_rendered_frame(async_client, db)
+    monkeypatch.setattr('app.api.embedded_device.render_scene_rgba_and_state', renderer_that_logs([
+        '{"event":"render:scene","sceneId":"clock"}',
+        'http: GET https://api.example failed: Error: timed out',
+        '{"event":"event:button","origin":"driver"}',
+        '{"event":"error:1:render","error":"HTTP request failed"}',
+        '{"event":"render:done","sceneId":"clock"}',
+    ]))
+    response = await no_auth_client.get(f'/api/frames/{frame.id}/embedded/render', headers=auth(frame))
+    assert response.status_code == 200, response.text
+    assert _logged(db, frame) == [
+        {'event': 'log', 'message': 'http: GET https://api.example failed: Error: timed out'},
+        {'event': 'error:1:render', 'error': 'HTTP request failed'},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_render_without_a_picture_says_why_in_the_log(async_client, no_auth_client, db, redis, monkeypatch):
+    frame = await server_rendered_frame(async_client, db)
+
+    async def failing_render(*args, **kwargs):
+        return SceneRender(None, error='The scene did not render within 30 seconds.')
+
+    monkeypatch.setattr('app.utils.embedded_render.render_scene', failing_render)
+    response = await no_auth_client.get(f'/api/frames/{frame.id}/embedded/render', headers=auth(frame))
+    assert response.status_code == 200, response.text
+    assert _logged(db, frame) == [
+        {'event': 'render:error', 'error': 'The scene did not render within 30 seconds.'}]
+
+
+@pytest.mark.asyncio
+async def test_the_errors_of_a_picture_drawn_before_the_wake_are_logged_at_the_wake(
+    async_client, no_auth_client, db, redis, monkeypatch
+):
+    """Not while the frame sleeps: its log would say it was heard from."""
+    frame = await server_rendered_frame(async_client, db)
+    await redis.set(f'frame:{frame.id}:active_scene', 'clock')
+    as_of_ms = asleep_until(db, frame, 30)
+    monkeypatch.setattr('app.api.embedded_device.render_scene_rgba_and_state', renderer_that_logs(
+        ['{"event":"error:1:render","error":"HTTP request failed"}']))
+    assert await prerender_thin_client(db, redis, frame, as_of_ms) is True
+    assert _logged(db, frame) == []
+
+    monkeypatch.setattr('app.api.embedded_device.render_scene_rgba_and_state', refusing_render)
+    response = await no_auth_client.get(f'/api/frames/{frame.id}/embedded/render', headers=auth(frame))
+    assert response.status_code == 200, response.text
+    assert _logged(db, frame) == [{'event': 'error:1:render', 'error': 'HTTP request failed'}]
