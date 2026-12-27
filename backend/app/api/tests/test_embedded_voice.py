@@ -593,7 +593,7 @@ async def test_voice_reaches_no_album_that_is_not_shared_with_the_frame(async_cl
         tokens[body["path"]] = made.json()["share"]["token"]
     paths = ["Mine/Inside", "General", "Custom", "Other", "Unshared", "Nope", "../Unshared"]
 
-    async def turn(session: str, calls: list) -> dict[str, str]:
+    async def turn(session: str, calls: list) -> dict:
         openai = ScriptedOpenAi([("", calls), ("Not on this frame.", [])])
         monkeypatch.setattr(ai_chat_agent, "stream_response", openai)
         heard["text"]["value"] = "show my photos"
