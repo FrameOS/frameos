@@ -52,6 +52,7 @@ from app.utils.network import guarded_transport
 from app.utils.rate_limit import hit_rate_limit
 from app.utils.retired_apps import frame_runtime_version
 from app.utils.scene_app import scene_app_key
+from app.utils.scene_edits import scene_may_be_edited
 from . import api_public
 
 __all__ = ["api_frame_panel_scenes", "api_panel_scenes"]
@@ -142,6 +143,8 @@ async def fetch_store_scenes(
             raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="invalid_scene_payload")
         # Installed, not the frame's default: that stays the owner's.
         scene.pop("default", None)
+        # As it came: nothing in it is the owner's yet (utils/scene_edits.py).
+        scene["origin"] = {**scene["origin"], "edited": False}
     # No frame installs, previews or updates to a scene that runs shell
     # commands by itself (the cloud's `scene_not_allowed`, and what its
     # listing for frames leaves out).
@@ -224,7 +227,8 @@ def update_widens(installed: list[Any], new_scenes: list[Any]) -> list[str]:
 async def scene_updates(provider_url: str, saved: list[Any], runtime: str | None = None) -> list[dict[str, Any]]:
     """Each public store scene the frame holds that the store has a newer
     version of which `runtime` runs, in the frame's order: {store, name, from, to, scenes (the new
-    version's), widens (update_widens)}. A scene the store no longer offers a
+    version's), widens (update_widens), edited (the owner changed a copy, or
+    may have: scene_may_be_edited)}. A scene the store no longer offers a
     frame is left out."""
     by_store: dict[str, list[dict[str, Any]]] = {}
     for scene in saved:
@@ -253,6 +257,7 @@ async def scene_updates(provider_url: str, saved: list[Any], runtime: str | None
             "to": version,
             "scenes": scenes,
             "widens": update_widens(copies, scenes),
+            "edited": any(scene_may_be_edited(copy) for copy in copies),
         })
     return found
 
@@ -461,11 +466,14 @@ async def _panel_scenes(request: Request, id: int | None, authorization: str | N
                             "from": row["from"],
                             "to": row["to"],
                             **({"asks": row["widens"]} if row["widens"] else {}),
+                            **({"edited": True} if row["edited"] else {}),
                         }
                         for row in found
                     ],
                 }
-            # Every update, in one save and one push.
+            # Every update, in one save and one push, but none that would
+            # write over the owner's own changes: those are asked one by one.
+            found = [row for row in found if not row["edited"]]
             if not found:
                 return {"ok": True, "status": "up_to_date", "updated": 0}
             scenes = saved

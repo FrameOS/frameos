@@ -16,6 +16,8 @@ export function sceneOriginForTemplate(
     ...(template.name ? { templateName: template.name } : {}),
     sceneId: templateSceneId,
     ...(template.version ? { version: template.version } : {}),
+    // As it came: the first edit says otherwise (sceneEdits.ts).
+    edited: false,
   }
 }
 

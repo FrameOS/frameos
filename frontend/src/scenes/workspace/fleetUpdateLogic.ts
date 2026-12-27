@@ -149,7 +149,18 @@ export function fleetSceneUpdatesForFrame(
   if (isCloudMode()) {
     return cloudPendingSceneUpdates(scenes, frame.cloud_scene_sources ?? {})
   }
-  return backendPendingSceneUpdates(scenes, backendSceneUpdateVersions(scenes, updateRepositories), updateRepositories)
+  // Never one whose scenes the owner changed, or may have (utils/sceneEdits.ts),
+  // unsaved in an open workspace included: those are the drawer's to offer.
+  const unsaved = frameLogic.findMounted({ frameId: frame.id })?.values.frameForm?.scenes ?? []
+  return backendPendingSceneUpdates(
+    scenes,
+    backendSceneUpdateVersions(scenes, updateRepositories),
+    updateRepositories
+  ).filter(
+    (update) =>
+      update.edits === null &&
+      !unsaved.some((scene) => update.sceneIds.includes(scene.id) && scene.origin?.edited === true)
+  )
 }
 
 /**
@@ -537,7 +548,11 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
       try {
         // Read now: a frame the loop has asked leaves both lists.
         const frames = values.framesNeedingUpdate
-        const checked = await checkFleetSceneUpdates(frames, values.sceneUpdatesByFrame, values.updateRepositories)
+        // Listed again: an edit since the button was drawn keeps its scene.
+        const sceneUpdates = Object.fromEntries(
+          frames.map((frame) => [frame.id, fleetSceneUpdatesForFrame(frame, values.updateRepositories)])
+        )
+        const checked = await checkFleetSceneUpdates(frames, sceneUpdates, values.updateRepositories)
         let takes = (scene: CheckedSceneUpdate): boolean => scene.changes !== null
         const request = fleetUpdatePermissionRequest(frames, checked)
         if (request) {

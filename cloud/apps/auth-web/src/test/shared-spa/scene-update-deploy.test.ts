@@ -70,6 +70,8 @@ describe("a template update's patches", () => {
 describe("backend: a deploy from the drawer takes the ticked updates along", () => {
   let frameNumber = 40;
   let frameId = 0 as unknown as FrameType["id"];
+  // What the saved copy says of edits (utils/sceneEdits.ts), read as the row is served.
+  let edited: boolean | undefined;
   const storeSceneId = "aaaaaaaa-2222-4333-8444-555555555555";
 
   function driveTemplate(app: string): TemplateType {
@@ -86,7 +88,8 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
     frameNumber += 1;
     frameId = frameNumber as unknown as FrameType["id"];
     testWindow.FRAMEOS_EMBEDDED_NO_BACKEND = true;
-    const frame = {
+    edited = false;
+    const row = () => ({
       id: frameNumber,
       project_id: 1,
       name: "Kitchen",
@@ -94,10 +97,10 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
       last_successful_deploy_at: "2026-11-01T00:00:00Z",
       scenes: [
         clockScene("local-copy", appV1, {
-          origin: { repositoryId: "cloud-drive", storeSceneId, sceneId: "t1", templateName: "My clock", version: "3" },
+          origin: { repositoryId: "cloud-drive", storeSceneId, sceneId: "t1", templateName: "My clock", version: "3", edited },
         }),
       ],
-    };
+    });
     apiFetchMock.mockReset();
     apiFetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -108,9 +111,9 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
         return Response.json({ message: "ok" });
       }
       if (url === `/api/frames/${frameNumber}`) {
-        return Response.json({ frame });
+        return Response.json({ frame: row() });
       }
-      return /\/api\/frames$/.test(url) ? Response.json({ frames: [frame] }) : Response.json({ frame });
+      return /\/api\/frames$/.test(url) ? Response.json({ frames: [row()] }) : Response.json({ frame: row() });
     });
     initKea();
   });
@@ -170,7 +173,7 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
   it("an unticked update keeps the version the frame has", async () => {
     const logic = mountWithUpdate();
     await waitFor(() => expect(logic.values.pendingSceneUpdates).toHaveLength(1));
-    logic.actions.toggleSceneUpdateSkipped(logic.values.pendingSceneUpdates[0]!.key);
+    logic.actions.setSceneUpdateSelected(logic.values.pendingSceneUpdates[0]!.key, false);
     expect(logic.values.selectedSceneUpdates).toEqual([]);
 
     logic.actions.deployWithSceneUpdates("fast");
@@ -181,6 +184,61 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
       ).toBe(true),
     );
     expect(frameLogic({ frameId }).values.frameForm.scenes?.[0]?.apps?.clock?.sources["app.tsx"]).toBe(appV1);
+  });
+
+  it.each([
+    [true, "edited"],
+    [undefined, "unknown"],
+  ])("a copy saved with edited: %s is not updated unless it is ticked", async (saved, edits) => {
+    edited = saved;
+    const logic = mountWithUpdate();
+    await waitFor(() => expect(logic.values.pendingSceneUpdates).toHaveLength(1));
+    const update = logic.values.pendingSceneUpdates[0]!;
+    expect(update.edits).toBe(edits);
+    expect(logic.values.selectedSceneUpdates).toEqual([]);
+    logic.actions.setSceneUpdateSelected(update.key, true);
+    expect(logic.values.selectedSceneUpdates).toHaveLength(1);
+  });
+
+  it("an edit unticks the update, survives the deploy and is saved as one", async () => {
+    const logic = mountWithUpdate();
+    await waitFor(() => expect(logic.values.selectedSceneUpdates).toHaveLength(1));
+    const form = frameLogic({ frameId });
+    const scene = form.values.frameForm.scenes![0]!;
+
+    // A value set, a node moved, a new name: an update keeps the first and the last.
+    form.actions.updateScene("local-copy", {
+      name: "Kitchen clock",
+      nodes: scene.nodes!.map((node) => ({ ...node, position: { x: 7, y: 7 } })),
+    });
+    expect(logic.values.selectedSceneUpdates).toHaveLength(1);
+
+    const mine = "export function get() { return null }\n";
+    const clock = scene.apps!.clock!;
+    form.actions.updateScene("local-copy", {
+      apps: { clock: { ...clock, sources: { ...clock.sources, "app.tsx": mine } } },
+    });
+    expect(logic.values.pendingSceneUpdates[0]?.edits).toBe("edited");
+    expect(logic.values.selectedSceneUpdates).toEqual([]);
+
+    logic.actions.deployWithSceneUpdates("fast");
+    const isSave = ([input, init]: [string, RequestInit?]) =>
+      String(input) === `/api/frames/${frameNumber}` && init?.method === "POST";
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(isSave)).toBe(true));
+    const body = JSON.parse(String(apiFetchMock.mock.calls.find(isSave)?.[1]?.body)) as { scenes: FrameScene[] };
+    expect(body.scenes[0]?.apps?.clock?.sources["app.tsx"]).toBe(mine);
+    expect(body.scenes[0]?.origin).toMatchObject({ version: "3", edited: true });
+  });
+
+  it("a scene edited right after its update counts as edited", async () => {
+    const logic = mountWithUpdate();
+    await waitFor(() => expect(logic.values.pendingSceneUpdates).toHaveLength(1));
+    logic.actions.updateScenesFromRepo(["local-copy"]);
+    const form = frameLogic({ frameId });
+    await waitFor(() => expect(form.values.frameForm.scenes?.[0]?.origin?.version).toBe("4"));
+    expect(form.values.frameForm.scenes?.[0]?.origin?.edited).toBe(false);
+    form.actions.updateScene("local-copy", { nodes: form.values.frameForm.scenes![0]!.nodes!.slice(0, 2) });
+    expect(form.values.frameForm.scenes?.[0]?.origin?.edited).toBe(true);
   });
 });
 

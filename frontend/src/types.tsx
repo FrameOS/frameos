@@ -1621,6 +1621,12 @@ export interface SceneOrigin {
   sceneId?: string
   /** Source version at install time: a store version number ("4") or a template version/content hash. */
   version?: string
+  /**
+   * Whether this copy was changed since that version was installed
+   * (utils/sceneEdits.ts): false as installed, absent on a copy from before
+   * this was kept track of.
+   */
+  edited?: boolean
 }
 
 export type EventMapValue = string | number | boolean

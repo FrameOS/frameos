@@ -94,7 +94,13 @@ export function sceneCodeFiles(scene: FrameScene, folder = ''): SceneCodeFile[] 
     }
     return next ? { ...node, data: next } : node
   })
-  const sceneJson = { ...scene, nodes, ...(scene.apps ? { apps } : {}) }
+  const sceneJson = {
+    ...scene,
+    nodes,
+    ...(scene.apps ? { apps } : {}),
+    // Whether the copy was edited is the install's to know (sceneEdits.ts).
+    ...(scene.origin ? { origin: { ...scene.origin, edited: undefined } } : {}),
+  }
   return [{ path: `${prefix}scene.json`, text: stableJson(sceneJson) }, ...files]
 }
 

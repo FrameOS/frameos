@@ -82,6 +82,20 @@ async def test_save_changes_the_scene_and_keeps_what_the_install_holds(async_cli
 
 
 @pytest.mark.asyncio
+async def test_save_marks_a_store_scene_as_changed(async_client, no_auth_client, db):
+    frame = await code_frame(async_client, db)
+    origin = {"storeSceneId": "s", "version": "1", "edited": False}
+    frame.scenes = [{**frame.scenes[0], "origin": origin}]
+    db.add(frame)
+    db.commit()
+    changed = scene(thing=js_app(["assets"], ["openAI"]))
+    response = await post(no_auth_client, frame, {"action": "save", "scene": changed})
+    assert response.status_code == 200, response.text
+    db.refresh(frame)
+    assert frame.scenes[0]["origin"] == {**origin, "edited": True}
+
+
+@pytest.mark.asyncio
 async def test_save_adds_a_new_scene_but_not_as_the_default(async_client, no_auth_client, db, monkeypatch):
     frame = await code_frame(async_client, db)
 

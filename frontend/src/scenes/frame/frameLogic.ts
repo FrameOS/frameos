@@ -110,6 +110,7 @@ import { frameFormSceneErrors } from './frameFormSceneErrors'
 import { typedSceneForSave } from '../../utils/typedSceneForSave'
 import { sceneNodes } from '../../utils/sceneApp'
 import { sceneIntoEditor, sceneOutOfEditor } from '../../utils/sceneAppConvert'
+import { sceneEditableContent, sceneSourceKey } from '../../utils/sceneEdits'
 import { savedScenesWithPushed } from '../../utils/scenePush'
 import {
   cloneSplitScreenSceneLayout,
@@ -909,8 +910,49 @@ export function normalizeSceneForComparison(
     typedSceneForSave({
       ...scene,
       apps: normalizeSceneApps(scene.apps),
+      // Bookkeeping, not content: an edit taken back is no unsaved change.
+      ...(scene.origin ? { origin: { ...scene.origin, edited: undefined } } : {}),
     })
   )
+}
+
+/** A copy's content as it was first seen at the version it holds, to know an edit by. */
+interface SceneBaseline {
+  source: string
+  scene: FrameScene
+  content: string | null
+}
+
+/**
+ * The form's scenes with `origin.edited` set on each installed copy whose
+ * content is no longer what it was at the version it holds (sceneEdits.ts).
+ * `baselines` is filled as copies are first seen, at load, install or update.
+ * The same array when nothing is newly edited.
+ */
+export function formScenesWithEditsMarked(scenes: FrameScene[], baselines: Map<string, SceneBaseline>): FrameScene[] {
+  const contentOf = (scene: FrameScene): string => sceneEditableContent(normalizeSceneForComparison(scene) ?? scene)
+  let moved = false
+  const marked = scenes.map((scene) => {
+    const source = sceneSourceKey(scene)
+    if (!source) {
+      return scene
+    }
+    const baseline = baselines.get(scene.id)
+    if (baseline?.source !== source) {
+      baselines.set(scene.id, { source, scene, content: null })
+      return scene
+    }
+    if (baseline.scene === scene || scene.origin?.edited) {
+      return scene
+    }
+    baseline.content ??= contentOf(baseline.scene)
+    if (contentOf(scene) === baseline.content) {
+      return scene
+    }
+    moved = true
+    return { ...scene, origin: { ...scene.origin, edited: true } }
+  })
+  return moved ? marked : scenes
 }
 
 export function sceneEqualForComparison(
@@ -3714,7 +3756,20 @@ export const frameLogic = kea<frameLogicType>([
       (frame: frameLogicValues['frame']): boolean => (frame?.active_connections ?? 0) > 0,
     ],
   })),
-  subscriptions(({ actions, values }) => ({
+  subscriptions(({ actions, values, cache }) => ({
+    frameForm: (frameForm?: Partial<FrameType>, oldFrameForm?: Partial<FrameType>) => {
+      // An edit is marked in the form, so whatever saves or updates a scene
+      // reads it there. Cloud edits are versions or forks: nothing to mark.
+      const scenes = frameForm?.scenes
+      if (!scenes || scenes === oldFrameForm?.scenes || isCloudMode()) {
+        return
+      }
+      cache.sceneBaselines ??= new Map<string, SceneBaseline>()
+      const marked = formScenesWithEditsMarked(scenes, cache.sceneBaselines)
+      if (marked !== scenes) {
+        actions.setFrameFormValues({ scenes: marked })
+      }
+    },
     frame: (frame?: FrameType, oldFrame?: FrameType) => {
       // Every log line touches the frame row (last_log_at, active_scene_id),
       // so this fires per line. Resetting the form only matters when a form

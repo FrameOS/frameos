@@ -29,7 +29,7 @@ def store_scene(store_id: str, version: int, ids=("radar-rt",), value_default="B
             "edges": [],
             "fields": [{"name": "city", "type": "string", "value": value_default}],
             "settings": {"execution": "interpreted"},
-            "origin": {"storeSceneId": store_id, "version": str(version), "sceneId": scene_id},
+            "origin": {"storeSceneId": store_id, "version": str(version), "sceneId": scene_id, "edited": False},
         }
         for scene_id in ids
     ]
@@ -410,6 +410,7 @@ async def test_updates_read_the_workspace_stamp_too(async_client, no_auth_client
         "templateName": "Rain radar",
         "sceneId": "radar-rt",
         "version": "2",
+        "edited": False,
     }
     frame.scenes = [*frame.scenes, *installed]
     db.add(frame)
@@ -545,3 +546,31 @@ async def test_updates_are_refused_while_the_screen_settings_are_off(async_clien
         assert locked.json()["error"] == "panel_locked"
     db.refresh(frame)
     assert frame.scenes[1]["origin"]["version"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_update_all_leaves_a_changed_copy_alone(async_client, no_auth_client, db, store):
+    frame = await panel_frame(async_client, db)
+    changed = store_scene(RADAR, 1)
+    changed[0]["origin"]["edited"] = True
+    older = store_scene(OTHER, 1, ids=("term-rt",))
+    del older[0]["origin"]["edited"]
+    frame.scenes = [*frame.scenes, *changed, *older, *store_scene(THIRD, 1, ids=("split-rt",))]
+    db.add(frame)
+    db.commit()
+    store[RADAR] = store_scene(RADAR, 2)
+    store[OTHER] = store_scene(OTHER, 2, ids=("term-rt",))
+    store[THIRD] = store_scene(THIRD, 2, ids=("split-rt",))
+
+    listed = await ask(no_auth_client, frame, {"action": "updates"})
+    assert [row.get("edited") for row in listed.json()["updates"]] == [True, True, None]
+    response = await ask(no_auth_client, frame, {"action": "updateAll"})
+    assert response.json() == {"ok": True, "status": "queued", "updated": 1}
+    db.refresh(frame)
+    assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["1", "1", "2"]
+
+    # Asked by itself it is updated, and is as it came again.
+    asked_for = await ask(no_auth_client, frame, {"action": "update", "scene_id": RADAR})
+    assert asked_for.status_code == 200, asked_for.text
+    db.refresh(frame)
+    assert frame.scenes[1]["origin"]["version"] == "2" and frame.scenes[1]["origin"]["edited"] is False

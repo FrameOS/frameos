@@ -53,6 +53,7 @@ describe("store scene origins in the shared SPA", () => {
       templateId: "visited-world-map",
       templateName: "Visited World Map",
       version: "6",
+      edited: false,
     });
     const stamped = templateWithSceneOrigins(
       { ...storeTemplate, scenes: [{ id: "visited-world-map", name: "x", nodes: [], edges: [] }] },
@@ -70,6 +71,7 @@ describe("store scene origins in the shared SPA", () => {
       templateId: "clock",
       templateName: "Clock",
       version: "abc123",
+      edited: false,
     });
   });
 

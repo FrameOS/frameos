@@ -426,6 +426,7 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
     templateId,
     sceneId,
     version: "v1",
+    edited: false,
   });
   const repository = {
     id: "repo",
@@ -518,6 +519,25 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
     expect(files.nodes).toEqual([]);
     expect(files.origin.version).toBe("v1");
     expect(longRunningTasksModel.values.visibleTasks).toEqual([]);
+  });
+
+  it("never takes a scene the owner changed, or may have", async () => {
+    const id = "7" as unknown as FrameType["id"];
+    const frame = framesModel.values.frames[id]!;
+    const [clock, files] = frame.scenes!;
+    framesModel.actions.addFrame({
+      ...frame,
+      scenes: [
+        { ...clock!, origin: { ...clock!.origin, edited: true } },
+        { ...files!, origin: { ...files!.origin, edited: undefined } },
+      ],
+    } as FrameType);
+    expect(fleetUpdateLogic.values.updateAllSceneCount).toBe(0);
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    // FrameOS is updated, the scenes are not saved over.
+    expect(commandPosts()).toHaveLength(1);
+    expect(commandPosts()[0]).toMatch(/^\/api\/frames\/7\/deploy\?task_id=/);
   });
 
   it("saves the one that gains a permission too once it is allowed", async () => {
