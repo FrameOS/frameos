@@ -465,6 +465,49 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     expect(frameLogic({ frameId: sticky("2026.12.3").id }).values.frameForm.sleep_mark).toBe(false);
   });
 
+  it("switches the 7.5\" B's partial refresh off, on the panel that has it", () => {
+    const ON = "On: quick updates where the red stays";
+    const OFF = "Off: every update is a full refresh";
+    // The switch carries its label twice, the first inside the button.
+    const toggle = (label: string) => screen.getAllByText(label)[0]!.closest("button")!;
+    const board = (frameosVersion: string, device = "EPD_7in5b_V2") => cloudFrame("esp32", frameosVersion, device);
+
+    renderPanel(board("2026.12.10", "EPD_7in5_V2"));
+    expect(screen.queryByText("Partial refresh")).toBeNull();
+    cleanup();
+
+    // Firmware from before the key refuses the whole push on it.
+    renderPanel(board("2026.12.9"));
+    expect(toggle(ON).matches(":disabled")).toBe(true);
+    cleanup();
+
+    renderPanel(board("2026.12.10"));
+    fireEvent.click(toggle(ON));
+    expect(frameLogic({ frameId: board("2026.12.10").id }).values.frameForm.partial_refresh).toBe(false);
+    expect(toggle(OFF).matches(":disabled")).toBe(false);
+    cleanup();
+
+    // A backend keeps it in device_config, under the key a Pi's has, and what
+    // else is there stays. Switched on again it is stored: the settings poll
+    // says nothing of a key that is not held.
+    delete testWindow.FRAMEOS_APP_CONFIG;
+    const own = {
+      ...board("2026.12.10"),
+      id: 2,
+      managed_by: undefined,
+      mode: "embedded",
+      device: "waveshare.EPD_7in5b_V2",
+      embedded: { platform: "esp32" },
+      device_config: { deepSleep: false },
+    } as unknown as FrameType;
+    renderPanel(own);
+    const config = () => frameLogic({ frameId: own.id }).values.frameForm.device_config;
+    fireEvent.click(toggle(ON));
+    expect(config()).toEqual({ deepSleep: false, partial: false });
+    fireEvent.click(toggle(OFF));
+    expect(config()).toEqual({ deepSleep: false, partial: true });
+  });
+
   it("offers a USB disk's Samsung display on the network, on firmware that knows it", () => {
     // docs/usb-disk.md "The display on the network" (2026.12.7): how the
     // pictures go, the display's address, PIN and network standby.
