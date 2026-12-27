@@ -1220,7 +1220,7 @@ export const cloudFramesContract = {
       },
       "profiles": {
         "esp32": {
-          "since": "2026.12.9"
+          "since": "2026.12.10"
         }
       }
     },

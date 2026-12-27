@@ -152,7 +152,7 @@ describe("partial updates before full, on the cloud's ESP32", () => {
   it("is a setting of its own, disabled on firmware that would refuse it", () => {
     expect(renderPanel(board("2026.12.7"))!.matches(":disabled")).toBe(true);
     cleanup();
-    const input = renderPanel(board("2026.12.9"))!;
+    const input = renderPanel(board("2026.12.10"))!;
     expect(input.matches(":disabled")).toBe(false);
     type(input, "60");
     expect(form().partial_max_refreshes_before_full).toBe(60);

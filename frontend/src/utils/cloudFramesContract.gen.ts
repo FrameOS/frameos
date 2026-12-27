@@ -250,7 +250,7 @@ export const cloudFramesContractSettings = {
       "since": "2026.12.8"
     },
     "partial_max_refreshes_before_full": {
-      "since": "2026.12.9"
+      "since": "2026.12.10"
     },
     "cpu_mode": {
       "since": "2026.11.7",

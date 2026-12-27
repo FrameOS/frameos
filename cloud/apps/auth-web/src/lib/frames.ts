@@ -782,9 +782,9 @@ export const esp32SleepMarkFrameSettingsMinVersion = "2026.12.3";
 export const esp32SleepMarkFrameSettingKeys = new Set<string>(
   contractSettingKeysSince("esp32", esp32SleepMarkFrameSettingsMinVersion),
 );
-// 2026.12.9: `partial_max_refreshes_before_full`, the 7.5" B's partial refreshes
+// 2026.12.10: `partial_max_refreshes_before_full`, the 7.5" B's partial refreshes
 // before a full one (0 = the panel's default). Live, no reboot.
-export const esp32PartialMaxFrameSettingsMinVersion = "2026.12.9";
+export const esp32PartialMaxFrameSettingsMinVersion = "2026.12.10";
 export const esp32PartialMaxFrameSettingKeys = new Set<string>(
   contractSettingKeysSince("esp32", esp32PartialMaxFrameSettingsMinVersion),
 );

@@ -454,7 +454,7 @@
     "partial_max_refreshes_before_full": {
       "$comment": "How many black-and-white partial refreshes the Waveshare 7.5\" B (EPD_7in5b_V2, GDEW075Z08) makes on an ESP32 before the next changed picture is a full refresh that clears their ghosts. 0 = the panel's default, 10. Higher flashes the glass less often and leaves more ghosting between; an unchanged picture does not count, and red that changes, a boot and a wake are full refreshes whatever this says. Another panel ignores it. A backend keeps it as device_config.partialMaxRefreshesBeforeFull, the key a Pi's partial refresh has. Live, no reboot.",
       "rule": {"type": "int", "min": 0, "max": 1000},
-      "profiles": {"esp32": {"since": "2026.12.9"}},
+      "profiles": {"esp32": {"since": "2026.12.10"}},
       "parity": {"only": "esp32", "why": "The same number as the Linux profile's device_config.partialMaxRefreshesBeforeFull; the ESP32 profile takes scalar keys only, no device_config object."}
     },
     "cpu_mode": {

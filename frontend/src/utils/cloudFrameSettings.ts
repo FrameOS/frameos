@@ -455,8 +455,8 @@ export function cloudFrameSupportsEsp32SleepMark(frameosVersion: string | null |
   return cloudFrameSupportsSettingsFrom(esp32SleepMarkCloudFrameSettingsMinVersion, frameosVersion)
 }
 
-/** 2026.12.9: the 7.5" B's partial refreshes before a full one (`partial_max_refreshes_before_full`, utils/partialMax.ts). Live. */
-export const esp32PartialMaxCloudFrameSettingsMinVersion = '2026.12.9'
+/** 2026.12.10: the 7.5" B's partial refreshes before a full one (`partial_max_refreshes_before_full`, utils/partialMax.ts). Live. */
+export const esp32PartialMaxCloudFrameSettingsMinVersion = '2026.12.10'
 
 export function cloudFrameSupportsEsp32PartialMax(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(esp32PartialMaxCloudFrameSettingsMinVersion, frameosVersion)

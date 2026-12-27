@@ -193,7 +193,7 @@ enum CloudFramesContractSource {
         "since": "2026.10.4"
       },
       "partial_max_refreshes_before_full": {
-        "since": "2026.12.9"
+        "since": "2026.12.10"
       },
       "picture_via": {
         "restart": true,

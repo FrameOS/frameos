@@ -486,16 +486,16 @@ describe("cloud settings push", () => {
     expect([...esp32PartialMaxFrameSettingKeys]).toEqual(["partial_max_refreshes_before_full"]);
     expect(esp32PartialMaxCloudFrameSettingsMinVersion).toBe(esp32PartialMaxFrameSettingsMinVersion);
     expect(cloudFrameSupportsEsp32PartialMax("2026.12.7")).toBe(false);
-    expect(cloudFrameSupportsEsp32PartialMax("2026.12.9")).toBe(true);
+    expect(cloudFrameSupportsEsp32PartialMax("2026.12.10")).toBe(true);
     expect(esp32CloudFrameSettingKeysForVersion("2026.12.7")).not.toContain("partial_max_refreshes_before_full");
-    expect(esp32CloudFrameSettingKeysForVersion("2026.12.9")).toContain("partial_max_refreshes_before_full");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.10")).toContain("partial_max_refreshes_before_full");
     const esp32 = { frameosVersion: "2026.12.7", hardware: { platform: "esp32", panel: "EPD_7in5b_V2" } };
     expect(frameSettingsRefusal(esp32, { partial_max_refreshes_before_full: 60 })).toEqual({
       error: "settings_need_newer_firmware",
-      minFrameosVersion: "2026.12.9",
+      minFrameosVersion: "2026.12.10",
     });
     expect(
-      frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.9" }, { partial_max_refreshes_before_full: 60 }),
+      frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.10" }, { partial_max_refreshes_before_full: 60 }),
     ).toBeNull();
   });
 
