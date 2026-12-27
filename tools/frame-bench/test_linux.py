@@ -308,6 +308,17 @@ def test_a_rise_while_the_budgeted_stores_fill_is_warming_up():
     assert [(i['severity'], i['kind']) for i in rss_trend_issues(rss, full)] == [('fail', 'leak')]
 
 
+def test_a_desktops_windows_are_no_scenes_pace():
+    from framebench.suites import slow_animation
+    anim = {'avgMs': 33.0, 'maxMs': 46.0}
+    alone = slow_animation('scene Archive films', 26.6, 10.0, anim)
+    assert (alone['severity'], alone['kind']) == ('slow', 'animation_fps') and '100 fps target' in alone['detail']
+    inside = slow_animation('scene Archive films', 26.6, 10.0, anim, wears='layout-macos')
+    assert (inside['severity'], inside['kind']) == ('note', 'windows_pace') and 'target' not in inside['detail']
+    # A layout that is one scene's frame opens no windows.
+    assert slow_animation('scene x', 5.0, 20.0, anim, wears='layout-pocket')['kind'] == 'animation_fps'
+
+
 def test_module_names():
     assert module_of('Raspberry Pi Zero W Rev 1.1') == 'raspberry_pi_zero_w'
     assert module_of('Raspberry Pi 5 Model B Rev 1.0\x00') == 'raspberry_pi_5'

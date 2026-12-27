@@ -842,6 +842,7 @@ class LinuxConsole:
             self.names[sid] = s.get('name') or sid
             self.intervals[sid] = settings.get('refreshInterval')
             out.append({'id': sid, 'name': s.get('name'), 'bytes': len(text), 'isLayout': bool(settings.get('isLayout')),
+                        'wears': (s.get('layout') or {}).get('sceneId'),
                         'refreshInterval': settings.get('refreshInterval'),
                         'hash': hashlib.sha256(text.encode()).hexdigest()[:16]})
         return out
