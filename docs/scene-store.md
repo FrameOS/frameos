@@ -43,7 +43,7 @@ frame's credential) and two bridge calls.
   busy, error, done,     // the action running, the last one's refusal, the last that worked
   installed: [{ id, store, v }], // every scene on the frame from the store
   preview: { store, id, name } | null,
-  updates?: [{ store, name, from, to, asks? }], // the plane's: below
+  updates?: [{ store, name, from, to, asks?, edited? }], // the plane's: below
   removeAny,             // a frame with no plane may delete any scene
   previewOnly? }         // the browser preview's host: Preview, never Install
 ```
@@ -289,7 +289,7 @@ over goes into a URL path on the ESP32, so it must be a UUID or nothing.
 | `install` | store scene uuid | adds it to the list (the newest version the frame runs) and pushes; shows it unless `show: false` (the store installs with `show: false` and stays on the panel). One already there is shown, or nothing at all with `show: false` (`up_to_date`). One of the id of a scene the frame holds takes its place. A layout shown is put around every scene the frame holds and the frame stays where it is (below) |
 | `preview` | store scene uuid | pushes it beside the list as a preview (source `panel`, `docs/scene-previews.md`), shown now unless `show: false` (a layout tried): Install or Discard ends it. |
 | `update` | the installed scene's `origin.storeSceneId` | moves it to the newest version the frame runs (`up_to_date` when it is) |
-| `updates` | none | reads, changes nothing: `{"ok": true, "updates": [{store, name, from, to, asks?}]}`, each public store scene the frame holds with a newer version it can run, in the frame's order, `asks` what that version asks for beyond the one held |
+| `updates` | none | reads, changes nothing: `{"ok": true, "updates": [{store, name, from, to, asks?, edited?}]}`, each public store scene the frame holds with a newer version it can run, in the frame's order, `asks` what that version asks for beyond the one held |
 | `updateAll` | none | moves every one of `updates` in ONE push (`{"status", "updated"}`) |
 | `remove` | the same | takes it off the list and pushes the rest |
 | `discard` | the runtime id to go back to | ends the preview and pushes the list, showing that scene (the store) |
@@ -406,6 +406,18 @@ The frame page (`docs/scene-settings.md` "The frame page") reads the same
 facts: a "Scenes" line with their count and **Update scenes**, which asks the
 host for `updateAll`. While it shows, the host's news draws it again (the
 ESP32's `fos_scenes_settings_shown`).
+
+**A copy the owner changed is never updated unasked.** On a backend an update
+writes over the whole copy, so `updateAll` leaves out each scene whose
+`origin.edited` is true, and `updates` lists it with `edited: true`, which
+the app says beside its Update button. An install or an update writes
+`edited: false`; the first edit writes true, in the workspace
+(`frontend/src/utils/sceneEdits.ts`), the MCP server's `frame_scene_update` and
+the code editor on a frame (`backend/app/utils/scene_edits.py`). A copy with no
+word is from before 2026.12.10 and is updated as it always was. The workspace
+keeps the same rule: an edited scene starts unticked in the deploy drawer and is
+in no "Update all". The cloud needs none of it: an edit there is a version of the owner's own
+scene or a fork, and no update writes over it.
 
 `updateAll` is one push however many scenes move: the cloud's
 `updateAssignedScenesToLatest` with every scene it may take (the workspace's

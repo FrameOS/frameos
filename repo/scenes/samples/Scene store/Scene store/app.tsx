@@ -590,8 +590,9 @@ const PLAY = 'M8 5v14l11-7Z'
 const planeLists = (facts) => !!facts && !facts.removeAny && !facts.previewOnly
 
 // The store scenes on the frame with a newer version, as the plane listed
-// them ({store, name, from, to, asks}: `asks` what the new version may do that
-// this one may not); null while not known.
+// them ({store, name, from, to, asks, edited}: `asks` what the new version may
+// do that this one may not, `edited` that the copy here has the owner's own
+// changes, or may); null while not known.
 function updatesOf(facts) {
   if (!planeLists(facts) || !Array.isArray(facts.updates)) return null
   return facts.updates.filter(
@@ -855,6 +856,9 @@ function updatesLine(facts, spot) {
   return ''
 }
 
+// Said where an update would write over a copy that was changed.
+const EDITED = 'You changed this scene. Updating replaces your changes.'
+
 // The Updates page: each store scene on the frame with a newer version, with
 // Update, and Update all where more than one may be updated here.
 function Updates({ look, spot, facts, rows, save }) {
@@ -867,6 +871,8 @@ function Updates({ look, spot, facts, rows, save }) {
   if (!rows) {
     return <div className={`flex items-center justify-center flex-1 text-[${px(15)}] ${look.muted}`}>Looking for updates…</div>
   }
+  // Update all leaves a changed copy alone: replacing it is asked by itself.
+  const plain = rows.filter((row) => !row.edited).length
   const count = rows.length === 1 ? 'One scene on this frame has' : `${rows.length} scenes on this frame have`
   return (
     <div className={`flex flex-col gap-[${px(GAP)}] px-[${px(PAD)}] pt-[${px(4)}] pb-[${px(PAD)}]`}>
@@ -874,7 +880,7 @@ function Updates({ look, spot, facts, rows, save }) {
         <span className={`flex-1 min-w-0 text-[${px(15)}] ${look.muted}`}>
           {rows.length ? `${count} a newer version.` : 'Every scene from the store is up to date.'}
         </span>
-        {rows.length > 1 ? (
+        {plain > 1 ? (
           <Button look={look} strong disabled={busy} onClick={() => ask('updateAll')}>Update all</Button>
         ) : null}
       </div>
@@ -888,6 +894,7 @@ function Updates({ look, spot, facts, rows, save }) {
             <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>
               {`Version ${row.from} to ${row.to}${canDo(row.asks) ? `. It can now ${canDo(row.asks)}` : ''}`}
             </span>
+            {row.edited ? <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{EDITED}</span> : null}
           </div>
           <Button look={look} strong={rows.length === 1} disabled={busy} onClick={() => ask('update', row)}>Update</Button>
         </div>
@@ -1040,6 +1047,7 @@ function Detail({ look, spot, facts, base, hasHost, room, save }) {
       {can ? (
         <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{mine ? `The new version can also ${can}.` : `This scene can ${can}.`}</span>
       ) : null}
+      {update && update.edited ? <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{EDITED}</span> : null}
       <div className={`flex flex-wrap items-center gap-[${px(8)}] pt-[${px(4)}]`}>{buttons}</div>
       {status ? <span className={`text-[${px(14)}] ${look.accentText}`}>{status}</span> : null}
     </div>

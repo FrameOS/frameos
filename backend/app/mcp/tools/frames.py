@@ -19,6 +19,7 @@ from typing import Any
 from app.models.frame import cached_app_configs, scene_declared_setting_groups, scene_is_from_store
 from app.utils.upgrade_stops import normalize_version, parse_upgrade_stops, upgrade_step
 from app.utils.scene_app import scene_app_key, scene_nodes
+from app.utils.scene_edits import mark_scene_edited
 
 from ..client import ToolContext, segment, segments
 from ..protocol import McpServer
@@ -698,6 +699,11 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
             # So is the layout it wears (docs/scene-layouts.md).
             if "layout" not in new_scene and scenes[index].get("layout"):
                 new_scene["layout"] = scenes[index]["layout"]
+            # Where it came from stays known, and that it is changed now: no
+            # update takes it along (utils/scene_edits.py).
+            if "origin" not in new_scene and scenes[index].get("origin"):
+                new_scene["origin"] = scenes[index]["origin"]
+            new_scene = mark_scene_edited(new_scene)
             scenes[index] = new_scene
             await save_scenes(frame_id, scenes, project_id)
             return text({"updated": {"id": new_scene.get("id"), "name": new_scene.get("name")}, **(await deploy_after(frame_id, deploy, project_id))})

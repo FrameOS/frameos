@@ -20,6 +20,7 @@ import { fetchStoreSceneScenesJson, updateCloudFrameStoreScene } from '../../../
 import { activeSceneFromLastState, pendingCloudSceneUpdates } from '../../../../utils/cloudFrameScenes'
 import { diffSceneFiles, type SceneFileDiff } from '../../../../utils/sceneDiff'
 import { templateUpdatePatches, type SceneUpdatePatch } from '../../../../utils/sceneTemplateUpdate'
+import { sceneEdited } from '../../../../utils/sceneEdits'
 import { confirmDialog } from '../../../../utils/confirmDialogLogic'
 import { sceneAccessChanges, sceneAccessFlagChanges, sceneAccessFlags } from '../../../../utils/sceneAccess'
 import { type SceneUpdateAccess, sceneUpdateAccessNotice } from '../../../../utils/sceneUpdateAccess'
@@ -76,6 +77,11 @@ export interface PendingSceneUpdate {
   /** The version the frame holds (a store version number, or a template version), when known. */
   fromVersion: string | null
   toVersion: string
+  /**
+   * Whether its scenes hold changes of the owner's that it would replace
+   * (utils/sceneEdits.ts). Nothing takes such an update along unasked.
+   */
+  edited: boolean
 }
 
 /** The open "what changes" view of one pending update. */
@@ -123,6 +129,8 @@ export function cloudPendingSceneUpdates(
       sceneIds,
       fromVersion: held ? String(held) : null,
       toVersion: String(update.version),
+      // An edit there is a version of its own, or a fork: never replaced.
+      edited: false,
     }
   })
 }
@@ -159,6 +167,7 @@ export function backendPendingSceneUpdates(
     const existing = updates.find((update) => update.key === key)
     if (existing) {
       existing.sceneIds.push(scene.id)
+      existing.edited ||= sceneEdited(scene)
       continue
     }
     updates.push({
@@ -167,6 +176,7 @@ export function backendPendingSceneUpdates(
       sceneIds: [scene.id],
       fromVersion: scene.origin?.version ?? null,
       toVersion: version,
+      edited: sceneEdited(scene),
     })
   }
   return updates
@@ -223,10 +233,10 @@ export interface sceneUpdatesLogicValues {
   checkingUpdateSceneId: string | null
   installedScenes: FrameScene[]
   pendingSceneUpdates: PendingSceneUpdate[]
+  sceneUpdateChoices: Record<string, boolean>
   sceneUpdateDiff: SceneUpdateDiffView | null
   sceneUpdateVersions: Record<string, string>
   selectedSceneUpdates: PendingSceneUpdate[]
-  skippedSceneUpdateKeys: Record<string, boolean>
   updateRepositories: RepositoryType[]
   updatingSceneIds: Record<string, boolean>
 }
@@ -278,8 +288,12 @@ export interface sceneUpdatesLogicActions {
   setCheckingUpdateSceneId: (sceneId: string | null) => {
     sceneId: string | null
   }
-  toggleSceneUpdateSkipped: (key: string) => {
+  setSceneUpdateSelected: (
+    key: string,
+    selected: boolean
+  ) => {
     key: string
+    selected: boolean
   }
   updateSceneFromRepo: (sceneId: string) => {
     sceneId: string
@@ -312,7 +326,7 @@ export interface sceneUpdatesLogicMeta {
     ) => PendingSceneUpdate[]
     selectedSceneUpdates: (
       pendingSceneUpdates: PendingSceneUpdate[],
-      skippedSceneUpdateKeys: Record<string, boolean>
+      sceneUpdateChoices: Record<string, boolean>
     ) => PendingSceneUpdate[]
   }
 }
@@ -469,8 +483,8 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
     updateScenesFromRepo: (sceneIds: string[]) => ({ sceneIds }),
     scenesUpdateFinished: (sceneIds: string[]) => ({ sceneIds }),
     setCheckingUpdateSceneId: (sceneId: string | null) => ({ sceneId }),
-    /** The deploy drawer's tick: a skipped update keeps the version the frame has. */
-    toggleSceneUpdateSkipped: (key: string) => ({ key }),
+    /** The deploy drawer's tick: an unticked update keeps the version the frame has. */
+    setSceneUpdateSelected: (key: string, selected: boolean) => ({ key, selected }),
     /** "What changes": the update's scenes before and after, as files. */
     openSceneUpdateDiff: (key: string) => ({ key }),
     sceneUpdateDiffLoaded: (key: string, files: SceneFileDiff[]) => ({ key, files }),
@@ -489,16 +503,12 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
         setCheckingUpdateSceneId: (_, { sceneId }) => sceneId,
       },
     ],
-    skippedSceneUpdateKeys: [
+    // What was ticked or unticked by hand; an update nobody touched goes by
+    // its scenes' edits (selectedSceneUpdates).
+    sceneUpdateChoices: [
       {} as Record<string, boolean>,
       {
-        toggleSceneUpdateSkipped: (state, { key }) => {
-          if (state[key]) {
-            const { [key]: _, ...rest } = state
-            return rest
-          }
-          return { ...state, [key]: true }
-        },
+        setSceneUpdateSelected: (state, { key, selected }) => ({ ...state, [key]: selected }),
       },
     ],
     sceneUpdateDiff: [
@@ -586,11 +596,12 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
       },
     ],
     selectedSceneUpdates: [
-      (s) => [s.pendingSceneUpdates, s.skippedSceneUpdateKeys],
+      (s) => [s.pendingSceneUpdates, s.sceneUpdateChoices],
       (
         pendingSceneUpdates: sceneUpdatesLogicValues['pendingSceneUpdates'],
-        skippedSceneUpdateKeys: sceneUpdatesLogicValues['skippedSceneUpdateKeys']
-      ): PendingSceneUpdate[] => pendingSceneUpdates.filter((update) => !skippedSceneUpdateKeys[update.key]),
+        sceneUpdateChoices: sceneUpdatesLogicValues['sceneUpdateChoices']
+      ): PendingSceneUpdate[] =>
+        pendingSceneUpdates.filter((update) => sceneUpdateChoices[update.key] ?? !update.edited),
     ],
   }),
   listeners(({ actions, values, props }) => {
@@ -630,7 +641,13 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
         // Every scene with an update that is not already being updated — the
         // flags the owner can see. With more than one, the dialog offers the
         // lot next to the one that was clicked.
-        const allSceneIds = Object.keys(values.sceneUpdateVersions).filter((id) => !values.updatingSceneIds[id])
+        // The lot leaves out scenes with edits, but for the clicked one.
+        const isEdited = (id: string): boolean =>
+          values.pendingSceneUpdates.find((update) => update.sceneIds.includes(id))?.edited ?? false
+        const edited = isEdited(sceneId)
+        const allSceneIds = Object.keys(values.sceneUpdateVersions).filter(
+          (id) => !values.updatingSceneIds[id] && (id === sceneId || !isEdited(id))
+        )
         const offersUpdateAll = allSceneIds.length > 1
         // Which of them gain a permission (utils/sceneAccess.ts): said in the
         // dialog, and a red button when the clicked scene's gain reaches past
@@ -652,7 +669,7 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
         await confirmDialog({
           onConfirm: () => runSceneUpdate(sceneId),
           busyLabel: 'Updating…',
-          danger: access.danger,
+          danger: access.danger || edited,
           ...(offersUpdateAll
             ? {
                 extraAction: {
@@ -674,9 +691,11 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
             : {
                 title: 'Update to the latest version?',
                 message: withAccess(
-                  `The latest published version of ${name} replaces this copy; the values you set on its fields ` +
-                    'are kept, any other local changes to the scene are lost. Push it afterwards to send it ' +
-                    'to the frame.'
+                  `The latest published version of ${name} replaces this copy. ` +
+                    (edited
+                      ? 'You changed this copy, and those changes are lost: only the values of its fields are kept. '
+                      : 'The values you set on its fields are kept, any other local changes to the scene are lost. ') +
+                    'Push it afterwards to send it to the frame.'
                 ),
                 confirmLabel: 'Update to latest',
               }),

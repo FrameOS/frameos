@@ -1078,6 +1078,18 @@
   (`fos_scene_store_remove_index` / `_remove_slots`; a wipe calls
   `fos_scene_store_forget`), and never add a stat to a per-change path.
 
+## An update never writes over a scene the owner changed
+
+- A backend's installed scene is a copy, and an update replaces it whole. So
+  nothing takes an update along unasked (the deploy drawer's ticks, both
+  "Update all"s, the frame's own `updateAll`) for a scene whose `origin.edited`
+  is true: those are only updated one by one, said in words. An install or an
+  update writes false; no word is a copy from before it was kept, updated as it
+  always was. The rule is `utils/sceneEdits.ts` and `app/utils/scene_edits.py`; frameLogic
+  marks every edit of the form. **New code that changes an installed scene on
+  the backend calls `mark_scene_edited`**; a new "update everything" asks
+  `sceneEdited`. One-sided: a cloud edit is a version of its own or a fork.
+
 ## A push never takes away scenes the cloud does not hold: `docs/cloud-frames.md` "Scenes a push would remove"
 
 - An ESP32's `set_scenes` replaces its whole set, and a frame that came from a

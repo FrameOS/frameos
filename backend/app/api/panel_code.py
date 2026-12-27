@@ -44,6 +44,7 @@ from app.redis import get_redis
 from app.utils.rate_limit import hit_rate_limit
 from app.utils.scene_layouts import scene_layout_problem
 from app.utils.scene_app import scene_nodes
+from app.utils.scene_edits import mark_scene_edited
 from . import api_public
 
 __all__ = ["api_frame_panel_code", "api_panel_code", "declared_grants", "grants_widened_by"]
@@ -266,7 +267,7 @@ async def _save_scene(body: dict[str, Any], frame: Frame, db: Session, redis: Re
             if key in old:
                 scene[key] = old[key]
         # The frame was sent the scene without its apps' tests: they stay.
-        scene = keep_app_test_files(scene, old)
+        scene = mark_scene_edited(keep_app_test_files(scene, old))
         scenes = [scene if entry is old else entry for entry in saved]
         line = f"Changed on the frame's screen: {scene.get('name') or scene['id']}"
     else:

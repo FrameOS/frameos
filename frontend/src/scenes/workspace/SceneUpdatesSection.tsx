@@ -74,7 +74,8 @@ function FileDiff({ file }: { file: SceneFileDiff }): JSX.Element {
  * The deploy drawer's "Scene updates", both control planes: the installed
  * scenes with a newer version, which a deploy from the drawer updates
  * (sceneUpdatesLogic.deployWithSceneUpdates). Untick one to keep the version
- * the frame has; click one to see what changes, its code file by file.
+ * the frame has; click one to see what changes, its code file by file. A scene
+ * the owner changed starts unticked (utils/sceneEdits.ts).
  */
 export function SceneUpdatesSection({
   frame,
@@ -84,8 +85,8 @@ export function SceneUpdatesSection({
   className?: string
 }): JSX.Element | null {
   const logic = sceneUpdatesLogic({ frameId: frame.id })
-  const { pendingSceneUpdates, skippedSceneUpdateKeys, sceneUpdateDiff } = useValues(logic)
-  const { toggleSceneUpdateSkipped, openSceneUpdateDiff, closeSceneUpdateDiff } = useActions(logic)
+  const { pendingSceneUpdates, selectedSceneUpdates, sceneUpdateDiff } = useValues(logic)
+  const { setSceneUpdateSelected, openSceneUpdateDiff, closeSceneUpdateDiff } = useActions(logic)
   if (pendingSceneUpdates.length === 0) {
     return null
   }
@@ -104,24 +105,31 @@ export function SceneUpdatesSection({
         </div>
         <ul className="space-y-1.5" data-testid="scene-updates">
           {pendingSceneUpdates.map((update) => (
-            <li key={update.key} className="flex items-center gap-2">
-              <Checkbox
-                aria-label={`Update ${update.name}`}
-                value={!skippedSceneUpdateKeys[update.key]}
-                onChange={() => toggleSceneUpdateSkipped(update.key)}
-              />
-              <button
-                type="button"
-                onClick={() => openSceneUpdateDiff(update.key)}
-                title="See what changes"
-                className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-[color:var(--tool-strong)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-              >
-                {update.name}
-                {update.sceneIds.length > 1 ? (
-                  <span className="frame-tool-muted font-normal"> ({update.sceneIds.length} scenes)</span>
-                ) : null}
-              </button>
-              <span className="frame-tool-muted shrink-0 font-mono text-xs">{versionLabel(update)}</span>
+            <li key={update.key}>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  aria-label={`Update ${update.name}`}
+                  value={selectedSceneUpdates.includes(update)}
+                  onChange={() => setSceneUpdateSelected(update.key, !selectedSceneUpdates.includes(update))}
+                />
+                <button
+                  type="button"
+                  onClick={() => openSceneUpdateDiff(update.key)}
+                  title="See what changes"
+                  className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-[color:var(--tool-strong)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  {update.name}
+                  {update.sceneIds.length > 1 ? (
+                    <span className="frame-tool-muted font-normal"> ({update.sceneIds.length} scenes)</span>
+                  ) : null}
+                </button>
+                <span className="frame-tool-muted shrink-0 font-mono text-xs">{versionLabel(update)}</span>
+              </div>
+              {update.edited ? (
+                <div className="frame-tool-muted pl-6 text-xs leading-5" data-testid="scene-update-edits">
+                  You changed this scene. Updating replaces your changes.
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
