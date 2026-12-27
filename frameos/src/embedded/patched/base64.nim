@@ -1,10 +1,19 @@
 # The embedded build's copy of Nim 2.2's lib/pure/base64.nim (config.nims,
-# patchFile, frameosEmbedded only). One change: `decode` raises its "Invalid
-# base64 format character" error from one out-of-line proc, where the stock
-# template built the message inline at each of its nine reads (decode was
-# 3.3 KB of the ESP32-S3 image; 2 KB less this way). Same results, same
-# message.
-# tests/test_patched_base64.nim.
+# patchFile, frameosEmbedded only). Three changes, each with the same results
+# and the same errors as the stock module on every input:
+# - `decode` raises its "Invalid base64 format character" error from one
+#   out-of-line proc, where the stock template built the message inline at
+#   each of its nine reads (decode was 3.3 KB of the ESP32-S3 image; 2 KB
+#   less this way).
+# - `decode` reads a group's characters in one loop, not at nine places, and
+#   writes its bytes where they go without asking the string each time (it was
+#   959 bytes after the first change).
+# - `encode` is one loop over one alphabet, picked before it, where the stock
+#   template was written out once per alphabet with every index checked (1073
+#   bytes).
+# tests/test_patched_base64.nim holds the module to what the stock one does,
+# and tests/test_patched_base64_stock.nim to the stock module itself, on
+# every short text and on random ones.
 when NimMajor != 2 or NimMinor != 2:
   {.error: "re-derive src/embedded/patched/base64.nim from this Nim's lib/pure/base64.nim".}
 
@@ -87,65 +96,34 @@ const
 
 template encodeSize(size: int): int = (size div 3 + size) + 6
 
-template encodeInternal(s, alphabet: typed): untyped =
+template encodeImpl() {.dirty.} =
   ## encodes `s` into base64 representation.
-
+  # FrameOS: one loop for whole groups and the last, shorter one, over the
+  # alphabet `safe` picks. No index here can be out of range, so none is
+  # checked: `inputIndex + 1` and `+ 2` are read only where `left` says they
+  # are there, and a group's four characters are written where
+  # `encodeSize(s.len)`, which is at least four characters a group begun, made
+  # room for them.
+  {.push checks: off.}
+  let alphabet = if safe: unsafeAddr cb64safe else: unsafeAddr cb64
   result.setLen(encodeSize(s.len))
-
-  let
-    padding = s.len mod 3
-    inputEnds = s.len - padding
-
+  let output = cast[ptr UncheckedArray[char]](addr result[0])
   var
     inputIndex = 0
     outputIndex = 0
-    n: uint32
-    b: uint32
-
-  template inputByte(exp: untyped) =
-    b = uint32(s[inputIndex])
-    n = exp
-    inc inputIndex
-
-  template outputChar(x: typed) =
-    result[outputIndex] = alphabet[x and 63]
-    inc outputIndex
-
-  template outputChar(c: char) =
-    result[outputIndex] = c
-    inc outputIndex
-
-  while inputIndex != inputEnds:
-    inputByte(b shl 16)
-    inputByte(n or b shl 8)
-    inputByte(n or b shl 0)
-    outputChar(n shr 18)
-    outputChar(n shr 12)
-    outputChar(n shr 6)
-    outputChar(n shr 0)
-
-  if padding == 1:
-    inputByte(b shl 16)
-    outputChar(n shr 18)
-    outputChar(n shr 12)
-    outputChar('=')
-    outputChar('=')
-
-  elif padding == 2:
-    inputByte(b shl 16)
-    inputByte(n or b shl 8)
-    outputChar(n shr 18)
-    outputChar(n shr 12)
-    outputChar(n shr 6)
-    outputChar('=')
-
+  while inputIndex < s.len:
+    let left = s.len - inputIndex
+    var n = uint32(s[inputIndex]) shl 16
+    if left > 1: n = n or uint32(s[inputIndex + 1]) shl 8
+    if left > 2: n = n or uint32(s[inputIndex + 2])
+    output[outputIndex] = alphabet[n shr 18]
+    output[outputIndex + 1] = alphabet[(n shr 12) and 63]
+    output[outputIndex + 2] = if left > 1: alphabet[(n shr 6) and 63] else: '='
+    output[outputIndex + 3] = if left > 2: alphabet[n and 63] else: '='
+    inputIndex += 3
+    outputIndex += 4
+  {.pop.}
   result.setLen(outputIndex)
-
-template encodeImpl() {.dirty.} =
-  if safe:
-    encodeInternal(s, cb64safe)
-  else:
-    encodeInternal(s, cb64)
 
 proc encode*[T: byte|char](s: openArray[T], safe = false): string =
   ## Encodes `s` into base64 representation.
@@ -245,18 +223,13 @@ proc decode*(s: string): string =
   proc decodeSize(size: int): int =
     return (size * 3 div 4) + 6
 
-  template inputChar(x: untyped) =
-    let x = int decodeTable[ord(s[inputIndex])]
-    if x == invalidChar:
-      raiseInvalidChar(s, inputIndex)
-    inc inputIndex
-
-  template outputChar(x: untyped) =
-    result[outputIndex] = char(x and 255)
-    inc outputIndex
-
   # pre allocate output string once
   result.setLen(decodeSize(s.len))
+  # FrameOS: a group's bytes are written through this, with no check: a group
+  # of four characters read gives three bytes, the last group of two or three
+  # one or two, and `decodeSize(s.len)` is more than three bytes for every
+  # four characters of `s`.
+  let output = cast[ptr UncheckedArray[char]](addr result[0])
   var
     inputIndex = 0
     outputIndex = 0
@@ -265,28 +238,33 @@ proc decode*(s: string): string =
   # strip trailing characters
   while inputLen > 0 and s[inputLen - 1] in {'\n', '\r', ' ', '='}:
     dec inputLen
-  # hot loop: read 4 characters at at time
   inputEnds = inputLen - 4
-  while inputIndex <= inputEnds:
-    while s[inputIndex] in {'\n', '\r', ' '}:
+  # FrameOS: the stock module's hot loop (four characters at a time, white
+  # space skipped before each four) and its last two or three characters, as
+  # one loop: a turn reads `count` characters where the stock read them, in
+  # the same order with the same checks, so the first one that is no base64
+  # character, or that lies past the end of `s` (white space skipped can put
+  # a group of four there), raises what it raised.
+  while true:
+    var count = 4
+    if inputIndex <= inputEnds:
+      while s[inputIndex] in {'\n', '\r', ' '}:
+        inc inputIndex
+    else:
+      # do the last 2 or 3 characters
+      count = abs((inputIndex - inputLen) mod 4)
+      if count < 2: break
+    var n = 0'u32
+    for _ in 0 ..< count:
+      let x = uint32(decodeTable[ord(s[inputIndex])])
+      if x == invalidChar:
+        raiseInvalidChar(s, inputIndex)
+      n = (n shl 6) or x
       inc inputIndex
-    inputChar(a)
-    inputChar(b)
-    inputChar(c)
-    inputChar(d)
-    outputChar(a shl 2 or b shr 4)
-    outputChar(b shl 4 or c shr 2)
-    outputChar(c shl 6 or d shr 0)
-  # do the last 2 or 3 characters
-  var leftLen = abs((inputIndex - inputLen) mod 4)
-  if leftLen == 2:
-    inputChar(a)
-    inputChar(b)
-    outputChar(a shl 2 or b shr 4)
-  elif leftLen == 3:
-    inputChar(a)
-    inputChar(b)
-    inputChar(c)
-    outputChar(a shl 2 or b shr 4)
-    outputChar(b shl 4 or c shr 2)
+    n = n shl (6 * (4 - count))
+    output[outputIndex] = char((n shr 16) and 255)
+    if count > 2: output[outputIndex + 1] = char((n shr 8) and 255)
+    if count > 3: output[outputIndex + 2] = char(n and 255)
+    outputIndex += count - 1
+    if count < 4: break
   result.setLen(outputIndex)

@@ -1,4 +1,5 @@
 #include "fos_touch.h"
+#include "fos_json_guard.h"
 #include "fos_press.h"
 
 #include <stdio.h>
@@ -1170,11 +1171,6 @@ static void touch_task(void *arg)
     }
 }
 
-static void log_line(const char *line)
-{
-    frameos_nim_log_hook(line);
-}
-
 static void drop_bus(void)
 {
     if (s_dev) i2c_master_bus_rm_device(s_dev);
@@ -1302,7 +1298,8 @@ esp_err_t fos_touch_start(void)
         }
     }
     if (s_addr == 0) {
-        log_line("{\"event\":\"touch:error\",\"source\":\"esp32\",\"error\":\"no controller answered at 0x63, 0x15, 0x5a, 0x5d, 0x14, 0x48 or 0x38\"}");
+        fos_log_event("touch:error",
+                      ",\"error\":\"no controller answered at 0x63, 0x15, 0x5a, 0x5d, 0x14, 0x48 or 0x38\"");
         drop_bus();
         return ESP_ERR_NOT_FOUND;
     }
@@ -1371,18 +1368,14 @@ esp_err_t fos_touch_start(void)
      * press before any render (press_light): the press map of every render. */
     frameos_nim_keep_press_map(true);
     s_present = true;
-    char line[288];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"touch:ready\",\"source\":\"esp32\",\"controller\":\"%s\",\"address\":\"0x%02x\","
-             "\"xMax\":%d,\"yMax\":%d,\"swapped\":%s,\"mirrored\":\"%s\",\"polled\":%s,"
-             "\"sharedBus\":%s,\"wake\":%s,\"kept\":%s,\"ft\":[%u,%u,%u,%u]}",
-             k_controller_names[s_controller], s_addr, s_x_max, s_y_max, s_swap ? "true" : "false",
-             mirror_name(),
-             s_polled ? "true" : "false", share ? "true" : "false",
-             fos_touch_wake_pin() >= 0 ? "true" : "false", kept_answered ? "true" : "false", s_ft_power[0],
-             s_ft_power[1], s_ft_power[2],
-             s_ft_power[3]);
-    log_line(line);
+    fos_log_event("touch:ready",
+                  ",\"controller\":\"%s\",\"address\":\"0x%02x\",\"xMax\":%d,\"yMax\":%d,\"swapped\":%s"
+                  ",\"mirrored\":\"%s\",\"polled\":%s,\"sharedBus\":%s,\"wake\":%s,\"kept\":%s"
+                  ",\"ft\":[%u,%u,%u,%u]",
+                  k_controller_names[s_controller], s_addr, s_x_max, s_y_max, s_swap ? "true" : "false",
+                  mirror_name(), s_polled ? "true" : "false", share ? "true" : "false",
+                  fos_touch_wake_pin() >= 0 ? "true" : "false", kept_answered ? "true" : "false",
+                  s_ft_power[0], s_ft_power[1], s_ft_power[2], s_ft_power[3]);
     return ESP_OK;
 }
 

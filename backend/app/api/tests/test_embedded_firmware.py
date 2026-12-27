@@ -1898,20 +1898,29 @@ def _console_hardware_presets() -> dict[str, dict]:
     table = re.search(r"\} presets\[\] = \{(.*?)\n        \};", source, re.DOTALL)
     assert table, "presets[] table not found in fos_console.c"
     body = re.sub(r"/\*.*?\*/", "", table.group(1), flags=re.DOTALL)
+    # The pins are a fos_pins_t in its fields' order, `PINS(12, 8, ...)` (their
+    # text was 1 KB of the image), and the divider is in hundredths.
+    order = re.search(r"#define PINS\(([a-z0-9, ]+)\) \{ \1 \}", source)
+    assert order, "the presets' PINS() no longer lists fos_pins_t's fields in order"
+    pin_names = order.group(1).split(", ")
+    assert pin_names == ["rst", "dc", "cs", "cs2", "busy", "sck", "mosi", "pwr"]
     entry = re.compile(
-        r'\{\s*"(?P<name>[a-z0-9_]+)",\s*"(?P<panel>[A-Za-z0-9_]+)",\s*"(?P<pins>[^"]*)",'
+        r'\{\s*"(?P<name>[a-z0-9_]+)",\s*"(?P<panel>[A-Za-z0-9_]+)",\s*PINS\((?P<pins>[-\d, ]*)\),'
         r'\s*"(?P<buttons>[^"]*)",'
-        r"\s*(?P<battery_pin>-?\d+),\s*(?P<battery_divider>[\d.]+)f,\s*(?P<battery_enable_pin>-?\d+),"
+        r"\s*(?P<battery_pin>-?\d+),\s*(?P<battery_divider>\d+),\s*(?P<battery_enable_pin>-?\d+),"
         r"\s*(?P<deep_sleep_on_battery>\d+),\s*(?P<wake_check>\d+)\s*\}"
     )
     presets = {}
     for match in entry.finditer(body):
+        values = match.group("pins").split(", ")
+        assert len(values) == len(pin_names), match.group("name")
         presets[match.group("name")] = {
             "panel": match.group("panel"),
-            "pins": match.group("pins"),
+            # What fos_config_format_pins prints, and a plane's `set pins` says.
+            "pins": ",".join(f"{name}={value}" for name, value in zip(pin_names, values)),
             "gpio_buttons": match.group("buttons").replace("\\n", ","),
             "battery_pin": match.group("battery_pin"),
-            "battery_divider": float(match.group("battery_divider")),
+            "battery_divider": int(match.group("battery_divider")) / 100,
             "battery_enable_pin": match.group("battery_enable_pin"),
             "deep_sleep_on_battery": match.group("deep_sleep_on_battery") == "1",
             "wake_check": match.group("wake_check"),

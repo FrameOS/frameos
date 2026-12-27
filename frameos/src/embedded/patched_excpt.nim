@@ -6,6 +6,8 @@
 # The C side is components/frameos_nim/fos_nimbase.h, whose NIM_UNLIKELY
 # reads the word; build_nim.sh refuses a nimcache where the flag is no word.
 # Lines that differ from Nim's say "FrameOS". docs/esp32-image-size.md.
+# The other is at the end: the three raisers a failed index, range or field
+# check calls in the firmware, which say what failed without the values.
 when (NimMajor, NimMinor) != (2, 2):
   {.error: "re-derive src/embedded/patched_excpt.nim from this Nim's lib/system/excpt.nim".}
 
@@ -718,3 +720,20 @@ when not defined(noSignalHandler) and not defined(useNimRtl):
   proc unsetControlCHook() =
     # proc to unset a hook set by setControlCHook
     c_signal(SIGINT, signalHandler)
+
+# FrameOS: what a failed check raises in the firmware. Nim's own raisers take
+# the values that failed (`raiseIndexError2(i, n)`, `raiseRangeErrorI(i, a,
+# b)` with three 64-bit numbers, `raiseFieldErrorStr` with the field's name
+# and the discriminant's as text) so the message can say "index 7 not in
+# 0 .. 3", and every one of the image's 3,000 checks loads them before its
+# call. components/frameos_nim/fos_nimbase.h points those calls here: the
+# Defect is the same kind, raised at the same place and caught the same way,
+# and its message says which check failed and no more.
+proc fosIndexDefect() {.exportc, noinline.} =
+  sysFatal(IndexDefect, "index out of bounds")
+
+proc fosRangeDefect() {.exportc, noinline.} =
+  sysFatal(RangeDefect, "value out of range")
+
+proc fosFieldDefect() {.exportc, noinline.} =
+  sysFatal(FieldDefect, "field not accessible for the object's kind")

@@ -29,6 +29,9 @@ static void expect(const fos_input_t *input, const char *name, const char *json,
 }
 #define EXPECT(input, name, json) expect(&(input), name, json, __LINE__)
 
+/* fos_json_guard.c's fos_log_event ends here; nothing this test runs logs. */
+void frameos_nim_log_hook(const char *msg) { (void)msg; }
+
 int main(void)
 {
     /* fos_touch.c: a move with where the finger passed, a down, an up. */

@@ -5,6 +5,8 @@ scene goes, for chrome like a task bar with the clock and the battery. The
 default is no layout (a scene is the whole frame).
 
 - **`<yield />`** (the contract's `scenes.yield`) is where the wrapped scene goes.
+  It says no size of its own: it takes the room left in a flex container, or in
+  a block with a set height.
 - `settings.isLayout: true` keeps it out of the scene list, the scene switcher
   and next/previous. A frame never boots to one. Shown on its own (the editor,
   a `setCurrentScene` by id) its yield draws nothing.

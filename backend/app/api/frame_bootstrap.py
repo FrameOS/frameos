@@ -29,6 +29,7 @@ from app.models.frame import (
 from app.redis import get_redis
 from app.schemas.frames import FrameBootstrapResponse
 from app.tasks.deploy_remote import legacy_remote_cleanup_script
+from app.tasks.frame_deploy_workflow import scenes_use_ffmpeg
 from app.utils.release_signing import release_signing_public_key_spki_base64
 from app.utils.versions import current_frameos_version
 from app.tasks.precompiled_frameos import RELEASE_BASE_URL, release_version
@@ -277,6 +278,8 @@ def _frame_bootstrap_script(db: Session, frame: Frame) -> str:
     config_json = _frame_bootstrap_config_json(db, frame)
     scenes_json = _frame_bootstrap_scenes_json(frame)
     nim_scenes = nim_scene_count(frame.scenes)
+    # As a deploy does: ffmpeg where a scene plays video or sound, or reads a camera.
+    install_ffmpeg = "install_optional_packages ffmpeg\n" if scenes_use_ffmpeg(frame) else ""
     frameos_service_after = "After=network.target"
     frameos_service_conflicts = ""
     frameos_service_tty = ""
@@ -479,7 +482,7 @@ fi
 artifact_root="${{frameos_binary%/*}}"
 
 install_packages hostapd
-# HTTPS is served by the runtime itself. A Pi set up before 2026.9.14 got the
+{install_ffmpeg}# HTTPS is served by the runtime itself. A Pi set up before 2026.9.14 got the
 # caddy apt package, whose own caddy.service must not sit on :8443; drop this
 # line once every frame has been through a newer release.
 systemctl disable --now caddy.service >/dev/null 2>&1 || true

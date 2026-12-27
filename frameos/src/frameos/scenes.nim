@@ -126,6 +126,23 @@ proc snapshotPublicStateFields(scenes: Table[SceneId, ExportedScene]) =
 
 snapshotPublicStateFields(exportedScenes)
 
+proc secretStateFieldNames*(): seq[string] =
+  ## The names of every scene's `secret` fields: what the log leaves the
+  ## values of out (event_log.nim). Safe from any thread.
+  {.gcsafe.}:
+    withLock sceneRegistryLock:
+      when keepPublicStateFieldValues:
+        for values in publicStateFieldValues.values:
+          for value in values:
+            if value.secret and value.name notin result:
+              result.add value.name
+      else:
+        for scene in exportedScenes.values:
+          if scene.isNil: continue
+          for field in scene.publicStateFields:
+            if not field.isNil and field.secret and field.name notin result:
+              result.add field.name
+
 proc publicStateFieldsCopy*(sceneId: SceneId): seq[StateField] =
   ## Fresh StateFields owned by the caller — safe from any thread.
   when not keepPublicStateFieldValues:
@@ -172,6 +189,13 @@ proc findExportedScene*(sceneId: SceneId): Option[ExportedScene] =
     if isSceneSettings(sceneId.string) and exportedScenes.hasKey(SceneSettingsId.SceneId):
       return some(exportedScenes[SceneSettingsId.SceneId])
   none(ExportedScene)
+
+proc knowsSceneFields*(sceneId: string): bool =
+  ## Whether `secretStateFieldNames` counts this scene's fields. All the
+  ## frame's scenes are held here, so an event that names none is known too.
+  ## Safe from any thread.
+  {.gcsafe.}:
+    sceneId.len == 0 or hasExportedScene(withoutLegacyUploadedPrefix(SceneId(sceneId)))
 
 proc cleanupSceneRuntime*(scene: FrameScene) =
   if not scene.isNil and not scene.wornLayout.isNil:

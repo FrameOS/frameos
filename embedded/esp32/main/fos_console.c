@@ -772,32 +772,35 @@ static int cmd_set(int argc, char **argv)
          * keep the table in sync with EMBEDDED_HARDWARE_PRESETS in
          * backend/app/tasks/embedded_firmware.py. Unknown names are stored
          * as-is (labels from newer backends must not brick provisioning). */
+/* A preset's EPD pins as fos_pins_t has them, -1 = not wired: the pins
+ * themselves, not their text (20 lines of it were 1 KB of the image). */
+#define PINS(rst, dc, cs, cs2, busy, sck, mosi, pwr) { rst, dc, cs, cs2, busy, sck, mosi, pwr }
         static const struct {
             const char *name;
             const char *panel;
-            const char *pins;
+            fos_pins_t pins;
             const char *gpio_buttons;
             int8_t battery_pin;         /* ADC1 GPIO for battery sensing, -1 = none */
-            float battery_divider;
+            uint16_t battery_divider_pct; /* the divider in hundredths: 200 is 2.0 */
             int8_t battery_enable_pin;  /* GPIO held high to switch the divider on, -1 = none */
             /* Power policy for battery boards: deep sleep while on battery,
              * waking every wake_check_sec to check the control plane. 0 = the
              * preset leaves the power settings alone. */
             uint8_t deep_sleep_on_battery;
-            uint32_t wake_check_sec;
+            uint16_t wake_check_sec;
         } presets[] = {
             /* TF sockets come from fos_board_sd_pins (one table with the
              * stored-config default). */
             { "waveshare_esp32_s3_photopainter", "EPD_7in3e",
-              "rst=12,dc=8,cs=9,cs2=-1,busy=13,sck=10,mosi=11,pwr=-1",
+              PINS(12, 8, 9, -1, 13, 10, 11, -1),
               "0:BOOT\n4:KEY1",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* The 13.3E6 has BOOT and Reset only; BOOT is a GPIO0 key once
              * booted, and held it talks (fos_board_event_map, fos_codec.c). */
             { "waveshare_esp32_s3_epaper_13_3e6", "EPD_13in3e",
-              "rst=2,dc=11,cs=10,cs2=3,busy=12,sck=9,mosi=46,pwr=1",
+              PINS(2, 11, 10, 3, 12, 9, 46, 1),
               "0:BOOT",
-              8, 3.0f, -1, 0, 0 },
+              8, 300, -1, 0, 0 },
             /* Good Display ESP32-133C02 (ESP32-S3-WROOM-1-N16R8) with its
              * GDEP133C02: the two chip selects IO18 / IO17, the panel's load
              * switch IO45, D/C wired to IO2 and never used. The Ref2's three
@@ -805,39 +808,39 @@ static int cmd_set(int argc, char **argv)
              * battery sense. The panel's refresh is chosen by this name in
              * the display component. */
             { "gooddisplay_esp32_133c02", "EPD_13in3e",
-              "rst=6,dc=2,cs=18,cs2=17,busy=7,sck=9,mosi=41,pwr=45",
+              PINS(6, 2, 18, 17, 7, 9, 41, 45),
               "12:SW2\n13:SW3\n14:SW4",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* TRMNL OG / BWRY (ESP32-C3 firmware). Battery: VBAT through a
              * 2:1 divider on GPIO3 (ADC1_CH3) — usetrmnl/trmnl-firmware
              * PIN_BATTERY 3, adc_battery.cpp multiplies the pin reading by 2. */
             { "trmnl_og", "EPD_7in5_V2",
-              "rst=10,dc=5,cs=6,cs2=-1,busy=4,sck=7,mosi=8,pwr=-1",
+              PINS(10, 5, 6, -1, 4, 7, 8, -1),
               "2:BUTTON",
-              3, 2.0f, -1, 0, 0 },
+              3, 200, -1, 0, 0 },
             { "trmnl_bwry", "EPD_7in5yr",
-              "rst=10,dc=5,cs=6,cs2=-1,busy=4,sck=7,mosi=8,pwr=-1",
+              PINS(10, 5, 6, -1, 4, 7, 8, -1),
               "2:BUTTON",
-              3, 2.0f, -1, 0, 0 },
+              3, 200, -1, 0, 0 },
             /* Seeed XIAO ePaper Driver Board (TRMNL DIY kits, XIAO ESP32-S3).
              * Battery: 2:1 divider on GPIO1 (ADC1_CH0) behind a load switch
              * on GPIO6, active high (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 6 for BOARD_XIAO_EPAPER_DISPLAY). */
             { "trmnl_og_diy_kit", "EPD_7in5_V2_gray",
-              "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=-1",
+              PINS(38, 10, 44, -1, 4, 7, 9, -1),
               "0:BOOT\n5:KEY3",
-              1, 2.0f, 6, 0, 0 },
+              1, 200, 6, 0, 0 },
             { "trmnl_4in26_diy_kit", "EPD_4in26",
-              "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=-1",
+              PINS(38, 10, 44, -1, 4, 7, 9, -1),
               "0:BOOT\n2:KEY1",
-              1, 2.0f, 6, 0, 0 },
+              1, 200, 6, 0, 0 },
             /* XTEINK X4 (ESP32-C3 firmware). TF socket shares the EPD SPI bus,
              * so SD assets stay off. Battery: 2:1 divider on GPIO0 (ADC1_CH0),
              * trmnl-firmware PIN_BATTERY 0 for BOARD_XTEINK_X4. */
             { "xteink_x4", "EPD_4in26",
-              "rst=5,dc=4,cs=21,cs2=-1,busy=6,sck=8,mosi=10,pwr=-1",
+              PINS(5, 4, 21, -1, 6, 8, 10, -1),
               "3:POWER",
-              0, 2.0f, -1, 0, 0 },
+              0, 200, -1, 0, 0 },
             /* PicPak (ESP32-C3 firmware, the 16 MB layout of its 32 MB
              * flash): the 4.2" BWRY glass on open-picpak's pin map. Its one
              * key, GPIO2, is also the battery's ADC1_CH2 through a divider
@@ -845,25 +848,25 @@ static int cmd_set(int argc, char **argv)
              * key's pin for each read). The LED is fos_board.c's. A 550 mAh
              * cell: deep sleep, waking every 15 min for commands. */
             { "picpak", "EPD_4in2yr",
-              "rst=10,dc=8,cs=9,cs2=-1,busy=20,sck=6,mosi=3,pwr=-1",
+              PINS(10, 8, 9, -1, 20, 6, 3, -1),
               "2:BUTTON",
-              2, 1.45f, -1, 1, 900 },
+              2, 145, -1, 1, 900 },
             /* XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's
              * glass on other pins (FreeInk's bring-up), its controller asked
              * at boot (SSD1677, UC8179 or UC8279 by batch: xteink_x4pro.h).
              * Touch, the Home pad, the TF slot, the CW2017 gauge and the
              * frontlight are the board's (fos_board.c). */
             { "xteink_x4_pro", "EPD_4in26_X4PRO",
-              "rst=14,dc=18,cs=13,cs2=-1,busy=6,sck=12,mosi=11,pwr=-1",
+              PINS(14, 18, 13, -1, 6, 12, 11, -1),
               "3:POWER\n0:LEFT\n7:RIGHT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* ESP32-C3 dev board with the 0.42" SSD1306 OLED (HW-675 / 01Space):
              * I2C on SDA GPIO5 / SCL GPIO6 carried as mosi/sck, BOOT on GPIO9,
              * 4 MB flash, no PSRAM, no battery. */
             { "esp32_c3_042_oled", "OLED_SSD1306_72x40",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=6,mosi=5,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, 6, 5, -1),
               "9:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Seeed SenseCAP Indicator D1/D1S/D1L/D1Pro (ESP32-S3, 8 MB flash,
              * 8 MB PSRAM): the 4" 480x480 ST7701S IPS glass on the chip's RGB
              * interface, its wiring the LCD driver's own board table
@@ -872,9 +875,9 @@ static int cmd_set(int argc, char **argv)
              * (fos_board_touch_pins). The TF socket, the buzzer and the
              * sensors hang off the RP2040 co-processor, out of reach. */
             { "seeed_sensecap_indicator_d1", "LCD_ST7701S_480x480",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "38:BUTTON",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Sunton (GUITION) ESP32-8048S070 (ESP32-S3-WROOM-1, 16 MB flash,
              * 8 MB PSRAM): the 7" 800x480 EK9716 IPS glass on the chip's RGB
              * interface, its wiring the LCD driver's own board table
@@ -883,32 +886,32 @@ static int cmd_set(int argc, char **argv)
              * (fos_board_touch_pins); the microSD slot on its own SPI bus
              * (fos_board_sd_pins). USB is a CH340 on UART0. */
             { "sunton_esp32_8048s070", "LCD_EK9716_800x480",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Elecrow CrowPanel Advance 7.0" (ESP32-S3-WROOM-1-N16R8, V1.2):
              * the 800x480 RGB glass's wiring is lcd_st7701s_rgb.c's board
              * table, so no EPD pins; the BOOT key on GPIO0. The bus, the
              * GT911 and the coprocessor's commands come from fos_board.c. */
             { "elecrow_crowpanel_advance_7", "LCD_SC7277_800x480",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Elecrow CrowPanel Advance 2.8" (ESP32-S3-WROOM-1-N16R8, V1.2):
              * the 320x240 ST7789 on one SPI lane, its wiring the driver's own
              * board table (lcd_qspi_amoled.c), so no EPD pins; the BOOT key
              * on GPIO0. The cell has no divider to an ADC. The bus, touch,
              * microphone, buzzer and TF slot come from fos_board.c. */
             { "elecrow_crowpanel_advance_2in8", "LCD_ST7789_320x240",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Guition ESP32-4848S040: the LCD's wiring is lcd_st7701s_rgb.c's
              * board table, so no EPD pins. */
             { "guition_esp32_4848s040", "LCD_ST7701S_480x480",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Waveshare ESP32-S3-Touch-AMOLED-1.75 (and its -B, the same
              * board in a case; ESP32-S3R8, 16 MB flash): the round 466x466
              * CO5300 AMOLED on QSPI, its wiring the driver's own board
@@ -917,9 +920,9 @@ static int cmd_set(int argc, char **argv)
              * Touch, the codec, the clock, the SD slot and the bus come
              * from fos_board.c; the battery is the AXP2101's gauge. */
             { "waveshare_esp32_s3_touch_amoled_1_75", "AMOLED_CO5300_466x466",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Waveshare ESP32-S3-Touch-AMOLED-2.06 (ESP32-S3R8, 32 MB
              * flash): the 410x502 CO5300 AMOLED watch glass on QSPI, its
              * wiring the driver's own board table (lcd_qspi_amoled.c), so
@@ -928,9 +931,9 @@ static int cmd_set(int argc, char **argv)
              * codec, the clock, the SD slot and the bus come from
              * fos_board.c; the battery is the AXP2101's gauge. */
             { "waveshare_esp32_s3_touch_amoled_2_06", "AMOLED_CO5300_410x502",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Waveshare ESP32-S3-RLCD-4.2 (ESP32-S3-WROOM-1-N16R8, 16 MB
              * flash, 8 MB PSRAM): the 4.2" 400x300 ST7305 reflective LCD on
              * SCK11/MOSI12, CS40, D/C5, reset 41, its TE line GPIO6 in the
@@ -938,9 +941,9 @@ static int cmd_set(int argc, char **argv)
              * The 18650 through a 1/3 divider on GPIO4 (ADC1_CH3). The codec,
              * the clock, the bus and the TF slot come from fos_board.c. */
             { "waveshare_esp32_s3_rlcd_4_2", "RLCD_ST7305_400x300",
-              "rst=41,dc=5,cs=40,cs2=-1,busy=6,sck=11,mosi=12,pwr=-1",
+              PINS(41, 5, 40, -1, 6, 11, 12, -1),
               "0:BOOT\n18:KEY",
-              4, 3.0f, -1, 0, 0 },
+              4, 300, -1, 0, 0 },
             /* Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 32 MB
              * PSRAM): the square 2.16" 480x480 CO5300 AMOLED on QSPI, its
              * wiring the driver's own board table (lcd_qspi_amoled.c), so no
@@ -949,9 +952,9 @@ static int cmd_set(int argc, char **argv)
              * and the bus come from fos_board.c; the battery is the BQ27220
              * gauge's. The S31 image starts as this board (fos_defaults.h). */
             { "espressif_esp_mosaico", "AMOLED_CO5300_480x480",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "7:AI\n61:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Elecrow CrowPanel 2.01" watch (ESP32-S3R8, 16 MB flash): the
              * 240x296 GC9309 IPS on one SPI lane, its wiring the driver's
              * own board table (lcd_qspi_amoled.c), so no EPD pins; BOOT on
@@ -960,9 +963,9 @@ static int cmd_set(int argc, char **argv)
              * 100k / 137k. Rails, touch, microphone, LED, the vibration
              * motor and the bus come from fos_board.c. */
             { "elecrow_crowpanel_watch_2in01", "LCD_GC9309_240x296",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT\n18:OK",
-              1, 1.73f, -1, 0, 0 },
+              1, 173, -1, 0, 0 },
             /* Elecrow CrowPanel 1.46" rotary (ESP32-S3R8, 16 MB flash): the
              * round 360x360 ST77961 on one SPI lane, its wiring the driver's
              * own board table (lcd_qspi_amoled.c), so no EPD pins; BOOT on
@@ -971,9 +974,9 @@ static int cmd_set(int argc, char **argv)
              * ADC2 (Wi-Fi's): not read. Rail, touch and LED from
              * fos_board.c. */
             { "elecrow_crowpanel_rotary_1in46", "LCD_ST77961_360x360",
-              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              PINS(-1, -1, -1, -1, -1, -1, -1, -1),
               "0:BOOT\n41:OK",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Seeed reTerminal Sticky (ESP32-S3R8, 32MB flash): the panel on
              * SCK13/MOSI14 with EP_PWR_EN GPIO47, the AI/Power key GPIO4 and
              * UP/DOWN GPIO5/6 (Seeed's porting specification). The buzzer
@@ -983,9 +986,9 @@ static int cmd_set(int argc, char **argv)
              * battery divider: the gauge reads the 750 mAh cell, and the
              * frame deep-sleeps on it, waking every 15 min for commands. */
             { "seeed_reterminal_sticky", "EPD_3in97",
-              "rst=17,dc=16,cs=15,cs2=-1,busy=18,sck=13,mosi=14,pwr=47",
+              PINS(17, 16, 15, -1, 18, 13, 14, 47),
               "4:AI\n5:UP\n6:DOWN",
-              -1, 2.0f, -1, 1, 900 },
+              -1, 200, -1, 1, 900 },
             /* Seeed reTerminal E1001 (7.5" mono) / E1002 (7.3" Spectra 6):
              * same EPD wiring on both. The TF socket shares the panel's bus
              * (fos_board_sd_pins), the green LED is GPIO6 (fos_board_led),
@@ -995,13 +998,13 @@ static int cmd_set(int argc, char **argv)
              * PIN_VBAT_SWITCH 21 for both boards). Same heartbeat-LED clash
              * as the E1004: main.c skips the LED when it owns GPIO21. */
             { "seeed_reterminal_e1001", "EPD_7in5_V2_gray",
-              "rst=12,dc=11,cs=10,cs2=-1,busy=13,sck=7,mosi=9,pwr=-1",
+              PINS(12, 11, 10, -1, 13, 7, 9, -1),
               "3:REFRESH\n4:LEFT\n5:RIGHT",
-              1, 2.0f, 21, 0, 0 },
+              1, 200, 21, 0, 0 },
             { "seeed_reterminal_e1002", "EPD_7in3e",
-              "rst=12,dc=11,cs=10,cs2=-1,busy=13,sck=7,mosi=9,pwr=-1",
+              PINS(12, 11, 10, -1, 13, 7, 9, -1),
               "3:REFRESH\n4:LEFT\n5:RIGHT",
-              1, 2.0f, 21, 0, 0 },
+              1, 200, 21, 0, 0 },
             /* Seeed reTerminal E1003: 10.3" 1872x1404 sixteen greys, an
              * ED103TC2 behind an IT8951 on the E-series bus — CS10, reset 12,
              * HRDY 13 — answering on MISO GPIO8, which the dc slot carries
@@ -1014,9 +1017,9 @@ static int cmd_set(int argc, char **argv)
              * (GPIO16), the touch panel and I2C come from fos_board. A
              * 3000 mAh frame: sleeps on battery like the E1004. */
             { "seeed_reterminal_e1003", "EPD_10in3",
-              "rst=12,dc=8,cs=10,cs2=21,busy=13,sck=7,mosi=9,pwr=11",
+              PINS(12, 8, 10, 21, 13, 7, 9, 11),
               "3:REFRESH\n4:LEFT\n5:RIGHT",
-              1, 2.0f, 40, 1, 900 },
+              1, 200, 40, 1, 900 },
             /* Seeed reTerminal E1004: 13.3" 1200x1600 Spectra 6 (T133A01) on
              * the E-series bus, second CS on GPIO2, reset 38, panel power 12.
              * The display component selects the T133A01 init tuning from this
@@ -1024,14 +1027,14 @@ static int cmd_set(int argc, char **argv)
             /* Battery: cell through a 2:1 divider on GPIO1 (ADC1_CH0), switched
              * on by GPIO21 — Seeed's ESPHome cookbook for the E-series. */
             { "seeed_reterminal_e1004", "EPD_13in3e",
-              "rst=38,dc=11,cs=10,cs2=2,busy=13,sck=7,mosi=9,pwr=12",
+              PINS(38, 11, 10, 2, 13, 7, 9, 12),
               /* GPIO3 the right arrow, GPIO4 the left arrow, GPIO5 refresh,
                * active low: the E1004 has GPIO3 and GPIO5 the other way
                * round from the E1001/E1002 (Seeed's Arduino cookbook, #527;
                * the 2026-10-12 revert to the E10XX order made a right-arrow
                * press on an E1004 read as REFRESH). */
               "3:RIGHT\n4:LEFT\n5:REFRESH",
-              1, 2.0f, 21,
+              1, 200, 21,
               /* A 5000 mAh frame: sleep between renders while on battery and
                * wake every 15 min for cloud commands (renders still follow the
                * scene's own interval). On USB power it stays connected. */
@@ -1046,42 +1049,43 @@ static int cmd_set(int argc, char **argv)
              * picks another. The EE05 differs: KEY3 GPIO8, battery switch
              * GPIO39. */
             { "seeed_xiao_ee02", "EPD_13in3e",
-              "rst=38,dc=10,cs=44,cs2=41,busy=4,sck=7,mosi=9,pwr=43",
+              PINS(38, 10, 44, 41, 4, 7, 9, 43),
               "2:KEY1\n3:KEY2\n5:KEY3",
-              1, 2.0f, 6, 0, 0 },
+              1, 200, 6, 0, 0 },
             { "seeed_xiao_ee03", "EPD_10in3",
-              "rst=38,dc=8,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=43",
+              PINS(38, 8, 44, -1, 4, 7, 9, 43),
               "2:KEY1\n3:KEY2\n5:KEY3",
-              1, 2.0f, 6, 0, 0 },
+              1, 200, 6, 0, 0 },
             { "seeed_xiao_ee04", "EPD_7in5_V2",
-              "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=43",
+              PINS(38, 10, 44, -1, 4, 7, 9, 43),
               "2:KEY1\n3:KEY2\n5:KEY3",
-              1, 2.0f, 6, 0, 0 },
+              1, 200, 6, 0, 0 },
             { "seeed_xiao_ee05", "EPD_7in5_V2",
-              "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=43",
+              PINS(38, 10, 44, -1, 4, 7, 9, 43),
               "2:KEY1\n3:KEY2\n8:KEY3",
-              1, 2.0f, 39, 0, 0 },
+              1, 200, 39, 0, 0 },
             /* Seeed XIAO 7.5" ePaper Panel (a XIAO ESP32-C3: thin client). */
             { "seeed_xiao_epaper_7in5", "EPD_7in5_V2",
-              "rst=2,dc=5,cs=3,cs2=-1,busy=4,sck=8,mosi=10,pwr=-1",
+              PINS(2, 5, 3, -1, 4, 8, 10, -1),
               "9:BOOT",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Elecrow CrowPanel 5.79" (ESP32-S3-WROOM-1-N8R8): its glass in
              * black and white with partial updates (EPD_5in79_BW), the
              * panel's supply GPIO7 (high), the TF slot and the LED
              * fos_board.c's. */
             { "elecrow_crowpanel_5in79", "EPD_5in79_BW",
-              "rst=47,dc=46,cs=45,cs2=-1,busy=48,sck=12,mosi=11,pwr=7",
+              PINS(47, 46, 45, -1, 48, 12, 11, 7),
               "2:HOME\n1:EXIT\n4:NEXT\n5:OK\n6:PREV",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
             /* Elecrow CrowPanel 4.2" e-paper (ESP32-S3-WROOM-1-N8R8): its
              * glass (the Waveshare 4.2" V1's controller) in black and white
              * with partial updates (EPD_4in2_BW), wired as the 5.79". */
             { "elecrow_crowpanel_epd_4in2", "EPD_4in2_BW",
-              "rst=47,dc=46,cs=45,cs2=-1,busy=48,sck=12,mosi=11,pwr=7",
+              PINS(47, 46, 45, -1, 48, 12, 11, 7),
               "2:HOME\n1:EXIT\n4:NEXT\n5:OK\n6:PREV",
-              -1, 2.0f, -1, 0, 0 },
+              -1, 200, -1, 0, 0 },
         };
+#undef PINS
         strlcpy(config->hardware_preset, value, sizeof(config->hardware_preset));
         for (size_t i = 0; i < sizeof(presets) / sizeof(presets[0]); i++) {
             if (strcmp(value, presets[i].name) != 0) continue;
@@ -1091,8 +1095,8 @@ static int cmd_set(int argc, char **argv)
              * the old board's SD pins on a board without a slot. */
             config->assets_sd.cs = config->assets_sd.sck = config->assets_sd.miso = -1;
             config->assets_sd.mosi = config->assets_sd.pwr = config->assets_sd.det = -1;
-            if (fos_config_parse_pins(presets[i].pins, &config->pins) != ESP_OK ||
-                fos_config_parse_gpio_buttons(presets[i].gpio_buttons, config) != ESP_OK ||
+            config->pins = presets[i].pins;
+            if (fos_config_parse_gpio_buttons(presets[i].gpio_buttons, config) != ESP_OK ||
                 fos_config_parse_assets_sd_pins(sd_pins, &config->assets_sd) != ESP_OK ||
                 fos_config_parse_i2c_buses(fos_board_i2c_buses(presets[i].name), config->i2c_buses,
                                            &config->i2c_bus_count) != ESP_OK) {
@@ -1105,7 +1109,7 @@ static int cmd_set(int argc, char **argv)
             config->led_pin = (int8_t)led_pin;
             config->led_type = (uint8_t)led_type;
             config->battery_pin = presets[i].battery_pin;
-            config->battery_divider = presets[i].battery_divider;
+            config->battery_divider = presets[i].battery_divider_pct / 100.0f;
             config->battery_enable_pin = presets[i].battery_enable_pin;
             config->buzzer_pin = (int8_t)fos_board_buzzer_pin(presets[i].name);
             if (fos_board_buzzer_tone_hz(presets[i].name) > 0) {
@@ -1133,8 +1137,10 @@ static int cmd_set(int argc, char **argv)
                 config->deep_sleep_on_battery = true;
                 config->wake_check_sec = presets[i].wake_check_sec;
             }
+            char pins[64];
+            fos_config_format_pins(&config->pins, pins, sizeof(pins));
             printf("applied %s: panel=%s pins=%s buttons=%u sd_pins=%s battery_pin=%d led=%d i2c=%s\n",
-                   presets[i].name, presets[i].panel, presets[i].pins,
+                   presets[i].name, presets[i].panel, pins,
                    (unsigned)config->gpio_button_count,
                    sd_pins[0] ? sd_pins : "(none)",
                    (int)presets[i].battery_pin, (int)config->led_pin,

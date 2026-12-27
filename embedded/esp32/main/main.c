@@ -47,6 +47,7 @@
 #include "fos_climate.h"
 #include "fos_board.h"
 #include "fos_i2c.h"
+#include "fos_json_guard.h"
 #include "fos_led.h"
 #include "fos_panel_draw.h"
 #include "fos_rtc.h"
@@ -494,24 +495,17 @@ static void log_bootup_event(bool online)
     int width = fos_display_present() ? fos_display_width() : 800;
     int height = fos_display_present() ? fos_display_height() : 480;
     int pixel_format = fos_display_present() ? (int)fos_display_format() : 1;
-    char log_line[360];
-    snprintf(log_line, sizeof(log_line),
-             "{\"event\":\"bootup\",\"source\":\"esp32\",\"width\":%d,\"height\":%d,"
-             "\"pixelFormat\":%d,\"mode\":\"embedded\",\"renderMode\":\"%s\","
-             "\"version\":\"%s\",\"panel\":\"%s\",\"ip\":\"%s\",\"wifi\":\"%s\"}",
-             width, height, pixel_format,
-             config->render_mode == FOS_RENDER_LOCAL ? "local" : "remote",
-             app->version, config->panel, fos_wifi_ip(), online ? "connected" : "offline");
-    frameos_nim_log_hook(log_line);
+    fos_log_event("bootup",
+                  ",\"width\":%d,\"height\":%d,\"pixelFormat\":%d,\"mode\":\"embedded\""
+                  ",\"renderMode\":\"%s\",\"version\":\"%s\",\"panel\":\"%s\",\"ip\":\"%s\",\"wifi\":\"%s\"",
+                  width, height, pixel_format, config->render_mode == FOS_RENDER_LOCAL ? "local" : "remote",
+                  app->version, config->panel, fos_wifi_ip(), online ? "connected" : "offline");
     /* Where it sounds and what hears (docs/audio.md "Outputs", "Inputs"): a
      * backend keeps what a `sound:outputs` line says, as it does a Pi's. */
     if (fos_sound_present() || fos_sound_record_input()[0] || fos_config()->microphone_off) {
         char outputs[256], inputs[128];
         if (fos_sound_outputs_json(outputs, sizeof(outputs)) > 0 && fos_sound_inputs_json(inputs, sizeof(inputs)) > 0) {
-            char line[512];
-            snprintf(line, sizeof(line), "{\"event\":\"sound:outputs\",\"source\":\"esp32\",\"outputs\":%s,\"inputs\":%s}",
-                     outputs, inputs);
-            frameos_nim_log_hook(line);
+            fos_log_event("sound:outputs", ",\"outputs\":%s,\"inputs\":%s", outputs, inputs);
         }
     }
     frameos_nim_flush_logs();
