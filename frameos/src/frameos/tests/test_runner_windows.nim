@@ -566,10 +566,10 @@ suite "closing a window on a desktop opens nothing else":
     proc win(layout: FrameScene, id: SceneId): JsonNode =
       for win in layout.state{"wins"}.getElems():
         if win{"id"}.getStr() == id.string: return win
-    proc start(): tuple[runner: RunnerThread, render, messages: Future[void]] =
+    proc start(safeMode = false): tuple[runner: RunnerThread, render, messages: Future[void]] =
       result.runner = desktopRunner("Windows 98 layout", "layout-windows-98", ids)
       result.runner.currentSceneId = getFirstSceneId()
-      restoreDesktop()
+      restoreDesktop(safeMode)
       result.render = result.runner.startRenderLoop(maxCycles = 300)
       result.messages = result.runner.startMessageLoop(maxIterations = 6000)
     proc stop(run: tuple[runner: RunnerThread, render, messages: Future[void]]) =
@@ -619,14 +619,24 @@ suite "closing a window on a desktop opens nothing else":
       check "2:2" in $again.state{"iconSpots"}
       stop(run)
 
-      # Three starts in a row that did not last: the next is without the desktop.
-      let file = kept()
-      file["starts"] = %3
-      writeFile(DesktopFile, $file)
-      run = start()
+      # Short starts, however many: the windows are there each time.
+      for _ in 0 ..< 5:
+        run = start()
+        check waitUntil(proc(): bool = not run.runner.layoutOf().isNil and
+          run.runner.layoutOf().state{"wins"}.len == 2)
+        stop(run)
+      let file = readFile(DesktopFile)
+      check "\"x\":37" in file
+
+      # Safe mode opens the scene alone, and the desktop kept stays kept...
+      run = start(safeMode = true)
       check waitUntil(proc(): bool = not run.runner.layoutOf().isNil and not run.runner.layoutOf().win(sceneB).isNil)
       check run.runner.layoutOf().win(sceneA).isNil
-      check waitUntil(proc(): bool = kept(){"starts"}.getInt(-1) == 0)
+      discard waitUntil(proc(): bool = false, steps = 40)
+      check readFile(DesktopFile) == file
+      # ...until somebody changes what shows.
+      sendEvent("setCurrentScene", %*{"sceneId": sceneA.string}, eoHttpAdmin)
+      check waitUntil(proc(): bool = readFile(DesktopFile) != file and kept(){"state", "wins"}.len == 2)
       stop(run)
     finally:
       windowsKeptEverySeconds = 2.0

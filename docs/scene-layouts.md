@@ -654,9 +654,10 @@ The runtime gives a layout three things and keeps no windows of its own:
   and keeps that state in `state/desktop.json` (`keepDesktop`, scenes.nim; once
   two looks agree, without the layout's fields and its `theme`), and hands it
   over as it starts (`restoreDesktop`). The built-in scenes' windows are left
-  out. A desktop the frame went down with three times in a row, each within two
-  minutes, is left out of the next start: more windows than the memory holds
-  would open again for ever. The private `persist: "disk"` fields of a layout
+  out. Only safe mode (three starts in a row
+  that went down before drawing anything, `boot_guard.nim`) leaves the desktop
+  out, and what shows then is not written over it until somebody changes it.
+  A start that was merely short counts for nothing. The private `persist: "disk"` fields of a layout
   worn are kept at the same look (`keepLayoutFields`). On an ESP32 neither is
   kept: after a restart the scene shown opens alone.
 - **Another layout chosen keeps the scenes open.** A desktop keeps what it has

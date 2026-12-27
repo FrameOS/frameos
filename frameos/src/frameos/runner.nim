@@ -1157,10 +1157,10 @@ proc carryDesktop(self: RunnerThread) =
   ## What the layout worn or parked keeps, for its next instance.
   carryLayoutState(self.frameLayout(), builtInsGo = true)
 
-proc restoreDesktop*() =
+proc restoreDesktop*(safeMode = false) =
   ## As the runtime starts: the windows it had when it stopped, handed to the
   ## layout as a reload hands them (docs/scene-layouts.md "Windows").
-  let (layoutId, state) = keptDesktop()
+  let (layoutId, state) = keptDesktop(safeMode)
   if layoutId.len > 0:
     carryLayoutState(layoutId, state, builtInsGo = true)
 
@@ -1317,7 +1317,6 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
     self.announceNextRender = true
   of rcRestart:
     self.logger.log(%*{"event": "restart", "message": "Restarting FrameOS runtime"})
-    desktopLasted() # asked for: no start the desktop failed
     self.keepWindows(now = true)
     quit(QuitSuccess)
   of rcReboot:
@@ -1326,7 +1325,6 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
     # detached command from hub_client. The runtime keeps going until
     # init takes it down, so the log line gets out first.
     self.logger.log(%*{"event": "reboot", "message": "Rebooting the device"})
-    desktopLasted() # asked for: no start the desktop failed
     self.keepWindows(now = true)
     rebootSystemDetached()
   of rcVoiceChat:
@@ -1415,9 +1413,7 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
 
 rhythmCanvasGeneration = canvasGenerationForRhythm
 
-const
-  SoundOutputsEverySeconds = 10.0
-  DesktopLastsSeconds = 120.0
+const SoundOutputsEverySeconds = 10.0
 var
   windowsKeptEverySeconds* = 2.0 ## a test looks more often
   soundOutputsLookedAt: float
@@ -1428,8 +1424,7 @@ var
 proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.async.} =
   var waitTime = 10
   var iterations = 0
-  let startedAt = epochTime()
-  var windowsKeptAt = startedAt
+  var windowsKeptAt = epochTime()
   let events = self.sceneEvents
   # The detached `frameos upgrade` child reports only through its status file.
   # Following it here means every surface that reads the frame log sees the
@@ -1498,8 +1493,6 @@ proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.a
     let now = epochTime()
     if now - windowsKeptAt >= windowsKeptEverySeconds:
       windowsKeptAt = now
-      if now - startedAt >= DesktopLastsSeconds:
-        desktopLasted()
       self.keepWindows()
     if now - soundOutputsLookedAt >= SoundOutputsEverySeconds:
       soundOutputsLookedAt = now
@@ -1555,7 +1548,7 @@ proc createRunnerThread*(args: (FrameConfig, Logger, Option[SceneId])) =
     # The scene switcher's list and pictures (system/sceneSwitcher).
     installSceneSwitcherHooks()
     runnerThread.installWindowHooks()
-    restoreDesktop()
+    restoreDesktop(safeMode = runnerThread.currentSceneId.string == bootGuardFallbackSceneId())
 
     waitFor runnerThread.startRenderLoop() and runnerThread.startMessageLoop()
 

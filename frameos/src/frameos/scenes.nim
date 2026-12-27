@@ -950,15 +950,14 @@ proc loadPersistedState*(sceneId: SceneId): JsonNode =
 # ---------------------------------------------------------------------------
 # What a layout keeps through a restart (docs/scene-layouts.md "Windows").
 
-const
-  DESKTOP_STATE_PATH = &"{SCENE_STATE_JSON_FOLDER}/desktop.json"
-  DESKTOP_STARTS_LIMIT = 3
-    ## Starts in a row that did not last: the desktop is left out of the next.
+const DESKTOP_STATE_PATH = &"{SCENE_STATE_JSON_FOLDER}/desktop.json"
 
 var
   desktopWritten = "" ## what desktop.json holds
   desktopSeen = "" ## the last look at the desktop, written once it holds still
-  desktopStarts = 0 ## starts on this desktop that have not lasted yet
+  desktopLeftOut = false
+    ## Safe mode: the desktop kept was not opened, and what shows in its place
+    ## is not written over it until somebody changes it.
 
 proc keepLayoutFields(layout: FrameScene, exported: ExportedScene) =
   ## A layout's own fields on disk (where a desktop's icons are, the page a
@@ -1002,40 +1001,34 @@ proc keepDesktop*(layout: FrameScene, now = false) =
   for key, value in layout.state.pairs:
     if key notin ["theme", "themeOf", exported.refreshIntervalKey] and not declared.anyIt(it.name == key):
       state[key] = value
-  let text = $(%*{"layout": layout.id.string, "starts": desktopStarts, "state": state})
+  let text = $(%*{"layout": layout.id.string, "state": state})
   if text == desktopWritten:
     return
   if not now and text != desktopSeen:
     desktopSeen = text
     return
-  persistStateFile(DESKTOP_STATE_PATH, text)
+  if desktopLeftOut:
+    desktopLeftOut = false
+  else:
+    persistStateFile(DESKTOP_STATE_PATH, text)
   desktopWritten = text
 
-proc desktopLasted*() =
-  ## The frame has run on its desktop for a while: the next start may too.
-  desktopStarts = 0
-
-proc keptDesktop*(): tuple[layoutId: string, state: JsonNode] =
-  ## The desktop as the runtime before this one left it, "" for none. One the
-  ## frame went down with several times in a row (more windows than its memory
-  ## holds) is left out: every start would open it again.
+proc keptDesktop*(safeMode = false): tuple[layoutId: string, state: JsonNode] =
+  ## The desktop as the runtime before this one left it, "" for none. Only safe
+  ## mode (starts that went down before they drew anything, boot_guard.nim)
+  ## leaves it out, and keeps it for the start after. Never a start that was
+  ## merely short: a frame on a switched socket has nothing else.
   desktopWritten = ""
   desktopSeen = ""
-  desktopStarts = 0
+  desktopLeftOut = safeMode
+  if safeMode:
+    return
   try:
     let kept = parseJson(readTextFile(DESKTOP_STATE_PATH))
     let state = kept{"state"}
-    if state.isNil or state.kind != JObject:
-      return
-    let starts = kept{"starts"}.getInt()
-    if starts >= DESKTOP_STARTS_LIMIT:
-      log(%*{"event": "desktop:skipped", "starts": starts})
-      return
-    desktopStarts = starts + 1
-    kept["starts"] = %desktopStarts
-    desktopWritten = $kept
-    persistStateFile(DESKTOP_STATE_PATH, desktopWritten)
-    result = (kept{"layout"}.getStr(), state)
+    if not state.isNil and state.kind == JObject:
+      desktopWritten = $kept
+      result = (kept{"layout"}.getStr(), state)
   except JsonParsingError, IOError, OSError:
     discard
 
