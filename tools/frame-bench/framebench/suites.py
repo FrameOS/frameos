@@ -473,6 +473,17 @@ def suite_status(ctx, frame):
     return {'status': st, 'scenes': scenes, 'status_text': human, 'issues': issues}
 
 
+def slow_animation(where, fps, period, anim, split='', wears=None):
+    """An animation under its scene's pace. In a desktop every scene visited
+    stays open as a window and the period is that of whichever is due next, so
+    it is no target of the scene in front: Cloud-5, its scenes in macOS, read
+    as 26.6 fps against 100 (2026-12-27)."""
+    took = f"avg {anim.get('avgMs')} ms, max {anim.get('maxMs')} ms"
+    if wears in DESKTOP_LAYOUTS:
+        return issue('note', 'windows_pace', where, f'{fps} fps with the windows of {wears} beside it ({took}){split}')
+    return issue('slow', 'animation_fps', where, f'{fps} fps against a {1000.0 / period:.0f} fps target ({took}){split}')
+
+
 def suite_scenes(ctx, frame, scene_filter=None):
     """Every scene: switch (cold), what it does alone (animation), warm renders, a tap."""
     if frame['kind'] != 'local':
@@ -493,6 +504,11 @@ def suite_scenes(ctx, frame, scene_filter=None):
         scenes = scenes[:4]
     scenes, left_out = pick_scenes(ctx, frame, scenes)
     results, issues = [], []
+    worn = sorted({s['wears'] for s in scenes if s.get('wears') in DESKTOP_LAYOUTS})
+    if worn:
+        issues.append(issue('note', 'scenes_in_desktop', 'scenes',
+                            f"the frame's scenes wear {', '.join(worn)}: each scene visited stays open as a window, so "
+                            'render times grow down the list and compare only with a run that wore the same'))
     if not listed:
         # Never a quiet pass: nothing was benched.
         issues.append(issue('fail', 'no_scenes', 'scenes',
@@ -568,8 +584,7 @@ def suite_scenes(ctx, frame, scene_filter=None):
                     if quiet:
                         top = sorted(((k, v) for k, v in quiet.items() if k != 'frames'), key=lambda kv: -kv[1])[:6]
                         split = '; a quiet frame: ' + ', '.join(f'{k} {v:g}' for k, v in top) + ' ms'
-                    issues.append(issue('slow', 'animation_fps', where,
-                                        f"{fps} fps against a {1000.0 / period:.0f} fps target (avg {a.get('avgMs')} ms, max {a.get('maxMs')} ms){split}"))
+                    issues.append(slow_animation(where, fps, period, a, split, sc.get('wears')))
                     break
             for a in anim:
                 if (a.get('maxMs') or 0) > 1000 and (a.get('avgMs') or 0) < 500:
