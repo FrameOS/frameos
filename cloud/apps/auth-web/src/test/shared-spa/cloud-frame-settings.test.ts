@@ -61,6 +61,8 @@ import {
   cloudFrameSupportsEsp32SleepMark,
   esp32DimRenderCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32DimRender,
+  esp32PartialRefreshCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32PartialRefresh,
   esp32UsbDiskCloudFrameSettingKeys,
   esp32UsbDiskCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32UsbDisk,
@@ -129,6 +131,8 @@ import {
   esp32AutoRotateFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingKeys,
   esp32DimRenderFrameSettingKeys,
+  esp32PartialRefreshFrameSettingKeys,
+  esp32PartialRefreshFrameSettingsMinVersion,
   esp32DimRenderFrameSettingsMinVersion,
   esp32EmdxFrameSettingKeys,
   esp32SoundFrameSettingKeys,
@@ -257,6 +261,7 @@ describe("cloud settings push", () => {
         !esp32AutoRotateFrameSettingKeys.has(key) &&
         !esp32UsbDiskFrameSettingKeys.has(key) &&
         !esp32SleepMarkFrameSettingKeys.has(key) &&
+        !esp32PartialRefreshFrameSettingKeys.has(key) &&
         !esp32EmdxFrameSettingKeys.has(key) &&
         !esp32SoundFrameSettingKeys.has(key) &&
         !esp32EpaperWaveformFrameSettingKeys.has(key),
@@ -474,6 +479,21 @@ describe("cloud settings push", () => {
       minFrameosVersion: "2026.12.3",
     });
     expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.3" }, { sleep_mark: false })).toBeNull();
+  });
+
+  it("gates the 7.5\" B's partial refresh on its floor", () => {
+    expect([...esp32PartialRefreshFrameSettingKeys]).toEqual(["partial_refresh"]);
+    expect(esp32PartialRefreshCloudFrameSettingsMinVersion).toBe(esp32PartialRefreshFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEsp32PartialRefresh("2026.12.9")).toBe(false);
+    expect(cloudFrameSupportsEsp32PartialRefresh("2026.12.10")).toBe(true);
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.9")).not.toContain("partial_refresh");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.10")).toContain("partial_refresh");
+    const esp32 = { frameosVersion: "2026.12.9", hardware: { platform: "esp32", panel: "EPD_7in5b_V2" } };
+    expect(frameSettingsRefusal(esp32, { partial_refresh: false })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.10",
+    });
+    expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.10" }, { partial_refresh: false })).toBeNull();
   });
 
   it("gates the USB disk's Samsung EMDX on the network on its floor, an ESP32-only batch", () => {

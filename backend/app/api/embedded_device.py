@@ -2147,6 +2147,8 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("dimAfterSeconds", ("dimAfterSeconds", "dim_after_seconds"), "int"),
             ("dimBrightness", ("dimBrightness", "dim_brightness"), "int"),
             ("dimRenderSeconds", ("dimRenderSeconds", "dim_render_seconds"), "int"),
+            # The 7.5" B's black-and-white partial refresh: live. The key a Pi's has.
+            ("partialRefresh", ("partial",), "bool"),
             ("batteryPin", ("batteryPin", "battery_pin"), "int"),
             ("batteryDivider", ("batteryDivider", "battery_divider"), "float"),
             ("batteryEnablePin", ("batteryEnablePin", "battery_enable_pin"), "int"),

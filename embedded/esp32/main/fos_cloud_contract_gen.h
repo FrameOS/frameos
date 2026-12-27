@@ -196,6 +196,7 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"dim_after_seconds", 35, 0, FOS_CONTRACT_NO_COMPANION},
     {"dim_brightness", 40, 0, FOS_CONTRACT_NO_COMPANION},
     {"dim_render_seconds", 34, 0, FOS_CONTRACT_NO_COMPANION},
+    {"partial_refresh", 4, 0, FOS_CONTRACT_NO_COMPANION},
     {"cpu_mode", 52, 1, FOS_CONTRACT_NO_COMPANION},
     {"epaper_waveform", 53, 1, FOS_CONTRACT_NO_COMPANION},
     {"epaper_waveform_options", 54, 1, FOS_CONTRACT_NO_COMPANION},
@@ -206,7 +207,7 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"led_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"led_type", 56, 0, FOS_CONTRACT_NO_COMPANION},
 };
-#define FOS_CONTRACT_SETTINGS_COUNT 54
+#define FOS_CONTRACT_SETTINGS_COUNT 55
 
 /* Every verb in the contract, with the scope it requires (a row of
  * k_fos_contract_scopes, whose first is none) and whether it is a content

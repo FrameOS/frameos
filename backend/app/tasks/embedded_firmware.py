@@ -3226,6 +3226,10 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
     sleep_mark = _embedded_device_config_value(frame, "sleepMark", "sleep_mark")
     if isinstance(sleep_mark, bool):
         settings.append(_provisioning_setting("sleep_mark", 1 if sleep_mark else 0))
+    # The 7.5" B's black-and-white partial refresh, under the key a Pi's has.
+    partial_refresh = _embedded_device_config_value(frame, "partial", "partial")
+    if isinstance(partial_refresh, bool):
+        settings.append(_provisioning_setting("partial_refresh", 1 if partial_refresh else 0))
     # The glass's brightness and its idle dim, where the display can set it.
     for console_key, camel, snake, low, high in (
         ("brightness", "brightness", "brightness", 5, 100),

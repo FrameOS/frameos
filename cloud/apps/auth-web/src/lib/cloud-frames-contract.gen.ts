@@ -1212,6 +1212,16 @@ export const cloudFramesContract = {
         }
       }
     },
+    "partial_refresh": {
+      "rule": {
+        "type": "bool"
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.10"
+        }
+      }
+    },
     "cpu_mode": {
       "rule": {
         "type": "string",
