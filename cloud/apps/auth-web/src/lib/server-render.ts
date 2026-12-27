@@ -1269,7 +1269,8 @@ export type PrerenderOutcome =
  * Draw a sleeping frame's next picture before it wakes, as of `asOf` (the
  * wake's render time), and keep it for the pull at the wake
  * (docs/server-rendering.md "Deep sleep"). Writes nothing but the kept
- * picture: its state is committed only if the pull takes it.
+ * picture and the scene's errors, on the frame's log: its state is committed
+ * only if the pull takes it.
  */
 export async function prerenderFrame(
   db: Database,
@@ -1330,7 +1331,12 @@ export async function prerenderFrame(
     })
     .where(and(eq(frameServerRenders.frameId, frameId), eq(frameServerRenders.revision, row.revision)))
     .returning({ frameId: frameServerRenders.frameId });
-  return kept.length > 0 ? "kept" : "revision_moved";
+  if (kept.length === 0) {
+    // The pull draws it again, and logs that render.
+    return "revision_moved";
+  }
+  await storeRenderLogs(db, loaded.frame, loaded.linkedClient, sceneLogPayloads(outcome.logs));
+  return "kept";
 }
 
 function panelFromKey(key: string | null): ServerRenderPanel | null {

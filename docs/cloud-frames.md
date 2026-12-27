@@ -1675,7 +1675,8 @@ POST, the same, with {nowMs, edges?, events?} (at most 16 KiB) when the device h
   restart forgets the timers; the pull renders then.
 - **Logs.** A render puts `render:server` (or `render:error`) and the
   scene's error lines on the frame's log, `source: "cloud"`, where the frame
-  has `telemetry:logs`.
+  has `telemetry:logs`. A picture drawn before a wake puts its error lines
+  there as it is kept, and the pull that takes it adds nothing.
 - **A board without PSRAM checks in.** An ESP32-C3, a classic ESP32 (and any
   ESP32 without PSRAM) does its TLS on its internal RAM, which holds one session at a time,
   so it keeps no management socket open beside its pulls
