@@ -1082,13 +1082,13 @@
 
 - A backend's installed scene is a copy, and an update replaces it whole. So
   nothing takes an update along unasked (the deploy drawer's ticks, both
-  "Update all"s, the frame's own `updateAll`) unless `origin.edited` is false,
-  which an install or an update writes: true is an edit, no word a copy from
-  before it was kept, and both are only updated one by one, said in words. The
-  rule is `utils/sceneEdits.ts` and `app/utils/scene_edits.py`; frameLogic
+  "Update all"s, the frame's own `updateAll`) for a scene whose `origin.edited`
+  is true: those are only updated one by one, said in words. An install or an
+  update writes false; no word is a copy from before it was kept, updated as it
+  always was. The rule is `utils/sceneEdits.ts` and `app/utils/scene_edits.py`; frameLogic
   marks every edit of the form. **New code that changes an installed scene on
   the backend calls `mark_scene_edited`**; a new "update everything" asks
-  `sceneEdits`. One-sided: a cloud edit is a version of its own or a fork.
+  `sceneEdited`. One-sided: a cloud edit is a version of its own or a fork.
 
 ## A push never takes away scenes the cloud does not hold: `docs/cloud-frames.md` "Scenes a push would remove"
 

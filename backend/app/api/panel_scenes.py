@@ -52,7 +52,7 @@ from app.utils.network import guarded_transport
 from app.utils.rate_limit import hit_rate_limit
 from app.utils.retired_apps import frame_runtime_version
 from app.utils.scene_app import scene_app_key
-from app.utils.scene_edits import scene_may_be_edited
+from app.utils.scene_edits import scene_edited
 from . import api_public
 
 __all__ = ["api_frame_panel_scenes", "api_panel_scenes"]
@@ -227,8 +227,8 @@ def update_widens(installed: list[Any], new_scenes: list[Any]) -> list[str]:
 async def scene_updates(provider_url: str, saved: list[Any], runtime: str | None = None) -> list[dict[str, Any]]:
     """Each public store scene the frame holds that the store has a newer
     version of which `runtime` runs, in the frame's order: {store, name, from, to, scenes (the new
-    version's), widens (update_widens), edited (the owner changed a copy, or
-    may have: scene_may_be_edited)}. A scene the store no longer offers a
+    version's), widens (update_widens), edited (the owner changed a
+    copy: scene_edited)}. A scene the store no longer offers a
     frame is left out."""
     by_store: dict[str, list[dict[str, Any]]] = {}
     for scene in saved:
@@ -257,7 +257,7 @@ async def scene_updates(provider_url: str, saved: list[Any], runtime: str | None
             "to": version,
             "scenes": scenes,
             "widens": update_widens(copies, scenes),
-            "edited": any(scene_may_be_edited(copy) for copy in copies),
+            "edited": any(scene_edited(copy) for copy in copies),
         })
     return found
 

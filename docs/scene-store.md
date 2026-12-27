@@ -409,14 +409,14 @@ ESP32's `fos_scenes_settings_shown`).
 
 **A copy the owner changed is never updated unasked.** On a backend an update
 writes over the whole copy, so `updateAll` leaves out each scene whose
-`origin.edited` is not false, and `updates` lists it with `edited: true`, which
+`origin.edited` is true, and `updates` lists it with `edited: true`, which
 the app says beside its Update button. An install or an update writes
 `edited: false`; the first edit writes true, in the workspace
 (`frontend/src/utils/sceneEdits.ts`), the MCP server's `frame_scene_update` and
-the code editor on a frame (`backend/app/utils/scene_edits.py`); no word is a
-copy from before 2026.12.10, which may hold edits. The workspace keeps the same
-rule: such a scene starts unticked in the deploy drawer and is in no "Update
-all". The cloud needs none of it: an edit there is a version of the owner's own
+the code editor on a frame (`backend/app/utils/scene_edits.py`). A copy with no
+word is from before 2026.12.10 and is updated as it always was. The workspace
+keeps the same rule: an edited scene starts unticked in the deploy drawer and is
+in no "Update all". The cloud needs none of it: an edit there is a version of the owner's own
 scene or a fork, and no update writes over it.
 
 `updateAll` is one push however many scenes move: the cloud's

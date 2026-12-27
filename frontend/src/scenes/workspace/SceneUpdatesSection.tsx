@@ -75,7 +75,7 @@ function FileDiff({ file }: { file: SceneFileDiff }): JSX.Element {
  * scenes with a newer version, which a deploy from the drawer updates
  * (sceneUpdatesLogic.deployWithSceneUpdates). Untick one to keep the version
  * the frame has; click one to see what changes, its code file by file. A scene
- * the owner changed, or may have, starts unticked (utils/sceneEdits.ts).
+ * the owner changed starts unticked (utils/sceneEdits.ts).
  */
 export function SceneUpdatesSection({
   frame,
@@ -125,11 +125,9 @@ export function SceneUpdatesSection({
                 </button>
                 <span className="frame-tool-muted shrink-0 font-mono text-xs">{versionLabel(update)}</span>
               </div>
-              {update.edits ? (
+              {update.edited ? (
                 <div className="frame-tool-muted pl-6 text-xs leading-5" data-testid="scene-update-edits">
-                  {update.edits === 'edited'
-                    ? 'You changed this scene. Updating replaces your changes.'
-                    : 'This scene may have changes of yours. Updating replaces them.'}
+                  You changed this scene. Updating replaces your changes.
                 </div>
               ) : null}
             </li>

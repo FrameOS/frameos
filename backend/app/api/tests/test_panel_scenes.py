@@ -563,11 +563,11 @@ async def test_update_all_leaves_a_changed_copy_alone(async_client, no_auth_clie
     store[THIRD] = store_scene(THIRD, 2, ids=("split-rt",))
 
     listed = await ask(no_auth_client, frame, {"action": "updates"})
-    assert [row.get("edited") for row in listed.json()["updates"]] == [True, True, None]
+    assert [row.get("edited") for row in listed.json()["updates"]] == [True, None, None]
     response = await ask(no_auth_client, frame, {"action": "updateAll"})
-    assert response.json() == {"ok": True, "status": "queued", "updated": 1}
+    assert response.json() == {"ok": True, "status": "queued", "updated": 2}
     db.refresh(frame)
-    assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["1", "1", "2"]
+    assert [scene["origin"]["version"] for scene in frame.scenes[1:]] == ["1", "2", "2"]
 
     # Asked by itself it is updated, and is as it came again.
     asked_for = await ask(no_auth_client, frame, {"action": "update", "scene_id": RADAR})

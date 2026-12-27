@@ -149,7 +149,7 @@ export function fleetSceneUpdatesForFrame(
   if (isCloudMode()) {
     return cloudPendingSceneUpdates(scenes, frame.cloud_scene_sources ?? {})
   }
-  // Never one whose scenes the owner changed, or may have (utils/sceneEdits.ts),
+  // Never one whose scenes the owner changed (utils/sceneEdits.ts),
   // unsaved in an open workspace included: those are the drawer's to offer.
   const unsaved = frameLogic.findMounted({ frameId: frame.id })?.values.frameForm?.scenes ?? []
   return backendPendingSceneUpdates(
@@ -158,8 +158,7 @@ export function fleetSceneUpdatesForFrame(
     updateRepositories
   ).filter(
     (update) =>
-      update.edits === null &&
-      !unsaved.some((scene) => update.sceneIds.includes(scene.id) && scene.origin?.edited === true)
+      !update.edited && !unsaved.some((scene) => update.sceneIds.includes(scene.id) && scene.origin?.edited === true)
   )
 }
 

@@ -186,18 +186,25 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
     expect(frameLogic({ frameId }).values.frameForm.scenes?.[0]?.apps?.clock?.sources["app.tsx"]).toBe(appV1);
   });
 
-  it.each([
-    [true, "edited"],
-    [undefined, "unknown"],
-  ])("a copy saved with edited: %s is not updated unless it is ticked", async (saved, edits) => {
-    edited = saved;
+  it("a copy saved as edited is not updated unless it is ticked", async () => {
+    edited = true;
     const logic = mountWithUpdate();
     await waitFor(() => expect(logic.values.pendingSceneUpdates).toHaveLength(1));
     const update = logic.values.pendingSceneUpdates[0]!;
-    expect(update.edits).toBe(edits);
+    expect(update.edited).toBe(true);
     expect(logic.values.selectedSceneUpdates).toEqual([]);
     logic.actions.setSceneUpdateSelected(update.key, true);
     expect(logic.values.selectedSceneUpdates).toHaveLength(1);
+  });
+
+  it("a copy from before edits were kept is updated, until it is edited", async () => {
+    edited = undefined;
+    const logic = mountWithUpdate();
+    await waitFor(() => expect(logic.values.selectedSceneUpdates).toHaveLength(1));
+    const form = frameLogic({ frameId });
+    form.actions.updateScene("local-copy", { nodes: form.values.frameForm.scenes![0]!.nodes!.slice(0, 1) });
+    expect(form.values.frameForm.scenes?.[0]?.origin?.edited).toBe(true);
+    expect(logic.values.selectedSceneUpdates).toEqual([]);
   });
 
   it("an edit unticks the update, survives the deploy and is saved as one", async () => {
@@ -218,7 +225,7 @@ describe("backend: a deploy from the drawer takes the ticked updates along", () 
     form.actions.updateScene("local-copy", {
       apps: { clock: { ...clock, sources: { ...clock.sources, "app.tsx": mine } } },
     });
-    expect(logic.values.pendingSceneUpdates[0]?.edits).toBe("edited");
+    expect(logic.values.pendingSceneUpdates[0]?.edited).toBe(true);
     expect(logic.values.selectedSceneUpdates).toEqual([]);
 
     logic.actions.deployWithSceneUpdates("fast");

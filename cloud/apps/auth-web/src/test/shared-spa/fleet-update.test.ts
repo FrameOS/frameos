@@ -521,7 +521,16 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
     expect(longRunningTasksModel.values.visibleTasks).toEqual([]);
   });
 
-  it("never takes a scene the owner changed, or may have", async () => {
+  it("takes copies from before edits were kept", () => {
+    const frame = framesModel.values.frames["7" as unknown as FrameType["id"]]!;
+    framesModel.actions.addFrame({
+      ...frame,
+      scenes: frame.scenes!.map((scene) => ({ ...scene, origin: { ...scene.origin, edited: undefined } })),
+    } as FrameType);
+    expect(fleetUpdateLogic.values.updateAllSceneCount).toBe(2);
+  });
+
+  it("never takes a scene the owner changed", async () => {
     const id = "7" as unknown as FrameType["id"];
     const frame = framesModel.values.frames[id]!;
     const [clock, files] = frame.scenes!;
@@ -529,7 +538,7 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
       ...frame,
       scenes: [
         { ...clock!, origin: { ...clock!.origin, edited: true } },
-        { ...files!, origin: { ...files!.origin, edited: undefined } },
+        { ...files!, origin: { ...files!.origin, edited: true } },
       ],
     } as FrameType);
     expect(fleetUpdateLogic.values.updateAllSceneCount).toBe(0);

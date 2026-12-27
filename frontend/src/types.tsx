@@ -1624,7 +1624,7 @@ export interface SceneOrigin {
   /**
    * Whether this copy was changed since that version was installed
    * (utils/sceneEdits.ts): false as installed, absent on a copy from before
-   * this was kept track of.
+   * this was kept track of, which is updated like one that is false.
    */
   edited?: boolean
 }

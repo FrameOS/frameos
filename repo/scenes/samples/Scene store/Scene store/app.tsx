@@ -857,7 +857,7 @@ function updatesLine(facts, spot) {
 }
 
 // Said where an update would write over a copy that was changed.
-const EDITED = 'This copy may have changes of yours. Updating replaces them.'
+const EDITED = 'You changed this scene. Updating replaces your changes.'
 
 // The Updates page: each store scene on the frame with a newer version, with
 // Update, and Update all where more than one may be updated here.
