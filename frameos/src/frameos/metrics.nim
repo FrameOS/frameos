@@ -152,7 +152,13 @@ proc decodeMountField(value: string): string =
   result = result.replace("\\012", "\n")
   result = result.replace("\\134", "\\")
 
-proc isDiskMount(device, mount, fsType: string): bool =
+proc isDiskMount*(device, mount, fsType, options: string): bool =
+  ## Whether a line of /proc/mounts is a disk that can fill up. A read-only
+  ## one cannot: an Android system image is built full, and a tablet has some
+  ## ninety of them (`/system_ext`, `/vendor`, `/apex/...`), each a disk at
+  ## 100 % that nobody can do anything about.
+  if "ro" in options.split(','):
+    return false
   if mount.len == 0 or not mount.startsWith("/"):
     return false
   for systemMount in systemDiskMounts:
@@ -222,7 +228,7 @@ proc defaultDiskUsage(): JsonNode =
       let device = decodeMountField(parts[0])
       let mount = decodeMountField(parts[1])
       let fsType = parts[2]
-      if not isDiskMount(device, mount, fsType):
+      if not isDiskMount(device, mount, fsType, if parts.len > 3: parts[3] else: ""):
         continue
 
       let identity = device & "\0" & mount
