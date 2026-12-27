@@ -1,9 +1,13 @@
-import std/[json, options, os, tables, unittest]
+import std/[json, options, os, tables, tempfiles, unittest]
 
 import ../interpreter
 import ../layout_choice
 import ../scenes
 import ../types
+
+# A folder of its own: other test files run beside this one and write `state/`.
+let sandbox = createTempDir("frameos-", "-persistence")
+setCurrentDir(sandbox)
 
 type FileBackup = object
   exists: bool
@@ -218,6 +222,30 @@ suite "scene persistence helpers":
     writeFile(sceneFile, $(%*{"sceneId": "system/index"}))
     check loadLastScene().isSome()
 
+  test "a scene the frame is not on keeps its fields and not the frame's place":
+    # A switch that came in during a render was written over by the scene that
+    # render drew, and a restart came back to the scene left.
+    let uploadedBackupTable = uploadedScenes
+    let ids = ["test/shown-z", "test/shown-a", "test/shown-m"]
+    try:
+      var list = newJArray()
+      for id in ids:
+        list.add %*{"id": id, "name": id, "nodes": [], "edges": [],
+          "fields": [{"name": "page", "type": "integer", "value": 1, "persist": "disk"}], "settings": {}}
+      updateUploadedScenes(buildInterpretedScenes(parseInterpretedSceneInputs($list)))
+      setUploadedSceneOrder(@[ids[0].SceneId, ids[1].SceneId, ids[2].SceneId])
+      FrameScene(id: ids[1].SceneId, state: %*{"page": 1}).updateLastPersistedState()
+      FrameScene(id: ids[2].SceneId, state: %*{"page": 7}).updateLastPersistedState(shown = false)
+      check loadLastScene().get().string == ids[1]
+      check loadPersistedState(ids[2].SceneId){"page"}.getInt() == 7
+      # With no place kept, the first of the frame's list.
+      removeFile(sceneFile)
+      check getFirstSceneId().string == ids[0]
+    finally:
+      setUploadedSceneOrder(@[])
+      updateUploadedScenes(uploadedBackupTable)
+      for id in ids: removePersistedState(id.SceneId)
+
   test "getFirstSceneId falls back when the last scene is gone":
     let missing = "does-not-exist".SceneId
     writeFile(sceneFile, $(%*{"sceneId": missing.string}))
@@ -375,3 +403,6 @@ suite "scene persistence helpers":
     applyDeployToUploads()
     check hasExportedScene("old-upload".SceneId)
     check parseJson(readFile(uploadedFile)){"deployedScenes"}.getStr() == "current"
+
+setCurrentDir(getTempDir())
+removeDir(sandbox)

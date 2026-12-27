@@ -4,7 +4,7 @@
 ## along from one scene to the next, and the scene left is the runner's own
 ## instance, running in a tile beside the scene in front.
 
-import std/[json, options, tables, asyncdispatch, unittest, os]
+import std/[json, options, tables, asyncdispatch, unittest, os, strutils, tempfiles]
 import pixie
 import ../config
 import ../interpreter
@@ -547,4 +547,89 @@ suite "closing a window on a desktop opens nothing else":
       waitFor messageLoop
     finally:
       chooseLayout("")
+      updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
+  test "a restart opens the windows again, where they were, and no built-in one":
+    let sceneA = "tests/windows/restart-a".SceneId
+    let sceneB = "tests/windows/restart-b".SceneId
+    let ids = @[sceneA, sceneB]
+    const DesktopFile = "state/desktop.json"
+    const LayoutFile = "state/scene-layout-windows-98.json"
+    # A folder of its own: other test files run beside this one and write
+    # `state/scene.json` too.
+    let home = getCurrentDir()
+    let sandbox = createTempDir("frameos-", "-windows")
+    if fileExists("frame.json"): copyFile("frame.json", sandbox / "frame.json")
+    setCurrentDir(sandbox)
+    createDir("state")
+    windowsKeptEverySeconds = 0.02
+    proc win(layout: FrameScene, id: SceneId): JsonNode =
+      for win in layout.state{"wins"}.getElems():
+        if win{"id"}.getStr() == id.string: return win
+    proc start(): tuple[runner: RunnerThread, render, messages: Future[void]] =
+      result.runner = desktopRunner("Windows 98 layout", "layout-windows-98", ids)
+      result.runner.currentSceneId = getFirstSceneId()
+      restoreDesktop()
+      result.render = result.runner.startRenderLoop(maxCycles = 300)
+      result.messages = result.runner.startMessageLoop(maxIterations = 6000)
+    proc stop(run: tuple[runner: RunnerThread, render, messages: Future[void]]) =
+      run.runner.stopMessageLoop = true
+      run.runner.stopRenderLoop = true
+      waitFor run.render
+      waitFor run.messages
+    proc layoutOf(runner: RunnerThread): FrameScene =
+      let shown = runner.scenes.getOrDefault(runner.currentSceneId, nil)
+      if not shown.isNil: result = shown.wornLayout
+    proc kept(): JsonNode =
+      try: parseJson(readFile(DesktopFile)) except CatchableError: newJObject()
+    try:
+      var run = start()
+      check waitUntil(proc(): bool = not run.runner.layoutOf().isNil and not run.runner.layoutOf().win(sceneA).isNil)
+      sendEvent("setCurrentScene", %*{"sceneId": sceneB.string}, eoHttpAdmin)
+      check waitUntil(proc(): bool = run.runner.currentSceneId == sceneB and
+        not run.runner.layoutOf().isNil and not run.runner.layoutOf().win(sceneB).isNil)
+      sendEvent("sceneSettings", %*{}, eoHttpAdmin)
+      check waitUntil(proc(): bool = run.runner.layoutOf().state{"wins"}.len == 3)
+      # Moved and sized as a drag leaves them, and an icon somewhere else.
+      let layout = run.runner.layoutOf()
+      let wins = copy(layout.state["wins"])
+      for win in wins:
+        if win{"id"}.getStr() == sceneA.string:
+          for (key, value) in {"x": 37, "y": 41, "w": 303, "h": 207}: win[key] = %value
+          win["max"] = %false
+      layout.state["wins"] = wins
+      layout.state["iconSpots"] = %*{"system/sceneSwitcher": "2:2"}
+      check waitUntil(proc(): bool = "\"x\":37" in $kept() and fileExists(LayoutFile))
+      # The frame's scene is B under its settings, whatever drew last.
+      check parseFile("state/scene.json"){"sceneId"}.getStr() == sceneB.string
+      # Nothing of the layout's fields or its theme: those have their places.
+      for key in ["theme", "themeOf", "iconSpots", "showWindowBar", "refreshInterval"]:
+        check not kept(){"state"}.hasKey(key)
+      stop(run)
+
+      run = start()
+      check run.runner.currentSceneId == sceneB
+      check waitUntil(proc(): bool = not run.runner.layoutOf().isNil and not run.runner.layoutOf().win(sceneA).isNil and
+        run.runner.layoutOf().state{"wins"}.len == 2)
+      let again = run.runner.layoutOf()
+      check again != layout
+      let a = again.win(sceneA)
+      check (a{"x"}.getInt(), a{"y"}.getInt(), a{"w"}.getInt(), a{"h"}.getInt()) == (37, 41, 303, 207)
+      check not again.win(sceneB).isNil
+      check "2:2" in $again.state{"iconSpots"}
+      stop(run)
+
+      # Three starts in a row that did not last: the next is without the desktop.
+      let file = kept()
+      file["starts"] = %3
+      writeFile(DesktopFile, $file)
+      run = start()
+      check waitUntil(proc(): bool = not run.runner.layoutOf().isNil and not run.runner.layoutOf().win(sceneB).isNil)
+      check run.runner.layoutOf().win(sceneA).isNil
+      check waitUntil(proc(): bool = kept(){"starts"}.getInt(-1) == 0)
+      stop(run)
+    finally:
+      windowsKeptEverySeconds = 2.0
+      setCurrentDir(home)
+      removeDir(sandbox)
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())

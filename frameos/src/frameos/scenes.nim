@@ -12,6 +12,7 @@ import frameos/types
 import frameos/scene_rhythm
 import frameos/interpreter
 import frameos/values
+from frameos/utils/system import writeFileAtomically
 import frameos/refresh_interval
 import frameos/js_runtime/runtime
 import frameos/js_runtime/app_runtime
@@ -568,7 +569,7 @@ proc updateUploadedScenesFromPayload*(
   # from it.
   if persistPayload:
     payload[DEPLOYED_SCENES_KEY] = %deployedScenesFingerprint()
-    writeTextFile(UPLOADED_SCENES_JSON_PATH, $payload)
+    writeFileAtomically(UPLOADED_SCENES_JSON_PATH, $payload)
 
   let newScenes = buildInterpretedScenes(sceneInputs)
   var oldUploaded = initTable[SceneId, ExportedInterpretedScene]()
@@ -712,8 +713,11 @@ proc updateLastPublicState*(self: FrameScene) =
 var lastPersistFailureLoggedAt: float = 0.0
 
 proc persistStateFile(path: string, contents: string) =
+  ## Whole or not at all: an Android frame's app kills its runtime to restart
+  ## it, and a file cut short read as no state (the frame came back on some
+  ## other scene).
   try:
-    writeTextFile(path, contents)
+    writeFileAtomically(path, contents)
   except IOError, OSError:
     let now = epochTime()
     if now - lastPersistFailureLoggedAt > 60.0:
@@ -877,7 +881,10 @@ when defined(testing):
       retiredExportedScenes = @[]
 
 
-proc updateLastPersistedState*(self: FrameScene) =
+proc updateLastPersistedState*(self: FrameScene, shown = true) =
+  ## `shown`: this is the frame's scene, the one a restart comes back to. Not
+  ## one that runs in a window beside it, nor one the frame left while its
+  ## render was under way.
   let sceneExport = findExportedScene(self.id)
   if sceneExport.isNone:
     return
@@ -924,7 +931,7 @@ proc updateLastPersistedState*(self: FrameScene) =
       except OSError:
         discard
   self.lastPersistedStateUpdate = epochTime()
-  if not systemScenes.hasKey(self.id) and not isSceneSettings(self.id.string):
+  if shown and not systemScenes.hasKey(self.id) and not isSceneSettings(self.id.string):
     # Persist the sceneId to know where to come back to. Do not persist system scenes.
     if lastPersistedSceneId.isNone() or lastPersistedSceneId.get() != self.id:
       persistStateFile(&"{SCENE_STATE_JSON_FOLDER}/scene.json", $(%*{"sceneId": self.id.string}))
@@ -939,6 +946,98 @@ proc loadPersistedState*(sceneId: SceneId): JsonNode =
     return %*{}
   except JsonParsingError, IOError:
     return %*{}
+
+# ---------------------------------------------------------------------------
+# What a layout keeps through a restart (docs/scene-layouts.md "Windows").
+
+const
+  DESKTOP_STATE_PATH = &"{SCENE_STATE_JSON_FOLDER}/desktop.json"
+  DESKTOP_STARTS_LIMIT = 3
+    ## Starts in a row that did not last: the desktop is left out of the next.
+
+var
+  desktopWritten = "" ## what desktop.json holds
+  desktopSeen = "" ## the last look at the desktop, written once it holds still
+  desktopStarts = 0 ## starts on this desktop that have not lasted yet
+
+proc keepLayoutFields(layout: FrameScene, exported: ExportedScene) =
+  ## A layout's own fields on disk (where a desktop's icons are, the page a
+  ## contents list is on). The private ones alone: its public ones are the
+  ## install's to set, or the frame page's, which keeps them itself.
+  let declared = declaredStateFields(exported)
+  let kept = savedLayoutState(layout.id.string)
+  var next: JsonNode
+  for key in exported.persistedStateKeys:
+    if exported.publicStateFields.anyIt(it.name == key) or not declared.anyIt(it.name == key):
+      continue
+    let value = layout.state{key}
+    let before = if kept.isNil: nil else: kept{key}
+    if value.isNil or (if before.isNil: not worthPersistingState(declared, key, value) else: value == before):
+      continue
+    if next.isNil:
+      next = if kept.isNil: newJObject() else: copy(kept)
+    next[key] = copy(value)
+  if not next.isNil:
+    saveLayoutState(layout.id.string, next)
+
+proc keepDesktop*(layout: FrameScene, now = false) =
+  ## The layout the frame wears, looked at every few seconds: its own fields,
+  ## and a desktop's windows (which are open, where, in what order), for the
+  ## next start. Written when two looks agree, so a window under way is not,
+  ## or `now` (the runtime is about to go).
+  if layout.isNil or layout.state.isNil or layout.state.kind != JObject:
+    return
+  let sceneExport = findExportedScene(layout.id)
+  if sceneExport.isNone:
+    return
+  let exported = sceneExport.get()
+  keepLayoutFields(layout, exported)
+  let open = layout.state{"openScenes"}
+  if open.isNil or open.kind != JArray:
+    return # no desktop of windows
+  # What its app keeps by itself. Its fields have their own places, and its
+  # theme is made from them by the layout's code, which may be newer next time.
+  let declared = declaredStateFields(exported)
+  let state = newJObject()
+  for key, value in layout.state.pairs:
+    if key notin ["theme", "themeOf", exported.refreshIntervalKey] and not declared.anyIt(it.name == key):
+      state[key] = value
+  let text = $(%*{"layout": layout.id.string, "starts": desktopStarts, "state": state})
+  if text == desktopWritten:
+    return
+  if not now and text != desktopSeen:
+    desktopSeen = text
+    return
+  persistStateFile(DESKTOP_STATE_PATH, text)
+  desktopWritten = text
+
+proc desktopLasted*() =
+  ## The frame has run on its desktop for a while: the next start may too.
+  desktopStarts = 0
+
+proc keptDesktop*(): tuple[layoutId: string, state: JsonNode] =
+  ## The desktop as the runtime before this one left it, "" for none. One the
+  ## frame went down with several times in a row (more windows than its memory
+  ## holds) is left out: every start would open it again.
+  desktopWritten = ""
+  desktopSeen = ""
+  desktopStarts = 0
+  try:
+    let kept = parseJson(readTextFile(DESKTOP_STATE_PATH))
+    let state = kept{"state"}
+    if state.isNil or state.kind != JObject:
+      return
+    let starts = kept{"starts"}.getInt()
+    if starts >= DESKTOP_STARTS_LIMIT:
+      log(%*{"event": "desktop:skipped", "starts": starts})
+      return
+    desktopStarts = starts + 1
+    kept["starts"] = %desktopStarts
+    desktopWritten = $kept
+    persistStateFile(DESKTOP_STATE_PATH, desktopWritten)
+    result = (kept{"layout"}.getStr(), state)
+  except JsonParsingError, IOError, OSError:
+    discard
 
 proc loadLastScene*(): Option[SceneId] =
   try:
@@ -958,6 +1057,11 @@ proc getFirstSceneId*(): SceneId =
     if lastSceneId.isSome() and hasExportedScene(lastSceneId.get()):
       return lastSceneId.get()
     withLock sceneRegistryLock:
+      # The first of the frame's list, as everybody sees it: the tables below
+      # are in no order.
+      for sceneId in sceneOrderSnapshot():
+        if exportedScenes.hasKey(sceneId):
+          return sceneId
       # Never a layout: it has nothing to show on its own.
       for key, scene in uploadedScenes.pairs:
         if not (scene of ExportedInterpretedScene and ExportedInterpretedScene(scene).isLayout):

@@ -914,7 +914,9 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
         currentScene.updateLastPublicState()
 
       if epochTime() > currentScene.lastPersistedStateUpdate + 1.0:
-        currentScene.updateLastPersistedState()
+        # A switch that came in while this pass drew has moved the frame on, and
+        # written the scene it went to: not this one over it.
+        currentScene.updateLastPersistedState(shown = currentScene.id == self.currentSceneId)
 
       # While we were rendering an event to trigger a render was dispatched
       if self.triggerRenderNext:
@@ -1091,7 +1093,7 @@ proc runSceneEvent(self: RunnerThread, scene: FrameScene, event: string, payload
     exportedScene.get().runEvent(scene, context)
     if event == "setSceneState" or event == "setCurrentScene":
       scene.updateLastPublicState()
-      scene.updateLastPersistedState()
+      scene.updateLastPersistedState(shown = scene.id == self.currentSceneId)
   finally:
     markRuntimeDone()
 
@@ -1146,10 +1148,29 @@ proc carryLayout(self: RunnerThread, fromId, toId: SceneId) =
     cleanupSceneRuntime(next.wornLayout)
     next.wornLayout = nil
 
+proc frameLayout(self: RunnerThread): FrameScene =
+  ## The layout the frame's scene wears, or the one parked for it.
+  let shown = self.scenes.getOrDefault(self.currentSceneId, nil)
+  if not shown.isNil and not shown.wornLayout.isNil: shown.wornLayout else: parkedLayout
+
 proc carryDesktop(self: RunnerThread) =
   ## What the layout worn or parked keeps, for its next instance.
-  let shown = self.scenes.getOrDefault(self.currentSceneId, nil)
-  carryLayoutState(if not shown.isNil and not shown.wornLayout.isNil: shown else: parkedLayout, builtInsGo = true)
+  carryLayoutState(self.frameLayout(), builtInsGo = true)
+
+proc restoreDesktop*() =
+  ## As the runtime starts: the windows it had when it stopped, handed to the
+  ## layout as a reload hands them (docs/scene-layouts.md "Windows").
+  let (layoutId, state) = keptDesktop()
+  if layoutId.len > 0:
+    carryLayoutState(layoutId, state, builtInsGo = true)
+
+proc keepWindows(self: RunnerThread, now = false) =
+  ## What a restart comes back to beside the scene in front: the desktop, and
+  ## the disk fields of the scenes that run in its windows.
+  keepDesktop(self.frameLayout(), now)
+  for id, scene in self.scenes.pairs:
+    if id != self.currentSceneId and not isBuiltInScene(id.string):
+      scene.updateLastPersistedState(shown = false)
 
 proc windowScene(self: RunnerThread, sceneId: SceneId): FrameScene =
   ## `hostSceneFor`: the scene this runner holds, started if it has not run.
@@ -1296,6 +1317,8 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
     self.announceNextRender = true
   of rcRestart:
     self.logger.log(%*{"event": "restart", "message": "Restarting FrameOS runtime"})
+    desktopLasted() # asked for: no start the desktop failed
+    self.keepWindows(now = true)
     quit(QuitSuccess)
   of rcReboot:
     # A scheduled `{event: "reboot"}` entry (the cloud-safe "automatic
@@ -1303,6 +1326,8 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
     # detached command from hub_client. The runtime keeps going until
     # init takes it down, so the log line gets out first.
     self.logger.log(%*{"event": "reboot", "message": "Rebooting the device"})
+    desktopLasted() # asked for: no start the desktop failed
+    self.keepWindows(now = true)
     rebootSystemDetached()
   of rcVoiceChat:
     # The ESP32 firmware's (docs/voice-chat.md): a Pi frame has no
@@ -1390,8 +1415,11 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
 
 rhythmCanvasGeneration = canvasGenerationForRhythm
 
-const SoundOutputsEverySeconds = 10.0
+const
+  SoundOutputsEverySeconds = 10.0
+  DesktopLastsSeconds = 120.0
 var
+  windowsKeptEverySeconds* = 2.0 ## a test looks more often
   soundOutputsLookedAt: float
   soundInputsSaid: JsonNode
     ## The inputs the last `sound:outputs` line said: a microphone plugged in
@@ -1400,6 +1428,8 @@ var
 proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.async.} =
   var waitTime = 10
   var iterations = 0
+  let startedAt = epochTime()
+  var windowsKeptAt = startedAt
   let events = self.sceneEvents
   # The detached `frameos upgrade` child reports only through its status file.
   # Following it here means every surface that reads the frame log sees the
@@ -1466,6 +1496,11 @@ proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.a
     # The sound's outputs, looked at now and then: a monitor plugged in, a
     # USB card pulled. A backend keeps the list a `sound:outputs` line says.
     let now = epochTime()
+    if now - windowsKeptAt >= windowsKeptEverySeconds:
+      windowsKeptAt = now
+      if now - startedAt >= DesktopLastsSeconds:
+        desktopLasted()
+      self.keepWindows()
     if now - soundOutputsLookedAt >= SoundOutputsEverySeconds:
       soundOutputsLookedAt = now
       let inputs = soundInputsJson(self.frameConfig)
@@ -1520,6 +1555,7 @@ proc createRunnerThread*(args: (FrameConfig, Logger, Option[SceneId])) =
     # The scene switcher's list and pictures (system/sceneSwitcher).
     installSceneSwitcherHooks()
     runnerThread.installWindowHooks()
+    restoreDesktop()
 
     waitFor runnerThread.startRenderLoop() and runnerThread.startMessageLoop()
 

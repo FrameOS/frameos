@@ -434,7 +434,9 @@ input, age of the last frame), the frame page's link with its access key, the
 admin login and a QR of that link (the runtime draws it), Updates ("Updating
 itself" below), Redraw and Restart
 FrameOS through the runtime's
-frame API on localhost, Android settings, and Leave the frame (Settings >
+frame API on localhost, whether the frame starts with the device (Android
+starts the Home app after a boot and no other, so it says On only while this
+app is that, and opens Android's choice), Android settings, and Leave the frame (Settings >
 Home: the app is the home screen, so this is the way out). It is all kept in
 the app's `SharedPreferences`; a fixed rotation is also saved as frame.json's
 `rotate`, because the runtime renders the scene at the turned size. The app

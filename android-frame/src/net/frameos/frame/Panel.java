@@ -40,6 +40,7 @@ final class Panel extends ScrollView {
     // A Button, not a Switch: the theme these frames run has no switch thumb
     // drawable, so a Switch lays out 22 px tall with nothing to tap.
     private final Button keepOn;
+    private final Button atBoot;
     // Night dimming: on or off, and the hours it covers (whole hours, the
     // window may cross midnight). Two bars, as the brightness one.
     private final Button nightOn;
@@ -141,6 +142,14 @@ final class Panel extends ScrollView {
         keepOn.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         body.addView(keepOn);
+
+        body.addView(text("Start with the device", 18, TEXT));
+        body.addView(text("Android starts its Home app after a restart, so FrameOS Frame comes up by itself only while it is the Home app. This opens Android's own choice.",
+                13, MUTED));
+        atBoot = button("", v -> host.leaveFrame());
+        atBoot.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        body.addView(atBoot);
 
         body.addView(text("Sign in", 18, TEXT));
         body.addView(text("The frame page and its scene API ask for the key below. The admin login opens the frame page's own settings.",
@@ -388,6 +397,9 @@ final class Panel extends ScrollView {
         nightToText.setText("Dim until " + hourText(host.nightTo()));
         keepOn.setText("Keep the screen on: " + (host.keepOn() ? "On" : "Off"));
         keepOn.setBackground(background(host.keepOn() ? ACCENT : BUTTON));
+        boolean home = host.isHomeApp();
+        atBoot.setText(home ? "Starts with the device: On" : "Starts with the device: Off. Choose FrameOS Frame as Home app");
+        atBoot.setBackground(background(home ? ACCENT : BUTTON));
         diagnostics.setText(host.diagnostics());
     }
 
