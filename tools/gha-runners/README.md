@@ -5,7 +5,11 @@ host "monster" (EPYC 9454P, 48 cores / 96 threads, 251 GB, Ubuntu 24.04):
 `tools/gha-runners/sync-to-host.sh` copies it there and reloads the pool.
 The workflows pick these runners with the labels `epyc-32`, `epyc-16` and
 `epyc-8` (`runs-on:` in `.github/workflows/*.yml`); fork pull requests stay
-on GitHub-hosted runners.
+on GitHub-hosted runners. Those of `pull-request-tests.yml` and
+`e2e-docker.yml` name `ubuntu-24.04`, this pool's Ubuntu and the Playwright
+container's, never `ubuntu-latest`: when that became 26.04, its Python had no
+`ssl` in the container and its GCC refused code the pool's compiles, on
+forks' pull requests alone. Move them when the pool moves.
 
 Each enabled *slot* (`slots/<name>.env`) is a `gha-runner@<name>` systemd
 service that loops: launch a fresh VM from the `gha-runner-noble` image,
