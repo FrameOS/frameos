@@ -126,7 +126,7 @@ export function SceneUpdatesSection({
                 <span className="frame-tool-muted shrink-0 font-mono text-xs">{versionLabel(update)}</span>
               </div>
               {update.edits ? (
-                <div className="frame-tool-muted pl-7 text-xs leading-5" data-testid="scene-update-edits">
+                <div className="frame-tool-muted pl-6 text-xs leading-5" data-testid="scene-update-edits">
                   {update.edits === 'edited'
                     ? 'You changed this scene. Updating replaces your changes.'
                     : 'This scene may have changes of yours. Updating replaces them.'}
