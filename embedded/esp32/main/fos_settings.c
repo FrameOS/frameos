@@ -151,6 +151,11 @@ static uint32_t s_cache_stored_at = 0; /* unix seconds; 0 = unknown age */
 static settings_source_t s_etag_source = SETTINGS_SOURCE_NONE;
 static volatile bool s_sync_requested = false;
 static bool s_restart_after_apply = false;
+/* A change that is in RAM and not on flash: the save failed (a full NVS).
+ * The next pull finds nothing changed against RAM, and used to take the
+ * restart still owed without a save: the board came back on the old value,
+ * took the new one again and restarted again (E1002, 2026-12-27). */
+static bool s_save_owed = false;
 /* `settings:services` as announced by a cloud session's `ready`. Additive and
  * never forgotten within a boot (docs/cloud-frames.md: a device treats the
  * ready scope list as additive truth), so a revocation is enforced by the
@@ -1071,8 +1076,9 @@ esp_err_t fos_settings_apply(fos_settings_fetched_t *fetched)
     }
     fos_settings_fetched_free(fetched);
 
-    if (changed) {
-        if (fos_config_save() != ESP_OK) {
+    if (changed || s_save_owed) {
+        s_save_owed = fos_config_save() != ESP_OK;
+        if (s_save_owed) {
             free(before);
             log_settings_event("error", "persist-failed");
             return ESP_FAIL;

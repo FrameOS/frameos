@@ -170,6 +170,24 @@ static void load_rows(nvs_handle_t nvs, fos_config_t *cfg)
     }
 }
 
+/* The Wi-Fi driver kept a copy of its settings in NVS until fos_wifi_init
+ * turned that off (2026-09-05). A board from before still held it: 97 of the
+ * 378 entries an 8 MB board can use, and its next setting did not fit (E1002,
+ * 2026-12-27). The driver writes one entry of its own whatever it is told
+ * (`ap.sndchan`), so a few are left alone. Before the driver starts. */
+#define WIFI_MIRROR_MIN_ENTRIES 8
+static void forget_wifi_mirror(void)
+{
+    nvs_handle_t nvs;
+    if (nvs_open("nvs.net80211", NVS_READWRITE, &nvs) != ESP_OK) return;
+    size_t used = 0;
+    if (nvs_get_used_entry_count(nvs, &used) == ESP_OK && used > WIFI_MIRROR_MIN_ENTRIES &&
+        nvs_erase_all(nvs) == ESP_OK && nvs_commit(nvs) == ESP_OK) {
+        ESP_LOGI(TAG, "the Wi-Fi driver's old copy left NVS: %u entries", (unsigned)used);
+    }
+    nvs_close(nvs);
+}
+
 esp_err_t fos_config_init(void)
 {
     fos_config_t *const cfg = s_config_storage;
@@ -182,6 +200,7 @@ esp_err_t fos_config_init(void)
     if (err != ESP_OK) {
         return err;
     }
+    forget_wifi_mirror();
 
     load_defaults();
 

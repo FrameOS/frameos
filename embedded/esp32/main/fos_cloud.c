@@ -3248,6 +3248,9 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         restart = restart || strcmp(was, after) != 0;
     }
     if (fos_config_save() != ESP_OK) {
+        /* As a refused verb: left in RAM, the same push sent again would find
+         * nothing changed and never take the restart it needs. */
+        if (before) memcpy(config, before, sizeof(*config));
         ws_ack(id, false, "persist_failed");
         return;
     }
