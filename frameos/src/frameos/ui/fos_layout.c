@@ -312,11 +312,18 @@ static V layout_flex(N *n, float inner_w, float inner_h, bool def_w, bool def_h)
         e = line_end(n, s);
         float sum = 0;
         fos_int count = 0;
+        bool filled = false; /* a block with a <Scene> that takes what the others leave */
+        for (fos_int i = s; i < e && !flexing && main_def; i++)
+            filled = filled || (in_flow(kids(n)[i]) && fills(kids(n)[i]));
         for (fos_int i = s; i < e; i++) {
             N *c = kids(n)[i];
             if (in_flow(c)) {
                 c->base = c->main;
                 c->main = fit(c, c->main, row, main_avail);
+                /* The others leave what they are placed at below, their own
+                 * height, whatever a flex-1 or a min-h says. */
+                if (filled && c->fixed_main < 0 && !fills(c))
+                    c->main = answer(c, c->cross, c->main, FIX_W).y;
                 sum += c->main + c->margins[ms] + c->margins[me];
                 count++;
             }
