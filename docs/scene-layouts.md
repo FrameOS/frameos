@@ -481,7 +481,7 @@ seven: a desktop has no window size of its own (its "Window size" field, with
 frame kept of it is never read). The first window still fills the desktop where
 its size does not fit, as the frame looked before anything else was opened, and
 any window fills it from its zoom or maximize button, or let go at the top edge,
-and opens that way again when its scene does (until a restart). A window's place and size once moved are the desktop's
+and opens that way again when its scene does. A window's place and size once moved are the desktop's
 own, as before. `Tiling` and `Commander` have no window sizes.
 **A scene's icon.** `app.frame.scenes` also lists a scene's `icon`, where it
 has one (`settings.icon`, docs/scene-icons.md): one SVG path in a 24 box, for
@@ -602,8 +602,8 @@ the free cell nearest where it was dropped. The cells are the grid the icons
 always stood on: `Windows 98`'s and `OS/2 Warp`'s columns from the top left
 (none under the LaunchPad), `Classic Mac`'s from the top right, `BeOS`'s under
 the Deskbar and then in columns left of it. From the first drag on the layout
-keeps every icon's cell in `iconSpots`, a private field on disk, so the icons
-are where they were left after a restart. An icon keeps its cell while the grid
+keeps every icon's cell in `iconSpots`, a private field on disk, so on a Pi and an
+Android frame the icons are where they were left after a restart. An icon keeps its cell while the grid
 has it; one the desktop gains later (the store installed), or one whose cell a
 smaller desktop does not have, takes the first free cell in the old order, so a
 desktop nobody dragged an icon on looks as it always did. A new window keeps
@@ -649,8 +649,17 @@ The runtime gives a layout three things and keeps no windows of its own:
   the press that switched already reaches the new scene through it: what it
   keeps in `frameos.setState` (which windows are open, where, which is
   minimized) outlives the switch. A push, a deploy or a reload hands that state
-  to the layout's next instance (`carryLayoutState`); a restart does not, and
-  the scene shown then opens alone.
+  to the layout's next instance (`carryLayoutState`), and so does a restart on
+  a Pi and an Android frame: the runner looks at the layout every two seconds
+  and keeps that state in `state/desktop.json` (`keepDesktop`, scenes.nim; once
+  two looks agree, without the layout's fields and its `theme`), and hands it
+  over as it starts (`restoreDesktop`). The built-in scenes' windows are left
+  out. Only safe mode (three starts in a row
+  that went down before drawing anything, `boot_guard.nim`) leaves the desktop
+  out, and what shows then is not written over it until somebody changes it.
+  A start that was merely short counts for nothing. The private `persist: "disk"` fields of a layout
+  worn are kept at the same look (`keepLayoutFields`). On an ESP32 neither is
+  kept: after a restart the scene shown opens alone.
 - **Another layout chosen keeps the scenes open.** A desktop keeps what it has
   open in its state as **`openScenes`**, scene ids in its order, the one with
   the focus last. When another layout takes its place (the frame page's Layout,

@@ -450,15 +450,34 @@ var carriedOpen {.threadvar.}: JsonNode
 
 const CarriedOpenKeys = ["openScenes", "openPlaces"]
 
-proc keepOpenScenes(layout: FrameScene) =
-  if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
-    let open = layout.state{"openScenes"}
+proc keepOpenScenes(state: JsonNode) =
+  if not state.isNil and state.kind == JObject:
+    let open = state{"openScenes"}
     if not open.isNil and open.kind == JArray:
       carriedOpen = newJObject()
       for key in CarriedOpenKeys:
-        let value = layout.state{key}
+        let value = state{key}
         if not value.isNil:
           carriedOpen[key] = copy(value)
+
+proc keepOpenScenes(layout: FrameScene) =
+  if not layout.isNil:
+    keepOpenScenes(layout.state)
+
+proc carryLayoutState*(layoutId: string, state: JsonNode, builtInsGo = false) =
+  ## The state a layout's next instance starts with, as of the last one: before
+  ## a host drops its scenes, or off the disk as a runtime starts (scenes.nim
+  ## `keptDesktop`). `builtInsGo` as below.
+  carried = (layoutId, copy(state))
+  keepOpenScenes(state)
+  if builtInsGo:
+    let open = state{"openScenes"}
+    if not open.isNil and open.kind == JArray:
+      let own = newJArray()
+      for id in open.elems:
+        if not id.getStr().startsWith("system/"):
+          own.add id
+      carriedOpen["openScenes"] = own
 
 proc carryLayoutState*(scene: FrameScene, builtInsGo = false) =
   ## Before a host drops its scenes: the state of the layout `scene` wears
@@ -468,16 +487,7 @@ proc carryLayoutState*(scene: FrameScene, builtInsGo = false) =
   ## nothing in them. The same one knows its own and closes them.
   let layout = if scene.isNil: nil elif scene.wornLayout.isNil: scene else: scene.wornLayout
   if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
-    carried = (layout.id.string, copy(layout.state))
-    keepOpenScenes(layout)
-    if builtInsGo:
-      let open = layout.state{"openScenes"}
-      if not open.isNil and open.kind == JArray:
-        let own = newJArray()
-        for id in open.elems:
-          if not id.getStr().startsWith("system/"):
-            own.add id
-        carriedOpen["openScenes"] = own
+    carryLayoutState(layout.id.string, layout.state, builtInsGo)
 
 proc wornState(layoutId, ownId: string, ownState: JsonNode): JsonNode =
   ## What a layout starts from: what the install set for it, under what was

@@ -673,6 +673,8 @@ public class MainActivity extends Activity {
         super.onResume();
         // A window boundary may have passed while the frame was away.
         applyNight();
+        // Back from Android's settings, where the Home app may have changed.
+        if (sheet != null && sheet.isOpen()) panel.refresh();
         if (orientation != null && storedRotate < 0 && orientation.canDetectOrientation()) {
             orientation.enable();
         }
@@ -1874,6 +1876,19 @@ public class MainActivity extends Activity {
             startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         } catch (Exception e) {
             Log.w(TAG, "home settings: " + e);
+        }
+    }
+
+    /** Whether this app is Android's Home app, the one it starts after a boot. */
+    boolean isHomeApp() {
+        try {
+            android.content.pm.ResolveInfo home = getPackageManager().resolveActivity(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            return home != null && home.activityInfo != null
+                    && getPackageName().equals(home.activityInfo.packageName);
+        } catch (Exception e) {
+            return false;
         }
     }
 
