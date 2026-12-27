@@ -62,7 +62,7 @@ jobs:
     # VMs share one /mnt/cache (read-only there apart from the nimcache and
     # ccache archives; tools/gha-runners/README.md), and code nobody has reviewed
     # should not seed it. Same-repo PRs and main keep the pool.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     # Four shards: a shard's fixed cost (checkout, assets, the nimcache
     # unpack) is paid once per shard, and four 16-core shards finish the
     # suite in about a minute of tests. tools/run_test_shard.sh defaults to
@@ -220,7 +220,7 @@ jobs:
     name: pixie tests
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     steps:
       - name: Use HTTP/1.1 toward github.com
         run: git config --global http.https://github.com/.version HTTP/1.1
@@ -313,7 +313,7 @@ jobs:
     # VMs share one /mnt/cache (read-only there apart from the nimcache and
     # ccache archives; tools/gha-runners/README.md), and code nobody has reviewed
     # should not seed it. Same-repo PRs and main keep the pool.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     permissions:
       contents: read
     strategy:
@@ -502,7 +502,7 @@ jobs:
     # VMs share one /mnt/cache (read-only there apart from the nimcache and
     # ccache archives; tools/gha-runners/README.md), and code nobody has reviewed
     # should not seed it. Same-repo PRs and main keep the pool.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     # The image is pulled into the runner VM image ahead of time
     # (tools/gha-runners/bin/gha-image-warm.sh reads this line), so starting
     # it is seconds, not the minute a 2 GB pull took.
@@ -696,7 +696,7 @@ jobs:
     # The suite runs under pytest-xdist, one worker per core, each with its
     # own sqlite file and Redis database (backend/app/conftest.py): 16 cores
     # take it from five and a half minutes in one process to under one.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     steps:
       - name: Use HTTP/1.1 toward github.com
         run: git config --global http.https://github.com/.version HTTP/1.1
@@ -853,7 +853,7 @@ jobs:
     name: Deploy E2E SSH
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     steps:
       # Anonymous git over HTTP/2 is throttled by GitHub from the runner
       # pool's address (the git-upload-pack POST answers 401 while the
@@ -975,7 +975,7 @@ jobs:
     name: Runtime + Buildroot E2E
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
     # Redis for the runtime E2E test. A service container comes up during job
     # setup instead of costing an `apt-get update && apt-get install` step
     # (~30 s) inside it; the tests reach it through REDIS_URL, and the runtime

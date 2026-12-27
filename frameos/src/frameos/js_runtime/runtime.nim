@@ -331,7 +331,8 @@ proc plainJson(ctx: ptr JSContext, v: JSValueConst, depth: int, inArray: bool, p
       let node = plainJson(ctx, item, depth + 1, true, plain)
       JS_FreeValue(ctx, item)
       if not plain:
-        return nil
+        result = nil # a `return nil` would keep the array for good
+        return
       result.add node
     return
   if kind != JsClassObject:

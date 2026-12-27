@@ -93,6 +93,26 @@ suite "Scheduler Tests (Various Time Configurations)":
     check fired[0][1] == "evtOn"
     check nextDueDescription(config.schedule, dateTime(2023, mJan, 2, 12, 10, 0)) == "Tue 12:00 evtOn"
 
+  test "the line an entry fires with says no value of a scene the frame does not have":
+    var config = new(FrameConfig)
+    config.schedule = FrameSchedule(events: @[
+      ScheduledEvent(id: "keyed", minute: 0, hour: 12, weekday: 0, event: "setCurrentScene",
+        payload: %*{"sceneId": "tests/scheduler/missing", "state": {"apiKey": "k-123"}}),
+    ])
+    var scheduler = Scheduler(frameConfig: config, logger: newLogger(config))
+    clearEventChannel()
+    while logBroadcastChannel.tryRecv().dataAvailable: discard
+    scheduler.handleSchedule(dateTime(2023, mJan, 2, 12, 0, 0))
+    var line = ""
+    while true:
+      let (success, entry) = logBroadcastChannel.tryRecv()
+      if not success: break
+      if entry.event == "scheduler:fire": line = entry.line
+    check parseJson(line)["payload"]["state"]["apiKey"].getStr() == "[redacted]"
+    let fired = drainEvents()
+    check fired.len == 1
+    check fired[0][2]["state"]["apiKey"].getStr() == "k-123"
+
   test "weekday=1 triggers Monday only; skip Sunday":
     var config = new(FrameConfig)
     config.debug = false

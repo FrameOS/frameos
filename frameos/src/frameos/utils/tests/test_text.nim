@@ -187,6 +187,21 @@ suite "text kept set between renders":
     check layouts.layoutIn(saying("three"), 200, 80, most = 2) == third
     check layouts.layoutIn(saying("one"), 220, 80, most = 2) != nil
 
+  test "a text that changes lets the one before it go":
+    # A clock's label: a text set anew at each render was never freed, 1.7 KB
+    # a change on a board (nim-lang/Nim#26725; the hardware bench, 2026-12-26).
+    for most in [1, 16]:
+      var layouts: TextLayouts
+      proc change(times: int) =
+        for i in 0 ..< times:
+          discard layouts.layoutIn(TextRenderOptions(text: "tick " & $(i mod 100 + 100), position: "center",
+            vAlign: "middle", overflow: "fit-bounds", fontSize: 24, fontColor: color(1, 1, 1, 1)), 300, 100, most)
+        GC_fullCollect()
+      change(100)
+      let before = getOccupiedMem()
+      change(400)
+      check getOccupiedMem() - before < 20_000
+
   test "long texts that change are not kept sixteen deep: the newest, and those before it while they are short":
     var layouts: TextLayouts
     proc long(letter: char): TextRenderOptions = saying(repeat($letter & " ", 1500))

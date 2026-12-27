@@ -132,6 +132,17 @@ if [[ -n "$other_uses" ]]; then
     echo "build_nim.sh: NIM_UNLIKELY is used for more than the error flag, which fos_nimbase.h's macro reads as a word: $other_uses" >&2
     exit 1
 fi
+# A failed index, range or field check goes to the raisers of
+# src/embedded/patched_excpt.nim, which take no values: fos_nimbase.h has a
+# macro per raiser of Nim's. A Nim that names its own another way would leave
+# those macros matching nothing and the image 13 KB bigger without a word.
+for raiser in 'raiseIndexError2)(NI ' 'raiseRangeErrorI)(NI64 ' 'raiseFieldErrorStr)(NimStringV2 ' \
+    'fosIndexDefect)(void)' 'fosRangeDefect)(void)' 'fosFieldDefect)(void)'; do
+    if ! grep -qF "N_LIB_PRIVATE N_NOINLINE(void, $raiser" "$NIMCACHE"/*.c; then
+        echo "build_nim.sh: no '$raiser' in the generated C: fos_nimbase.h's macros for a failed check match nothing" >&2
+        exit 1
+    fi
+done
 
 # Only *.c is compiled; drop the json metadata to keep the component clean
 rm -f "$NIMCACHE"/*.json

@@ -26,7 +26,6 @@ const CONFIG_FILE = 'config.json'
 export interface appConfigFormLogicValues {
   nimOnly: boolean // editAppLogic
   sources: Record<string, string> // editAppLogic
-  apt: string[]
   cache: CacheConfig
   config: AppConfigDraft | null
   configError: string | null
@@ -135,7 +134,6 @@ export interface appConfigFormLogicMeta {
     outputs: (config: AppConfigDraft | null) => OutputField[]
     settings: (config: AppConfigDraft | null) => string[]
     permissions: (config: AppConfigDraft | null) => string[]
-    apt: (config: AppConfigDraft | null) => string[]
     cache: (config: AppConfigDraft | null) => CacheConfig
     duplicateNames: (inputFields: AppConfigField[]) => string[]
   }
@@ -214,7 +212,6 @@ export const appConfigFormLogic = kea<appConfigFormLogicType>([
     outputs: [(s) => [s.config], (config: AppConfigDraft | null): OutputField[] => configOutputs(config)],
     settings: [(s) => [s.config], (config: AppConfigDraft | null): string[] => configStrings(config, 'settings')],
     permissions: [(s) => [s.config], (config: AppConfigDraft | null): string[] => configStrings(config, 'permissions')],
-    apt: [(s) => [s.config], (config: AppConfigDraft | null): string[] => configStrings(config, 'apt')],
     cache: [(s) => [s.config], (config: AppConfigDraft | null): CacheConfig => configCache(config)],
     /** Codenames used twice: the frame would keep only one of them. */
     duplicateNames: [

@@ -4,7 +4,6 @@
   "category": "data",
   "version": "1.0.0",
   "permissions": ["shell"],
-  "apt": ["ffmpeg"],
   "fields": [
     {
       "name": "url",

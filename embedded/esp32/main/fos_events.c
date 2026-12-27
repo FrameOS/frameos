@@ -162,17 +162,8 @@ static void log_event_line(const char *event, fos_event_origin_t origin, const c
 {
     char escaped[2 * FOS_CUSTOM_EVENT_MAX_NAME_LENGTH + 8];
     json_escape_into(escaped, sizeof(escaped), name);
-    char line[384];
-    int used = snprintf(line, sizeof(line),
-                        "{\"event\":\"%s\",\"source\":\"esp32\",\"name\":\"%s\",\"origin\":\"%s\"",
-                        event, escaped, fos_event_origin_name(origin));
-    if (used < 0 || (size_t)used >= sizeof(line)) return;
-    if (reason != NULL) {
-        snprintf(line + used, sizeof(line) - (size_t)used, ",\"reason\":\"%s\"}", reason);
-    } else {
-        snprintf(line + used, sizeof(line) - (size_t)used, "}");
-    }
-    frameos_nim_log_hook(line);
+    fos_log_event(event, ",\"name\":\"%s\",\"origin\":\"%s\"%s%s%s", escaped, fos_event_origin_name(origin),
+                  reason ? ",\"reason\":\"" : "", reason ? reason : "", reason ? "\"" : "");
 }
 
 /* --------------------------------------------------------- device commands */
@@ -344,8 +335,7 @@ static fos_event_result_t set_current_scene(fos_event_origin_t origin, const cha
         if (fos_client_on_render_task()) {
             frameos_nim_send_event(origin, FOS_EVENT_SET_CURRENT_SCENE, payload);
         } else if (!defer_event(origin, FOS_EVENT_SET_CURRENT_SCENE, payload, from_plane)) {
-            frameos_nim_log_hook("{\"event\":\"event:setCurrentScene:stateDropped\","
-                                 "\"source\":\"esp32\",\"reason\":\"render task queue full\"}");
+            fos_log_event("event:setCurrentScene:stateDropped", ",\"reason\":\"render task queue full\"");
         }
     }
     fos_client_render_now();

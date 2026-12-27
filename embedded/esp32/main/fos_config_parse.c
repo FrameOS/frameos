@@ -100,10 +100,26 @@ bool fos_config_parse_render_scale(const char *text, uint16_t *out_milli)
     return fos_config_normalize_render_scale(value, out_milli);
 }
 
-esp_err_t fos_config_parse_pins(const char *spec, fos_pins_t *pins)
+/* One `name=gpio,...` spec onto a struct of int8_t slots: the shape every
+ * peripheral spec here has. A name the table does not know, a missing `=` or
+ * a value outside -1..48 refuses the spec; a name left out keeps its slot.
+ * With `target_len` the refused spec leaves the struct untouched (the touch
+ * panel, the codec). With 0 each pin is set as it is read, so the pins before
+ * the bad one are set, as the EPD, TF and microphone specs always did. */
+typedef struct {
+    const char *name;
+    size_t offset;
+} fos_pin_slot_t;
+
+static esp_err_t parse_pin_slots(const char *spec, const fos_pin_slot_t *slots, size_t slot_count,
+                                 void *target, size_t target_len)
 {
     char buf[FOS_STR_LEN];
     copy_bounded_cfg(buf, spec, sizeof(buf));
+    uint8_t scratch[16];
+    if (target_len > sizeof(scratch)) return ESP_ERR_INVALID_ARG;
+    uint8_t *to = target_len ? scratch : target;
+    memcpy(scratch, target, target_len);
     char *save = NULL;
     for (char *tok = strtok_r(buf, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
         char *eq = strchr(tok, '=');
@@ -111,17 +127,40 @@ esp_err_t fos_config_parse_pins(const char *spec, fos_pins_t *pins)
         *eq = '\0';
         int value = atoi(eq + 1);
         if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
-        if (strcmp(tok, "rst") == 0) pins->rst = value;
-        else if (strcmp(tok, "dc") == 0) pins->dc = value;
-        else if (strcmp(tok, "cs") == 0) pins->cs = value;
-        else if (strcmp(tok, "cs2") == 0) pins->cs2 = value;
-        else if (strcmp(tok, "busy") == 0) pins->busy = value;
-        else if (strcmp(tok, "sck") == 0) pins->sck = value;
-        else if (strcmp(tok, "mosi") == 0) pins->mosi = value;
-        else if (strcmp(tok, "pwr") == 0) pins->pwr = value;
-        else return ESP_ERR_INVALID_ARG;
+        size_t i = 0;
+        for (; i < slot_count; i++) {
+            if (strcmp(tok, slots[i].name) == 0) break;
+        }
+        if (i == slot_count) return ESP_ERR_INVALID_ARG;
+        to[slots[i].offset] = (uint8_t)(int8_t)value;
     }
+    memcpy(target, scratch, target_len);
     return ESP_OK;
+}
+
+static void format_pin_slots(const fos_pin_slot_t *slots, size_t slot_count, const void *source,
+                             char *out, size_t out_len)
+{
+    if (out_len == 0) return;
+    out[0] = '\0';
+    size_t used = 0;
+    for (size_t i = 0; i < slot_count; i++) {
+        int value = (int8_t)((const uint8_t *)source)[slots[i].offset];
+        int n = snprintf(out + used, out_len - used, "%s%s=%d", i ? "," : "", slots[i].name, value);
+        if (n < 0 || (size_t)n >= out_len - used) return;
+        used += (size_t)n;
+    }
+}
+
+static const fos_pin_slot_t k_pin_slots[] = {
+    {"rst", offsetof(fos_pins_t, rst)},   {"dc", offsetof(fos_pins_t, dc)},   {"cs", offsetof(fos_pins_t, cs)},
+    {"cs2", offsetof(fos_pins_t, cs2)},   {"busy", offsetof(fos_pins_t, busy)}, {"sck", offsetof(fos_pins_t, sck)},
+    {"mosi", offsetof(fos_pins_t, mosi)}, {"pwr", offsetof(fos_pins_t, pwr)},
+};
+
+esp_err_t fos_config_parse_pins(const char *spec, fos_pins_t *pins)
+{
+    return parse_pin_slots(spec, k_pin_slots, sizeof(k_pin_slots) / sizeof(k_pin_slots[0]), pins, 0);
 }
 
 void fos_config_format_pins(const fos_pins_t *pins, char *out, size_t out_len)
@@ -130,28 +169,17 @@ void fos_config_format_pins(const fos_pins_t *pins, char *out, size_t out_len)
              pins->rst, pins->dc, pins->cs, pins->cs2, pins->busy, pins->sck, pins->mosi, pins->pwr);
 }
 
+static const fos_pin_slot_t k_assets_sd_slots[] = {
+    {"cs", offsetof(fos_assets_sd_config_t, cs)},     {"sck", offsetof(fos_assets_sd_config_t, sck)},
+    {"miso", offsetof(fos_assets_sd_config_t, miso)}, {"mosi", offsetof(fos_assets_sd_config_t, mosi)},
+    /* The slot's power switch and card-detect contact (2026.10.20); a spec
+     * without them leaves both as they were. */
+    {"pwr", offsetof(fos_assets_sd_config_t, pwr)},   {"det", offsetof(fos_assets_sd_config_t, det)},
+};
+
 esp_err_t fos_config_parse_assets_sd_pins(const char *spec, fos_assets_sd_config_t *assets_sd)
 {
-    char buf[FOS_STR_LEN];
-    copy_bounded_cfg(buf, spec, sizeof(buf));
-    char *save = NULL;
-    for (char *tok = strtok_r(buf, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
-        char *eq = strchr(tok, '=');
-        if (!eq) return ESP_ERR_INVALID_ARG;
-        *eq = '\0';
-        int value = atoi(eq + 1);
-        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
-        if (strcmp(tok, "cs") == 0) assets_sd->cs = value;
-        else if (strcmp(tok, "sck") == 0) assets_sd->sck = value;
-        else if (strcmp(tok, "miso") == 0) assets_sd->miso = value;
-        else if (strcmp(tok, "mosi") == 0) assets_sd->mosi = value;
-        /* The slot's power switch and card-detect contact (2026.10.20); a
-         * spec without them leaves both as they were. */
-        else if (strcmp(tok, "pwr") == 0) assets_sd->pwr = value;
-        else if (strcmp(tok, "det") == 0) assets_sd->det = value;
-        else return ESP_ERR_INVALID_ARG;
-    }
-    return ESP_OK;
+    return parse_pin_slots(spec, k_assets_sd_slots, sizeof(k_assets_sd_slots) / sizeof(k_assets_sd_slots[0]), assets_sd, 0);
 }
 
 void fos_config_format_assets_sd_pins(const fos_assets_sd_config_t *assets_sd, char *out, size_t out_len)
@@ -171,77 +199,19 @@ void fos_config_format_assets_sd_pins(const fos_assets_sd_config_t *assets_sd, c
     }
 }
 
+static const fos_pin_slot_t k_mic_slots[] = {
+    {"clk", offsetof(fos_mic_pins_t, clk)}, {"data", offsetof(fos_mic_pins_t, data)},
+    {"pwr", offsetof(fos_mic_pins_t, pwr)},
+};
+
 esp_err_t fos_config_parse_mic_pins(const char *spec, fos_mic_pins_t *mic_pins)
 {
-    char buf[FOS_STR_LEN];
-    copy_bounded_cfg(buf, spec, sizeof(buf));
-    char *save = NULL;
-    for (char *tok = strtok_r(buf, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
-        char *eq = strchr(tok, '=');
-        if (!eq) return ESP_ERR_INVALID_ARG;
-        *eq = '\0';
-        int value = atoi(eq + 1);
-        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
-        if (strcmp(tok, "clk") == 0) mic_pins->clk = value;
-        else if (strcmp(tok, "data") == 0) mic_pins->data = value;
-        else if (strcmp(tok, "pwr") == 0) mic_pins->pwr = value;
-        else return ESP_ERR_INVALID_ARG;
-    }
-    return ESP_OK;
+    return parse_pin_slots(spec, k_mic_slots, sizeof(k_mic_slots) / sizeof(k_mic_slots[0]), mic_pins, 0);
 }
 
 void fos_config_format_mic_pins(const fos_mic_pins_t *mic_pins, char *out, size_t out_len)
 {
     snprintf(out, out_len, "clk=%d,data=%d,pwr=%d", mic_pins->clk, mic_pins->data, mic_pins->pwr);
-}
-
-/* One `name=gpio,...` spec onto a struct of int8_t slots: the shape every
- * peripheral spec here has (the touch panel, the codec). A name the table
- * does not know, a missing `=` or a value outside -1..48 refuses the whole
- * spec and leaves the struct untouched; a name left out keeps its slot. */
-typedef struct {
-    const char *name;
-    size_t offset;
-} fos_pin_slot_t;
-
-static esp_err_t parse_pin_slots(const char *spec, const fos_pin_slot_t *slots, size_t slot_count,
-                                 void *target, size_t target_len)
-{
-    char buf[FOS_STR_LEN];
-    copy_bounded_cfg(buf, spec, sizeof(buf));
-    uint8_t scratch[16];
-    if (target_len > sizeof(scratch)) return ESP_ERR_INVALID_ARG;
-    memcpy(scratch, target, target_len);
-    char *save = NULL;
-    for (char *tok = strtok_r(buf, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
-        char *eq = strchr(tok, '=');
-        if (!eq) return ESP_ERR_INVALID_ARG;
-        *eq = '\0';
-        int value = atoi(eq + 1);
-        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
-        size_t i = 0;
-        for (; i < slot_count; i++) {
-            if (strcmp(tok, slots[i].name) == 0) break;
-        }
-        if (i == slot_count) return ESP_ERR_INVALID_ARG;
-        scratch[slots[i].offset] = (uint8_t)(int8_t)value;
-    }
-    memcpy(target, scratch, target_len);
-    return ESP_OK;
-}
-
-static void format_pin_slots(const fos_pin_slot_t *slots, size_t slot_count, const void *source,
-                             char *out, size_t out_len)
-{
-    if (out_len == 0) return;
-    out[0] = '\0';
-    size_t used = 0;
-    for (size_t i = 0; i < slot_count; i++) {
-        int value = (int8_t)((const uint8_t *)source)[slots[i].offset];
-        int n = snprintf(out + used, out_len - used, "%s%s=%d", i ? "," : "", slots[i].name, value);
-        if (n < 0 || (size_t)n >= out_len - used) return;
-        used += (size_t)n;
-    }
 }
 
 static const fos_pin_slot_t k_touch_slots[] = {

@@ -1354,8 +1354,6 @@ export interface AppConfig {
    * custom events, or "*" (docs/events.md "Apps that subscribe"; FrameOS 2026.11+).
    */
   events?: string[]
-  /** List of apt packages to install (mode=rpios) */
-  apt?: string[]
   /** Fields for app in diagram editor */
   fields?: (AppConfigField | MarkdownField)[]
   /** Returned fields */

@@ -49,6 +49,7 @@
 #include "fos_json.h"
 #include "fos_config.h"
 #include "fos_js_io.h"
+#include "fos_json_guard.h"
 #include "fos_mem.h"
 #include "fos_scene_store.h"
 #include "fos_scenes.h"
@@ -365,12 +366,9 @@ bool fos_store_plane(const char *route, char *url, size_t len, char *auth, size_
  * or ours, and how the last try went. */
 static void log_refusal(const char *action, const char *error, int status, esp_err_t err, int tries)
 {
-    char line[192];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"sceneStore:error\",\"source\":\"esp32\",\"action\":\"%s\",\"error\":\"%s\","
-             "\"httpStatus\":%d,\"tries\":%d,\"espErrName\":\"%s\"}",
-             action, error, status, tries, err == ESP_OK ? "OK" : fos_http_err_name(err));
-    frameos_nim_log_hook(line);
+    fos_log_event("sceneStore:error",
+                  ",\"action\":\"%s\",\"error\":\"%s\",\"httpStatus\":%d,\"tries\":%d,\"espErrName\":\"%s\"",
+                  action, error, status, tries, err == ESP_OK ? "OK" : fos_http_err_name(err));
 }
 
 /* Ask the plane. An error code for the page, NULL when it took it;
