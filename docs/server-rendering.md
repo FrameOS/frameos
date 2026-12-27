@@ -439,7 +439,7 @@ cloud `sceneLogPayloads` in `server-render.ts`, where the frame has
 
 A backend's picture drawn before a wake keeps its errors with it, and the
 pull that takes it logs them: a line written earlier would say the sleeping
-frame was heard from. The cloud does not log those yet.
+frame was heard from.
 
 ### Kept between pulls
 
