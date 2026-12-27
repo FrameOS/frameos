@@ -1,4 +1,5 @@
 #include "fos_schedule.h"
+#include "fos_json_guard.h"
 #include "fos_schedule_catchup.h"
 #include "fos_schedule_due.h"
 #include "fos_tz.h"
@@ -281,13 +282,8 @@ esp_err_t fos_schedule_set_json(const char *json, size_t len)
             s_stored_known = false;
         }
     }
-    char line[176];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"schedule:set\",\"source\":\"esp32\",\"events\":%d,"
-             "\"utcOffsetMinutes\":%d,\"persisted\":%s,\"unchanged\":%s}",
-             count, s_utc_offset_minutes, err == ESP_OK ? "true" : "false",
-             unchanged ? "true" : "false");
-    frameos_nim_log_hook(line);
+    fos_log_event("schedule:set", ",\"events\":%d,\"utcOffsetMinutes\":%d,\"persisted\":%s,\"unchanged\":%s",
+                  count, s_utc_offset_minutes, err == ESP_OK ? "true" : "false", unchanged ? "true" : "false");
     return err;
 }
 
@@ -339,12 +335,8 @@ esp_err_t fos_schedule_init(void)
 
 static void fire_event(const schedule_event_t *event)
 {
-    char line[256];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"schedule:fire\",\"source\":\"esp32\","
-             "\"name\":\"%s\",\"hour\":%d,\"minute\":%d}",
-             event->event, event->when.hour, event->when.minute);
-    frameos_nim_log_hook(line);
+    fos_log_event("schedule:fire", ",\"name\":\"%s\",\"hour\":%d,\"minute\":%d",
+                  event->event, event->when.hour, event->when.minute);
     /* `restart` and `reboot` (the contract's schedule.endsRuntime): the
      * firmware does not come back from the dispatch below, so the minute is
      * remembered first — otherwise the boot that follows catches up on this
@@ -361,11 +353,8 @@ static void fire_event(const schedule_event_t *event)
      * waits for a render. */
     switch (fos_events_dispatch(FOS_ORIGIN_SCHEDULE, event->event, event->payload)) {
         case FOS_EVENT_REFUSED:
-            snprintf(line, sizeof(line),
-                     "{\"event\":\"schedule:refused\",\"source\":\"esp32\","
-                     "\"name\":\"%s\",\"reason\":\"runtime-only event is not schedulable\"}",
-                     event->event);
-            frameos_nim_log_hook(line);
+            fos_log_event("schedule:refused",
+                          ",\"name\":\"%s\",\"reason\":\"runtime-only event is not schedulable\"", event->event);
             break;
         case FOS_EVENT_FAILED:
             /* A scene id that names nothing, a custom event the scene showing

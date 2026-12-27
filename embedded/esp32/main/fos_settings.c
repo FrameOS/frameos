@@ -1,4 +1,5 @@
 #include "fos_settings.h"
+#include "fos_json_guard.h"
 #include "fos_restart.h"
 
 #include <stddef.h>
@@ -233,12 +234,8 @@ void fos_settings_cloud_scope_granted(bool granted)
 static void log_service_settings_event(const char *origin, const char *status,
                                        const char *groups)
 {
-    char line[256];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"settings:services\",\"source\":\"esp32\","
-             "\"origin\":\"%s\",\"status\":\"%s\",\"groups\":\"%s\"}",
-             origin, status, groups ? groups : "");
-    frameos_nim_log_hook(line);
+    fos_log_event("settings:services", ",\"origin\":\"%s\",\"status\":\"%s\",\"groups\":\"%s\"",
+                  origin, status, groups ? groups : "");
 }
 
 /* Hand a pull's service keys to the Nim runtime, a group a service
@@ -449,24 +446,15 @@ bool fos_settings_cloud_scope(void)
 
 static void log_settings_event(const char *status, const char *detail)
 {
-    char line[256];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"settings:sync\",\"source\":\"esp32\","
-             "\"status\":\"%s\",\"detail\":\"%s\"}",
-             status, detail ? detail : "");
-    frameos_nim_log_hook(line);
+    fos_log_event("settings:sync", ",\"status\":\"%s\",\"detail\":\"%s\"", status, detail ? detail : "");
 }
 
 /* `applied` with what changed: the owner toggling deep sleep in the cloud
  * used to leave no trace on the device beyond a bare "applied". */
 static void log_settings_applied(const char *detail, const char *changed)
 {
-    char line[512];
-    snprintf(line, sizeof(line),
-             "{\"event\":\"settings:sync\",\"source\":\"esp32\","
-             "\"status\":\"applied\",\"detail\":\"%s\",\"changed\":\"%s\"}",
-             detail ? detail : "", changed ? changed : "");
-    frameos_nim_log_hook(line);
+    fos_log_event("settings:sync", ",\"status\":\"applied\",\"detail\":\"%s\",\"changed\":\"%s\"",
+                  detail ? detail : "", changed ? changed : "");
 }
 
 /* Read at most `limit` bytes of the response body. Returns a NUL-terminated
@@ -964,12 +952,8 @@ static esp_err_t settings_fetch(bool force, fos_settings_fetched_t **out)
     }
     int status = response.status;
     if (status != 304) {
-        char status_line[192];
-        snprintf(status_line, sizeof(status_line),
-                 "{\"event\":\"settings:sync\",\"source\":\"esp32\","
-                 "\"status\":\"fetched\",\"httpStatus\":%d,\"bytes\":%lld}",
-                 status, (long long)response.content_length);
-        frameos_nim_log_hook(status_line);
+        fos_log_event("settings:sync", ",\"status\":\"fetched\",\"httpStatus\":%d,\"bytes\":%lld",
+                      status, (long long)response.content_length);
     }
 
     if (status == 304) {

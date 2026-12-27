@@ -12,6 +12,7 @@ import { publicStoreLogic } from './publicStoreLogic'
 import {
   StoreFitSelect,
   StoreKindTabs,
+  StoreLatest,
   StoreShelves,
   StoreSortSelect,
   scrollStoreToTop,
@@ -46,8 +47,10 @@ export function PublicStoreFront(): JSX.Element {
     storeFit,
     storeKind,
     storeKindCounts,
+    storeLatest,
+    storeLatestLimit,
   } = useValues(publicStoreLogic)
-  const { setSearch, setVisibleShelf, setStoreSort, setStoreFit } = useActions(publicStoreLogic)
+  const { setSearch, setVisibleShelf, setStoreSort, setStoreFit, showMoreLatest } = useActions(publicStoreLogic)
   const shelvesRef = useRef<HTMLDivElement>(null)
   const kindParam = storeKind === 'layout' ? 'layouts' : null
   const goTo = (filters: { category?: string | null; kind?: string | null }) =>
@@ -171,18 +174,21 @@ export function PublicStoreFront(): JSX.Element {
                 Loading the scene store…
               </div>
             ) : (
-              <StoreShelves
-                shelves={storeShelves}
-                activeCategory={category}
-                shelfHref={(slug) => urls.scenesHome('store', { category: slug })}
-                emptyMessage={
-                  storeScenesCount === 0
-                    ? 'The scene store is not available right now.'
-                    : search
-                      ? `No store scenes match "${search}".`
-                      : 'No store scenes fit this screen.'
-                }
-              />
+              <>
+                <StoreLatest templates={storeLatest} limit={storeLatestLimit} onShowMore={showMoreLatest} />
+                <StoreShelves
+                  shelves={storeShelves}
+                  activeCategory={category}
+                  shelfHref={(slug) => urls.scenesHome('store', { category: slug })}
+                  emptyMessage={
+                    storeScenesCount === 0
+                      ? 'The scene store is not available right now.'
+                      : search
+                        ? `No store scenes match "${search}".`
+                        : 'No store scenes fit this screen.'
+                  }
+                />
+              </>
             )}
           </div>
         </main>

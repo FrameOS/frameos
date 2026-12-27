@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { declaredSceneGrants, grantsWidenedBy } from "./panel-code-grants";
+
+// The shapes the planes' reader and the runtime's once read apart
+// (docs/scene-access-fixtures.json, its cases with `grants`).
+const accessCorpus = JSON.parse(
+  readFileSync(new URL("../../../../../docs/scene-access-fixtures.json", import.meta.url), "utf8"),
+) as { scenes: { name: string; scene: unknown; flags: string[]; grants?: string[] }[] };
 
 function appScene(apps: Record<string, Record<string, string>>, nodes: unknown[] = []) {
   return {
@@ -26,6 +33,26 @@ describe("declaredSceneGrants", () => {
       permissions: ["assets", "code", "frame"],
       settings: ["homeAssistant", "openAI"],
     });
+  });
+
+  for (const fixture of accessCorpus.scenes.filter((fixture) => fixture.grants)) {
+    it(`covers what a scene shows and is given: ${fixture.name}`, () => {
+      const grants = declaredSceneGrants(fixture.scene);
+      const asked = new Set([...grants.permissions, ...grants.settings.map((key) => `key:${key}`)]);
+      if (asked.has("files") || asked.has("assets-write")) {
+        asked.add("assets");
+      }
+      expect([...fixture.flags, ...(fixture.grants ?? [])].filter((flag) => !asked.has(flag))).toEqual([]);
+    });
+  }
+
+  it("a node that is an app under another name for its kind gets its list filled like any other", () => {
+    const scene = {
+      id: "s",
+      nodes: [{ data: { sources: { "app.ts": "frameos.frame('read')" } }, id: "n", nodeType: "app" }],
+    };
+    expect(declaredSceneGrants(scene).permissions).toEqual(["frame"]);
+    expect(grantsWidenedBy(null, declaredSceneGrants(scene))).toEqual(["frame"]);
   });
 
   it("reads an app node's own sources too", () => {

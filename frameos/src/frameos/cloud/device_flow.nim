@@ -580,5 +580,6 @@ proc activeLinkCode*(): LinkCodeView {.gcsafe.} =
       # rewritten the state file yet.
       let left = result.secondsLeft - int(epochTime())
       if result.secondsLeft > 0 and left <= 0:
-        return LinkCodeView()
+        reset(result)
+        return
       result.secondsLeft = max(0, left)

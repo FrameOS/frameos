@@ -11,6 +11,8 @@ repository, **Security → Report a vulnerability**
 maintainers see the report, and the fix can be worked on there before it is
 public.
 
+For critical findings, you can also email <security@frameos.net>.
+
 If that button is not offered, open an issue that says only that you have a
 security report and how to reach you, with no details in it.
 

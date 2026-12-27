@@ -303,11 +303,7 @@ static bool run_answer(answer_t *answer)
              * the render task, so the load may run here. */
             if (frameos_nim_available()) fos_scenes_apply_pending_selection();
         }
-        char line[128];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"commands:sync\",\"source\":\"esp32\",\"received\":%d,\"applied\":%d}",
-                 count, applied);
-        frameos_nim_log_hook(line);
+        fos_log_event("commands:sync", ",\"received\":%d,\"applied\":%d", count, applied);
     }
     answer_release(answer);
     /* The ETags of what was just taken go back with one more pull, so the

@@ -169,6 +169,9 @@ static void test_caps(void)
     fresh();
 }
 
+/* fos_json_guard.c's fos_log_event ends here; nothing this test runs logs. */
+void frameos_nim_log_hook(const char *msg) { (void)msg; }
+
 int main(void)
 {
     test_body_shape();

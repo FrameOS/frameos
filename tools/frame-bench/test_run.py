@@ -141,3 +141,10 @@ def test_a_frames_run_closes_with_what_its_console_lost(tmp_path, monkeypatch):
     assert list(by['pi']) == ['status']
     saved = {f['name']: f for f in json.loads((tmp_path / 'run.partial.json').read_text())['frames']}
     assert saved['lossy']['suites']['console']['broken'] == 26
+
+
+def test_a_run_of_a_few_suites_still_asks_the_board_what_it_is():
+    assert bench.suites_for('desktop,code', 'local') == ['status', 'desktop', 'code']
+    assert bench.suites_for('reboot,status', 'local') == ['reboot', 'status']
+    assert bench.suites_for('thin', 'pico') == ['thin']
+    assert bench.suites_for('default', 'local') == bench.DEFAULT['local']

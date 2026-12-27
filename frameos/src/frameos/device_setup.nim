@@ -284,25 +284,25 @@ proc setupAptPackages*(packages: seq[string]): SetupResult =
       missingPackages.add(normalized)
 
   if normalizedPackages.len == 0:
-    setupLog("FrameOS setup: app apt packages: none required")
+    setupLog("FrameOS setup: apt packages: none required")
     return setupOk()
 
   if missingPackages.len == 0:
-    setupLog("FrameOS setup: app apt packages: already installed (" & normalizedPackages.join(", ") & ")")
+    setupLog("FrameOS setup: apt packages: already installed (" & normalizedPackages.join(", ") & ")")
     return setupOk()
 
   if not commandExists("apt-get"):
     raise newException(
       OSError,
-      "apt-get not found; required to install app apt packages: " & missingPackages.join(", ")
+      "apt-get not found; required to install apt packages: " & missingPackages.join(", ")
     )
 
-  setupLog("FrameOS setup: app apt packages: installing " & missingPackages.join(", "))
+  setupLog("FrameOS setup: apt packages: installing " & missingPackages.join(", "))
   let packageArgs = missingPackages.mapIt(shellQuote(it)).join(" ")
   let installCommand = privilegedAptCommand("apt-get install -y --no-install-recommends " & packageArgs)
   let installResult = runSetupCommand(installCommand, raiseOnError = false)
   if installResult.exitCode != 0:
-    setupLog("FrameOS setup: app apt packages: install failed; updating apt and retrying")
+    setupLog("FrameOS setup: apt packages: install failed; updating apt and retrying")
     discard runSetupCommand(privilegedAptCommand("apt-get update"))
     discard runSetupCommand(installCommand)
 

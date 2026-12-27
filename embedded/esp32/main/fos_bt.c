@@ -18,6 +18,7 @@
 #include "fos_events.h"
 #include "fos_events_gen.h"
 #include "fos_hid_report.h"
+#include "fos_json_guard.h"
 #include "frameos_nim.h"
 
 #if CONFIG_BT_NIMBLE_ENABLED
@@ -133,7 +134,7 @@ static void check_layout(void)
         return;
     }
     if (size <= 0 || size > BT_LAYOUT_MAX) {
-        frameos_nim_log_hook("{\"event\":\"bt:layout\",\"source\":\"esp32\",\"error\":\"keyboard.json: 1 to 4096 bytes\"}");
+        fos_log_event("bt:layout", ",\"error\":\"keyboard.json: 1 to 4096 bytes\"");
         return;
     }
     char path[160];
@@ -217,11 +218,6 @@ bool fos_bt_process_events(void)
 #if CONFIG_BT_NIMBLE_ENABLED
 
 static const char *TAG = "fos_bt";
-
-static void log_line(const char *line)
-{
-    frameos_nim_log_hook(line);
-}
 
 /* ---------------------------------------------------------- key repeat */
 
@@ -421,11 +417,9 @@ static void addr_text(const ble_addr_t *addr, char *out, size_t len)
 
 static void log_dev(const char *event, const bt_dev_t *d, const char *extra)
 {
-    char addr[18], line[192];
+    char addr[18];
     addr_text(&d->addr, addr, sizeof(addr));
-    snprintf(line, sizeof(line), "{\"event\":\"%s\",\"source\":\"esp32\",\"address\":\"%s\"%s}", event, addr,
-             extra ? extra : "");
-    log_line(line);
+    fos_log_event(event, ",\"address\":\"%s\"%s", addr, extra ? extra : "");
 }
 
 /* Let go of whatever a device held: a keyboard's keys go up, a mouse's held
@@ -1052,16 +1046,14 @@ static void on_sync(void)
     ble_hs_util_ensure_addr(0);
     ble_hs_id_infer_auto(0, &s_own_addr_type);
     s_synced = true;
-    log_line("{\"event\":\"bt:ready\",\"source\":\"esp32\"}");
+    fos_log_bare("bt:ready");
     start_scan();
 }
 
 static void on_reset(int reason)
 {
     s_synced = false;
-    char line[96];
-    snprintf(line, sizeof(line), "{\"event\":\"bt:reset\",\"source\":\"esp32\",\"reason\":%d}", reason);
-    log_line(line);
+    fos_log_event("bt:reset", ",\"reason\":%d", reason);
 }
 
 static void host_task(void *arg)
@@ -1092,9 +1084,7 @@ static esp_err_t bt_up(void)
     }
     esp_err_t err = nimble_port_init();
     if (err != ESP_OK) {
-        char line[96];
-        snprintf(line, sizeof(line), "{\"event\":\"bt:error\",\"source\":\"esp32\",\"step\":\"init\",\"rc\":%d}", err);
-        log_line(line);
+        fos_log_event("bt:error", ",\"step\":\"init\",\"rc\":%d", err);
         return err;
     }
     ble_hs_cfg.sync_cb = on_sync;
@@ -1141,7 +1131,7 @@ static void bt_down(void)
     s_connecting = -1;
     found_clear();
     s_started = false;
-    log_line("{\"event\":\"bt:off\",\"source\":\"esp32\"}");
+    fos_log_bare("bt:off");
     changed();
 }
 
@@ -1176,10 +1166,7 @@ void fos_bt_pair(uint32_t seconds)
     ble_gap_disc_cancel();
     start_scan();
     changed();
-    char line[96];
-    snprintf(line, sizeof(line), "{\"event\":\"bt:pairing\",\"source\":\"esp32\",\"seconds\":%lu}",
-             (unsigned long)seconds);
-    log_line(line);
+    fos_log_event("bt:pairing", ",\"seconds\":%lu", (unsigned long)seconds);
 }
 
 static bool parse_addr(const char *text, uint8_t out[6]);
@@ -1211,9 +1198,7 @@ bool fos_bt_connect(const char *address)
     ble_gap_disc_cancel();
     start_scan();
     changed();
-    char line[96];
-    snprintf(line, sizeof(line), "{\"event\":\"bt:pick\",\"source\":\"esp32\",\"address\":\"%s\"}", address);
-    log_line(line);
+    fos_log_event("bt:pick", ",\"address\":\"%s\"", address);
     return true;
 }
 
@@ -1228,7 +1213,7 @@ void fos_bt_forget(void)
     ble_store_clear();
     memset(s_known, 0, sizeof(s_known));
     known_save();
-    log_line("{\"event\":\"bt:forgotten\",\"source\":\"esp32\"}");
+    fos_log_bare("bt:forgotten");
     changed();
 }
 
@@ -1269,10 +1254,7 @@ bool fos_bt_forget_one(const char *address)
         found = true;
     }
     if (found) {
-        char line[96];
-        snprintf(line, sizeof(line), "{\"event\":\"bt:forgotten\",\"source\":\"esp32\",\"address\":\"%s\"}",
-                 address);
-        log_line(line);
+        fos_log_event("bt:forgotten", ",\"address\":\"%s\"", address);
         changed();
     }
     return found;

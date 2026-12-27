@@ -102,7 +102,6 @@ const KEY_ORDER = [
   'origin',
   'settings',
   'permissions',
-  'apt',
   'fields',
   'output',
   'cache',

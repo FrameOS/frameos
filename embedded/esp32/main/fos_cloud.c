@@ -1280,7 +1280,7 @@ static void link_keep_lan_access(void)
         config->allow_local_network = false; /* off: the panel's code turns it on */
         return;
     }
-    frameos_nim_log_hook("{\"event\":\"lan_access:kept\",\"source\":\"esp32\"}");
+    fos_log_bare("lan_access:kept");
 }
 
 static uint32_t link_enroll(const char *base, uint32_t gen)
@@ -3073,12 +3073,9 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         int bad_pin = set_settings_reserved_pin(settings, &pin_key, &pin_why);
         if (bad_pin >= 0) {
             ESP_LOGW(TAG, "ws: set_settings refused: %s GPIO %d is %s", pin_key, bad_pin, pin_why);
-            char line[200];
-            snprintf(line, sizeof(line),
-                     "{\"event\":\"settings:cloud\",\"source\":\"esp32\","
-                     "\"status\":\"rejected\",\"key\":\"%s\",\"pin\":%d,\"reason\":\"%s\"}",
-                     pin_key, bad_pin, pin_why);
-            frameos_nim_log_hook(line);
+            fos_log_event("settings:cloud",
+                          ",\"status\":\"rejected\",\"key\":\"%s\",\"pin\":%d,\"reason\":\"%s\"",
+                          pin_key, bad_pin, pin_why);
             ws_ack(id, false, "invalid_settings");
             return;
         }
@@ -3257,12 +3254,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
     {
         char changes[320] = "";
         fos_settings_describe_changes(before, config, changes, sizeof(changes));
-        char line[400];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"settings:cloud\",\"source\":\"esp32\","
-                 "\"status\":\"applied\",\"changed\":\"%s\"}",
-                 changes);
-        frameos_nim_log_hook(line);
+        fos_log_event("settings:cloud", ",\"status\":\"applied\",\"changed\":\"%s\"", changes);
     }
     ws_ack(id, true, NULL);
     /* Said again or changed, a refusal the cloud gave before is forgotten:
@@ -4225,14 +4217,11 @@ static bool ws_heap_ready(void)
                  (unsigned)need_free, (unsigned)need_block,
                  (unsigned)free_psram, (unsigned)need_psram);
         ESP_LOGW(TAG, "ws: the link stays down until memory frees up; it retries on its own.");
-        char event[288];
-        snprintf(event, sizeof(event),
-                 "{\"event\":\"cloud:ws_deferred\",\"source\":\"esp32\","
-                 "\"reason\":\"low_memory\",\"pool\":\"%s\",\"freeInternal\":%u,"
-                 "\"largestInternalBlock\":%u,\"freePsram\":%u,\"loadedScenes\":%d}",
-                 pool, (unsigned)free_internal, (unsigned)largest_internal,
-                 (unsigned)free_psram, fos_scenes_loaded());
-        frameos_nim_log_hook(event);
+        fos_log_event("cloud:ws_deferred",
+                      ",\"reason\":\"low_memory\",\"pool\":\"%s\",\"freeInternal\":%u"
+                      ",\"largestInternalBlock\":%u,\"freePsram\":%u,\"loadedScenes\":%d",
+                      pool, (unsigned)free_internal, (unsigned)largest_internal, (unsigned)free_psram,
+                      fos_scenes_loaded());
     }
     return false;
 }
