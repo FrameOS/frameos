@@ -304,6 +304,29 @@ def test_settings_are_fetched_on_the_link_task_and_applied_on_the_render_task():
     assert take.index("s_link_settings = NULL") < take.index("fos_settings_apply(settings)")
 
 
+def test_a_setting_that_was_not_saved_is_saved_before_its_restart():
+    """A rotation whose save failed on a full NVS stayed in RAM: the next pull
+    found nothing changed, skipped the save and took the restart still owed,
+    and the board came back at the old rotation to do it again (E1002,
+    2026-12-27). A failed save is owed, and nothing restarts before it."""
+    apply = _functions(_strip_comments((ESP32_DIR / "main" / "fos_settings.c").read_text()))["fos_settings_apply"]
+    assert "if (changed || s_save_owed)" in apply
+    failed = apply.index("s_save_owed = fos_config_save() != ESP_OK;")
+    assert failed < apply.index("return ESP_FAIL;", failed) < apply.index("if (s_restart_after_apply)")
+
+    cloud = _functions(_strip_comments((ESP32_DIR / "main" / "fos_cloud.c").read_text()))["ws_handle_set_settings"]
+    refused = cloud[cloud.index("if (fos_config_save() != ESP_OK)"):cloud.index('"persist_failed"')]
+    assert "memcpy(config, before, sizeof(*config))" in refused
+
+
+def test_the_wifi_drivers_old_copy_leaves_nvs_before_the_driver_starts():
+    config = _functions(_strip_comments((ESP32_DIR / "main" / "fos_config.c").read_text()))
+    assert "nvs_erase_all(nvs)" in config["forget_wifi_mirror"]
+    assert "forget_wifi_mirror();" in config["fos_config_init"]
+    main = _strip_comments((ESP32_DIR / "main" / "main.c").read_text())
+    assert main.index("fos_config_init()") < main.index("fos_wifi_init()")
+
+
 def test_a_commands_nudge_is_the_link_tasks_pull_while_it_has_the_round_trips():
     """COMMANDS_BIT (the backend's nudge, a new address, a store action) ran
     fos_commands_sync on the render task even while the link task had the
