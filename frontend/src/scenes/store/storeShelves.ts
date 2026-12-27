@@ -8,7 +8,7 @@ import {
   type StoreKind,
 } from '../../utils/storeCategories'
 import { knownSceneNeeds } from '../../utils/sceneNeeds'
-import { sortStoreTemplates, type StoreSort } from '../../utils/storeSort'
+import { latestStoreAdditions, sortStoreTemplates, type StoreSort } from '../../utils/storeSort'
 
 // The store's shelves as a page shows them: pure functions over the store's
 // templates (its kind, its screen filter, search and sort), kept apart from
@@ -118,6 +118,9 @@ export function storeKindCountsOf(storeTemplates: TemplateType[]): StoreKindCoun
 /** A shelf shows this many tiles while every shelf is listed; its title links to the rest. */
 export const STORE_SHELF_PREVIEW_COUNT = 12
 
+/** The Latest shelf above the others: this many tiles at first, twice as many more a "Show more". */
+export const STORE_LATEST_COUNT = STORE_SHELF_PREVIEW_COUNT
+
 export function templateMatchesSearch(search: string, template: TemplateType): boolean {
   return (
     search === '' ||
@@ -147,6 +150,26 @@ export function storeShelvesOf(
         (!category || storeShelfForCategory(template.category).slug === category) &&
         (!shownKind || storeKindOf(template) === shownKind) &&
         templateFitsStoreFit(template, fit)
+    )
+  )
+}
+
+/**
+ * The store's newest scenes (or layouts) whatever their category, for the
+ * Latest shelf above the others. Always by when each was added, whatever the
+ * shelves are sorted by. Empty on a category's page and while searching: the
+ * shelves are the results then.
+ */
+export function storeLatestOf(
+  storeTemplates: TemplateType[],
+  { search, category, kind, fit = 'any' }: StoreFilters
+): TemplateType[] {
+  if (search !== '' || category) {
+    return []
+  }
+  return latestStoreAdditions(
+    storeTemplates.filter(
+      (template) => (!kind || storeKindOf(template) === kind) && templateFitsStoreFit(template, fit)
     )
   )
 }
