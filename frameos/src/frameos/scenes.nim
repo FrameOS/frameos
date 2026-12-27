@@ -190,6 +190,13 @@ proc findExportedScene*(sceneId: SceneId): Option[ExportedScene] =
       return some(exportedScenes[SceneSettingsId.SceneId])
   none(ExportedScene)
 
+proc knowsSceneFields*(sceneId: string): bool =
+  ## Whether `secretStateFieldNames` counts this scene's fields. All the
+  ## frame's scenes are held here, so an event that names none is known too.
+  ## Safe from any thread.
+  {.gcsafe.}:
+    sceneId.len == 0 or hasExportedScene(withoutLegacyUploadedPrefix(SceneId(sceneId)))
+
 proc cleanupSceneRuntime*(scene: FrameScene) =
   if not scene.isNil and not scene.wornLayout.isNil:
     cleanupSceneRuntime(scene.wornLayout)

@@ -672,7 +672,7 @@ buttons" on a key the frame's map leaves free.
   release's base-image build.
 - **Raspberry Pi OS** has `libasound2` already, and `alsa-utils` on the
   desktop image. A backend's deploy installs `ffmpeg` when a scene plays video
-  or calls `frameos.audio` (`_scenes_use_ffmpeg`), which brings libasound
+  or calls `frameos.audio` (`scenes_use_ffmpeg`), which brings libasound
   with it. A cloud-managed Pi OS frame needs `sudo apt install ffmpeg`, as
   for video.
 - **No library at link time.** The runtime opens `libasound.so.2` with

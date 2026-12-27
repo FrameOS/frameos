@@ -639,3 +639,14 @@ async def test_virtual_scene_events_are_logged_without_secret_fields(async_clien
     # The scene still has it.
     response = await async_client.get(f'/api/frames/{frame.id}/states')
     assert response.json()['states']['scene-a']['apiKey'] == 'k-123'
+
+
+def test_the_state_of_a_scene_nobody_knows_is_redacted_whole():
+    from app.utils.frame_secrets import redact_scene_secrets
+
+    scenes = [{'id': 'a', 'fields': [{'name': 'apiKey', 'secret': True}]}]
+    payload = {'sceneId': 'b', 'state': {'word': 'w', 'token': 't-1', 'cleared': ''}}
+    assert redact_scene_secrets(payload, scenes, 'b')['state'] == {
+        'word': '[redacted]', 'token': '[redacted]', 'cleared': ''}
+    assert payload['state']['token'] == 't-1'
+    assert redact_scene_secrets(payload, scenes, None)['state'] == payload['state']

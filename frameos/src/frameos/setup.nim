@@ -1,6 +1,5 @@
-import std/[json, os, sets, strutils]
+import std/[json, os, strutils]
 import zippy
-import assets/apps as appsAsset
 import frameos/buildroot_privileges
 import frameos/config
 import frameos/device_setup
@@ -9,68 +8,10 @@ import frameos/privileged
 import frameos/release_space
 import frameos/samba_mounts
 import frameos/types
-import frameos/scene_app
 import frameos/cloud/contract
 import frameos/utils/system
 import drivers/drivers as drivers
 import lib/tz
-
-proc addUnique(packages: var seq[string], seen: var HashSet[string], packageName: string) =
-  let normalized = packageName.strip()
-  if normalized.len == 0 or seen.contains(normalized):
-    return
-  seen.incl(normalized)
-  packages.add(normalized)
-
-proc addAptPackagesFromConfig(packages: var seq[string], seen: var HashSet[string], config: JsonNode) =
-  if config == nil or config.kind != JObject:
-    return
-  let aptPackages = config{"apt"}
-  if aptPackages == nil or aptPackages.kind != JArray:
-    return
-  for item in aptPackages.items:
-    if item.kind == JString:
-      packages.addUnique(seen, item.getStr())
-
-proc addAptPackagesFromAppCatalog(
-  packages: var seq[string],
-  seen: var HashSet[string],
-  appsPayload: JsonNode,
-  keyword: string,
-) =
-  if keyword.len == 0 or appsPayload == nil or appsPayload.kind != JObject:
-    return
-  let apps = appsPayload{"apps"}
-  if apps == nil or apps.kind != JObject or not apps.hasKey(keyword):
-    return
-  packages.addAptPackagesFromConfig(seen, apps[keyword])
-
-proc appAptPackagesFromScenes*(scenesPayload: JsonNode, appsPayload: JsonNode): seq[string] =
-  ## The system packages the frame's scenes need: what FrameOS's own app
-  ## catalog (`appsPayload`, compiled into the runtime) names for the keyword
-  ## of an app node. Never what a scene's own files name. A config.json a
-  ## scene carries (its `apps`, a node's own sources) is its author's, a
-  ## scene comes from a store, a zip or an AI, and a name here is installed
-  ## as root: its `apt` list was read too until 2026.12.9, shown to nobody
-  ## (no tag says "installs packages"). Nothing lost: a JavaScript app runs
-  ## no process, so a package of its own choosing is one it cannot use.
-  var seen = initHashSet[string]()
-  result = @[]
-  if scenesPayload == nil or scenesPayload.kind != JArray:
-    return
-
-  for scene in scenesPayload.items:
-    if scene == nil or scene.kind != JObject:
-      continue
-    let nodes = sceneNodes(scene)
-    if nodes == nil or nodes.kind != JArray:
-      continue
-
-    for node in nodes.items:
-      if node == nil or node.kind != JObject:
-        continue
-      if node{"type"}.getStr() == "app":
-        result.addAptPackagesFromAppCatalog(seen, appsPayload, node{"data"}{"keyword"}.getStr())
 
 proc readJsonFile(path: string): JsonNode =
   let encoded = readFile(path)
@@ -80,26 +21,6 @@ proc readJsonFile(path: string): JsonNode =
     else:
       encoded
   result = parseJson(decoded)
-
-proc loadScenesPayload*(): JsonNode =
-  ## The release's scenes.json. An all_scenes.json(.gz) next to it is a
-  ## leftover from releases that also shipped the compiled scenes' JSON for
-  ## this step; it is never read, so it cannot outrank a newer scenes.json.
-  let scenesPath = getEnv("FRAMEOS_SCENES_JSON")
-  if scenesPath.len > 0 and fileExists(scenesPath):
-    return readJsonFile(scenesPath)
-
-  for path in ["./scenes.json.gz", "./scenes.json"]:
-    if fileExists(path):
-      return readJsonFile(path)
-
-  result = newJArray()
-
-proc loadAppsPayload(): JsonNode =
-  try:
-    result = parseJson(appsAsset.getAppsJson())
-  except CatchableError:
-    result = %*{"apps": {}}
 
 proc setupExportScenes(data: JsonNode): JsonNode =
   result = newJArray()
@@ -906,9 +827,6 @@ proc startFrameOSSystemdServices*(configPath = "") =
     names.add(BuildrootPrivilegedPathUnitName)
   discard runSetupCommand(privilegedCommand("systemctl --no-block start " & names.join(" ")))
 
-proc setupAppAptPackages*(): SetupResult =
-  setupAptPackages(appAptPackagesFromScenes(loadScenesPayload(), loadAppsPayload()))
-
 proc updateFrameConfigDimensions*(payload: JsonNode, frameConfig: FrameConfig): bool =
   if payload == nil or payload.kind != JObject or frameConfig == nil or frameConfig.width <= 0 or frameConfig.height <= 0:
     return false
@@ -949,10 +867,8 @@ proc setupFrameOS*(configPath = ""): SetupResult =
   let frameOS = FrameOS(frameConfig: loadConfig(configPath))
   setupLog("FrameOS setup: target " & frameOS.frameConfig.device & " (" & frameOS.frameConfig.mode & ")")
   if frameOS.frameConfig.mode == "rpios":
-    addSetupResult(result, runSetupStep("app apt packages", proc(): SetupResult = setupAppAptPackages()))
     addSetupResult(result, runSetupStep("samba mounts", proc(): SetupResult = setupSambaMounts(frameOS.frameConfig.mountpoints)))
   else:
-    setupLog("FrameOS setup: app apt packages: skipped for mode " & frameOS.frameConfig.mode)
     setupLog("FrameOS setup: samba mounts: skipped for mode " & frameOS.frameConfig.mode)
   if frameOS.frameConfig.mode in ["buildroot", "rpios"]:
     addSetupResult(result, runSetupStep("timezone", proc(): SetupResult = setupTimezone(frameOS.frameConfig.timeZone)))

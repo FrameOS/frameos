@@ -658,7 +658,7 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   that and real time is in "Next".
 - **Raspberry Pi OS**: the backend's deploy installs the `ffmpeg` package when
   one of the frame's scenes plays video or uses the RTSP snapshot app
-  (`_scenes_use_ffmpeg` in `frame_deploy_workflow.py`). A cloud-managed Pi OS
+  (`scenes_use_ffmpeg` in `frame_deploy_workflow.py`). A cloud-managed Pi OS
   frame needs `sudo apt install ffmpeg` by hand: the cloud installs no
   packages. Without it every call answers "ffmpeg is not installed on this
   frame". `FRAMEOS_FFMPEG` / `FRAMEOS_FFPROBE` name other binaries.

@@ -1352,11 +1352,6 @@ export interface AppConfig {
    * custom events, or "*" (docs/events.md "Apps that subscribe"; FrameOS 2026.11+).
    */
   events?: string[]
-  /**
-   * System packages a Raspberry Pi OS frame installs for this app. A built-in app's field alone: the frame reads it
-   * from FrameOS's own app catalog, never from a config.json a scene carries.
-   */
-  apt?: string[]
   /** Fields for app in diagram editor */
   fields?: (AppConfigField | MarkdownField)[]
   /** Returned fields */

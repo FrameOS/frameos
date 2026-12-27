@@ -2120,3 +2120,12 @@ suite "an embedded scene's size":
     check yieldIn(el("div", "w-full h-full", slot("h-[100px]"))) == (0, 0, 480, 100)
     check yieldIn(el("div", "w-full h-full", slot("aspect-video"))) == (0, 0, 480, 270)
     check yieldIn(el("div", "w-full h-full", el("div", "w-full", slot()))) == (0, 0, 480, 480)
+
+  test "what a block's other children leave is counted at the height they are placed at":
+    # A block places a child at its own height, whatever its flex classes or its least and most say.
+    for classes in ["", "flex-1", "basis-[200px]", "min-h-[200px]", "max-h-[20px]"]:
+      checkpoint classes
+      let header = el("div", classes, el("div", "h-[50px]"))
+      check yieldIn(el("div", "w-full h-full", header, slot())) == (0, 50, 480, 750)
+    let footer = el("div", "flex-1", el("div", "h-[30px]"))
+    check yieldIn(el("div", "w-full h-full", el("div", "h-[50px]"), slot(), footer)) == (0, 50, 480, 720)

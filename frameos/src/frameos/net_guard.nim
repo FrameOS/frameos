@@ -43,7 +43,10 @@ when netGuardBuilt:
   {.compile: "net_guard/fos_net_guard.c".}
 
   type NetGuardAsk = proc(address: cstring, port: cint): cint {.cdecl.}
-  proc fos_net_guard_hold(ask: NetGuardAsk): cint {.importc, header: "fos_net_guard.h".}
+  # `ask` is a `fos_net_guard_ask_t` (const char * address); Nim's cstring is
+  # char *, and GCC 14 and newer refuse that mismatch, so the callback is
+  # passed as an untyped pointer (as burrito.nim does its module loader).
+  proc fos_net_guard_hold(ask: pointer): cint {.importc, header: "fos_net_guard.h".}
   proc fos_net_guard_built(): cint {.importc, header: "fos_net_guard.h".}
 
   const
@@ -213,7 +216,8 @@ proc runNetGuard*(args: seq[string]): int =
     if fos_net_guard_built() == 0 or not kernelHolds():
       stderr.writeLine("[fatal] " & cannotHold("it takes Linux 5.5 or newer"))
       return 126
-    let held = fos_net_guard_hold(guardAsk)
+    let ask: NetGuardAsk = guardAsk
+    let held = fos_net_guard_hold(cast[pointer](ask))
     if held != 0:
       stderr.writeLine("[fatal] " & cannotHold("seccomp: " & $strerror(-held)))
       return 126
