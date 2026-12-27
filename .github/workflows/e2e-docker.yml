@@ -210,7 +210,7 @@ jobs:
     # GitHub-hosted runners. The legs side by side, where one job built the
     # three images one after another (they share no object file, and a
     # firmware build is one Nim compile and one IDF build).
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'epyc-16' }}
+    runs-on: ${{ github.event_name == 'pull_request' && true && 'ubuntu-latest' || 'epyc-16' }}
     # Read-only on the package, on every event: this job is reachable from
     # a pull request (see seed_esp32_cache for why that rules out write).
     permissions:
@@ -703,7 +703,7 @@ jobs:
     name: ESP32 firmware size report
     runs-on: ubuntu-latest
     needs: esp32_firmware_image
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name == 'pull_request' && false }}
     permissions:
       contents: read
       pull-requests: write
