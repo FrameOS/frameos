@@ -616,13 +616,18 @@ suite "runner loop safety":
     )
 
     let messageLoop = runnerThread.startMessageLoop(maxIterations = 2)
-    sendEvent("setCurrentScene", %*{"sceneId": "tests/runner/missing-scene"}, eoHttpAdmin)
+    sendEvent("setCurrentScene", %*{"sceneId": "tests/runner/missing-scene", "state": {"apiKey": "k-123"}},
+      eoHttpAdmin)
 
     let finished = waitUntil(proc(): bool = messageLoop.finished, steps = 200, stepMs = 5)
     check finished
     if finished:
       waitFor messageLoop
     check hasEvent(store, "event:setCurrentScene")
+    # Nobody knows the scene's secret fields: neither line says a value.
+    check hasEvent(store, "dispatchEvent:error")
+    for entry in store.entries:
+      check "k-123" notin $entry
     check not logger.enabled
 
   test "setCurrentScene names an uploaded scene by its own id, or as an older client did":

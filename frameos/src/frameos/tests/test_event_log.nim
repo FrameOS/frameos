@@ -18,17 +18,30 @@ block a_cleared_secret_says_so:
 
 block uploaded_scenes_declare_their_own:
   # No host knows a scene that is just arriving: its JSON says what is secret.
+  # The scenes are logged by id and name: a key in a node's config is marked
+  # secret nowhere in them.
   let payload = %*{
-    "scenes": [{"id": "a", "fields": [
+    "scenes": [{"id": "a", "name": "A", "fields": [
       {"name": "token", "type": "string", "secret": true, "value": "t-default"},
-      {"name": "city", "type": "string", "value": "Oslo"}]}],
+      {"name": "city", "type": "string", "value": "Oslo"}],
+      "nodes": [{"id": "1", "data": {"keyword": "data/haSensor", "config": {"accessToken": "t-node"}}}]}, 7],
+    "source": "cloud", "sceneId": "a",
     "state": {"token": "t-typed", "city": "Bergen"}}
+  let before = $payload
   let logged = withEventPayload(%*{}, "uploadScenes", payload)["payload"]
-  doAssert "t-default" notin $logged and "t-typed" notin $logged
-  doAssert logged["scenes"][0]["fields"][1]["value"].getStr() == "Oslo"
-  doAssert logged["state"]["city"].getStr() == "Bergen"
-  doAssert payload["scenes"][0]["fields"][0]["value"].getStr() == "t-default"
-  doAssert payload["state"]["token"].getStr() == "t-typed"
+  doAssert logged == %*{"scenes": [{"id": "a", "name": "A"}, {}], "source": "cloud", "sceneId": "a",
+    "state": {"token": RedactedValue, "city": "Bergen"}}, $logged
+  doAssert $payload == before
+
+block the_state_of_a_scene_nobody_knows:
+  let payload = %*{"sceneId": "b", "state": {"apiKey": "k-123", "nested": {"pin": 4711}, "cleared": ""}}
+  let before = $payload
+  let logged = withEventPayload(%*{}, "setCurrentScene", payload, unknownScene = true)["payload"]
+  doAssert logged == %*{"sceneId": "b",
+    "state": {"apiKey": RedactedValue, "nested": RedactedValue, "cleared": ""}}, $logged
+  doAssert $payload == before
+  doAssert loggedPayload(%*{"sceneId": "b"}, unknownScene = true) == %*{"sceneId": "b"}
+  doAssert loggedPayload(nil, unknownScene = true).kind == JNull
 
 block nothing_secret_is_not_copied:
   let payload = %*{"state": {"city": "Oslo"}, "list": [1, 2]}

@@ -1707,7 +1707,7 @@ async def _log_virtual_scene_event(
     if scene_id:
         line["sceneId"] = scene_id
     if isinstance(payload, dict):
-        line["payload"] = redact_scene_secrets(payload, frame.scenes)
+        line["payload"] = redact_scene_secrets(payload, frame.scenes, scene_id)
     await log(db, redis, int(frame.id), "webhook", json.dumps(line, separators=(",", ":")))
 
 

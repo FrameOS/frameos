@@ -163,6 +163,10 @@ type
       ## The names of every field the frame's scenes mark `secret`, whose
       ## values the log never says (event_log.nim). nil: the ones a payload
       ## declares itself, alone.
+    holdsScene*: proc (sceneId: string): bool
+      ## Whether `secretFields` counts this scene's ("" for a switch that
+      ## names none). For one it does not (on an ESP32 a scene is on flash
+      ## until it shows) the log says none of the values sent to it. nil: all.
 
   EventLoop* = ref object of RootObj
     host*: EventHost
@@ -391,7 +395,8 @@ proc entryOf(event: string): JsonNode =
   result = newJObject()
   result.put("event", event)
 
-proc logEvent(loop: EventLoop, name: string, origin: EventOrigin, payload: JsonNode, scene: FrameScene = nil) =
+proc logEvent(loop: EventLoop, name: string, origin: EventOrigin, payload: JsonNode, scene: FrameScene = nil,
+              target = none(SceneId)) =
   ## An event on its way, with its payload when that may be logged at all.
   let entry = entryOf("event:" & name)
   entry.put("origin", $origin)
@@ -399,7 +404,20 @@ proc logEvent(loop: EventLoop, name: string, origin: EventOrigin, payload: JsonN
     entry.put("sceneId", scene.id.string)
   let secrets = if loop.host.secretFields.isNil or not eventLogsPayload(name): @[]
                 else: loop.host.secretFields()
-  loop.log(withEventPayload(entry, name, payload, secrets))
+  # Whose state it is: the scene the payload names, and the one it is sent to.
+  # Neither is the scene showing, but for a switch: a `direction` leads to a
+  # scene not worked out yet.
+  var unknown = false
+  if not loop.host.holdsScene.isNil and hasStatePayload(payload):
+    let named = payload{"sceneId"}.getStr()
+    if named.len > 0 or name == evSetCurrentScene:
+      unknown = not loop.host.holdsScene(named)
+    if target.isSome:
+      unknown = unknown or not loop.host.holdsScene(target.get().string)
+    elif named.len == 0 and name != evSetCurrentScene and not loop.host.showing.isNil:
+      let showing = loop.host.showing()
+      unknown = showing.isSome and not loop.host.holdsScene(showing.get().string)
+  loop.log(withEventPayload(entry, name, payload, secrets, unknown))
 
 proc logError(loop: EventLoop, name: string, e: ref Exception) =
   ## A scene's handler threw: the frame goes on.
@@ -1048,7 +1066,7 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
   # nobody could hear is still a press somebody made.
   let policy = eventPolicy(delivery.id)
   if policy.log != elNone:
-    loop.logEvent(delivery.name, delivery.origin, delivery.payload)
+    loop.logEvent(delivery.name, delivery.origin, delivery.payload, target = target)
   if loop.notePull(delivery):
     return true
   var payload = delivery.payload
@@ -1250,7 +1268,7 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     # a motion report none.
     return loop.processInput(envelope)
   if policy.log != elNone:
-    loop.logEvent(envelope.name, envelope.origin, envelope.payload)
+    loop.logEvent(envelope.name, envelope.origin, envelope.payload, target = envelope.target)
 
   if policy.class == ecDeviceCommand:
     commandOrigin = envelope.origin

@@ -869,7 +869,11 @@ which the snapshot harness drives with their `e2eEvents`).
 ### Policy columns
 
 - **`log`** — what the frame log says when a host drains the event. `full`:
-  name and payload. `name-only`: keys — the log is stored by the control plane
+  name and payload (`event_log.nim`), less the values of the fields a scene
+  marks `secret`, which are `[redacted]`. So is every value of a `state` for a
+  scene whose fields the host does not hold (an ESP32's other scenes are on
+  flash), and the scenes of an `uploadScenes` are their ids and names. A line
+  that says a payload anywhere else goes through `loggedPayload`. `name-only`: keys — the log is stored by the control plane
   and may be sent to the cloud, so from the moment a scene has a text field
   anything else makes the frame a keylogger. `none`: pointer events, one per
   motion report.
