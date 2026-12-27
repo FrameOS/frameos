@@ -34,6 +34,7 @@ import {
   StoreShelves,
   StoreFitSelect,
   StoreKindTabs,
+  StoreLatest,
   StoreSortSelect,
   TileGrid,
   scrollStoreToTop,
@@ -503,8 +504,10 @@ function StorePage(): JSX.Element {
     storeFit,
     storeKind,
     storeKindCounts,
+    storeLatest,
+    storeLatestLimit,
   } = useValues(scenesLibraryLogic)
-  const { refreshStore, setVisibleShelf, setStoreSort, setStoreFit } = useActions(scenesLibraryLogic)
+  const { refreshStore, setVisibleShelf, setStoreSort, setStoreFit, showMoreLatest } = useActions(scenesLibraryLogic)
   const mode = workspaceMode()
   const shelvesRef = useRef<HTMLDivElement>(null)
 
@@ -553,23 +556,33 @@ function StorePage(): JSX.Element {
             Loading the scene store…
           </div>
         ) : (
-          <StoreShelves
-            shelves={storeShelves}
-            activeCategory={category}
-            shelfHref={(slug) => urls.scenesHome('store', { category: slug })}
-            tileActions={(template) => (
-              <InstallButton template={template} repository={storeRepositoryOf(repositories, template)} />
-            )}
-            emptyMessage={
-              storeScenesCount === 0
-                ? mode === 'frameAdmin'
-                  ? "The scene store could not be reached. Check the frame's connection and try again."
-                  : 'The public scene store is not available right now. Check the connection to FrameOS Cloud in Settings.'
-                : search
-                  ? `No store scenes match "${search}".`
-                  : 'No store scenes fit this screen.'
-            }
-          />
+          <>
+            <StoreLatest
+              templates={storeLatest}
+              limit={storeLatestLimit}
+              onShowMore={showMoreLatest}
+              tileActions={(template) => (
+                <InstallButton template={template} repository={storeRepositoryOf(repositories, template)} />
+              )}
+            />
+            <StoreShelves
+              shelves={storeShelves}
+              activeCategory={category}
+              shelfHref={(slug) => urls.scenesHome('store', { category: slug })}
+              tileActions={(template) => (
+                <InstallButton template={template} repository={storeRepositoryOf(repositories, template)} />
+              )}
+              emptyMessage={
+                storeScenesCount === 0
+                  ? mode === 'frameAdmin'
+                    ? "The scene store could not be reached. Check the frame's connection and try again."
+                    : 'The public scene store is not available right now. Check the connection to FrameOS Cloud in Settings.'
+                  : search
+                    ? `No store scenes match "${search}".`
+                    : 'No store scenes fit this screen.'
+              }
+            />
+          </>
         )}
       </div>
     </>
