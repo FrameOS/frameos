@@ -225,7 +225,7 @@ def _remote_upgrade_plan(frame: Frame) -> RemoteUpgradePlan | None:
 _FFMPEG_CALL = re.compile(r"\bframeos\s*\.\s*(?:video(?:Frame|Info)?|audio)\s*\(")
 
 
-def _scenes_use_ffmpeg(frame: Frame) -> bool:
+def scenes_use_ffmpeg(frame: Frame) -> bool:
     scenes = getattr(frame, "scenes", None)
     for scene in scenes if isinstance(scenes, list) else []:
         if not isinstance(scene, dict):
@@ -873,7 +873,7 @@ class FrameDeployWorkflow:
             package_plans.append(await self._plan_package("cifs-utils", "Samba/CIFS mountpoint support"))
 
         # Buildroot images have ffmpeg; Raspberry Pi OS gets it when a scene needs it.
-        if not is_buildroot and _scenes_use_ffmpeg(self.frame):
+        if not is_buildroot and scenes_use_ffmpeg(self.frame):
             package_plans.append(await self._plan_package("ffmpeg", "video and sound playback (docs/video.md, docs/audio.md)"))
 
         if not is_buildroot and drivers.get("evdev"):
@@ -1476,6 +1476,11 @@ class FrameDeployWorkflow:
 
             if not plan.fast_deploy:
                 raise RuntimeError("Fast deploy plan missing")
+
+            # Raspberry Pi OS gets ffmpeg when a scene needs it, as in a full
+            # deploy. Without it the scene says so; the push itself is good.
+            if (getattr(frame, "mode", None) or "rpios") != "buildroot" and scenes_use_ffmpeg(frame):
+                await install_if_necessary(self.deployer, "ffmpeg", raise_on_error=False)
 
             await self._progress("installing", "frameos setup", kind="linux_fast")
             setup_requires_reboot = await self._run_current_setup()

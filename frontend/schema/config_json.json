@@ -6,13 +6,6 @@
       "additionalProperties": false,
       "description": "config.json schema",
       "properties": {
-        "apt": {
-          "description": "System packages a Raspberry Pi OS frame installs for this app. A built-in app's field alone: the frame reads it from FrameOS's own app catalog, never from a config.json a scene carries.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "cache": {
           "$ref": "#/definitions/CacheConfig",
           "description": "Default cache settings"
