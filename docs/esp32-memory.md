@@ -181,6 +181,41 @@ And two things changed on the visibility side:
   baseline free, held by live scenes and fragmented to 328 KB blocks, and
   one scene load that did not fit restarted it. `fos_oom_policy.h`.)
 
+## What Nim 2.2 never frees (2026-12-26)
+
+Two things Nim 2.2's compiler gets wrong with `--mm:orc`, on every host. Both
+lose what a variable held, a ref, a string or a seq, and nothing says so.
+
+- **A variable written in a loop or a branch and then again in the block that
+  declares it.** The second write is taken for the first, and what the variable
+  held is never let go (nim-lang/Nim#26725, fixed in Nim's devel alone):
+
+  ```nim
+  for i in 0 ..< kept.len:
+    result = kept[i]          # keep it in a `let` of the loop's own
+    if result.fits: return
+  result = made()             # what kept.high was stays for good
+  ```
+
+- **`return value` where `result` already holds something.** It is copied over
+  `result` as if that were empty (nim-lang/Nim#26845). Write `result = value`
+  and `return`, and `return value` only where `result` was not touched yet.
+
+`result = ...` as the proc's own first statement is no trap, and neither is a
+variable that is nil at its second write (`except: result = nil` after a call
+that raised). Where the first write is a branch's and cannot move, `reset(x)`
+lets go of it. `nim c --expandArc:<proc>` shows it: the write should be a
+`=sink` or have a `=destroy` before it.
+
+What it cost: `layoutIn` (the text node's kept layouts) is the first kind, and
+from 2026.12.3 to 2026.12.8 a text node whose words changed left its last
+layout behind, 1.7 KB a change on a 64-bit host, and a scene of several text
+nodes one each visit. The bench saw it as the SenseCAP's soak falling 3 KB a
+round, the same on every round of thirty. `node{"a", "b"}` was the second kind
+wherever a path ended at something that is no object. `renderKept` had met the
+first kind in November. The regression test is `test_text.nim`'s "a text that
+changes lets the one before it go".
+
 ## A 1200x1600 board's aborts were two allocations (2026-11-16)
 
 The hardware bench's reTerminal E1004 (8 MB PSRAM, Spectra 6, a 3.84 MB

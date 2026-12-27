@@ -1,6 +1,11 @@
 #include "fos_json_guard.h"
 
+#include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
+
+/* frameos_nim.h, which a host test of this file does without. */
+void frameos_nim_log_hook(const char *msg);
 
 /* In the firmware cJSON is compiled with this limit (CMakeLists.txt): a
  * build that lost the definition, or moved one number alone, stops here. */
@@ -92,4 +97,26 @@ void fos_json_escape(const char *src, char *out, size_t out_len)
         }
     }
     out[used] = '\0';
+}
+
+/* The fields are measured, then written into a line of that size: the
+ * caller's stack holds the line it logs and no more, where every caller had
+ * a buffer for its longest. */
+void fos_log_event(const char *event, const char *fields, ...)
+{
+    va_list ap;
+    va_start(ap, fields);
+    int more = vsnprintf(NULL, 0, fields, ap);
+    va_end(ap);
+    if (more < 0) more = 0;
+    if (more > FOS_LOG_EVENT_MAX) more = FOS_LOG_EVENT_MAX;
+    char line[strlen(event) + (size_t)more + 32];
+    int head = sprintf(line, "{\"event\":\"%s\",\"source\":\"esp32\"", event);
+    va_start(ap, fields);
+    int said = vsnprintf(line + head, (size_t)more + 1, fields, ap);
+    va_end(ap);
+    /* What a second reading of the same arguments gave, should it be shorter. */
+    if (said < more) more = said < 0 ? 0 : said;
+    strcpy(line + head + more, "}");
+    frameos_nim_log_hook(line);
 }

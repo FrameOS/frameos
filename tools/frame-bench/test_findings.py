@@ -4,6 +4,7 @@
 Run: python3 -m pytest tools/frame-bench/test_findings.py"""
 import os
 import sys
+import types
 
 import pytest
 
@@ -366,3 +367,26 @@ def test_a_soak_that_settles_after_its_first_round_is_no_leak():
     pi = [900 << 20, 880 << 20, 860 << 20, 840 << 20, 820 << 20]
     assert [i['kind'] for i in suites.free_trend_issues('ramAvailable', pi, 4 << 20, linux_rss=True)] == ['ram_falling']
     assert [i['kind'] for i in suites.free_trend_issues('ramAvailable', pi, 4 << 20)] == ['leak']
+
+
+def soak_of(monkeypatch, psram):
+    """The soak suite over a board that says `psram` free at each status."""
+    left = list(psram)
+    con = types.SimpleNamespace(drain=lambda: None, send=lambda c: None, idle=lambda s: None)
+    monkeypatch.setattr(suites, 'status', lambda c: {'memory': {'psramFree': left.pop(0), 'internalFree': 79000}})
+    monkeypatch.setattr(suites, 'scene_list', lambda c: [{'id': 'clock'}])
+    monkeypatch.setattr(suites, 'wait_render', lambda *a, **k: None)
+    monkeypatch.setattr(suites, 'incidents_since', lambda *a, **k: [])
+    ctx = types.SimpleNamespace(quick=False, full=True, console=lambda f: con)
+    return suites.suite_soak(ctx, {'kind': 'local', 'refresh_s': 0})
+
+
+def test_a_leak_is_one_when_the_next_round_falls_too(monkeypatch):
+    # The watch, 2026-12-26: the last sample low, the memory back right after.
+    watch = [5287056, 5390004, 5382404, 5380812, 5379080, 5286016]
+    got = soak_of(monkeypatch, [*watch, 5377400])
+    assert got['issues'] == [] and len(got['soak']) == 7
+    got = soak_of(monkeypatch, [5400000 - 50000 * i for i in range(7)])
+    assert [(i['severity'], i['kind']) for i in got['issues']] == [('fail', 'leak')]
+    # Nothing falling: no round more than asked for.
+    assert len(soak_of(monkeypatch, [5400000] * 6)['soak']) == 6

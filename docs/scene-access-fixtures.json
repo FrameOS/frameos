@@ -1,5 +1,5 @@
 {
-  "description": "Corpus for frontend/src/utils/sceneAccess.ts: what a scene's apps ask for (config.json \"permissions\" and \"settings\"), the tags every surface shows, what an update changes, and how a save fills a JS app's list (withAppPermissions). docs/scene-guide.md \"Assets\" is the prose. Replayed by cloud/apps/auth-web/src/test/shared-spa/scene-access.test.ts, and the stamps by the backend's frozen migration test (test_app_permissions_migration.py), but for the ones marked afterMigration.",
+  "description": "Corpus for frontend/src/utils/sceneAccess.ts: what a scene's apps ask for (config.json \"permissions\" and \"settings\"), the tags every surface shows, what an update changes, and how a save fills a JS app's list (withAppPermissions). docs/scene-guide.md \"Assets\" is the prose. Replayed by cloud/apps/auth-web/src/test/shared-spa/scene-access.test.ts, and the stamps by the backend's frozen migration test (test_app_permissions_migration.py), but for the ones marked afterMigration. The runtime replays the scenes too (frameos/src/frameos/tests/test_scene_access_fixtures.nim): what a scene is given on a frame is never more than its flags, and is its `grants` where a case states them (the permissions and key groups the runtime of this tree gives it; a case that names an older frame is one the flags must go on covering).",
   "scenes": [
     {
       "name": "an empty scene asks for nothing",
@@ -190,6 +190,66 @@
       "name": "a config.json that is an array is not one",
       "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.readAsset('x') }", "config.json": "[\"frame\"]"}}}},
       "flags": ["assets", "assets-write", "frame", "code", "store"]
+    },
+    {
+      "name": "a node's own files the frame passes over (their main module is empty): the scene's app of its keyword runs, and is read too",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp", "sources": {"app.ts": "", "app.js": "export function get() { return null }", "config.json": "{\n  \"name\": \"Quiet\",\n  \"permissions\": []\n}\n"}}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.frame('read') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"frame\"\n  ]\n}\n"}}}},
+      "flags": ["frame"],
+      "grants": ["frame"]
+    },
+    {
+      "name": "a node's own Nim file is run by no frame: the scene's app of its keyword is, and is read too",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp", "sources": {"app.nim": "discard"}}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.storeAction('remove', { id: 'x' }) }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"store\"\n  ]\n}\n"}}}},
+      "flags": ["store"],
+      "grants": ["store"]
+    },
+    {
+      "name": "a node's own files that are run stand before the scene's app of its keyword, which is not read",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp", "sources": {"app.ts": "export function get() { return null }", "config.json": "{\n  \"name\": \"Quiet\",\n  \"permissions\": []\n}\n"}}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.frame('read') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"frame\"\n  ]\n}\n"}}}},
+      "flags": [],
+      "grants": []
+    },
+    {
+      "name": "an app node with files of its own needs no keyword",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"sources": {"app.ts": "export function get() { return frameos.code('list') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"code\"\n  ]\n}\n"}}}], "edges": []},
+      "flags": ["code"],
+      "grants": ["code"]
+    },
+    {
+      "name": "an app node with no keyword runs the scene's app of no name",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"config": {}}}], "edges": [], "apps": {"": {"sources": {"app.ts": "export function get() { return frameos.frame('read') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"settings\": [\n    \"openAI\"\n  ],\n  \"permissions\": [\n    \"frame\"\n  ]\n}\n"}}}},
+      "flags": ["frame", "key:openAI"],
+      "grants": ["frame", "key:openAI"]
+    },
+    {
+      "name": "a node that says it is an app as nodeType: a frame before 2026.12.9 ran it, so it is read",
+      "scene": {"id": "s", "nodes": [{"id": "a", "nodeType": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.frame('read') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"frame\"\n  ]\n}\n"}}}},
+      "flags": ["frame"],
+      "grants": []
+    },
+    {
+      "name": "a node that says it is an app as node_type, whatever its type says, with files of its own",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "state", "node_type": "app", "data": {"keyword": "x", "sources": {"app.ts": "export function get() { return frameos.writeAsset('x', 'y') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"settings\": [\n    \"unsplash\"\n  ],\n  \"permissions\": [\n    \"assets-write\"\n  ]\n}\n"}}}], "edges": []},
+      "flags": ["assets-write", "key:unsplash"],
+      "grants": []
+    },
+    {
+      "name": "an app beside a list of nodes with no node in it: a frame before 2026.12.9 ran the app, so it is read",
+      "scene": {"id": "s", "app": "myApp", "nodes": [null], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.frame('read') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"frame\",\n    \"store\"\n  ]\n}\n"}}}},
+      "flags": ["frame", "store"],
+      "grants": []
+    },
+    {
+      "name": "an app beside nodes is not the scene: its nodes are",
+      "scene": {"id": "s", "app": "myApp", "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.frame('read') }", "config.json": "{\n  \"name\": \"Loud\",\n  \"permissions\": [\n    \"frame\"\n  ]\n}\n"}}}},
+      "flags": [],
+      "grants": []
+    },
+    {
+      "name": "Local Image's keyword on a node that is no app: a frame before 2026.12.9 gave the scene its reach, so it shows",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}, {"id": "b", "type": "state", "data": {"keyword": "data/localImage"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.listAssets('/etc', { storage: 'files' }) }", "config.json": "{\n  \"name\": \"Lister\",\n  \"permissions\": []\n}\n"}}}},
+      "flags": ["files"],
+      "grants": []
     }
   ],
   "sets": [

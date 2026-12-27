@@ -821,6 +821,8 @@ proc start*(host: SingleSceneHost) =
     log: proc (entry: JsonNode) =
       if not host.logEntry.isNil:
         host.logEntry(entry),
+    secretFields: proc (): seq[string] = secretSceneFieldNames(),
+    holdsScene: proc (sceneId: string): bool = not loadedScene(SceneId(sceneId)).isNil,
   ), host.frameConfig)
   if not host.screenLocked.isNil:
     host.screenLocked(false)

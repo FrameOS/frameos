@@ -14,9 +14,11 @@ import { cloudDriveLogic } from '../frame/panels/Templates/cloudDriveLogic'
 import { workspaceLogic } from '../workspace/workspaceLogic'
 import { scenesLibraryPageIsAvailable, type ScenesLibraryPage } from '../workspace/workspaceSurfaces'
 import {
+  STORE_LATEST_COUNT,
   storeFitOf,
   storeKindCountsOf,
   storeKindFromRoute,
+  storeLatestOf,
   storeOriginOf,
   storeShelfCountsOf,
   storeShelvesOf,
@@ -66,6 +68,8 @@ export interface scenesLibraryLogicValues {
   storeFit: StoreFit
   storeKind: StoreKind
   storeKindCounts: StoreKindCounts
+  storeLatest: TemplateType[]
+  storeLatestLimit: number
   storeOrigin: string
   storeScenesCount: number
   storeShelfCounts: StoreShelfCount[]
@@ -131,6 +135,9 @@ export interface scenesLibraryLogicActions {
   setVisibleShelf: (slug: string | null) => {
     slug: string | null
   }
+  showMoreLatest: () => {
+    value: true
+  }
   uploadSceneZip: (file: File) => {
     file: File
   }
@@ -156,6 +163,13 @@ export interface scenesLibraryLogicMeta {
       storeKind: StoreKind,
       storeFit: StoreFit
     ) => StoreShelfGroup[]
+    storeLatest: (
+      storeTemplates: TemplateType[],
+      search: string,
+      category: string | null,
+      storeKind: StoreKind,
+      storeFit: StoreFit
+    ) => TemplateType[]
     drivePageTemplates: (driveTemplates: TemplateType[], search: string) => TemplateType[]
     localPageTemplates: (templates: TemplateType[], search: string) => TemplateType[]
   }
@@ -204,6 +218,7 @@ export const scenesLibraryLogic = kea<scenesLibraryLogicType>([
     setStoreSort: (sort: StoreSort) => ({ sort }),
     /** Which screens the store page lists scenes for. */
     setStoreFit: (fit: StoreFit) => ({ fit }),
+    showMoreLatest: true,
     /** The store page's Refresh: the catalog as the store has it now. */
     refreshStore: true,
     setRoute: (
@@ -231,6 +246,8 @@ export const scenesLibraryLogic = kea<scenesLibraryLogicType>([
     // The order of the store's shelves, kept for the session.
     storeSort: ['newest' as StoreSort, { setStoreSort: (_, { sort }) => storeSortOf(sort) }],
     storeFit: ['any' as StoreFit, { setStoreFit: (_, { fit }) => storeFitOf(fit) }],
+    // How many of the newest scenes the Latest shelf shows.
+    storeLatestLimit: [STORE_LATEST_COUNT as number, { showMoreLatest: (limit) => limit + STORE_LATEST_COUNT * 2 }],
     // The store's Layouts side (?kind=layouts); a category names its own.
     routeKind: [null as string | null, { setRoute: (_, { kind }) => kind || null }],
     page: [
@@ -315,6 +332,16 @@ export const scenesLibraryLogic = kea<scenesLibraryLogicType>([
         kind: StoreKind,
         fit: StoreFit
       ): StoreShelfGroup[] => storeShelvesOf(storeTemplates, { search, category, sort, kind, fit }),
+    ],
+    storeLatest: [
+      (s) => [s.storeTemplates, s.search, s.category, s.storeKind, s.storeFit],
+      (
+        storeTemplates: TemplateType[],
+        search: string,
+        category: string | null,
+        kind: StoreKind,
+        fit: StoreFit
+      ): TemplateType[] => storeLatestOf(storeTemplates, { search, category, kind, fit }),
     ],
     drivePageTemplates: [
       (s) => [s.driveTemplates, s.search],

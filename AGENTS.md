@@ -715,6 +715,20 @@
   (`sceneAppConfigProblem` in `utils/sceneAccess.ts`, the backend's
   `utils/app_config.py`). Never read `permissions` or `settings` out of a
   config.json with another parser; the three runners replay the corpus.
+- **What a scene shows it may do is never less than what a frame gives it:
+  `docs/scene-access-fixtures.json`.** The tags an owner sees before a scene
+  goes on a frame (and the store's risk flags, and what a save from the
+  frame's screen may not widen) are read on the planes
+  (`utils/sceneAccess.ts`; `declared_grants`, `panel-code-grants.ts`); what
+  its code is then given is read in the runtime, off the same JSON by
+  another reader. Where the two parted, a scene ran with a permission nobody
+  saw. So the runtime replays the corpus
+  (`test_scene_access_fixtures.nim`: a scene's grants are inside its flags),
+  the planes' reader takes every reading a frame in the field has had
+  (`sceneNodeIs`, `nodesAsRun`), and a change to how the runtime finds a
+  node's kind, an app's files or a scene's one app (`readNode`, `readScene`,
+  `appSourcesFor`, `initGraph`) is a case there first. A node's kind is its
+  `type` and nothing else, in the runtime as on every plane.
 - **A store zip's scenes.json is found by one function**, the cloud's
   `src/lib/scene-zip.ts` (the file beside the shallowest template.json): the
   checks at publish and every reader of a stored zip. A new reader goes
@@ -870,6 +884,9 @@
   it. The error flag the check after every call reads is a word, not a bool
   (`src/embedded/patched_excpt.nim`: a 2-byte load, not 3), and a zeroing of
   a size known when compiling goes to memset, where GCC drops the dead ones.
+  A failed index, range or field check raises its Defect there without the
+  values that failed (`fosIndexDefect` and its two siblings: "index out of
+  bounds", not "index 7 not in 0 .. 2").
   A change to what Nim's output means on the ESP32 is a macro there, never a
   rewrite of the generated files, and `build_nim.sh` checks what it relies on.
 - **The shell reads a cJSON object's field in one call** (`main/fos_json.h`):
@@ -929,6 +946,10 @@
   with `$` and `&` where it is raised (150 to 480 bytes a site). A decode
   over its memory budget is `failOverDecodeBudget`, and a reader's
   `failInvalid` is a proc, never a template: its prefix stands once.
+- **A log line of the firmware's shell is one call**,
+  `fos_log_event(event, fields, ...)` (`main/fos_json_guard.h`), which writes
+  `{"event":...,"source":"esp32"` and the closing brace: never a buffer and a
+  `snprintf` of the whole line where it is logged (28 bytes of text a line).
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,
@@ -1237,7 +1258,7 @@
   source plays through `startSound` (`sound.nim`); a new rule of timing or
   routing is C with a case in `tests/test_sound.nim`.
 - `frameos.audio` (a sound with no picture) needs `sound` in the store
-  (`utils/sceneNeeds.ts`, `_scenes_use_ffmpeg`, an ESP32's store asks
+  (`utils/sceneNeeds.ts`, `scenes_use_ffmpeg`, an ESP32's store asks
   `without=sound`): keep the three alike, as `video`'s. `app.frame.sound`
   says the volume and where each kind goes, `app.frame.video` whether
   `frameos.video` plays at all: a scene asks them, never an error's words.
@@ -2201,7 +2222,7 @@
   rule. A new child given a scene's URL is started the same way:
   `test_video_guard.nim` reads the two modules for one that is not.
 - Scenes that call these need `video` (`utils/sceneNeeds.ts` `VIDEO_CALL`,
-  the backend's `_scenes_use_ffmpeg` installs `ffmpeg` on Raspberry Pi OS, an
+  the backend's `scenes_use_ffmpeg` installs `ffmpeg` on Raspberry Pi OS, an
   ESP32's store asks `without=video`; `frameos.audio` the same with
   `sound`): keep the three alike. A scene that
   states `settings.needs` is taken at its word, `video` included: Files plays
@@ -2242,6 +2263,12 @@
   a layout more, so a change that adds frames between a render and an app's
   compile or `get()` is run through the bench's `layouts` suite (a user's
   Agenda drew `SyntaxError: stack overflow` in its layout, 2026.12.3).
+- **Nim 2.2 never frees what two shapes of code overwrite** (the doc's "What
+  Nim 2.2 never frees"): a ref, string or seq written in a loop or a branch and
+  then again in the block that declares it, and `return value` where `result`
+  already holds something. Keep the loop's in a `let` of its own, and write
+  `result = value` then `return`. A clock's text node lost 1.7 KB a change that
+  way (2026.12.3 to 2026.12.8).
 - Measure on the board (`-d:memProbe`, `heapinfo`'s `min_ever_free`) and add
   what you find to the doc: a host model has been wrong both ways.
 - **A scene's HTTPS request resumes its host's TLS session** (ESP32:
@@ -2718,6 +2745,8 @@
   `requestFrameConfig()` anywhere else, and a thread it spawns gets values.
 - `frameos/src` houses the on-device runtime written in Nim with asyncdispatch (`frameos/frameos` and `frameos/build` are untracked build outputs, not sources).
 - **pixie is in the tree** (`frameos/pixie`, a squashed subtree of the FrameOS fork since 2026-11-07; `config.nims` puts its `src/` on the path, `FRAMEOS_PIXIE_PATH` points at another checkout). A change to the rasterizer, the SVG reader or the codecs is an ordinary change here: run `make test-pixie` (its own image tests) next to the FrameOS tests. A change to a decoder, a font reader or the inflater also gets `make fuzz-pixie` (every fuzzer in `pixie/tests` with the checks a release turns off left on, under AddressSanitizer; the **pixie fuzzers** workflow runs it on such a change and nightly): a fuzzer's open finding is fenced off in the open (`tools/run_pixie_fuzzers.sh`), and the fix takes the fence away. Interactive render performance is `docs/perf-todo.md`; the device's `set debug 1` puts a per-phase split on every render line (`frameos/render_probe.nim`).
+- Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
+- **No app names a system package.** A config.json has no `apt` field (removed 2026-12-27) and gets none back: a scene that needs a Linux tool runs on one kind of frame alone, and the install runs as root. The one program scenes lean on is ffmpeg, through `frameos.video` / `frameos.audio` and the RTSP Snapshot app: Buildroot images have it, and on Raspberry Pi OS the backend installs it when a scene needs it (`scenes_use_ffmpeg`: a full deploy, a fast one and the install script).
 - Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `net-guard` runs a program held to the frame's Local network access (the runtime starts ffmpeg through itself with it, `frameos/net_guard.nim`); `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
 - JavaScript repo apps under `repo/apps/<image|text|json|logic>/<app>` are catalog templates for custom code apps; a scene copies one into its own `apps` map, with `origin` naming the template (until 2026.10.13 they all sat under `repo/apps/code`, and readers match an old origin by the app's name). Do not generate or commit Nim wrappers inside `repo/apps`.
 - **A repo scene's apps are files: `repo/README.md`.** Under `repo/scenes` (and the playground's `playground-scenes`) a template's `scenes.json` names each file of an app by its path (`"app.ts": "./iCal to Events JSON/app.ts"`, a folder per app named as the editor shows it), never its text: edit the file, and add a line for a new one. A frame, both planes and the store only ever see the packed scene, so whatever reads a repo `scenes.json` goes through the packer of its language (`frameos/tools/repo_scenes.py`, `frontend/scripts/repoScenes.mjs`, the tests' `repo_scenes.nim`), never its own parse. A scene from an editor or a zip goes in with `repo_scenes.py unpack`, one to upload by hand comes out with `pack`. Packing is exact to the byte because a bundled scene's version is a hash of it: a packer that writes it another way offers everybody an update of nothing.

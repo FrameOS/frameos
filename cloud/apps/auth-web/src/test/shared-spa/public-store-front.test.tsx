@@ -2,7 +2,7 @@
 // The signed-out scene store (the cloud's /store, the scenes host's root):
 // the shared SPA's PublicStoreFront, which must read the public store index
 // and nothing account-scoped — a 401 there would send the visitor to /login.
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const apiFetchMock = vi.hoisted(() => vi.fn<(input: string) => Promise<Response>>());
@@ -86,18 +86,25 @@ describe("the signed-out store front", () => {
     expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
       "https://cloud.example/login",
     );
-    await waitFor(() => expect(screen.getByText("Big clock")).toBeTruthy());
-    expect(screen.getByText("Slideshow")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-shelf="weather"]')).toBeTruthy());
+    const shelf = within(document.querySelector<HTMLElement>('[data-shelf="weather"]')!);
+    expect(shelf.getByText("Big clock")).toBeTruthy();
+    // The newest scenes of every category together, above the shelves.
+    const latest = document.querySelector<HTMLElement>("[data-store-latest]")!;
+    expect(within(latest).getByRole("heading", { name: "Latest" })).toBeTruthy();
+    expect(within(latest).getByText("Big clock")).toBeTruthy();
+    expect(within(latest).getByText("Slideshow")).toBeTruthy();
+    expect(latest.nextElementSibling?.hasAttribute("data-shelf")).toBe(true);
     // The tile is the scene's own page, on this origin (in development that
     // is the dev server; in production the cloud host forwards /s/* to the
     // scenes host), whatever host the index names.
-    expect(screen.getByText("Big clock").closest("a")?.getAttribute("href")).toBe("/s/big-clock");
+    expect(shelf.getByText("Big clock").closest("a")?.getAttribute("href")).toBe("/s/big-clock");
     // The publisher's name opens their page, on this origin too, with the
     // mark they wear beside it. It is a link of its own, not the tile's.
-    const publisher = screen.getByRole("link", { name: "Marius" });
+    const publisher = shelf.getByRole("link", { name: "Marius" });
     expect(publisher.getAttribute("href")).toBe("/publishers/33333333-3333-4333-8333-333333333333");
     expect(publisher.parentElement?.closest("a")).toBeNull();
-    expect(screen.getAllByRole("img", { name: "FrameOS staff" })).toHaveLength(1);
+    expect(shelf.getAllByRole("img", { name: "FrameOS staff" })).toHaveLength(1);
     // Categories as a row of pills.
     const categories = screen.getByRole("navigation", { name: "Categories" });
     expect(within(categories).getByRole("link", { name: /Weather/ })).toBeTruthy();
@@ -110,5 +117,33 @@ describe("the signed-out store front", () => {
     }
     // No workspace around it.
     expect(document.querySelector("aside.workspace-sidebar")).toBeNull();
+  });
+
+  it("shows more of the latest scenes when asked, and none while searching", async () => {
+    apiFetchMock.mockImplementation(async () =>
+      Response.json({
+        ...repository,
+        templates: Array.from({ length: 14 }, (_, index) => ({
+          ...repository.templates[index % 2],
+          created: new Date(Date.UTC(2026, 9, index + 1)).toISOString(),
+          id: `scene-${index}`,
+          name: `Scene ${index}`,
+          sceneId: `scene-${index}`,
+        })),
+      }),
+    );
+    render(<PublicStoreFront />);
+    await waitFor(() => expect(document.querySelector("[data-store-latest]")).toBeTruthy());
+    const titles = () =>
+      [...document.querySelectorAll("[data-store-latest] h3")].map((title) => title.textContent);
+    expect(titles()).toHaveLength(12);
+    expect(titles()[0]).toBe("Scene 13");
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(titles()).toHaveLength(14);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText("Search scenes..."), { target: { value: "Scene 1" } });
+    await waitFor(() => expect(document.querySelector("[data-store-latest]")).toBeNull());
+    expect(document.querySelector("[data-shelf]")).toBeTruthy();
   });
 });

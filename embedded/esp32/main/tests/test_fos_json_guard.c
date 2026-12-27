@@ -8,6 +8,16 @@
 
 static int failures = 0;
 
+/* What fos_log_event handed over last. */
+static char s_line[2048];
+static int s_lines = 0;
+
+void frameos_nim_log_hook(const char *msg)
+{
+    s_lines++;
+    snprintf(s_line, sizeof s_line, "%s", msg);
+}
+
 static void check(bool got, bool want, const char *what)
 {
     if (got != want) {
@@ -53,6 +63,41 @@ int main(void)
     check(fos_json_whole("[{}}", strlen("[{}}")), false, "a bracket closed by a brace is not");
     check(fos_json_whole("  ", strlen("  ")), false, "space alone is not");
     check(fos_json_whole(NULL, 0), false, "NULL is not");
+
+    /* fos_log_event: the line every caller used to write out whole. */
+    char want[2048];
+    fos_log_bare("bt:ready");
+    check(strcmp(s_line, "{\"event\":\"bt:ready\",\"source\":\"esp32\"}") == 0, true, "a line with no fields");
+    fos_log_event("sleep:held", ",\"reason\":\"%s\"", "wifi");
+    check(strcmp(s_line, "{\"event\":\"sleep:held\",\"source\":\"esp32\",\"reason\":\"wifi\"}") == 0, true,
+          "a field after the two");
+    fos_log_event("render:paused", ",\"reason\":\"psram-exhausted-repeatedly\"");
+    check(strcmp(s_line, "{\"event\":\"render:paused\",\"source\":\"esp32\",\"reason\":\"psram-exhausted-repeatedly\"}") == 0,
+          true, "fields with nothing to format");
+    snprintf(want, sizeof want,
+             "{\"event\":\"render:burst\",\"source\":\"esp32\",\"frames\":%lu,\"seconds\":%.1f,"
+             "\"fps\":%lu.%lu,\"ms\":%lld,\"box\":[%d,%d],\"mask\":\"0x%llx\",\"ok\":%s}",
+             123456UL, 12.5, 59UL, 9UL, -1234567890123LL, -7, 480, 0x1f00000000ULL, "true");
+    fos_log_event("render:burst",
+                  ",\"frames\":%lu,\"seconds\":%.1f,\"fps\":%lu.%lu,\"ms\":%lld,\"box\":[%d,%d],\"mask\":\"0x%llx\",\"ok\":%s",
+                  123456UL, 12.5, 59UL, 9UL, -1234567890123LL, -7, 480, 0x1f00000000ULL, "true");
+    check(strcmp(s_line, want) == 0, true, "the line a caller's own snprintf wrote, byte for byte");
+    /* As long as the longest line a caller's buffer held (fos_scenes.c's 1024). */
+    char *path = malloc(FOS_LOG_EVENT_MAX + 64);
+    memset(path, 'p', FOS_LOG_EVENT_MAX + 63);
+    path[FOS_LOG_EVENT_MAX + 63] = '\0';
+    path[900] = '\0';
+    snprintf(want, sizeof want, "{\"event\":\"http:request\",\"source\":\"esp32\",\"path\":\"%s\",\"ok\":%s}", path, "false");
+    fos_log_event("http:request", ",\"path\":\"%s\",\"ok\":%s", path, "false");
+    check(strcmp(s_line, want) == 0, true, "a line of 900 bytes of path is whole");
+    /* Past the cap the fields are cut and the line still closes. */
+    path[900] = 'p';
+    int before = s_lines;
+    fos_log_event("http:request", ",\"path\":\"%s\"", path);
+    size_t head = strlen("{\"event\":\"http:request\",\"source\":\"esp32\"");
+    check(s_lines == before + 1 && strlen(s_line) == head + FOS_LOG_EVENT_MAX + 1, true, "fields past the cap are cut there");
+    check(s_line[strlen(s_line) - 1] == '}' && s_line[strlen(s_line) - 2] == 'p', true, "and the line still closes");
+    free(path);
 
     if (failures) {
         printf("%d failure(s)\n", failures);

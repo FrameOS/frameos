@@ -1933,6 +1933,9 @@ static void test_a_set_staged_as_it_arrives(void)
     cJSON_free(want_default);
 }
 
+/* fos_json_guard.c's fos_log_event ends here; nothing this test runs logs. */
+void frameos_nim_log_hook(const char *msg) { (void)msg; }
+
 int main(void)
 {
     snprintf(s_dir, sizeof(s_dir), "/tmp/fos_scene_store_%d", (int)getpid());

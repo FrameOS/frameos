@@ -81,7 +81,9 @@ def scene_app_config_problem(scene: Any) -> str | None:
     nodes = scene_nodes(scene)
     for node in nodes:
         data = node.get("data") if isinstance(node, dict) else None
-        if isinstance(node, dict) and node.get("type") == "app" and isinstance(data, dict) and _broken(data.get("sources")):
+        # An app under any name a frame has read a node's kind by (sceneAccess.ts `sceneNodeIs`).
+        is_app = isinstance(node, dict) and any(node.get(key) == "app" for key in ("type", "nodeType", "node_type"))
+        if is_app and isinstance(data, dict) and _broken(data.get("sources")):
             return named(data.get("keyword") or node.get("id") or "app")
     return None
 

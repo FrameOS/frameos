@@ -686,4 +686,20 @@ block what_a_host_that_sleeps_locked_reads_off_the_loop:
   byRole.restoreLock(0)
   doAssert byRole.locked and byRole.lockRule == 0 and byRole.lockWakes == ""
 
+block a_secret_field_is_not_logged:
+  # The host names the scenes' secret fields; the scene gets their values.
+  var logged: seq[JsonNode]
+  var heard: JsonNode
+  let scene = FrameScene(id: SceneId("remote"), state: %*{})
+  let loop = newEventLoop(EventHost(
+    requestRender: proc () = discard,
+    sceneFor: proc (target: Option[SceneId]): FrameScene = scene,
+    runScene: proc (scene: FrameScene, event: string, payload: JsonNode) = heard = payload,
+    log: proc (entry: JsonNode) = logged.add(entry),
+    secretFields: proc (): seq[string] = @["apiKey"]), testConfig())
+  loop.enqueue(eoHttpWrite, "setSceneState", %*{"state": {"apiKey": "k-123", "city": "Oslo"}})
+  discard loop.drain()
+  doAssert heard["state"]["apiKey"].getStr() == "k-123"
+  doAssert logged.len == 1 and "k-123" notin $logged and logged[0]["payload"]["state"]["city"].getStr() == "Oslo"
+
 echo "test_event_loop: ok"

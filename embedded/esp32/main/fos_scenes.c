@@ -222,19 +222,17 @@ static void log_scene_event(const char *event, const char *status, const char *o
     fos_json_escape(esp_err == ESP_OK ? "OK" : fos_http_err_name(esp_err),
                     err_name_esc, sizeof(err_name_esc));
 
-    char log_line[1024];
-    snprintf(log_line, sizeof(log_line),
-             "{\"event\":\"%s\",\"source\":\"esp32\",\"status\":\"%s\","
-             "\"origin\":\"%s\",\"sceneId\":\"%s\",\"detail\":\"%s\","
-             "\"bytes\":%u,\"sceneCount\":%d,\"loadedScenes\":%d,"
-             "\"httpStatus\":%d,\"etag\":\"%s\",\"freeHeap\":%u,\"freePsram\":%u,"
-             "\"espErr\":%d,\"espErrName\":\"%s\"}",
-             event_esc, status_esc, origin_esc, scene_id_esc, detail_esc,
-             (unsigned)bytes, scene_count, s_loaded, http_status, etag_esc,
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
-             (int)esp_err, err_name_esc);
-    frameos_nim_log_hook(log_line);
+    fos_log_event(event_esc,
+                  ",\"status\":\"%s\","
+                  "\"origin\":\"%s\",\"sceneId\":\"%s\",\"detail\":\"%s\","
+                  "\"bytes\":%u,\"sceneCount\":%d,\"loadedScenes\":%d,"
+                  "\"httpStatus\":%d,\"etag\":\"%s\",\"freeHeap\":%u,\"freePsram\":%u,"
+                  "\"espErr\":%d,\"espErrName\":\"%s\"",
+                  status_esc, origin_esc, scene_id_esc, detail_esc,
+                  (unsigned)bytes, scene_count, s_loaded, http_status, etag_esc,
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                  (int)esp_err, err_name_esc);
 }
 
 const char *fos_scenes_last_error(void)
@@ -1301,18 +1299,14 @@ static bool load_into_nim(const char *const *scenes, const size_t *lens, int cou
     {
         /* Structured, so the workspace can advise on scene count from a
          * measurement taken on THIS frame with THESE scenes. */
-        char event[288];
-        snprintf(event, sizeof(event),
-                 "{\"event\":\"scenes:memory\",\"source\":\"esp32\",\"scenes\":%d,"
-                 "\"payloadBytes\":%u,\"internalBefore\":%u,\"internalAfter\":%u,"
-                 "\"internalCost\":%u,\"internalCostPerScene\":%u,"
-                 "\"largestInternalBlock\":%u,\"freePsram\":%u}",
-                 count, (unsigned)len, (unsigned)internal_before,
-                 (unsigned)internal_after, (unsigned)internal_cost,
-                 (unsigned)(count > 0 ? internal_cost / (unsigned)count : 0),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        frameos_nim_log_hook(event);
+        fos_log_event("scenes:memory",
+                      ",\"scenes\":%d,\"payloadBytes\":%u,\"internalBefore\":%u,\"internalAfter\":%u"
+                      ",\"internalCost\":%u,\"internalCostPerScene\":%u,\"largestInternalBlock\":%u"
+                      ",\"freePsram\":%u",
+                      count, (unsigned)len, (unsigned)internal_before, (unsigned)internal_after,
+                      (unsigned)internal_cost, (unsigned)(count > 0 ? internal_cost / (unsigned)count : 0),
+                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     }
     restore_last_scene();
     return true;

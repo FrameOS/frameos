@@ -6,13 +6,6 @@
       "additionalProperties": false,
       "description": "config.json schema",
       "properties": {
-        "apt": {
-          "description": "List of apt packages to install (mode=rpios)",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "cache": {
           "$ref": "#/definitions/CacheConfig",
           "description": "Default cache settings"

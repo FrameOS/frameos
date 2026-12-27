@@ -265,6 +265,48 @@ export function Note({ children }: { children: ReactNode }): JSX.Element {
   return <div className="frameos-inset rounded-xl border p-4 text-sm leading-relaxed">{children}</div>
 }
 
+/** The newest scenes of every category, above the shelves. No `data-shelf`:
+ * it is no category, so the side panel stays on "All scenes" beside it. */
+export function StoreLatest({
+  templates,
+  limit,
+  onShowMore,
+  tileActions,
+}: {
+  templates: TemplateType[]
+  limit: number
+  onShowMore: () => void
+  /** What a tile ends with (an Install button on the signed-in library). */
+  tileActions?: (template: TemplateType) => ReactNode
+}): JSX.Element | null {
+  if (templates.length === 0) {
+    return null
+  }
+  return (
+    <section data-store-latest className="scroll-mt-4 space-y-3">
+      <h2 className="frameos-heading text-2xl font-bold">Latest</h2>
+      <TileGrid>
+        {templates.slice(0, limit).map((template) => (
+          <SceneTile
+            key={template.sceneId ?? template.id ?? template.name}
+            template={template}
+            actions={tileActions?.(template)}
+          />
+        ))}
+      </TileGrid>
+      {templates.length > limit ? (
+        <button
+          type="button"
+          onClick={onShowMore}
+          className="frameos-inset inline-flex rounded-xl border px-3 py-1.5 text-sm font-semibold hover:border-blue-400"
+        >
+          Show more
+        </button>
+      ) : null}
+    </section>
+  )
+}
+
 /** The shelves of a store page, or why there are none. */
 export function StoreShelves({
   shelves,

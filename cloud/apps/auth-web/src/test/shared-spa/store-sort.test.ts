@@ -8,6 +8,7 @@ import {
   sortStoreTemplates,
   storeSortOf,
 } from "../../../../../../frontend/src/utils/storeSort";
+import { storeLatestOf } from "../../../../../../frontend/src/scenes/store/storeShelves";
 import type { TemplateType } from "../../../../../../frontend/src/types";
 
 const templates: TemplateType[] = [
@@ -56,5 +57,29 @@ describe("the store's latest additions", () => {
 
   it("fall back to the last change for an index cached without the date added, undated last", () => {
     expect(names(latestStoreAdditions(templates))).toEqual(["birds", "Weather", "Agenda", "Clock"]);
+  });
+});
+
+describe("the store page's Latest shelf", () => {
+  const store: TemplateType[] = [
+    { name: "Clock", category: "clocks", created: "2026-10-01T00:00:00.000Z" },
+    { name: "Desktop", category: "layouts", created: "2026-10-05T00:00:00.000Z" },
+    { name: "Game", category: "games", created: "2026-10-04T00:00:00.000Z", needs: ["fast"] },
+    { name: "Painting", category: "art", created: "2026-10-03T00:00:00.000Z" },
+  ];
+  const all = { search: "", category: null, kind: "scene" as const };
+
+  it("lists every category together, newest first, one kind at a time", () => {
+    expect(names(storeLatestOf(store, all))).toEqual(["Game", "Painting", "Clock"]);
+    expect(names(storeLatestOf(store, { ...all, kind: "layout" }))).toEqual(["Desktop"]);
+  });
+
+  it("follows the screen filter and not the sort", () => {
+    expect(names(storeLatestOf(store, { ...all, fit: "epaper", sort: "name" }))).toEqual(["Painting", "Clock"]);
+  });
+
+  it("is away on a category's page and while searching", () => {
+    expect(storeLatestOf(store, { ...all, category: "art" })).toEqual([]);
+    expect(storeLatestOf(store, { ...all, search: "clock" })).toEqual([]);
   });
 });

@@ -131,9 +131,15 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
     builtins: dict[str, dict] | None = None
     for node in scene_nodes(scene):
         node = _object(node)
-        if node.get("type") != "app":
-            continue
         data = _object(node.get("data"))
+        # A node's kind under any name a frame has read it by: one before
+        # 2026.12.9 ran a node that said `nodeType` or `node_type`, and gave a
+        # scene of nodes Local Image's reach for the keyword on any node
+        # (frontend/src/utils/sceneAccess.ts `sceneNodeIs`).
+        if not any(node.get(key) == "app" for key in ("type", "nodeType", "node_type")):
+            if data.get("keyword") == "data/localImage":
+                permissions.add("files")
+            continue
         # Empty sources are none: the frame runs the built-in app then.
         if isinstance(data.get("sources"), dict) and data["sources"]:
             all_sources.append(data["sources"])

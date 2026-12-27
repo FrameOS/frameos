@@ -1075,7 +1075,7 @@ proc runSceneEvent(self: RunnerThread, scene: FrameScene, event: string, payload
   let exportedScene = findExportedScene(scene.id)
   if exportedScene.isNone:
     self.logSignal(withEventPayload(%*{"event": "dispatchEvent:error", "error": "Scene not exported",
-        "sceneId": scene.id.string, "contextEvent": event}, event, payload))
+        "sceneId": scene.id.string, "contextEvent": event}, event, payload, secretStateFieldNames(), unknownScene = true))
     return
   var context = ExecutionContext(
     scene: scene,
@@ -1207,8 +1207,9 @@ proc selectScene(self: RunnerThread, payload: JsonNode): bool =
     payload["sceneId"] = %sceneId.string
   let exportedScene = findExportedScene(sceneId)
   if exportedScene.isNone:
-    self.logSignal(%*{"event": "dispatchEvent:error", "error": "Scene not found", "sceneId": sceneId.string,
-        "contextEvent": "setCurrentScene", "payload": payload})
+    self.logSignal(withEventPayload(%*{"event": "dispatchEvent:error", "error": "Scene not found",
+        "sceneId": sceneId.string, "contextEvent": "setCurrentScene"}, "setCurrentScene", payload,
+        secretStateFieldNames(), unknownScene = true))
     return false
   if sceneId != self.currentSceneId:
     self.beginSceneLoading()
@@ -1367,6 +1368,8 @@ proc sceneEvents*(self: RunnerThread): EventLoop =
       sceneCategory: proc (sceneId: SceneId, at: int): string = getSceneListing(sceneId).category,
       keyboardAt: proc (x, y: int): bool = sceneKeyboardAt(self.currentSceneId, x, y),
       log: proc (entry: JsonNode) = self.logSignal(entry),
+      secretFields: proc (): seq[string] = secretStateFieldNames(),
+      holdsScene: proc (sceneId: string): bool = knowsSceneFields(sceneId),
     ), self.frameConfig)
     # On this thread an event goes straight into the queue (channels.nim).
     let loop = EventLoop(self.eventLoop)

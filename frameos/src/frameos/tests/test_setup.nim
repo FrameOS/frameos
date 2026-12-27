@@ -7,77 +7,30 @@ import ../setup
 import ../types
 import lib/tz
 
-block test_app_apt_packages_from_scene_nodes:
-  let scenes = parseJson("""[
-    {
-      "apps": {
-        "repo/custom": {
-          "sources": {
-            "config.json": "{\"name\":\"Custom\",\"apt\":[\"custom-pkg\",\"ffmpeg\"]}"
-          }
-        }
-      },
-      "nodes": [
-        {
-          "type": "app",
-          "data": {"keyword": "data/rstpSnapshot", "config": {}}
-        },
-        {
-          "type": "app",
-          "data": {"keyword": "repo/custom", "config": {}}
-        },
-        {
-          "type": "app",
-          "data": {
-            "keyword": "node/custom",
-            "sources": {
-              "config.json": "{\"name\":\"Node Custom\",\"apt\":[\"node-pkg\"]}"
-            }
-          }
-        },
-        {
-          "type": "source",
-          "sources": {
-            "config.json": "{\"name\":\"Source Custom\",\"apt\":[\"source-pkg\"]}"
-          }
-        }
-      ]
-    }
-  ]""")
-  let apps = parseJson("""{
-    "apps": {
-      "data/rstpSnapshot": {"apt": ["ffmpeg"]},
-      "render/image": {}
-    }
-  }""")
-
-  doAssert appAptPackagesFromScenes(scenes, apps) == @[
-    "ffmpeg",
-    "custom-pkg",
-    "node-pkg",
-    "source-pkg",
-  ]
-
-block test_load_scenes_ignores_a_leftover_all_scenes_payload:
-  # Releases used to carry all_scenes.json.gz next to scenes.json.gz, and
-  # nothing rewrote it on a scene save: a leftover must not outrank the
-  # scenes the frame actually runs.
-  let tempRoot = getTempDir() / ("frameos-all-scenes-" & $epochTime().int64)
-  createDir(tempRoot)
-  let previousDir = getCurrentDir()
-  writeFile(tempRoot / "all_scenes.json.gz", compress("""[{"id":"all-scenes","nodes":[]}]""", dataFormat = dfGzip))
-  writeFile(tempRoot / "scenes.json.gz", compress("""[{"id":"scenes","nodes":[]}]""", dataFormat = dfGzip))
-  putEnv("FRAMEOS_ALL_SCENES_JSON", tempRoot / "all_scenes.json.gz")
-  delEnv("FRAMEOS_SCENES_JSON")
-  setCurrentDir(tempRoot)
+block test_apt_package_names_are_held_to_a_pattern:
+  # What reaches apt-get is quoted as well; this is the second lock.
+  doAssert isValidAptPackageName("ffmpeg")
+  doAssert isValidAptPackageName("libstdc++6")
+  doAssert isValidAptPackageName("python3.11-venv")
+  for name in ["", " ", "-y", "--reinstall", "a b", "a;b", "a$(b)", "a'b", "a/b", "a=1.0", "a\nb", "../a"]:
+    doAssert not isValidAptPackageName(name), name
+  var commands: seq[string] = @[]
+  setSetupCommandRunnerForTest(proc(command: string): SetupCommandResult =
+    commands.add(command)
+    if command.contains("dpkg-query"):
+      return ("", 1)
+    return ("", 0)
+  )
   try:
-    let payload = loadScenesPayload()
-    doAssert payload.kind == JArray
-    doAssert payload[0]{"id"}.getStr() == "scenes"
+    var refused = false
+    try:
+      discard setupAptPackages(@["ffmpeg", "-o"])
+    except ValueError:
+      refused = true
+    doAssert refused
+    doAssert not commands.anyIt(it.contains("apt-get")), $commands
   finally:
-    setCurrentDir(previousDir)
-    delEnv("FRAMEOS_ALL_SCENES_JSON")
-    removeDir(tempRoot)
+    resetSetupCommandRunnerForTest()
 
 block test_timezone_keeps_etc_timezone_in_step:
   # /etc/localtime is systemd's to write; /etc/timezone is the plain-text copy

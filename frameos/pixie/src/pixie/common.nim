@@ -1,4 +1,5 @@
 import bumpy, chroma, system/memory, vmath
+from std/unicode import Rune, isWhiteSpace
 
 var renderBreathe*: proc() {.nimcall, gcsafe, raises: [].}
   ## Called from pixie's long loops (a scanline of a fill, a strip of a masked
@@ -248,6 +249,80 @@ proc failPixie*(
     else:
       text.add c
   failPixie(text)
+
+proc runeAfter*(s: string, i: var int): Rune =
+  ## The rune that starts at `s[i]`, and `i` moved past it, read the way
+  ## std/unicode's `fastRuneAt` reads one: a byte under 128 is itself; a lead
+  ## of two to six ones takes the bytes after it, whatever they are, and is
+  ## U+FFFD and one byte where the text ends before them; any other byte (one
+  ## that continues a rune, FE, FF) is itself. std's writes the six cases out,
+  ## 594 bytes of the ESP32 image a copy, where this is 250.
+  let lead = s[i].uint32
+  var
+    value = lead
+    bytes = 1
+  if lead > 127:
+    for count in 2 .. 6:
+      # `count` ones and a zero at the top of the lead.
+      if lead shr (7 - count) == (2'u32 shl count) - 2:
+        if i <= s.len - count:
+          bytes = count
+          value = lead and ((1'u32 shl (7 - count)) - 1)
+          for more in 1 ..< count:
+            value = value shl 6 or (s[i + more].uint32 and 0x3F)
+        else:
+          value = 0xFFFD
+        break
+  i += bytes
+  cast[Rune](value) # 31 bits at most: one of the lead's and five times six
+
+proc stripped*(s: string, leading = true, trailing = true): string =
+  ## `s` without the white space of any script at its ends: what std/unicode's
+  ## `strip` gives, which is what `s.strip()` means in a module that imports
+  ## strutils and unicode both (the SVG reader's attributes). These are its
+  ## loops as they stand there, with the rune reader they write out three
+  ## times called instead: std's was 2.1 KB of the ESP32 image, the biggest
+  ## function of Nim's library in it. The spaces are `isWhiteSpace`'s, the
+  ## same 25 runes as the list std's `strip` goes by, which it keeps to
+  ## itself. tests/test_stripped.nim holds this to std's on every text it can
+  ## make, its oddities included (a space of several bytes at the end stays).
+  ## One text differs: bytes that are no UTF-8 and read as spaces to the end
+  ## going forward and as something else going back leave std's with -1 bytes
+  ## to keep, a RangeDefect; here nothing is left.
+  var
+    first = 0 # where what stays starts
+    last = s.len - 1 # and where it ends
+  if leading:
+    var i = 0
+    while i < s.len:
+      let start = i
+      let rune = runeAfter(s, i)
+      first = i
+      if not rune.isWhiteSpace:
+        first = start
+        break
+  if trailing:
+    var i = last
+    while i >= 0:
+      var after = i
+      var rune = runeAfter(s, after)
+      # A rune is read forward, so the one that ends here is looked for:
+      # the earliest start whose rune reaches this byte.
+      var before = i - 1
+      while before >= 0:
+        var beforeEnd = before
+        let earlier = runeAfter(s, beforeEnd)
+        if beforeEnd < after:
+          break
+        i = before
+        rune = earlier
+        dec before
+      if not rune.isWhiteSpace:
+        last = after - 1
+        break
+      dec i
+  if last >= first:
+    result = s[first .. last]
 
 const OneToOneFits* = {fitCenter, fitTopLeft, fitTopCenter, fitTopRight,
   fitCenterLeft, fitCenterRight, fitBottomLeft, fitBottomCenter, fitBottomRight}
