@@ -293,15 +293,16 @@ suite "disk and upgrade health":
     check mountFor(@["/", "/srv/assets"], "/srv/frameos") == "/"
     check mountFor(@["/srv/frameosX"], "/srv/frameos") == ""
 
-  test "a read-only filesystem is no disk that fills up":
-    # A Lenovo tablet's: system images on dm-verity and loop devices, all full.
-    check not isDiskMount("/dev/block/dm-36", "/system_ext", "ext4", "ro,seclabel,relatime")
-    check not isDiskMount("/dev/block/dm-39", "/vendor_dlkm", "erofs", "ro,seclabel,relatime,user_xattr")
-    check not isDiskMount("/dev/block/loop4", "/apex/com.android.i18n", "ext4", "ro,dirsync,seclabel,nodev,noatime")
-    check isDiskMount("/dev/block/dm-82", "/data/data/net.frameos.frame", "f2fs", "rw,lazytime,seclabel,nosuid,nodev")
+  test "Android's read-only system images are no disks, a Linux frame's read-only partition is":
+    # A Lenovo tablet's, on dm-verity and loop devices, all full.
+    for (device, mount, fsType) in [("/dev/block/dm-36", "/system_ext", "ext4"),
+        ("/dev/block/dm-39", "/vendor_dlkm", "erofs"), ("/dev/block/loop4", "/apex/com.android.i18n", "ext4")]:
+      check not isDiskMount(device, mount, fsType, "ro,seclabel,relatime", android = true)
+    check isDiskMount("/dev/block/dm-82", "/data/data/net.frameos.frame", "f2fs", "rw,lazytime,seclabel", android = true)
     # "ro" is an option of its own, not a part of another's name.
-    check isDiskMount("/dev/mmcblk0p2", "/", "ext4", "rw,noatime,errors=remount-ro")
-    check isDiskMount("/dev/mmcblk0p3", "/srv/frameos", "ext4", "")
+    check isDiskMount("/dev/block/dm-82", "/data", "ext4", "rw,errors=remount-ro", android = true)
+    check isDiskMount("/dev/mmcblk0p4", "/srv/assets", "vfat", "ro,relatime,errors=remount-ro", android = false)
+    check isDiskMount("/dev/mmcblk0p2", "/", "ext4", "ro,relatime", android = false)
 
   test "a refused upgrade rides along with the metrics":
     let dir = getTempDir() / ("frameos-metrics-upgrade-" & $getCurrentProcessId())

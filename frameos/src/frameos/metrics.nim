@@ -152,12 +152,13 @@ proc decodeMountField(value: string): string =
   result = result.replace("\\012", "\n")
   result = result.replace("\\134", "\\")
 
-proc isDiskMount*(device, mount, fsType, options: string): bool =
-  ## Whether a line of /proc/mounts is a disk that can fill up. A read-only
-  ## one cannot: an Android system image is built full, and a tablet has some
+proc isDiskMount*(device, mount, fsType, options: string, android = defined(android)): bool =
+  ## Whether a line of /proc/mounts is a disk to report. On Android not a
+  ## read-only one: its system images are built full, and a tablet has some
   ## ninety of them (`/system_ext`, `/vendor`, `/apex/...`), each a disk at
-  ## 100 % that nobody can do anything about.
-  if "ro" in options.split(','):
+  ## 100 % that nobody can do anything about. On a Linux frame it is listed: a
+  ## partition the kernel turned read-only after an error is worth seeing.
+  if android and "ro" in options.split(','):
     return false
   if mount.len == 0 or not mount.startsWith("/"):
     return false
