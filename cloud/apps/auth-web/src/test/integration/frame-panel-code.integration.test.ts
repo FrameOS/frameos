@@ -11,6 +11,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { zipSync } from "fflate";
 import { NextRequest } from "next/server";
 import {
+  aiUsageRecords,
   createDb,
   frameCommands,
   frameSceneAssignments,
@@ -309,6 +310,12 @@ describe("POST /api/frames/{id}/panel/code: ask", () => {
     expect(context).toContain("typed, on the frame's screen");
     expect(context).not.toContain("spoken");
     expect(context).toContain("Resolution: 800x480");
+    // Metered: a turn id that is no uuid is refused by the database, and the
+    // use was then in no record.
+    await waitForPendingAiMetering();
+    expect(await db.select().from(aiUsageRecords)).toMatchObject([
+      { accountId: frame.accountId, credentialSource: "account", surface: "code_editor" },
+    ]);
     // Nothing saved, nothing pushed.
     expect(await assignments(frame.frame_id)).toEqual([]);
     expect(await newestPush(frame.frame_id)).toBeUndefined();
