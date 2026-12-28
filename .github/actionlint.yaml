@@ -10,3 +10,5 @@ self-hosted-runner:
     - epyc-16
     - epyc-8
     - epyc-4
+    # The Mac mini's macOS VMs (ios.yml).
+    - mini

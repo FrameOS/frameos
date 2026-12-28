@@ -76,14 +76,20 @@ FRAMEOS_UITEST_CLOUD=http://localhost:3000 FRAMEOS_UITEST_CLOUD_EMAIL=… FRAMEO
 CI's **iOS app** workflow (`.github/workflows/ios.yml`) runs FrameOSKit's
 tests, builds the app for the simulator and runs the UI tests without a
 backend (the sign-in screen), on every change under `ios/` and to the corpora
-and contracts it reads. Three macOS jobs side by side: FrameOSKit's tests;
-the build, once, for testing (`bin/ui-test --build-only`), uploaded as an
-artifact; and the UI tests, whose VM boots its simulator while the build job
-compiles and then runs `bin/ui-test --without-building` on that build (the
-`.xctestrun` in `DerivedData/Build/Products`, so no project is needed there).
-The boot gets a VM of its own because on the three-core macOS VM a first boot
-is minutes of CPU, and overlapping it with the build on one VM made both
-slower by more than it saved. A local `bin/ui-test` does overlap them.
+and contracts it reads. The repository's own pull requests and pushes run on
+the Mac mini's runners (`runs-on: mini`, a fresh macOS VM with Xcode per job):
+FrameOSKit's tests, and the build and the UI tests as one job, a plain
+`bin/ui-test` that boots the simulator while it builds; the image has that
+simulator booted once already. Set the repository variable `IOS_RUNNER` to
+`macos-15` to send those jobs to GitHub while the mini is away. Pull requests
+from forks run on GitHub's macOS runners as three jobs side by side:
+FrameOSKit's tests; the build, once, for testing (`bin/ui-test --build-only`),
+uploaded as an artifact; and the UI tests, whose VM boots its simulator while
+the build job compiles and then runs `bin/ui-test --without-building` on that
+build (the `.xctestrun` in `DerivedData/Build/Products`, so no project is
+needed there). The boot gets a VM of its own because on the three-core macOS
+VM a first boot is minutes of CPU, and overlapping it with the build on one
+VM made both slower by more than it saved.
 
 GitHub has no Mac for a job now and then: after 15 minutes it is marked
 cancelled and the run failed, with nothing tested. **iOS app, again**
