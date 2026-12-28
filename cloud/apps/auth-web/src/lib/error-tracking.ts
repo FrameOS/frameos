@@ -10,6 +10,7 @@
 // never turn a handled error into an unhandled one, so nothing throws and
 // nothing is awaited on a request's critical path.
 
+import { errorField, errorStack } from "./error-reason";
 import { redactFields, type LogFields } from "./log-fields";
 
 const captureTimeoutMs = 5000;
@@ -49,6 +50,7 @@ export function buildExceptionPayload(
 ) {
   const error = input.error;
   const isError = error instanceof Error;
+  const stack = isError ? errorStack(error) : undefined;
   return {
     api_key: apiKey,
     distinct_id: input.distinctId?.trim() || serverDistinctId,
@@ -63,7 +65,10 @@ export function buildExceptionPayload(
         {
           mechanism: { handled: true, synthetic: false },
           type: isError ? error.name || "Error" : typeof error,
-          value: isError ? error.message : String(error),
+          // With its cause, and a failed query without its values
+          // (error-reason.ts): they are people's data, and the database's
+          // reason is what tells one failure from another.
+          value: errorField(error),
         },
       ],
       $lib: "frameos-cloud-auth-web",
@@ -71,7 +76,7 @@ export function buildExceptionPayload(
       // for when someone reports "signups are silently failing".
       frameos_event: input.event,
       ...redactFields(input.fields),
-      ...(isError && error.stack ? { stack: error.stack.slice(0, 8000) } : {}),
+      ...(stack ? { stack: stack.slice(0, 8000) } : {}),
     },
   };
 }

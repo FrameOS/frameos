@@ -10,7 +10,8 @@
 // every signup, say) still surfaces somewhere a human looks.
 
 import { captureServerException } from "./error-tracking";
-import { errorField, redactFields, type LogFields } from "./log-fields";
+import { errorField } from "./error-reason";
+import { redactFields, type LogFields } from "./log-fields";
 
 export { errorField, type LogFields };
 

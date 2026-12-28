@@ -10,6 +10,7 @@ import { appendChatMessage, chatMessages, ensureChat } from "../../../../../../s
 import { assignedScenes, frameContextBlock } from "../../../../../../src/lib/ai/frame-context";
 import { buildInitialInput, runAgentLoop } from "../../../../../../src/lib/ai/loop";
 import { OpenAiRequestError } from "../../../../../../src/lib/ai/openai";
+import { reportAiError } from "../../../../../../src/lib/ai/report-error";
 import type { JsonObject } from "../../../../../../src/lib/ai/scene-utils";
 import { inFlightSpendMicros } from "../../../../../../src/lib/ai/spend-reservations";
 import type { ToolContext } from "../../../../../../src/lib/ai/tools";
@@ -327,7 +328,11 @@ export async function POST(
         });
       }
     } catch (error) {
-      reportError("frames.voice_transcription_failed", error, { accountId, frameId: frame.id });
+      reportAiError("frames.voice_transcription_failed", error, {
+        accountId,
+        credentialSource: credentials.source,
+        frameId: frame.id,
+      });
       return failure("transcription_failed", error instanceof Error ? error.message : String(error));
     }
     if (!transcript) {
@@ -779,7 +784,11 @@ export async function POST(
         toolContext,
       });
     } catch (error) {
-      reportError("frames.voice_turn_failed", error, { accountId, frameId: frame.id });
+      reportAiError("frames.voice_turn_failed", error, {
+        accountId,
+        credentialSource: credentials.source,
+        frameId: frame.id,
+      });
       const detail = error instanceof OpenAiRequestError ? error.message : `AI chat failed: ${String(error)}`;
       return failure("chat_failed", detail);
     }
