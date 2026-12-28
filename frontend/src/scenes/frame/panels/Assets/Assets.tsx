@@ -169,7 +169,9 @@ function TreeNode({
   const thumbnailMaxBytes = deviceThumbnailMaxBytes(isEsp32Frame(frame))
   const expansionPath = assetFolderExpansionPath(storage, node.path)
   const expansionKey = frameAssetFolderExpansionKey(frameId, expansionPath)
-  const expanded = frameAssetFolderExpansion[expansionKey] ?? node.path === ''
+  // The root is always open: closed, it hid every file and the page read as empty.
+  const isRoot = node.path === ''
+  const expanded = isRoot || Boolean(frameAssetFolderExpansion[expansionKey])
   const [isDragOver, setIsDragOver] = useState(false)
 
   const uploadPath = node.isFolder ? node.path : node.path.split('/').slice(0, -1).join('/')
@@ -205,6 +207,23 @@ function TreeNode({
   // If this node is a folder, display a collapsible section
   if (node.isFolder) {
     const hasPlayableImages = nodeHasPlayableImages(node)
+    const folderLabel = (
+      <>
+        {expanded ? (
+          <FolderOpenIcon className="asset-row-icon frameos-folder-icon h-5 w-5 shrink-0" />
+        ) : (
+          <FolderIcon className="asset-row-icon frameos-folder-icon h-5 w-5 shrink-0" />
+        )}
+        <span className="truncate font-medium">{node.name || '/'}</span>
+        {foldersLoading[node.path] ? (
+          <Spinner className="h-3 w-3 shrink-0" />
+        ) : node.loaded === false ? null : (
+          <span className="asset-folder-count frame-tool-muted shrink-0 text-xs">
+            {Object.keys(node.children).length} items
+          </span>
+        )}
+      </>
+    )
 
     return (
       <div className="ml-1">
@@ -217,25 +236,17 @@ function TreeNode({
           onDragLeave={onDragLeave}
           onDrop={onDropFiles}
         >
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-            onClick={() => setFrameAssetFolderExpanded(frameId, expansionPath, !expanded)}
-          >
-            {expanded ? (
-              <FolderOpenIcon className="asset-row-icon frameos-folder-icon h-5 w-5 shrink-0" />
-            ) : (
-              <FolderIcon className="asset-row-icon frameos-folder-icon h-5 w-5 shrink-0" />
-            )}
-            <span className="truncate font-medium">{node.name || '/'}</span>
-            {foldersLoading[node.path] ? (
-              <Spinner className="h-3 w-3 shrink-0" />
-            ) : node.loaded === false ? null : (
-              <span className="asset-folder-count frame-tool-muted shrink-0 text-xs">
-                {Object.keys(node.children).length} items
-              </span>
-            )}
-          </button>
+          {isRoot ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2">{folderLabel}</div>
+          ) : (
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              onClick={() => setFrameAssetFolderExpanded(frameId, expansionPath, !expanded)}
+            >
+              {folderLabel}
+            </button>
+          )}
           <div className={clsx(assetRowActionsClassName, !node.path && !readOnly && 'w-auto')}>
             {!node.path && !readOnly ? (
               <>
