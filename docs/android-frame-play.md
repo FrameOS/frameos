@@ -62,8 +62,8 @@ changed here too.
   and in the account.
 - **Permissions**: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`.
   Google Play's build does not have `REQUEST_INSTALL_PACKAGES`.
-- **User-generated content**: Report on every tile of the scene list, looked at
-  by a person (`/admin/reports`).
+- **User-generated content**: a scene in the list held down is reported, as the
+  end of the list says, and looked at by a person (`/admin/reports`).
 
 ## For the reviewer
 
@@ -80,6 +80,7 @@ No sign-in is needed. Paste:
 >
 > Scenes are JavaScript run by an interpreter inside the app, with no access to
 > Android's APIs. The app downloads no native code. A scene from the store is
-> reported with "Report" under it in "Choose scenes".
+> reported by holding a finger on it in "Choose scenes"; the end of that
+> list says so.
 >
 > "Link to cloud" is optional and links the device to a FrameOS Cloud account.

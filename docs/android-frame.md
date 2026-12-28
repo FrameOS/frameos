@@ -162,8 +162,8 @@ sound: docs/audio.md "The Android frame").
 
 ### Reporting a scene
 
-Each tile of the app's scene list has **Report** (`ReportPage.java`): a reason
-to tap, sent to the store's `POST /api/store/device/scenes/{id}/report` with no
+A tile of the app's scene list held down opens **Report** (`ReportPage.java`),
+as the line at the end of the list says: a reason to tap, sent to the store's `POST /api/store/device/scenes/{id}/report` with no
 account and nothing typed. The reasons are the store's
 (`deviceReportReasons` in auth-web's `scene-reports.ts`): change both. The
 report is in `/admin/reports` like any other, "(from a frame)". The settings

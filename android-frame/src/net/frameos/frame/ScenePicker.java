@@ -147,6 +147,8 @@ final class ScenePicker extends LinearLayout {
             around.scenes.add(start);
             show(around, true, true);
         }
+        shelves.addView(Ui.text(host, layouts ? "Something wrong with a layout? Hold a finger on it to report it."
+                : "Something wrong with a scene? Hold a finger on it to report it.", 13, Ui.MUTED));
         all.setVisibility(layouts && state.wornLayout().isEmpty() ? GONE : VISIBLE);
         update();
         for (Tile tile : tiles) tile.loadPicture();
@@ -410,12 +412,11 @@ final class ScenePicker extends LinearLayout {
             });
             if (layout && layouts) addView(usual);
 
-            TextView report = Ui.text(host, "Report", 12, Ui.MUTED);
-            report.setPadding(0, Ui.dp(host, 10), Ui.dp(host, 24), Ui.dp(host, 10));
-            report.setContentDescription("Report " + scene.name);
-            report.setOnClickListener(v -> report(scene));
-            addView(report, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
-
+            // Said once, at the end of the list (show), and not on every tile.
+            setOnLongClickListener(v -> {
+                report(scene);
+                return true;
+            });
             setOnClickListener(v -> {
                 if (installing || fixed()) return;
                 if (layout) pickLayout(this); else tick(!ticked);
