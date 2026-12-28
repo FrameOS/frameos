@@ -1,6 +1,7 @@
 # FrameOS Frame on Google Play
 
-A draft, 2026-12-28: nothing of it is in Play Console yet. The app is
+The app is in Play Console as a draft since 2026-12-28; nothing was sent for
+review. It is
 `net.frameos.frame` (`docs/android-frame.md`), another listing with other keys
 than the phone app's (`docs/android-play.md`, live since December 2026), under
 the same developer account, **Raaven**. An answer changed in Play Console is
@@ -8,17 +9,15 @@ changed here too.
 
 ## Still to do
 
-1. The upload key: `ANDROID_UPLOAD_KEYSTORE_BASE64` and
-   `ANDROID_UPLOAD_KEYSTORE_PASS` as repository secrets (alias
-   `frameos-upload`; made as the phone app's is). Until then each release
-   builds the bundle and does not keep it.
-2. The app in Play Console, and the release key handed to Play App Signing
-   ("Export and upload a key from Java keystore") **before the first bundle**.
-3. A release with the upload key set, and with the cloud deployed: the app's
+1. The release key handed to Play App Signing ("Export and upload a key from
+   Java keystore") **before the first bundle**.
+2. The first release since the upload key was set (2026-12-28:
+   `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASS`, alias
+   `frameos-upload`), which keeps `play-bundle-<version>`, and with the cloud deployed: the app's
    Report needs the cloud's route.
-4. `play-bundle-<version>` on the internal testing track, tried on a phone and
+3. `play-bundle-<version>` on the internal testing track, tried on a phone and
    a tablet, then production.
-5. Screenshots (below).
+4. Screenshots (below), and the forms not filled in yet.
 
 ## The listing
 
@@ -41,7 +40,8 @@ changed here too.
 - **Contact**: `contact@frameos.net`, `https://frameos.net`; privacy policy
   `https://cloud.frameos.net/legal/privacy` ("The FrameOS Frame app for
   Android").
-- **Icon and feature graphic**: `android-frame/store/`.
+- **Icon and feature graphic**: `android-frame/store/`, dark where the phone
+  app's are light.
 - **Screenshots**: two to eight of a phone at exactly 9:16 or 16:9, and four of
   a 10-inch tablet. The app's own screens and scenes with no AI-made picture in
   them, or the listing is labelled.
