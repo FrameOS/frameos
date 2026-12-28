@@ -515,6 +515,33 @@ describe("the render pull", () => {
     expect(row?.states).toEqual({ clock: { count: 2 } });
   });
 
+  it("logs what went wrong in a picture drawn before the wake, once", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 1);
+    const { frame, token } = await createFrame(accountId);
+    expect((await pull(frame.id, token, panel)).status).toBe(200);
+    const errorsLogged = async () =>
+      (await db.select().from(frameLogs).where(eq(frameLogs.frameId, frame.id)))
+        .map((log) => log.payload as Record<string, unknown>)
+        .filter((payload) => payload.event !== "render:server");
+
+    reports = {
+      logs: ['{"event":"render:scene","sceneId":"clock"}', '{"event":"error:1:render","error":"HTTP request failed"}'],
+    };
+    expect(await prerenderFrame(db, frame.id, { asOf: new Date(Date.now() + 30_000), render: standIn })).toBe("kept");
+    const failed = [{ error: "HTTP request failed", event: "error:1:render", source: "cloud" }];
+    expect(await errorsLogged()).toEqual(failed);
+
+    // The pull at the wake takes the picture, and does not say it again.
+    await db
+      .update(frameServerRenders)
+      .set({ renderedAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(frameServerRenders.frameId, frame.id));
+    expect((await pull(frame.id, token, panel)).status).toBe(200);
+    expect(renders).toHaveLength(2);
+    expect(await errorsLogged()).toEqual(failed);
+  });
+
   it("sends the scene's tone once: with the render that asked, and with a picture drawn for the wake", async () => {
     const accountId = await signIn();
     await subscribe(accountId, 1);
