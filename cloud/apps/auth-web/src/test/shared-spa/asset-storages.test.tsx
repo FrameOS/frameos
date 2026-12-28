@@ -50,6 +50,7 @@ import {
   assetsLogic,
   imageSceneName,
 } from '../../../../../../frontend/src/scenes/frame/panels/Assets/assetsLogic'
+import { workspaceLogic } from '../../../../../../frontend/src/scenes/workspace/workspaceLogic'
 import type { FrameType } from '../../../../../../frontend/src/types'
 
 type TestWindow = Window & {
@@ -372,6 +373,29 @@ describe('the switch in the panel', () => {
     const internalThumb = await thumb()
     expect(internalThumb.searchParams.get('path')).toBe('flash.jpg')
     expect(internalThumb.searchParams.get('storage')).toBe('internal')
+  })
+
+  it('keeps the root folder open, whatever a browser remembers of it', async () => {
+    // It could be closed once, and the browser kept that: every file hidden,
+    // on every visit, under a header that counted them.
+    workspaceLogic.mount()
+    workspaceLogic.actions.setFrameAssetFolderExpanded(1, '', true)
+    workspaceLogic.values.frameAssetFolderExpansion['1:'] = false
+    listings.assets = {
+      ...listings.assets,
+      assets: [
+        { path: '/srv/assets/card.jpg', size: 1, mtime: 1 },
+        { path: '/srv/assets/books', size: 0, mtime: 1, is_dir: true },
+      ],
+    }
+    renderPanel()
+    await screen.findByText('card.jpg')
+    // Nothing to press on the root; a folder in it still opens and closes.
+    expect(screen.queryByRole('button', { name: /^\/srv\/assets/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^books/ }))
+    expect(workspaceLogic.values.frameAssetFolderExpansion['1:books']).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /^books/ }))
+    expect(workspaceLogic.values.frameAssetFolderExpansion['1:books']).toBeUndefined()
   })
 
   it('is not shown for a frame with one storage', async () => {

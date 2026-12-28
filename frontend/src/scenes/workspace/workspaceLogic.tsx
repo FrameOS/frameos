@@ -1587,17 +1587,7 @@ export const workspaceLogic = kea<workspaceLogicType>([
         setFrameAssetFolderExpanded: (state, { frameId, path, expanded }) => {
           const key = frameAssetFolderExpansionKey(frameId, path)
           if (expanded) {
-            if (path === '') {
-              if (!Object.prototype.hasOwnProperty.call(state, key)) {
-                return state
-              }
-              const { [key]: _, ...nextState } = state
-              return nextState
-            }
             return state[key] ? state : { ...state, [key]: true }
-          }
-          if (path === '') {
-            return state[key] === false ? state : { ...state, [key]: false }
           }
           if (!state[key]) {
             return state
