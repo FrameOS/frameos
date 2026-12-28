@@ -17,5 +17,5 @@ public struct KnownService: Sendable, Identifiable {
     ]
 
     /// Settings groups that are no service.
-    public static let otherGroups: Set<String> = ["defaults", "posthog", "repositories", "personal", "ssh_keys", "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings"]
+    public static let otherGroups: Set<String> = ["defaults", "posthog", "repositories", "personal", "ssh_keys", "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings", "ditherPresets"]
 }

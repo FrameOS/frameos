@@ -64,6 +64,6 @@
   ],
   "otherGroups": [
     "defaults", "posthog", "repositories", "personal", "ssh_keys",
-    "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings"
+    "buildEnvironment", "buildHost", "modalSandbox", "frame", "schedule", "groups", "settings", "ditherPresets"
   ]
 }

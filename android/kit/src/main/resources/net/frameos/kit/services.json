@@ -128,6 +128,7 @@
     "frame",
     "schedule",
     "groups",
-    "settings"
+    "settings",
+    "ditherPresets"
   ]
 }

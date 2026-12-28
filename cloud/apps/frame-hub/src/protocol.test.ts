@@ -413,6 +413,7 @@ describe("browser event shaping", () => {
       // frame's scenes want); no field or value ever does.
       serviceSettingGroups: ["unsplash"],
       voicePermissions: null,
+      dither: null,
       // `interval` is a row's from before frames lost theirs: left out.
       settings: { interval: 300, rotate: 90 },
       // Provisioning intent, cleared once applied — it never reaches the wire.
@@ -430,6 +431,8 @@ describe("browser event shaping", () => {
       deployed_scene_state: { "store-a": { checksum: "aaa", version: 1 } },
       firmware_update: null,
       frameos_version: "2026.8.1",
+      // How the plane dithers what it packs (docs/dithering.md): Floyd-Steinberg.
+      dither: null,
       hardware: { platform: "pi-zero2w" },
       id: "frame-uuid",
       // The last-pushed settings ride along as top-level fields, in the
@@ -487,6 +490,7 @@ describe("browser event shaping", () => {
       deployedSceneState: null,
       serviceSettingGroups: null,
       voicePermissions: null,
+      dither: null,
       settings: null,
       sceneSourceFrameId: null,
       starterSceneIds: null,
