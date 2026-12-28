@@ -160,6 +160,16 @@ sound: docs/audio.md "The Android frame").
 - immersive flags include the `LAYOUT_*` ones so the picture's area never
   shrinks while a system bar shows.
 
+### Reporting a scene
+
+A tile of the app's scene list held down opens **Report** (`ReportPage.java`),
+as the line at the end of the list says: a reason to tap, sent to the store's `POST /api/store/device/scenes/{id}/report` with no
+account and nothing typed. The reasons are the store's
+(`deviceReportReasons` in auth-web's `scene-reports.ts`): change both. The
+report is in `/admin/reports` like any other, "(from a frame)". The settings
+end with links to the privacy policy and the terms. Google Play asks for all
+three.
+
 ### Swipes
 
 An Android frame is a touch screen with no keys, so it runs the HyperPixels'
@@ -171,9 +181,12 @@ moment at a swipe from an edge and hands the app the touch all the same.
 
 ### A fixed panel, the turn in the picture
 
-The activity is locked to the display's natural orientation
-(`screenOrientation="landscape"`), so the window is always the panel
-(1280×800) and never resizes. The device's physical angle comes from an
+The activity is locked to landscape (`screenOrientation="landscape"`), so the
+window is always the panel (1280×800) and never resizes. On a tablet made to
+lie on its side that is the display's natural orientation; on a phone, whose
+natural one is upright, Android turns the display a quarter for it, and that
+turn (`displayTurn`) is taken off the sensor's angle and out of the
+accelerometer's axes. The device's physical angle comes from an
 `OrientationEventListener` (the accelerometer; it works while the activity is
 locked), snapped to 0/90/180/270 and debounced by 200 ms. The listener counts
 the device's turn counter-clockwise while frame.json's `rotate` and
@@ -533,6 +546,8 @@ marked `github` out of the manifest, and refuses a bundle whose APKs still ask
 for the permission.
 
 ### Google Play
+
+The listing, the forms and what is left to do: `docs/android-frame-play.md`.
 
 Every release also builds Play's App Bundle (the `build-android-bundle` job):
 both ABIs in one `.aab`, from the runtimes the two APK legs built (handed

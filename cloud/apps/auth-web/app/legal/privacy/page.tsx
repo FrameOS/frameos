@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "23 December 2026";
+const lastUpdated = "28 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -172,6 +172,23 @@ export default function PrivacyPage() {
         6(1)(f)) in keeping it from being flooded.
       </p>
 
+      <h3>The FrameOS Frame app for Android</h3>
+      <p className="copy">
+        This app turns an Android device into a frame and needs no account. It
+        has no ads and no analytics, and what you set in it stays on the
+        device. Its list of scenes comes from our Scene Store, which sees the
+        IP address the request came from. The scenes you install ask the
+        services they show (a weather service, a photo source) from your
+        device. If you link the frame to FrameOS Cloud, what this policy says
+        about frames applies to it. When you report a scene in the app, we get
+        the scene and the reason you picked, without your name or the
+        frame&rsquo;s; to stop floods of reports we count them by IP address for
+        a day. The legal basis is <strong>performance of a contract</strong>{" "}
+        and, for the reports and the counting, our{" "}
+        <strong>legitimate interest</strong> (art. 6(1)(f)) in a store without
+        harmful content.
+      </p>
+
       <h3>Security and abuse prevention</h3>
       <p className="copy">
         We record an audit trail of security-relevant actions (sign-ins, device
@@ -194,7 +211,7 @@ export default function PrivacyPage() {
         Discord channel, except a published scene's, which is announced in
         public (see “Public by your choice”). A record names a frame or a scene by the name you
         gave it and a plan by its price, and the report of a scene carries the
-        reason you typed; the report of an AI reply says only that there is
+        reason you gave (one sent from a frame is under no identifier); the report of an AI reply says only that there is
         one. It never carries your email address, and your name only where the
         store shows it already: a published scene is announced under the
         display name you publish it with. For each AI

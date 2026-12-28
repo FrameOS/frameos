@@ -35,6 +35,7 @@ import { GET as getRepositoryJson } from "../../../app/api/store/repository.json
 import { GET as downloadScene } from "../../../app/api/store/scenes/[sceneId]/download/route";
 import { GET as getScenesJson } from "../../../app/api/store/scenes/[sceneId]/scenes.json/route";
 import { POST as reportScene } from "../../../app/api/store/scenes/[sceneId]/report/route";
+import { POST as reportSceneFromFrame } from "../../../app/api/store/device/scenes/[sceneId]/report/route";
 import { POST as authorizeDevice } from "../../../app/api/device/authorize/route";
 import { POST as pollDevice } from "../../../app/api/device/poll/route";
 import { POST as startDevice } from "../../../app/api/device/start/route";
@@ -953,6 +954,43 @@ describe("scene reports", () => {
     // Closing a closed report writes to nobody again.
     expect((await resolve()).status).toBe(200);
     expect(sent).toHaveLength(1);
+  });
+
+  it("takes a frame's report with no account, in the store's words alone", async () => {
+    const { accessToken } = await linkClient(publishScopes);
+    const open = (
+      await readJson(await publish(accessToken, { visibility: "public" }))
+    ).scene as { id: string };
+    const hidden = (
+      await readJson(await publish(accessToken, { name: "Private" }))
+    ).scene as { id: string };
+    cookieJar.clear();
+    const report = (sceneId: string, reason: string, headers = {}) =>
+      reportSceneFromFrame(
+        request(`/api/store/device/scenes/${sceneId}/report`, "POST", {
+          body: { reason },
+          headers,
+        }),
+        ctx({ sceneId }),
+      );
+
+    expect((await readJson(await report(open.id, "sexual"))).status).toBe("reported");
+    expect((await readJson(await report(open.id, "sexual"))).status).toBe("already_reported");
+    expect((await readJson(await report(open.id, "broken"))).status).toBe("reported");
+    expect((await report(open.id, "anything at all")).status).toBe(400);
+    expect((await report(open.id, "constructor")).status).toBe(400);
+    expect((await report(hidden.id, "sexual")).status).toBe(404);
+    expect((await report(open.id, "sexual", { origin: baseUrl })).status).toBe(403);
+
+    const reports = await db.select().from(storeSceneReports);
+    expect(reports.map((row) => row.reason).sort()).toEqual([
+      "Does not do what it says (from a frame)",
+      "Sexual content (from a frame)",
+    ]);
+    expect(reports.every((row) => row.reporterAccountId === null)).toBe(true);
+    const notices = captured.filter((entry) => entry.event === "store scene reported");
+    expect(notices).toHaveLength(2);
+    expect(notices[0]!.properties.$process_person_profile).toBe(false);
   });
 
   it("rejects reports on private scenes and from signed-out visitors", async () => {

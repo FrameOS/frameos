@@ -3,7 +3,7 @@ import { getLegalEntity, placeholder } from "../../../src/lib/legal";
 
 export const metadata = { title: "Terms of Service" };
 
-const lastUpdated = "8 December 2026";
+const lastUpdated = "28 December 2026";
 
 export default function TermsPage() {
   const entity = getLegalEntity();
@@ -191,10 +191,12 @@ export default function TermsPage() {
       </p>
       <p className="copy">
         Anyone can report a scene: with the report button on its page when
-        signed in, or by writing to{" "}
+        signed in, in the FrameOS Frame app&rsquo;s list of scenes, or by
+        writing to{" "}
         <a href={`mailto:${entity.contactEmail}`}>{entity.contactEmail}</a>{" "}
         with the scene&rsquo;s address and what is wrong with it. We tell you
-        what we decided, and you can reply if you think we got it wrong.
+        what we decided, and you can reply if you think we got it wrong. A
+        report from the app carries no address, so that one gets no answer.
       </p>
 
       <h2>7. Availability</h2>

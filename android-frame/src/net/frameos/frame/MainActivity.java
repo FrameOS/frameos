@@ -688,6 +688,8 @@ public class MainActivity extends Activity {
     /** Android's display size was changed: the runtime reads it as it starts. */
     @Override public void onConfigurationChanged(android.content.res.Configuration next) {
         super.onConfigurationChanged(next);
+        // The window's lock may have been taken only now: the turn is about it.
+        if (storedRotate < 0 && pendingRotate >= 0) applyRotate(pendingRotate);
         if (next.densityDpi == densityDpi) return;
         densityDpi = next.densityDpi;
         startRuntime();
@@ -1335,8 +1337,7 @@ public class MainActivity extends Activity {
      */
     /**
      * The accelerometer as the sensor reads it, to the runtime as `a x y z`:
-     * the force on the panel's axes (the display in its natural orientation:
-     * x right, y down, z out of the glass), in thousandths of g. Android's y
+     * the force on the window's axes (x right, y down, z out of the glass), in thousandths of g. Android's y
      * points up, so it is the one axis turned. The runtime does the rest with
      * the ESP32's own rules (fos_motion.c): gravity, the picture's rotation,
      * the tilt, flick, shake and orientation gestures.
@@ -1344,8 +1345,12 @@ public class MainActivity extends Activity {
     void sendAccelerometer(float x, float y, float z) {
         if (out == null) return;
         if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(z)) return;
+        // The sensor's axes are the glass's, the picture's are the window's.
+        int turn = displayTurn();
+        float across = turn == 90 ? -y : turn == 180 ? -x : turn == 270 ? y : x;
+        float up = turn == 90 ? x : turn == 180 ? -y : turn == 270 ? -x : y;
         float scale = 1000f / 9.80665f;
-        writeToRuntime(("a " + Math.round(x * scale) + " " + Math.round(-y * scale)
+        writeToRuntime(("a " + Math.round(across * scale) + " " + Math.round(-up * scale)
                 + " " + Math.round(z * scale) + "\n").getBytes());
     }
 
@@ -1870,6 +1875,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** A page of the web, in the device's browser; a frame may have none. */
+    void openPage(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "No browser on this device. The page is " + url, Toast.LENGTH_LONG).show();
+        }
+    }
+
     /** The frame is the home screen: this is the way out of it. */
     void leaveFrame() {
         try {
@@ -1933,6 +1947,18 @@ public class MainActivity extends Activity {
 
     // --------------------------------------------------------- the rotation
 
+    /** What Android turned the display by for this window, in degrees: 0 on a
+     * tablet made to lie on its side, 90 on a phone, whose glass is upright. */
+    private int displayTurn() {
+        return getWindowManager().getDefaultDisplay().getRotation() * 90;
+    }
+
+    /** The picture's turn in the window, from the turn the glass needs: the
+     * display's own is in the window already. */
+    static int turnInWindow(int glass, int display) {
+        return (glass - display + 360) % 360;
+    }
+
     private static int snap(int degrees) {
         // OrientationEventListener measures the device's turn counter-clockwise;
         // frame.json's `rotate` and Canvas.rotate turn the picture clockwise.
@@ -1954,7 +1980,8 @@ public class MainActivity extends Activity {
         view.postDelayed(rotateRunnable, 200);
     }
 
-    private void applyRotate(int deg) {
+    private void applyRotate(int glass) {
+        int deg = turnInWindow(glass, displayTurn());
         if (deg == deviceRotate) return;
         deviceRotate = deg;
         Log.i(TAG, "device rotated " + deg);

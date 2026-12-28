@@ -45,6 +45,7 @@ final class ScenePicker extends LinearLayout {
     private SceneStore.FrameState frame;
     private Tile wearing;                           // the default: the layout around every scene; null leaves it as it is
     private boolean installing, closed;
+    private ReportPage reporting;
 
     ScenePicker(MainActivity host, boolean layouts) {
         super(host);
@@ -146,6 +147,8 @@ final class ScenePicker extends LinearLayout {
             around.scenes.add(start);
             show(around, true, true);
         }
+        shelves.addView(Ui.text(host, layouts ? "Something wrong with a layout? Hold a finger on it to report it."
+                : "Something wrong with a scene? Hold a finger on it to report it.", 13, Ui.MUTED));
         all.setVisibility(layouts && state.wornLayout().isEmpty() ? GONE : VISIBLE);
         update();
         for (Tile tile : tiles) tile.loadPicture();
@@ -293,6 +296,23 @@ final class ScenePicker extends LinearLayout {
         status.setText(why);
     }
 
+    /** Over the list, which keeps its ticks and its place. */
+    private void report(SceneStore.Scene scene) {
+        if (installing || reporting != null) return;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(GONE);
+        reporting = new ReportPage(host, frame, scene, this::closeReport);
+        addView(reporting, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    /** True when there was one to close. */
+    boolean closeReport() {
+        if (reporting == null) return false;
+        removeView(reporting);
+        reporting = null;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(VISIBLE);
+        return true;
+    }
+
     // ------------------------------------------------------------- the tiles
 
     /** As many columns as fit, every cell as wide as the next and a row as tall as its tallest. */
@@ -392,6 +412,11 @@ final class ScenePicker extends LinearLayout {
             });
             if (layout && layouts) addView(usual);
 
+            // Said once, at the end of the list (show), and not on every tile.
+            setOnLongClickListener(v -> {
+                report(scene);
+                return true;
+            });
             setOnClickListener(v -> {
                 if (installing || fixed()) return;
                 if (layout) pickLayout(this); else tick(!ticked);

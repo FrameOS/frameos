@@ -34,6 +34,9 @@ final class Panel extends ScrollView {
     private static final int[] ANGLES = {-1, 0, 90, 180, 270};
     private static final String[] LABELS = {"Auto", "0\u00b0", "90\u00b0", "180\u00b0", "270\u00b0"};
 
+    private static final String PRIVACY = "https://cloud.frameos.net/legal/privacy";
+    private static final String TERMS = "https://cloud.frameos.net/legal/terms";
+
     private final MainActivity host;
     private final Button[] angleButtons = new Button[ANGLES.length];
     private final SeekBar brightness;
@@ -183,6 +186,13 @@ final class Panel extends ScrollView {
         system.addView(button("Android settings", v -> host.openAndroidSettings()));
         system.addView(button("Leave the frame", v -> host.leaveFrame()));
         body.addView(system);
+
+        body.addView(text("About", 18, TEXT));
+        body.addView(text("What this app sends, and to whom: " + PRIVACY, 13, MUTED));
+        LinearLayout about = row();
+        about.addView(button("Privacy policy", v -> host.openPage(PRIVACY)));
+        about.addView(button("Terms", v -> host.openPage(TERMS)));
+        body.addView(about);
     }
 
     /** How to come back here, said where it is read first, with the corner drawn. */

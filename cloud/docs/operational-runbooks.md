@@ -407,7 +407,8 @@ size, and two of its duties are mail the app sends by itself
   pull; restoring sends nothing.
 - **Resolving a report** (`/admin/reports`) mails the reporter the decision
   (art. 16(5)): removed if the scene is pulled by then, left in the store if
-  it is not. So pull first, resolve after.
+  it is not. So pull first, resolve after. A report "(from a frame)" has no
+  reporter, so nobody is mailed.
 
 A failed send never undoes the decision; it is a
 `store.scene_pulled_notice_failed` or `store.report_decision_notice_failed`
