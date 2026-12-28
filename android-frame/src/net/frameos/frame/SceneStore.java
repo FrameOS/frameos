@@ -579,6 +579,21 @@ final class SceneStore {
         return c;
     }
 
+    /**
+     * Tells the store's moderators about a scene, with no account: the reason
+     * is one of the store's words (ReportPage), so nobody types on a frame.
+     */
+    static void report(FrameState frame, Scene scene, String reason) throws Exception {
+        HttpURLConnection c = open(frame.provider + "/api/store/device/scenes/" + scene.id + "/report", 15000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream out = c.getOutputStream()) {
+            out.write(new JSONObject().put("reason", reason).toString().getBytes("UTF-8"));
+        }
+        body(c).close();
+    }
+
     private static InputStream body(HttpURLConnection c) throws Exception {
         return body(c, c.getResponseCode());
     }

@@ -49,6 +49,8 @@ final class Sheet extends FrameLayout {
     /** True when there was one to close. */
     boolean closeOver() {
         if (over == null) return false;
+        // A page of its own goes first, and what is under it stays.
+        if (over instanceof ScenePicker && ((ScenePicker) over).closeReport()) return true;
         removeView(over);
         over = null;
         getChildAt(0).setVisibility(VISIBLE);

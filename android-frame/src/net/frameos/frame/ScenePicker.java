@@ -45,6 +45,7 @@ final class ScenePicker extends LinearLayout {
     private SceneStore.FrameState frame;
     private Tile wearing;                           // the default: the layout around every scene; null leaves it as it is
     private boolean installing, closed;
+    private ReportPage reporting;
 
     ScenePicker(MainActivity host, boolean layouts) {
         super(host);
@@ -293,6 +294,23 @@ final class ScenePicker extends LinearLayout {
         status.setText(why);
     }
 
+    /** Over the list, which keeps its ticks and its place. */
+    private void report(SceneStore.Scene scene) {
+        if (installing || reporting != null) return;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(GONE);
+        reporting = new ReportPage(host, frame, scene, this::closeReport);
+        addView(reporting, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    /** True when there was one to close. */
+    boolean closeReport() {
+        if (reporting == null) return false;
+        removeView(reporting);
+        reporting = null;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(VISIBLE);
+        return true;
+    }
+
     // ------------------------------------------------------------- the tiles
 
     /** As many columns as fit, every cell as wide as the next and a row as tall as its tallest. */
@@ -391,6 +409,12 @@ final class ScenePicker extends LinearLayout {
                 update();
             });
             if (layout && layouts) addView(usual);
+
+            TextView report = Ui.text(host, "Report", 12, Ui.MUTED);
+            report.setPadding(0, Ui.dp(host, 10), Ui.dp(host, 24), Ui.dp(host, 10));
+            report.setContentDescription("Report " + scene.name);
+            report.setOnClickListener(v -> report(scene));
+            addView(report, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
             setOnClickListener(v -> {
                 if (installing || fixed()) return;

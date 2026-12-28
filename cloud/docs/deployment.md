@@ -1154,7 +1154,7 @@ NEXT_PUBLIC_POSTHOG_HOST=…                   # optional; defaults to
 | ---------------------- | -------------------- | ------------------------------------------------- |
 | `cloud user signed up` | the new account id   | password signup, first Google sign-in             |
 | `cloud frame added`, `cloud scene published` | the account | `src/lib/activity-notifications.ts` |
-| `store scene reported` | the reporter account | `POST /api/store/scenes/<id>/report` (new report) |
+| `store scene reported` | the reporter account; `frame-report` for a frame's | `POST /api/store/scenes/<id>/report`, `POST /api/store/device/scenes/<id>/report` (new report) |
 | `ai reply reported`    | the reporter account | `POST /api/ai/chats/<id>/messages/<id>/report` (new report) |
 | `photo scan matched`   | the uploader account | a photo upload a scanner matched                  |
 | `cloud plan …`         | the paying account   | a paid plan's life (`src/lib/plan-notifications.ts`, `docs/billing.md`) |

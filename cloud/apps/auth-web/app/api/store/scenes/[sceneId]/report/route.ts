@@ -1,5 +1,4 @@
-import { and, eq } from "drizzle-orm";
-import { storeSceneReports, storeScenes } from "@frameos-cloud/db";
+import { storeSceneReports } from "@frameos-cloud/db";
 import { recordAuditEvent } from "../../../../../../src/lib/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { csrfResponse } from "../../../../../../src/lib/csrf";
@@ -9,15 +8,14 @@ import {
   readBoundedJsonObject,
   requireDatabase,
 } from "../../../../../../src/lib/device-flow";
-import { capturePostHogEvent } from "../../../../../../src/lib/posthog-capture";
-import {
-  getAccountBaseUrl,
-  getScenesBaseUrl,
-} from "../../../../../../src/lib/env";
 import {
   identityRateLimitResponse,
   rateLimitResponse,
 } from "../../../../../../src/lib/rate-limit";
+import {
+  notifySceneReported,
+  reportableScene,
+} from "../../../../../../src/lib/scene-reports";
 import { readSession } from "../../../../../../src/lib/session";
 import {
   maxReportReasonLength,
@@ -27,8 +25,6 @@ import { storeRoute } from "../../../../../../src/lib/store-cache";
 
 // A reason string.
 const maxReportBodyBytes = 16 * 1024;
-
-const storeSceneReportedEvent = "store scene reported";
 
 export const runtime = "nodejs";
 
@@ -72,28 +68,7 @@ async function handlePost(request: NextRequest, context: RouteContext) {
   }
 
   const { sceneId } = await context.params;
-  if (!/^[0-9a-f-]{36}$/i.test(sceneId)) {
-    return jsonError("scene_not_found", 404);
-  }
-
-  const [scene] = await db
-    .select({
-      accountId: storeScenes.accountId,
-      id: storeScenes.id,
-      name: storeScenes.name,
-      slug: storeScenes.slug,
-      status: storeScenes.status,
-      visibility: storeScenes.visibility,
-    })
-    .from(storeScenes)
-    .where(
-      and(
-        eq(storeScenes.id, sceneId),
-        eq(storeScenes.visibility, "public"),
-        eq(storeScenes.status, "active"),
-      ),
-    )
-    .limit(1);
+  const scene = await reportableScene(db, sceneId);
   if (!scene) {
     return jsonError("scene_not_found", 404);
   }
@@ -136,23 +111,7 @@ async function handlePost(request: NextRequest, context: RouteContext) {
     target: { sceneId: scene.id },
   });
 
-  // Heads-up to the moderation channel; the report itself already succeeded.
-  // The PostHog event is the only sink: the Discord message is a PostHog
-  // webhook on it (docs/deployment.md, "PostHog").
-  //
-  // It names nobody, the rule of signup-notifications.ts (until 2026-12 it
-  // carried the reporter's email address): /admin/reports, behind
-  // `reports_url`, shows who it was.
-  const sceneUrl = new URL(`/s/${scene.slug}`, getScenesBaseUrl()).toString();
-  const reportsUrl = new URL("/admin/reports", getAccountBaseUrl()).toString();
-  await capturePostHogEvent(storeSceneReportedEvent, session.accountId, {
-    reason: reason.slice(0, 500),
-    report_id: created.id,
-    reports_url: reportsUrl,
-    scene_id: scene.id,
-    scene_name: scene.name,
-    scene_url: sceneUrl,
-  });
+  await notifySceneReported(scene, created.id, reason, session.accountId);
 
   return NextResponse.json({ status: "reported" });
 }
