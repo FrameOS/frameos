@@ -363,6 +363,37 @@ export function AutoRotateField(): JSX.Element | null {
 }
 
 /**
+ * "Partial refresh" on an ESP32 (utils/partialRefresh.ts): the switch a Pi's
+ * panel has (PartialRefreshSettingsFields), on by default here.
+ */
+export function PartialRefreshField(): JSX.Element | null {
+  const { partialRefresh, setPartialRefresh } = useFrameSettings()
+  if (!partialRefresh) {
+    return null
+  }
+  return (
+    <fieldset disabled={partialRefresh.disabledReason !== undefined} className="min-w-0 space-y-1 @md:flex @md:gap-2">
+      <Label className="@md:w-1/3">
+        Partial refresh
+        <Tooltip
+          title={
+            partialRefresh.disabledReason ??
+            'Show a picture whose red has not changed with a quick black-and-white refresh of a few seconds. Switch it off if the panel is blank or faint after one: every update is then a full refresh, about 25 seconds.'
+          }
+        />
+      </Label>
+      <div className="w-full">
+        <Switch
+          value={partialRefresh.value}
+          onChange={(value) => setPartialRefresh(value)}
+          label={partialRefresh.value ? 'On: quick updates where the red stays' : 'Off: every update is a full refresh'}
+        />
+      </div>
+    </fieldset>
+  )
+}
+
+/**
  * "Waveform" (`epaper_waveform`, docs/epaper-waveforms.md): an experimental
  * e-paper waveform in place of the panel's own, only on a panel that offers
  * one. The one picked says what it does, its warning, whose work it is and,

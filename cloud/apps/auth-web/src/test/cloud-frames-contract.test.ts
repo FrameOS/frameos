@@ -125,8 +125,10 @@ describe("settings parity between the device planes", () => {
     // `emdx_standby` (2026.12.7): a Pi's EMDX is a display driver of its own,
     // set on a backend by device_config. 35 with `dim_render_seconds`
     // (2026.12.8): how often the dimmed glass is drawn, with the ESP32's idle
-    // dim above.
-    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(35);
+    // dim above. 36 with `partial_refresh` (2026.12.10): the Linux profile has
+    // the switch inside its `device_config` object, which an ESP32's scalar
+    // settings table does not take.
+    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(36);
   });
 });
 

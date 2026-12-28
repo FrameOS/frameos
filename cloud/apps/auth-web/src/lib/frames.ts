@@ -782,6 +782,14 @@ export const esp32SleepMarkFrameSettingsMinVersion = "2026.12.3";
 export const esp32SleepMarkFrameSettingKeys = new Set<string>(
   contractSettingKeysSince("esp32", esp32SleepMarkFrameSettingsMinVersion),
 );
+// 2026.12.10: `partial_refresh`, the 7.5" B's quick black-and-white refresh.
+// Live: the next picture goes by it.
+export const esp32PartialRefreshFrameSettingsMinVersion = "2026.12.10";
+export const esp32PartialRefreshFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("esp32", esp32PartialRefreshFrameSettingsMinVersion)].filter(
+    (key) => key === "partial_refresh",
+  ),
+);
 // 2026.12.7: a USB disk board's Samsung EMDX on the network
 // (docs/usb-disk.md "The display on the network"): `emdx_host`, `emdx_pin`
 // and `emdx_standby` live (read again at once), `picture_via` at a restart.

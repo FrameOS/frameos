@@ -994,7 +994,9 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
  * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
  * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
  * ghosts), is a full refresh. A picture that changes nothing on the glass is
- * no refresh at all and does not count. The controller is reset and loaded
+ * no refresh at all and does not count. With `partial_refresh` off every
+ * picture is a full refresh: on some of these panels this update leaves the
+ * glass blank. The controller is reset and loaded
  * for each one, and is sent only the window that changed (the byte-aligned
  * box around every pixel that differs) of the black-and-white plane on the
  * glass and of the new one. The plane on the glass is kept in PSRAM, or in
@@ -1018,6 +1020,17 @@ static uint32_t s_7in5b_partials_since_full = 0;
 static uint32_t s_7in5b_red_hash = 0;
 /* The black-and-white plane on the glass, where there is PSRAM for it. */
 static uint8_t *s_7in5b_plane = NULL;
+static bool (*s_partial_refresh)(void) = NULL;
+
+void fos_display_set_partial_refresh_hook(bool (*enabled)(void))
+{
+    s_partial_refresh = enabled;
+}
+
+static bool gdew075z08_partials_on(void)
+{
+    return !s_partial_refresh || s_partial_refresh();
+}
 
 static bool gdew075z08_picture(size_t len)
 {
@@ -1196,7 +1209,7 @@ static const uint8_t k_lut_24_lutkk[] = {
 
 static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
 {
-    if (!gdew075z08_picture(len)) return ESP_ERR_NOT_SUPPORTED;
+    if (!gdew075z08_picture(len) || !gdew075z08_partials_on()) return ESP_ERR_NOT_SUPPORTED;
     if (!s_7in5b_has_base) return ESP_ERR_NOT_SUPPORTED;
     if (hash_red_plane_7in5b(buf) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
 
@@ -1361,7 +1374,8 @@ esp_err_t fos_display_blit(const uint8_t *buf, size_t len)
         if (err != ESP_OK) return err;
     }
     if (gdew075z08_picture(len)) {
-        s_7in5b_has_base = keep_plane_7in5b(buf);
+        /* Off, no update reads the plane: 48 KB of flash writes less a picture. */
+        s_7in5b_has_base = gdew075z08_partials_on() && keep_plane_7in5b(buf);
         s_7in5b_partials_since_full = 0;
         s_7in5b_red_hash = hash_red_plane_7in5b(buf);
     }

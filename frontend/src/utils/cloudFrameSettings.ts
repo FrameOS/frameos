@@ -455,6 +455,13 @@ export function cloudFrameSupportsEsp32SleepMark(frameosVersion: string | null |
   return cloudFrameSupportsSettingsFrom(esp32SleepMarkCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/** 2026.12.10: the 7.5" B's quick black-and-white refresh (`partial_refresh`, utils/partialRefresh.ts). Live. */
+export const esp32PartialRefreshCloudFrameSettingsMinVersion = '2026.12.10'
+
+export function cloudFrameSupportsEsp32PartialRefresh(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32PartialRefreshCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /** 2026.11.6: the click of a press on the glass (`touch_beep`). */
 export const esp32TouchBeepCloudFrameSettingsMinVersion = '2026.11.6'
 

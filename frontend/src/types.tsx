@@ -620,6 +620,8 @@ export interface FrameType {
   dim_brightness?: number
   /** ESP32: while dimmed, drawn at most once every this many seconds, on the clock (`dim_render_seconds`, 2026.12.8+); 0 = as the scene asks. */
   dim_render_seconds?: number
+  /** ESP32: the 7.5" B's quick black-and-white refresh (`partial_refresh`, 2026.12.10+); unset = on. */
+  partial_refresh?: boolean
   battery_pin?: number
   battery_divider?: number
   battery_enable_pin?: number
