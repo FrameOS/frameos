@@ -9,8 +9,12 @@ name: iOS app
 # - The app itself is built for the iOS simulator from the XcodeGen spec,
 #   unsigned. Nothing is published: there is no App Store upload here.
 #
-# GitHub's macOS runners are free for this public repository; they are the
-# only ones with Xcode (the self-hosted pool is Linux).
+# Where they run: the repository's own pull requests and pushes on the Mac
+# mini's runners (`runs-on: mini`: a fresh macOS VM with Xcode for each job,
+# in the homelab repo's docs/mini.md), the build and the UI tests as one job;
+# pull requests from forks on GitHub's free macOS runners, split in two as
+# below. Set the repository variable IOS_RUNNER to macos-15 to send the mini's
+# jobs to GitHub while the mini is away.
 on:
   push:
     branches: [main]
@@ -80,7 +84,7 @@ jobs:
   # minute of tests that need not wait behind the app's build.
   kit:
     name: "iOS app: FrameOSKit tests"
-    runs-on: macos-15
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'macos-15' || (vars.IOS_RUNNER || 'mini') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -98,13 +102,59 @@ jobs:
       - name: FrameOSKit tests (the shared corpora)
         run: swift test --package-path ios/FrameOSKit
 
-  # The one build: the app and its UI tests for the simulator (build-for-
-  # testing), handed to the UI test job as an artifact. A compile error fails
-  # this job, not the tests.
+  # The build and the UI tests as one job, on the mini: its VMs have six cores
+  # and a simulator booted once already in the image, so ios/bin/ui-test can
+  # boot it while it builds, as it does on a laptop, and no job waits for
+  # another's artifact.
+  app:
+    name: "iOS app: build and UI tests"
+    needs: changes
+    if: needs.changes.outputs.app == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ${{ vars.IOS_RUNNER || 'mini' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Xcode
+        run: |
+          latest="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' ! -iname '*beta*' | sort -V | tail -1)"
+          sudo xcode-select -s "$latest/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Build the app and run its UI tests on the simulator
+        timeout-minutes: 40
+        run: ios/bin/ui-test
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-ui-test-screenshots
+          path: ios/ui-test-shots/*.png
+          if-no-files-found: ignore
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-xcodebuild-logs
+          path: |
+            ios/DerivedData/ui-test-build.log
+            ios/DerivedData/ui-test.log
+          if-no-files-found: ignore
+
+  # Pull requests from forks, on GitHub's runners. The one build: the app and
+  # its UI tests for the simulator (build-for-testing), handed to the UI test
+  # job as an artifact. A compile error fails this job, not the tests.
   build:
     name: "iOS app: build"
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
@@ -162,7 +212,7 @@ jobs:
   ui:
     name: "iOS app: UI tests"
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-15
     timeout-minutes: 40
     permissions:
