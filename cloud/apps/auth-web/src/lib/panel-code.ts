@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { createDb, frames, storeScenes, storeSceneVersions } from "@frameos-cloud/db";
 import { sceneAppConfigProblem } from "../../../../../frontend/src/utils/sceneAccess";
@@ -166,7 +167,6 @@ async function askPanelCode(
   }
   const { credentials } = access;
   const context = await frameContextBlock(db, accountId, frame.id);
-  const turnId = `code-${frame.id}-${Date.now()}`;
   logInfo("frames.panel_code_ask", { base: base ? String(base.name ?? base.id) : null, frameId: frame.id });
   let built: Awaited<ReturnType<PanelCodeBuild>>;
   try {
@@ -188,7 +188,9 @@ async function askPanelCode(
           model: credentials.model,
           rounds: result.rounds,
           surface: panelCodeAiSurface,
-          turnId: `${turnId}-${result.rounds}`,
+          // A uuid (the column is one), and one a run: a build whose render
+          // check failed runs again, and each run is tokens of its own.
+          turnId: randomUUID(),
           usage: result.usage,
         });
       },
