@@ -5,11 +5,13 @@ the release, and where it stands against Google Play's policies. The iOS
 app's is `docs/ios-app-store.md`; the Android **frame** (`android-frame/`)
 is another app with its own listing and keys (`docs/android-frame.md`).
 
-Where it stands (2026-12-16): 2026.12.5 is on the internal testing track, and
-the first production release, the same build, is in Google's review with the
-listing and every form as written here: every country Play offers, everyone at
-once. Managed publishing is off, so an approval puts it on Play by itself. An
-answer changed in Play Console is changed here too.
+Where it stands (2026-12-28): the app is live,
+<https://play.google.com/store/apps/details?id=net.frameos.app>. The first
+production release, 2026.12.5, was sent for review on 2026-12-16 and passed,
+with the listing and every form as written here: every country Play offers,
+everyone at once. Managed publishing is off, so an approval puts a release on
+Play by itself; the public page shows which version is out. An answer changed
+in Play Console is changed here too.
 
 ## Against the policies
 
