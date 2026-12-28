@@ -7,6 +7,7 @@ import { keepAppTestFiles } from "./retired-apps";
 import { resolveAiAccess } from "./ai/api-key";
 import { frameContextBlock } from "./ai/frame-context";
 import { OpenAiRequestError } from "./ai/openai";
+import { reportAiError } from "./ai/report-error";
 import type { JsonObject } from "./ai/scene-utils";
 import { inFlightSpendMicros } from "./ai/spend-reservations";
 import { buildSceneByVoice } from "./ai/voice-scene-builder";
@@ -21,7 +22,7 @@ import {
   type RequestedScene,
 } from "./frame-scenes";
 import { buildScenesPayloadForFrame } from "./frames";
-import { logInfo, reportError } from "./log";
+import { logInfo } from "./log";
 import { declaredSceneGrants, grantsWidenedBy } from "./panel-code-grants";
 import { panelSceneChangesAllowed, type PanelSceneOutcome } from "./panel-scenes";
 import { hasPhotoShareLink } from "./photos/share-links-in-scenes";
@@ -199,7 +200,11 @@ async function askPanelCode(
       request: prompt,
     });
   } catch (error) {
-    reportError("frames.panel_code_ask_failed", error, { accountId, frameId: frame.id });
+    reportAiError("frames.panel_code_ask_failed", error, {
+      accountId,
+      credentialSource: credentials.source,
+      frameId: frame.id,
+    });
     const detail = error instanceof OpenAiRequestError ? error.message : String(error);
     return refused("ai_failed", 502, { detail: detail.slice(0, 500) });
   }

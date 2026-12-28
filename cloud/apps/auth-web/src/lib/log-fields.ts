@@ -21,7 +21,3 @@ export function redactFields(fields: LogFields | undefined): LogFields {
   }
   return out;
 }
-
-export function errorField(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}

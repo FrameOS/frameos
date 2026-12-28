@@ -112,6 +112,12 @@ event in PostHog error tracking. Browser exceptions land in the same PostHog
 project via `capture_exceptions` (`PostHogProvider.tsx`). One vendor on
 purpose: it keeps the privacy policy down to a single analytics subprocessor.
 
+An error is filed with its cause. A failed query is filed as the database's
+reason and the statement's opening words, never its values
+(`src/lib/error-reason.ts`, the frame hub's too). A failed AI turn goes through
+`reportAiError`: OpenAI refusing the account's own key (expired, no credits)
+is a warning in the journal, the operator's key an error.
+
 What to search when someone reports a vague problem:
 
 - `frameos_event` on a PostHog exception carries our own event name, e.g.

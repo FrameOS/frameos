@@ -22,6 +22,7 @@ import { resolveAiAccess } from "../../../../src/lib/ai/api-key";
 import { meterAiUsageInBackground } from "../../../../src/lib/billing";
 import { buildInitialInput, runAgentLoop } from "../../../../src/lib/ai/loop";
 import { addUsage, emptyUsage } from "../../../../src/lib/ai/openai";
+import { reportAiError } from "../../../../src/lib/ai/report-error";
 import { formatAiException, type JsonObject } from "../../../../src/lib/ai/scene-utils";
 import { captureAiGeneration, captureAiTurn } from "../../../../src/lib/ai/telemetry";
 import {
@@ -59,7 +60,7 @@ import {
   maxRenderPixels,
   minRenderDimension,
 } from "../../../../src/lib/scene-render";
-import { logInfo, logWarn, reportError } from "../../../../src/lib/log";
+import { logInfo, logWarn } from "../../../../src/lib/log";
 import {
   identityRateLimitResponse,
   rateLimitResponse,
@@ -789,9 +790,10 @@ export async function POST(request: NextRequest) {
             turnId,
           });
         } else {
-          reportError("ai.chat.turn_failed", error, {
+          reportAiError("ai.chat.turn_failed", error, {
             accountId,
             chatId: chat.id,
+            credentialSource,
             model,
             turnId,
           });

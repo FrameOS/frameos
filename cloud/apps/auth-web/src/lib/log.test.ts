@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildExceptionPayload } from "./error-tracking";
 import { logInfo, logWarn, reportError } from "./log";
@@ -121,6 +122,23 @@ describe("buildExceptionPayload", () => {
       },
     ]);
     expect(payload.properties.frameos_event).toBe("frames.enroll_failed");
+  });
+
+  it("says why a query failed, and never what was in it", () => {
+    const cause = Object.assign(new Error('invalid input syntax for type uuid: "voice-1"'), { code: "22P02" });
+    const query = 'insert into "accounts" ("email") values ($1)';
+    const payload = buildExceptionPayload("phc_test", {
+      error: new DrizzleQueryError(query, ["someone@example.com\n    at home"], cause),
+      event: "test.event",
+    });
+
+    expect(payload.properties.$exception_list[0]!.value).toBe(
+      `invalid input syntax for type uuid: "voice-1" (in ${query})`,
+    );
+    const stack = (payload.properties as { stack?: string }).stack!;
+    expect(stack).toContain("log.test.ts");
+    expect(JSON.stringify(payload)).not.toContain("someone@example.com");
+    expect(JSON.stringify(payload)).not.toContain("at home");
   });
 
   it("falls back to a shared distinct id when no account is known", () => {

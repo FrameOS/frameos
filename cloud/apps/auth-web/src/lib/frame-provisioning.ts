@@ -27,7 +27,8 @@ import {
   type RequestedScene,
 } from "./frame-scenes";
 import { frameForAccount } from "./frames";
-import { reportError } from "./log";
+import { logWarn, reportError } from "./log";
+import { frameHasOwnScenes } from "./own-scenes";
 
 /** `scene_ids` of a claim-token request: null for none, false for what is not a list of store scenes. */
 export function readStarterSceneIds(value: unknown): string[] | null | false {
@@ -122,7 +123,14 @@ export async function applyProvisioningScenes(
       requested = requested.filter((scene) => scene.sceneId !== refused);
       outcome = await assign();
     }
-    if (!outcome.ok) {
+    if (!outcome.ok && outcome.failure.code === frameHasOwnScenes) {
+      // As designed (own-scenes.ts): nobody is here to say its own scenes may
+      // go, so it keeps them, and the workspace offers to import them.
+      logWarn("frames.provisioning_scenes_left_out", {
+        frameId: input.frame.id,
+        ownScenes: outcome.failure.detail?.count,
+      });
+    } else if (!outcome.ok) {
       reportError(
         "frames.provisioning_scene_copy_refused",
         new Error(outcome.failure.code),

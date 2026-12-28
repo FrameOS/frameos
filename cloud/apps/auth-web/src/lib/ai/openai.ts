@@ -63,6 +63,33 @@ export class OpenAiRequestError extends Error {
   }
 }
 
+// A turn OpenAI accepted and then failed in the stream, with its error code.
+export class OpenAiStreamError extends Error {
+  readonly code: string | undefined;
+
+  constructor(message: string, code: string | undefined) {
+    super(message);
+    this.name = "OpenAiStreamError";
+    this.code = code;
+  }
+}
+
+function stringCode(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+const refusedStatuses = new Set([401, 403, 429]);
+const refusedCodes = new Set(["insufficient_quota", "invalid_api_key", "rate_limit_exceeded"]);
+
+/** OpenAI refused the KEY: expired, out of credits, over its limits. On an
+ * account's own key that is the account's to fix, and it is told so. */
+export function isOpenAiKeyRefusal(error: unknown): boolean {
+  return (
+    (error instanceof OpenAiRequestError && refusedStatuses.has(error.status)) ||
+    (error instanceof OpenAiStreamError && error.code !== undefined && refusedCodes.has(error.code))
+  );
+}
+
 export function emptyUsage(): ResponseUsage {
   return { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
 }
@@ -311,6 +338,7 @@ export async function streamResponse({
   let buffer = "";
   let completed: StreamedResponse | undefined;
   let failure: string | undefined;
+  let failureCode: string | undefined;
   let outputText = "";
   // Function calls in flight, by output item id, with the argument bytes seen.
   const callsInProgress = new Map<string, FunctionCallProgress>();
@@ -375,14 +403,16 @@ export async function streamResponse({
     }
     if (type === "response.failed") {
       const responsePayload = event.response as
-        | { error?: { message?: string } }
+        | { error?: { code?: unknown; message?: string } }
         | undefined;
       failure = responsePayload?.error?.message ?? "OpenAI response failed";
+      failureCode = stringCode(responsePayload?.error?.code);
       return;
     }
     if (type === "error") {
       const message = event.message;
       failure = typeof message === "string" ? message : "OpenAI stream error";
+      failureCode = stringCode(event.code);
     }
   };
 
@@ -425,7 +455,7 @@ export async function streamResponse({
   }
 
   if (failure) {
-    throw new Error(failure);
+    throw new OpenAiStreamError(failure, failureCode);
   }
   if (!completed) {
     throw new Error("OpenAI stream ended without a completed response");

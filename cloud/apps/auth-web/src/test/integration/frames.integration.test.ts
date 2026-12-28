@@ -2682,6 +2682,38 @@ describe("frame management API", () => {
     expect((await frameRow(frameId)).starterSceneIds).toBeNull();
   });
 
+  it("leaves a board that holds scenes of its own as it is, and calls that no error", async () => {
+    const accountId = await signIn();
+    const clock = await createStoreScene(accountId, { name: "Clock", visibility: "public" });
+    const minted = await mintClaimToken(
+      postJson("/api/frames/claim-tokens", { scene_ids: [clock.id] }, { origin: baseUrl }),
+    );
+    const { claim_token: claimToken } = (await minted.json()) as { claim_token: string };
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const enrolled = await enroll(claimToken, deviceKeypair().publicKeyBase64, {
+        frameos_version: "2026.12.9",
+        hardware: {
+          height: 480,
+          platform: "esp32-s3",
+          storage: { sceneBytes: { mine: 512, other: 512 }, sceneCount: 2 },
+          width: 800,
+        },
+      });
+      expect(enrolled.status).toBe(200);
+      const { frame_id: frameId } = (await enrolled.json()) as { frame_id: string };
+      const queued = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frameId));
+      expect(queued.map((row) => row.type)).not.toContain("set_scenes");
+      const lines = warned.mock.calls.map(([line]) => String(line));
+      expect(lines.find((line) => line.includes("frames.provisioning_scenes_left_out"))).toContain('"ownScenes":2');
+      expect(failed.mock.calls.flat().join("\n")).not.toContain("provisioning");
+    } finally {
+      warned.mockRestore();
+      failed.mockRestore();
+    }
+  });
+
   it("refuses scenes the account could not install, at mint time", async () => {
     const stranger = await signIn();
     const theirs = await createStoreScene(stranger, { name: "Their private scene" });
