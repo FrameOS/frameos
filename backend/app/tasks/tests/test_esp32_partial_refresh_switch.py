@@ -1,7 +1,17 @@
 """The 7.5" B's quick black-and-white refresh on an ESP32: the provisioning plan
-carries the switch only when it is set (device_config `partial`, a Pi's key)."""
+carries it only when it is set (device_config `partialRefresh`), and the names
+are the contract's."""
+import json
+from pathlib import Path
+
 from app.models.frame import Frame
-from app.tasks.embedded_firmware import embedded_provisioning_plan, ensure_embedded_frame_defaults
+from app.tasks.embedded_firmware import (
+    EMBEDDED_PARTIAL_REFRESH,
+    embedded_provisioning_plan,
+    ensure_embedded_frame_defaults,
+)
+
+CONTRACT = Path(__file__).resolve().parents[4] / "docs" / "cloud-frames-contract.json"
 
 
 def _provisioned(**device_config) -> dict[str, str]:
@@ -22,6 +32,13 @@ def _provisioned(**device_config) -> dict[str, str]:
 
 def test_the_provisioning_plan_carries_it_only_when_set():
     assert "partial_refresh" not in _provisioned()
-    assert _provisioned(partial=False)["partial_refresh"] == "0"
-    assert _provisioned(partial=True)["partial_refresh"] == "1"
-    assert "partial_refresh" not in _provisioned(partial="off")
+    assert _provisioned(partialRefresh="off")["partial_refresh"] == "off"
+    assert _provisioned(partialRefresh="type2")["partial_refresh"] == "type2"
+    assert "partial_refresh" not in _provisioned(partialRefresh="type9")
+    # A Pi's switch of its own panel driver is another setting.
+    assert "partial_refresh" not in _provisioned(partial=False)
+
+
+def test_the_names_are_the_contracts():
+    rule = json.loads(CONTRACT.read_text())["settings"]["partial_refresh"]["rule"]
+    assert tuple(rule["enum"]) == EMBEDDED_PARTIAL_REFRESH

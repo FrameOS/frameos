@@ -2133,6 +2133,7 @@ def embedded_frame_settings(frame: Frame) -> dict:
         EMBEDDED_CLICK_SOUNDS,
         EMBEDDED_CPU_MODES,
         EMBEDDED_LED_TYPES,
+        EMBEDDED_PARTIAL_REFRESH,
         EMBEDDED_RENDER_REMOTE,
         embedded_device_config,
         embedded_render_mode_for_frame,
@@ -2168,8 +2169,8 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("dimAfterSeconds", ("dimAfterSeconds", "dim_after_seconds"), "int"),
             ("dimBrightness", ("dimBrightness", "dim_brightness"), "int"),
             ("dimRenderSeconds", ("dimRenderSeconds", "dim_render_seconds"), "int"),
-            # The 7.5" B's black-and-white partial refresh: live. The key a Pi's has.
-            ("partialRefresh", ("partial",), "bool"),
+            # The 7.5" B's black-and-white partial refresh: live.
+            ("partialRefresh", ("partialRefresh", "partial_refresh"), "partial_refresh"),
             ("batteryPin", ("batteryPin", "battery_pin"), "int"),
             ("batteryDivider", ("batteryDivider", "battery_divider"), "float"),
             ("batteryEnablePin", ("batteryEnablePin", "battery_enable_pin"), "int"),
@@ -2232,6 +2233,9 @@ def embedded_frame_settings(frame: Frame) -> dict:
                     extra[out_key] = gain
                     break
                 if kind == "click_sounds" and isinstance(value, str) and value in EMBEDDED_CLICK_SOUNDS:
+                    extra[out_key] = value
+                    break
+                if kind == "partial_refresh" and isinstance(value, str) and value in EMBEDDED_PARTIAL_REFRESH:
                     extra[out_key] = value
                     break
                 if kind == "cpu_mode" and isinstance(value, str) and value in EMBEDDED_CPU_MODES:

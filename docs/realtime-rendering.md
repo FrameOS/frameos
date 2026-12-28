@@ -1510,9 +1510,23 @@ GDEW075Z08) is no `PARTIAL_PANELS` entry: its OTP has no partial waveform.
 alone) when a picture's red plane is the one on the glass: about 2.4 s, where
 its three-color refresh is about 26 s. Red that changes, the first picture
 after a boot or a wake, and every eleventh picture are full refreshes. Some of
-these panels are blank after it: "Partial refresh" off (a backend's
-`device_config.partial`, the cloud's `partial_refresh`, the console's
-`set partial_refresh 0`) makes every picture a full refresh. It
+these panels are blank after it (#1622), and two glasses are sold as this one,
+so "Partial refresh" (a backend's `device_config.partialRefresh`, the cloud's
+`partial_refresh`, the console's `set partial_refresh type2`) has types to try:
+
+| | registers |
+|---|---|
+| `type1` | GxEPD2's for the GDEW075Z08, but the gates scan the whole glass (`PT_SCAN` 1): what was measured in #1217 |
+| `type2` | the same, scanning the changed window alone, as GxEPD2 does |
+| `type3` | GxEPD2's for the GDEY075Z08 (UC8179): the window alone, VCOM -2.5 V, a floating border |
+| `off` | none: every picture is a full refresh |
+| `auto` | the default: `type1`, until a panel is known to want another |
+
+Types 2 and 3 have not been seen on a panel yet (2026-12-28). The waveform is the
+same in all three. Nothing tells the frame what the glass shows, so what `auto`
+could go by is the controller: it is asked its revision once a boot (`REV`,
+0x70) and the answer is the log's `display:revision` line. A change of the
+setting draws the picture again with a full refresh first. The partial refresh
 keeps no copy of the glass and so no wear count (the ghosts are counted in
 pictures), only the black-and-white plane on the glass: in PSRAM, or in
 `/state/prev_bw.bin` on a board without (a classic ESP32), which is 48 KB

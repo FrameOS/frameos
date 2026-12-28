@@ -6,6 +6,7 @@
 #include <strings.h>
 
 #include "fos_defaults.h"
+#include "frameos_display.h"
 #include "fos_epaper_waveforms_gen.h"
 #include "usb_disk_panel.h"
 
@@ -19,6 +20,9 @@ _Static_assert(FOS_RENDER_LOCAL == 0 && FOS_RENDER_REMOTE == 1, "render_mode: lo
 _Static_assert(FOS_CLICK_SOUNDS_SILENT == 0 && FOS_CLICK_SOUNDS_NORMAL == 1, "click_sounds: silent, normal");
 _Static_assert(FOS_CPU_AUTO == 0 && FOS_CPU_BATTERY == 1 && FOS_CPU_PERFORMANCE == 2, "cpu_mode: auto, battery, performance");
 _Static_assert(FOS_LED_GPIO == 0 && FOS_LED_GPIO_INVERTED == 1 && FOS_LED_WS2812 == 2, "led_type: gpio, gpio_inverted, ws2812");
+_Static_assert(FOS_PARTIAL_AUTO == 0 && FOS_PARTIAL_TYPE1 == 1 && FOS_PARTIAL_TYPE2 == 2 && FOS_PARTIAL_TYPE3 == 3 &&
+                   FOS_PARTIAL_OFF == 4,
+               "partial_refresh: auto, type1, type2, type3, off");
 _Static_assert(FOS_USB_INKS_RGB == 0 && FOS_USB_INKS_SPECTRA6 == 1, "usb_inks: rgb, spectra6");
 
 const char *fos_setting_name(const fos_setting_t *row, fos_setting_name_t which)

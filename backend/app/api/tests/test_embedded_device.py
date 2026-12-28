@@ -1487,14 +1487,15 @@ async def test_settings_carry_auto_rotate_only_when_set(async_client, no_auth_cl
 
 @pytest.mark.asyncio
 async def test_settings_carry_the_partial_refresh_only_when_set(async_client, no_auth_client, db):
-    """The 7.5" B's partial refresh, `partial` in device_config as on a Pi: present-only, a bool."""
+    """The 7.5" B's partial refresh: present-only, one of its names. A Pi's `partial` is not it."""
     frame = await device_frame(async_client, db)
-    base_config = {key: value for key, value in (frame.device_config or {}).items() if key != 'partial'}
+    base_config = {key: value for key, value in (frame.device_config or {}).items() if key not in ('partial', 'partialRefresh')}
     for config, expected in (
         (base_config, None),
-        ({**base_config, 'partial': False}, False),
-        ({**base_config, 'partial': True}, True),
-        ({**base_config, 'partial': 'off'}, None),
+        ({**base_config, 'partialRefresh': 'off'}, 'off'),
+        ({**base_config, 'partialRefresh': 'type3'}, 'type3'),
+        ({**base_config, 'partialRefresh': 'type9'}, None),
+        ({**base_config, 'partial': False}, None),
     ):
         frame.device_config = config
         db.add(frame)

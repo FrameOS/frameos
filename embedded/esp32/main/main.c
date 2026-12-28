@@ -154,7 +154,7 @@ static bool heartbeat_pin_free(const fos_config_t *config)
 }
 
 /* fos_display_set_partial_refresh_hook: the setting as it is now. */
-static bool panel_partial_refresh(void)
+static uint8_t panel_partial_refresh(void)
 {
     return fos_config()->partial_refresh;
 }

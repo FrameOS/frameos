@@ -560,6 +560,8 @@ static bool apply_frame_settings(const cJSON *frame)
     }
     /* The EMDX on the network (fos_emdx.h): read again with what changed. */
     if (applied & FOS_APPLY_EMDX) fos_emdx_config_changed();
+    /* The 7.5" B's partial refresh is another: the picture goes up whole now. */
+    if (fos_display_full_refresh_owed()) fos_client_render_now();
     /* GPIO buttons: [{pin, label}], the whole list replaced — the cloud's
      * set_settings shape (fos_cloud.c), through the console's spec parser so
      * the limits live in one place. Present only when the backend holds a

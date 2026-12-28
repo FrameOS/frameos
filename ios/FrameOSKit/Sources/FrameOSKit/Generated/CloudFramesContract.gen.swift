@@ -915,7 +915,14 @@ enum CloudFramesContractSource {
       "type": "object"
     },
     "partial_refresh": {
-      "type": "bool"
+      "enum": [
+        "auto",
+        "type1",
+        "type2",
+        "type3",
+        "off"
+      ],
+      "type": "string"
     },
     "picture_via": {
       "enum": [

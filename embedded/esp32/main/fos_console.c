@@ -706,6 +706,7 @@ static int cmd_set(int argc, char **argv)
         if (row->hook == FOS_SH_USB_DISK) fos_usb_disk_config_changed();
         if (row->hook == FOS_SH_FRONTLIGHT) fos_frontlight_apply();
         if (row->hook == FOS_SH_EMDX) fos_emdx_config_changed();
+        if (fos_display_full_refresh_owed()) fos_client_render_now();
     }
     else if (strcmp(key, "ap_psk") == 0) {
         size_t len = strlen(value);

@@ -80,7 +80,7 @@ import type {
 import { backendFrameRenderMode, cloudFrameRenderMode, frameCanRenderItself } from '../../../../utils/renderOnServer'
 import { deviceCanDim } from '../../../../utils/displayBrightness'
 import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
-import { esp32DeviceHasPartialRefreshSwitch } from '../../../../utils/partialRefresh'
+import { esp32DeviceHasPartialRefresh, partialRefreshOf } from '../../../../utils/partialRefresh'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
 import {
   frameSoundInputs,
@@ -102,6 +102,7 @@ import {
 } from '../../../../utils/epaperWaveform'
 import type {
   ClickSounds,
+  PartialRefresh,
   FrameEmbeddedHardwarePreset,
   FrameErrorBehaviorMode,
   FrameType,
@@ -297,9 +298,9 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    */
   autoRotate: { value: boolean; disabledReason: string | undefined } | null
   setAutoRotate: (value: boolean) => void
-  /** An ESP32's quick black-and-white refresh, on a panel that has the switch (utils/partialRefresh.ts); null hides it. */
-  partialRefresh: { value: boolean; disabledReason: string | undefined } | null
-  setPartialRefresh: (value: boolean) => void
+  /** An ESP32's quick black-and-white refresh, on a panel that has one to choose (utils/partialRefresh.ts); null hides it. */
+  partialRefresh: { value: PartialRefresh; disabledReason: string | undefined } | null
+  setPartialRefresh: (value: PartialRefresh) => void
   /**
    * A cloud ESP32 that reports the USB disk panel (`hardware.panel` USB_DISK,
    * docs/usb-disk.md), null elsewhere: the board is a USB stick for a display
@@ -1104,24 +1105,34 @@ export function FrameSettingsProvider({
   const waveformOptionsText = cloudProfile
     ? (frameForm.epaper_waveform_options ?? frame.hardware?.epaperWaveformOptions ?? '')
     : (powerDeviceConfig.epaperWaveformOptions ?? powerDeviceConfig.epaper_waveform_options ?? '')
-  const hasPartialRefreshSwitch = cloudProfile
-    ? esp32CloudProfile && esp32DeviceHasPartialRefreshSwitch(frame.hardware?.device)
+  const hasPartialRefresh = cloudProfile
+    ? esp32CloudProfile && esp32DeviceHasPartialRefresh(frame.hardware?.device)
     : isEmbeddedMode &&
       embeddedPowerProfile === 'esp32' &&
-      esp32DeviceHasPartialRefreshSwitch(frameForm.device ?? frame.device)
-  const partialRefresh: FrameSettingsContextValue['partialRefresh'] = !hasPartialRefreshSwitch
+      esp32DeviceHasPartialRefresh(frameForm.device ?? frame.device)
+  const partialRefresh: FrameSettingsContextValue['partialRefresh'] = !hasPartialRefresh
     ? null
     : {
-        value: (cloudProfile ? frameForm.partial_refresh : powerDeviceConfig.partial) !== false,
+        value: partialRefreshOf(
+          cloudProfile
+            ? frameForm.partial_refresh
+            : (powerDeviceConfig.partialRefresh ?? powerDeviceConfig.partial_refresh)
+        ),
         disabledReason:
           !cloudProfile || cloudFrameSupportsEsp32PartialRefresh(frame.frameos_version)
             ? undefined
-            : `The partial refresh switch needs FrameOS ${esp32PartialRefreshCloudFrameSettingsMinVersion} or newer on the frame.`,
+            : `Choosing the partial refresh needs FrameOS ${esp32PartialRefreshCloudFrameSettingsMinVersion} or newer on the frame.`,
       }
-  const setPartialRefresh = (value: boolean): void => {
-    setFrameFormValues(
-      cloudProfile ? { partial_refresh: value } : { device_config: { ...powerDeviceConfig, partial: value } }
-    )
+  const setPartialRefresh = (value: PartialRefresh): void => {
+    if (cloudProfile) {
+      setFrameFormValues({ partial_refresh: value })
+      return
+    }
+    // The camelCase key wins: drop a snake_case copy.
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    delete next.partial_refresh
+    next.partialRefresh = value
+    setFrameFormValues({ device_config: next })
   }
   const epaperWaveformChoice: FrameSettingsContextValue['epaperWaveform'] =
     waveformOptions.length < 2 || surface === 'cloudVirtual' || isVirtualPlatform

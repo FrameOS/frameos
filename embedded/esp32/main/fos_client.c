@@ -3998,6 +3998,8 @@ static esp_err_t render_once(bool quiet)
         if (!s_link_on && !fos_display_supports_partial()) frameos_nim_flush_logs();
     }
 
+    /* The same picture is to go up again: no 304 and no skip. */
+    if (fos_display_full_refresh_owed()) forget_display_state();
     uint8_t *buf = NULL;
     esp_err_t err = ESP_OK;
     /* An LCD's back frame buffer, drawn in place: no pack, no copy, and the
@@ -4294,6 +4296,10 @@ static esp_err_t render_once(bool quiet)
             err = fos_display_update(buf, buf_len, strcmp(showing_id, s_refresh_scene_id) == 0, fast,
                                      &partial);
             tl_updated_us = esp_timer_get_time();
+            char revision[2 * FOS_PANEL_REVISION_BYTES + 1];
+            if (fos_display_take_revision(revision)) {
+                fos_log_event("display:revision", ",\"revision\":\"%s\"", revision);
+            }
             if (err == ESP_OK) press_answered(tl_update_us, showing_id);
             if (err == ESP_OK && fast && partial && s_tl_pass_us > 0 && s_tl_pass_us <= tl_update_us) {
                 s_glass_lead_us = fos_glass_lead_note(s_glass_lead_us, tl_update_us - s_tl_pass_us);

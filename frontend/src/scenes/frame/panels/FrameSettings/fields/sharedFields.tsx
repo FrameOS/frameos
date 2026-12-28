@@ -19,8 +19,9 @@ import {
   DEFAULT_TIMEZONE_UPDATE_HOUR,
   DEFAULT_TIMEZONE_UPDATE_URL,
 } from '../../../frameLogic'
-import type { ClickSounds, GPIOButton, Palette } from '../../../../../types'
+import type { ClickSounds, GPIOButton, Palette, PartialRefresh } from '../../../../../types'
 import { CLICK_SOUND_OPTIONS } from '../../../../../utils/clickSounds'
+import { PARTIAL_REFRESH_OPTIONS } from '../../../../../utils/partialRefresh'
 import { EPAPER_WAVEFORM_OPTIONS_MAX, EPAPER_WAVEFORM_RISK } from '../../../../../utils/epaperWaveform'
 import { buttonRoleByLabel, buttonRoles, keyboardLayouts } from '../../../../../utils/eventsContract.gen'
 import { useFrameSettings, type StatusLedType } from '../frameSettingsContext'
@@ -362,10 +363,7 @@ export function AutoRotateField(): JSX.Element | null {
   )
 }
 
-/**
- * "Partial refresh" on an ESP32 (utils/partialRefresh.ts): the switch a Pi's
- * panel has (PartialRefreshSettingsFields), on by default here.
- */
+/** "Partial refresh" on an ESP32 whose panel has types of it to try (utils/partialRefresh.ts). */
 export function PartialRefreshField(): JSX.Element | null {
   const { partialRefresh, setPartialRefresh } = useFrameSettings()
   if (!partialRefresh) {
@@ -378,15 +376,15 @@ export function PartialRefreshField(): JSX.Element | null {
         <Tooltip
           title={
             partialRefresh.disabledReason ??
-            'Show a picture whose red has not changed with a quick black-and-white refresh of a few seconds. Switch it off if the panel is blank or faint after one: every update is then a full refresh, about 25 seconds.'
+            'Shows a picture whose red has not changed with a quick black-and-white refresh of a few seconds. Two versions of this panel are sold, and one type may not suit yours: if the panel goes blank or faint after an update, try the next type. Off makes every update a full refresh, about 25 seconds. A change redraws the picture in full first.'
           }
         />
       </Label>
       <div className="w-full">
-        <Switch
+        <Select
           value={partialRefresh.value}
-          onChange={(value) => setPartialRefresh(value)}
-          label={partialRefresh.value ? 'On: quick updates where the red stays' : 'Off: every update is a full refresh'}
+          options={PARTIAL_REFRESH_OPTIONS}
+          onChange={(value) => setPartialRefresh(value as PartialRefresh)}
         />
       </div>
     </fieldset>
