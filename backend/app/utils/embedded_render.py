@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -195,6 +196,31 @@ class SceneRender:
     # The panel's own bytes, packed and turned by the runtime, when
     # ``pack_panel`` asked and the frame's dither is FrameOS Warm.
     packed: bytes | None = None
+
+
+# A render puts at most this many of its scene's error lines on the frame's log.
+MAX_RENDER_ERROR_LINES = 19
+
+
+def render_error_lines(scene_logs: list[str]) -> list[str]:
+    """What went wrong in a render, as JSON lines for the frame's log: a line
+    whose event starts with "error" or that carries an `error` key, or a plain
+    line with the word (the cloud's rule, isRenderErrorLine in
+    scene-render.ts)."""
+    lines: list[str] = []
+    for line in scene_logs:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            entry = None
+        if isinstance(entry, dict):
+            if "error" in entry or str(entry.get("event") or "").startswith("error"):
+                lines.append(line)
+        elif re.search(r"\berror\b", line, re.IGNORECASE):
+            lines.append(json.dumps({"event": "log", "message": line[:2000]}))
+        if len(lines) == MAX_RENDER_ERROR_LINES:
+            break
+    return lines
 
 
 def _parse_marker(stderr_text: str, marker: str) -> dict | None:
@@ -413,7 +439,8 @@ async def render_scene_rgba_and_state(
     timeout: float = RENDER_TIMEOUT_SECONDS,
 ) -> tuple[bytes | None, dict | None, dict | None]:
     """render_scene as (RGBA bytes, post-render state, saved assets). The
-    scene's own log lines are appended to ``scene_logs`` when one is given,
+    scene's own log lines are appended to ``scene_logs`` when one is given
+    (behind a ``render:error`` with the reason when there is no picture),
     a photo's own dither palette to ``render_palette``, and the picture the
     runtime packed for the panel (FrameOS Warm) to ``panel_packed``."""
     result = await render_scene(
@@ -436,6 +463,8 @@ async def render_scene_rgba_and_state(
         timeout=timeout,
     )
     if scene_logs is not None:
+        if result.rgba is None and result.error:
+            scene_logs.append(json.dumps({"event": "render:error", "error": result.error}))
         scene_logs.extend(result.scene_logs)
     if render_palette is not None and result.palette:
         render_palette.extend(result.palette)

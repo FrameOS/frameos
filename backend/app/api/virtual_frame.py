@@ -41,7 +41,7 @@ from app.models.frame import Frame
 from app.redis import get_redis
 from app.tasks.embedded_firmware import embedded_platform_spec_for_frame
 from app.utils import virtual_assets
-from app.utils.embedded_render import RenderQueueFull, render_scene_rgba_and_state
+from app.utils.embedded_render import RenderQueueFull, render_error_lines, render_scene_rgba_and_state
 from app.utils.events_contract_gen import BUILT_IN_SCENE_IDS
 from app.utils.refresh_interval import resolve_refresh_interval
 from app.utils.server_render import bump_render_revision
@@ -55,6 +55,7 @@ from .embedded_device import (
     _active_scene_id,
     embedded_diagnostic_image,
     embedded_settings_payload,
+    log_render_errors,
     next_render_seconds,
 )
 
@@ -344,6 +345,7 @@ async def _virtual_frame_render(
     on_display = virtual_display(frame) is not None
     photo_palette: list[str] = []
     packed: list[bytes] = []
+    scene_logs: list[str] = []
     scene_states = await get_virtual_scene_states(redis, frame)
     assets_dir = virtual_assets.frame_assets_dir(frame)
     rgba, rendered_state, saved_assets = await render_scene_rgba_and_state(
@@ -359,10 +361,12 @@ async def _virtual_frame_render(
         assets_write_budget=max(
             0, virtual_assets.quota_bytes(frame) - virtual_assets.usage_bytes(frame)
         ),
+        scene_logs=scene_logs,
         frame_json=virtual_display_frame_json(frame) if on_display else None,
         render_palette=photo_palette if on_display else None,
         panel_packed=packed if on_display else None,
     )
+    await log_render_errors(db, redis, frame, render_error_lines(scene_logs))
     if saved_assets is not None and saved_assets.get("files"):
         # Scene apps saved new assets (OpenAI images, downloaded photos):
         # drop the cached listing so the workspace sees them.

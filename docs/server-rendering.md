@@ -425,6 +425,22 @@ before the device hears of it. A `scene_event` waits on the plane and runs in
 the scene at the next pull, and the device is sent `render` in its place
 (backend `hold_thin_client_event`, cloud `frame_server_renders.pending_events`).
 
+### Errors
+
+A scene that fails still leaves a picture (its error, or a part of it
+missing), so the reason goes on the frame's log, as the frame's own runtime
+would have put it there: the scene's error lines (an event starting with
+`error`, a line with an `error` key, a plain line with the word), 19 at most
+for a render, and a `render:error` in front of them when there was no picture
+at all. An ordinary pull logs nothing else on a backend. Backend
+`render_error_lines` in `utils/embedded_render.py`, for a virtual frame too;
+cloud `sceneLogPayloads` in `server-render.ts`, where the frame has
+`telemetry:logs`.
+
+A backend's picture drawn before a wake keeps its errors with it, and the
+pull that takes it logs them: a line written earlier would say the sleeping
+frame was heard from.
+
 ### Kept between pulls
 
 A board keeps more than scene state in its memory between renders, and the

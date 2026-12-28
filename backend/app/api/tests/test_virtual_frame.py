@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.models.frame import Frame
@@ -650,3 +652,21 @@ def test_the_state_of_a_scene_nobody_knows_is_redacted_whole():
         'word': '[redacted]', 'token': '[redacted]', 'cleared': ''}
     assert payload['state']['token'] == 't-1'
     assert redact_scene_secrets(payload, scenes, None)['state'] == payload['state']
+
+
+@pytest.mark.asyncio
+async def test_a_virtual_frames_render_errors_are_logged(async_client, db, redis, monkeypatch):
+    import app.api.virtual_frame as vf
+    from app.models.log import Log
+
+    frame = await create_virtual_frame(async_client, db)
+
+    async def fake_render(frame_arg, width, height, **kwargs):
+        kwargs['scene_logs'].append('{"event":"error:1:render","error":"HTTP request failed"}')
+        return bytes((0, 0, 0, 255)) * (width * height), None, None
+
+    monkeypatch.setattr(vf, 'render_scene_rgba_and_state', fake_render)
+    await vf.refresh_virtual_frame_image(db, redis, frame)
+    events = [json.loads(row.line)['event'] for row in
+              db.query(Log).filter(Log.frame_id == frame.id, Log.type == 'webhook').order_by(Log.id)]
+    assert events[-3:] == ['render:scene', 'error:1:render', 'render:done']
