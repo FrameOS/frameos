@@ -25,6 +25,7 @@ requests
 ruff
 sqlalchemy
 sqlmodel
+tzdata ; sys_platform == 'win32'
 types-Pillow
 types-redis
 types-requests
