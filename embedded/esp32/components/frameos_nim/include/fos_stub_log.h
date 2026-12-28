@@ -4,10 +4,13 @@
  * goes. Pure (no IDF), host tested by main/tests/test_fos_stub_log.c; the
  * stub holds its lock around every call here and does the POST.
  *
- * Three slots, so that none displaces another before its POST:
+ * Four slots, so that none displaces another before its POST:
  *  - bootup: the frame is up, its version, its panel and its address. Once a
  *    boot, tried once: a backend that is down hears of the frame from its
  *    next pull.
+ *  - display:revision: what the panel's controller says it is, read once a
+ *    boot (fos_display_take_revision). It goes with the rest of its pass, tried
+ *    as often as render:done.
  *  - render:done: what ends the backend's deploy progress, so the first one
  *    after a boot and the first one after the backend changed something
  *    (settings applied, scenes updated, commands run: what a deploy that does
@@ -37,6 +40,7 @@
 /* The slots, in the order their lines go in a POST. */
 typedef enum {
     FOS_STUB_LOG_BOOTUP,
+    FOS_STUB_LOG_REVISION,
     FOS_STUB_LOG_DONE,
     FOS_STUB_LOG_METRICS,
     FOS_STUB_LOG_SLOTS,
@@ -46,6 +50,7 @@ typedef enum {
 typedef enum {
     FOS_STUB_LINE_OTHER,   /* not sent */
     FOS_STUB_LINE_BOOTUP,
+    FOS_STUB_LINE_REVISION, /* display:revision */
     FOS_STUB_LINE_DONE,    /* render:done */
     FOS_STUB_LINE_METRICS, /* also the end of a pass */
     FOS_STUB_LINE_SLEEP,   /* the end of a pass before a deep sleep */
@@ -77,8 +82,8 @@ typedef struct {
 } fos_stub_log_t;
 
 /* A boot's state, the lines in the buffers given. */
-void fos_stub_log_init(fos_stub_log_t *log, char *bootup, size_t bootup_cap, char *done, size_t done_cap,
-                       char *metrics, size_t metrics_cap, fos_stub_log_kept_t *kept);
+void fos_stub_log_init(fos_stub_log_t *log, char *bootup, size_t bootup_cap, char *revision, size_t revision_cap,
+                       char *done, size_t done_cap, char *metrics, size_t metrics_cap, fos_stub_log_kept_t *kept);
 
 fos_stub_line_kind_t fos_stub_log_kind(const char *msg);
 
@@ -96,8 +101,12 @@ bool fos_stub_log_take(fos_stub_log_t *log, fos_stub_line_kind_t kind, const cha
 bool fos_stub_log_due(const fos_stub_log_t *log, int64_t now_us);
 
 /* Marks the lines a flush now sends in flight, in `picked`, and counts them.
- * Without `roomy` (no room for a TLS session) only bootup goes. */
+ * Without `roomy` (a TLS session is needed and there is no room for one) only
+ * bootup goes. */
 int fos_stub_log_pick(fos_stub_log_t *log, int64_t now_us, bool roomy, bool picked[FOS_STUB_LOG_SLOTS]);
+
+/* A POST to this backend takes a TLS session. */
+bool fos_stub_log_needs_tls(const char *backend_url);
 
 /* What the POST of the picked lines did. */
 void fos_stub_log_settle(fos_stub_log_t *log, const bool picked[FOS_STUB_LOG_SLOTS], bool ok, int64_t now_us);

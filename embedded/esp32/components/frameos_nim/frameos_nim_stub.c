@@ -20,6 +20,8 @@
  * waits and when it goes, is fos_stub_log.c (host tested). Here: the lock
  * around it, the clocks and the POST. Nothing goes to the cloud from here. */
 #define STUB_BOOTUP_MAX 384
+/* Its revision is 14 hex digits: 74 bytes. */
+#define STUB_REVISION_MAX 96
 /* log_render_event() (fos_client.c): ~300 bytes of its own, the scene's id
  * and name escaped into 192 bytes each and the refresh word into 64, so 804
  * at most (test_fos_stub_log.c builds that line). */
@@ -27,7 +29,9 @@
 /* log_metrics_sample() (fos_client.c) writes its line into 768 bytes. */
 #define STUB_METRICS_MAX 768
 /* Below this largest internal block a TLS session does not fit: only bootup
- * goes, as it always did, and the other lines wait for room. */
+ * goes, as it always did, and the other lines wait for room. A backend on
+ * plain http:// needs none, and on a classic ESP32 there may never be this
+ * much (22 to 25 KB between pictures with the 7.5" B). */
 #define STUB_TLS_MIN_BLOCK 28672
 
 static char s_stub_backend_url[192] = "";
@@ -37,6 +41,7 @@ static bool s_stub_upload_enabled = false;
 static portMUX_TYPE s_stub_log_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static char s_stub_bootup[STUB_BOOTUP_MAX];
+static char s_stub_revision[STUB_REVISION_MAX];
 static char s_stub_done[STUB_DONE_MAX];
 static char s_stub_metrics[STUB_METRICS_MAX];
 static fos_stub_log_t s_stub_log;
@@ -50,8 +55,9 @@ static bool s_stub_flushing = false;
 static fos_stub_log_t *stub_log(void)
 {
     if (!s_stub_log_ready) {
-        fos_stub_log_init(&s_stub_log, s_stub_bootup, sizeof(s_stub_bootup), s_stub_done, sizeof(s_stub_done),
-                          s_stub_metrics, sizeof(s_stub_metrics), &s_stub_log_kept);
+        fos_stub_log_init(&s_stub_log, s_stub_bootup, sizeof(s_stub_bootup), s_stub_revision,
+                          sizeof(s_stub_revision), s_stub_done, sizeof(s_stub_done), s_stub_metrics,
+                          sizeof(s_stub_metrics), &s_stub_log_kept);
         s_stub_log_ready = true;
     }
     return &s_stub_log;
@@ -259,9 +265,11 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
 }
 void frameos_nim_log_hook(const char *msg)
 {
-    if (!msg || !s_stub_send_logs) return;
     fos_stub_line_kind_t kind = fos_stub_log_kind(msg);
-    if (kind == FOS_STUB_LINE_OTHER) return;
+    /* On the console whether or not a backend takes it: it is asked for in a
+     * bug report. */
+    if (kind == FOS_STUB_LINE_REVISION) printf("%s\n", msg);
+    if (!s_stub_send_logs || kind == FOS_STUB_LINE_OTHER) return;
     size_t len = fos_stub_log_slot_of(kind) >= 0 ? strlen(msg) : 0;
     int64_t now = esp_timer_get_time();
     bool woke = kind == FOS_STUB_LINE_BOOTUP && esp_reset_reason() == ESP_RST_DEEPSLEEP;
@@ -303,7 +311,8 @@ bool frameos_nim_flush_log_batch(void)
     if (!due) return false;
     if (__atomic_exchange_n(&s_stub_flushing, true, __ATOMIC_ACQUIRE)) return false;
 
-    bool roomy = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= STUB_TLS_MIN_BLOCK;
+    bool roomy = !fos_stub_log_needs_tls(s_stub_backend_url) ||
+                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= STUB_TLS_MIN_BLOCK;
     bool picked[FOS_STUB_LOG_SLOTS] = { false };
     taskENTER_CRITICAL(&s_stub_log_lock);
     fos_stub_log_t *log = stub_log();
