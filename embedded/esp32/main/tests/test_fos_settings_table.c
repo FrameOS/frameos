@@ -139,6 +139,7 @@ static void test_defaults(void)
           "light defaults");
     CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->sleep_mark,
           "on by default");
+    CHECK(c->partial_max_refreshes == 0, "partial refreshes: the panel's default");
     CHECK(!c->auto_rotate && !c->bluetooth && !c->settings_unlock && !c->debug_logging, "off by default");
     CHECK(c->click_sounds == FOS_CLICK_SOUNDS_NORMAL && c->cpu_mode == FOS_CPU_AUTO && c->led_type == FOS_LED_GPIO,
           "enum defaults");
@@ -272,6 +273,12 @@ static void test_backend_poll(void)
           "a backend's sleep mark off, live");
     CHECK(apply(c, "{\"sleep_mark\": true}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED && c->sleep_mark,
           "the cloud's on again");
+    CHECK(apply(c, "{\"partialMaxRefreshesBeforeFull\": 60}", FOS_SN_FRAME, &refused) == FOS_APPLY_CHANGED &&
+              c->partial_max_refreshes == 60,
+          "a backend's partial refreshes before a full one, live");
+    CHECK(apply(c, "{\"partial_max_refreshes_before_full\": 0}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED &&
+              c->partial_max_refreshes == 0,
+          "the cloud's back to the panel's default");
     CHECK(apply(c, "{\"usbReplugMs\": 100, \"usbInks\": \"spectra6\"}", FOS_SN_FRAME, &refused) ==
               (FOS_APPLY_CHANGED | FOS_APPLY_USB_DISK),
           "usb");

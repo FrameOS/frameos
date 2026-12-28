@@ -119,6 +119,8 @@ export default tseslint.config(
       "**/src/test/shared-spa/cloud-frame-settings-panel.test.tsx",
       // Same exclusion, same reason: mounts frameLogic and the Settings panel.
       "**/src/test/shared-spa/frame-sound-settings.test.tsx",
+      // The same panel, for the 7.5" B's partial refreshes.
+      "**/src/test/shared-spa/esp32-partial-max.test.tsx",
       // Same exclusion, same reason: imports frameLogic.
       "**/src/test/shared-spa/frame-service-keys-change.test.ts",
       "**/src/test/shared-spa/fleet-update.test.ts",

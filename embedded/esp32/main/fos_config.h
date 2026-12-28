@@ -396,6 +396,10 @@ typedef struct {
      * (60: on the minute) and no more often, where it runs its scene itself
      * (fos_power_dim_paced_ms). 0 = as the scene asks (the default). */
     uint32_t dim_render_sec;
+    /* Partial refreshes the 7.5" B (GDEW075Z08) makes before the next changed
+     * picture is a full refresh; 0 = the panel's default
+     * (`partial_max_refreshes_before_full`, frameos_display.c). Live. */
+    uint16_t partial_max_refreshes;
     /* A frontlit e-paper's lamp (fos_frontlight.c): its level in percent,
      * 0 = off (the default), the last one that was on (what `toggleLight`
      * goes back to; default 50), and its warmth (0 cool .. 100 warm, default

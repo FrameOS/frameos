@@ -45,7 +45,7 @@ import {
   normalizeEsp32PinLayout,
 } from '../esp32Hardware'
 import { Esp32HardwareFields } from './esp32HardwareFields'
-import { AutoRotateField, EpaperWaveformField, FlipField } from '../fields/sharedFields'
+import { AutoRotateField, EpaperWaveformField, FlipField, PartialMaxField } from '../fields/sharedFields'
 import { FrameSettingsSection, SectionBody, SectionHeading } from './FrameSettingsSection'
 
 /** The frame itself: where it is, what board it is, how it is powered. */
@@ -506,6 +506,7 @@ export function DeviceSettingsSection(): JSX.Element {
         </Field>
         <AutoRotateField />
         <EpaperWaveformField />
+        <PartialMaxField />
         <FlipField />
         {isBuildrootMode ? (
           <Group name="buildroot">

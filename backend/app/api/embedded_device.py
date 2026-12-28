@@ -2147,6 +2147,9 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("dimAfterSeconds", ("dimAfterSeconds", "dim_after_seconds"), "int"),
             ("dimBrightness", ("dimBrightness", "dim_brightness"), "int"),
             ("dimRenderSeconds", ("dimRenderSeconds", "dim_render_seconds"), "int"),
+            # The 7.5" B's partial refreshes before a full one, 0 = the panel's
+            # default (frameos_display.c): live. The key a Pi's has.
+            ("partialMaxRefreshesBeforeFull", ("partialMaxRefreshesBeforeFull",), "int"),
             ("batteryPin", ("batteryPin", "battery_pin"), "int"),
             ("batteryDivider", ("batteryDivider", "battery_divider"), "float"),
             ("batteryEnablePin", ("batteryEnablePin", "battery_enable_pin"), "int"),

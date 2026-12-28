@@ -182,6 +182,8 @@
     "src/test/shared-spa/cloud-frame-settings-panel.test.tsx",
     // Same story: mounts frameLogic and the Settings panel on a backend's frame.
     "src/test/shared-spa/frame-sound-settings.test.tsx",
+    // The same panel, for the 7.5" B's partial refreshes.
+    "src/test/shared-spa/esp32-partial-max.test.tsx",
     // Same story: builds diagramLogic against the embed shim (workspaceLogic
     // and the legacy components sit behind it), and the export helpers
     // reach frameLogic / duplicateScenes. Vitest still runs both; only tsc

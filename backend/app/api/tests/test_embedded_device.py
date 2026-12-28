@@ -1486,6 +1486,28 @@ async def test_settings_carry_auto_rotate_only_when_set(async_client, no_auth_cl
 
 
 @pytest.mark.asyncio
+async def test_settings_carry_the_partial_refresh_count_only_when_set(async_client, no_auth_client, db):
+    """The 7.5" B's partial refreshes before a full one: present-only, and 0 (the panel's default) is a value."""
+    frame = await device_frame(async_client, db)
+    base_config = {
+        key: value for key, value in (frame.device_config or {}).items() if key != 'partialMaxRefreshesBeforeFull'
+    }
+    for config, expected in (
+        (base_config, None),
+        ({**base_config, 'partialMaxRefreshesBeforeFull': 60}, 60),
+        ({**base_config, 'partialMaxRefreshesBeforeFull': 0}, 0),
+        ({**base_config, 'partialMaxRefreshesBeforeFull': 'many'}, None),
+    ):
+        frame.device_config = config
+        db.add(frame)
+        db.commit()
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+        assert response.status_code == 200, response.text
+        assert response.json()['frame'].get('partialMaxRefreshesBeforeFull') == expected
+
+
+@pytest.mark.asyncio
 async def test_settings_carry_the_sleep_mark_only_when_set(async_client, no_auth_client, db):
     """The moon over a sleeping frame's picture (sleep_mark): present-only, a bool."""
     frame = await device_frame(async_client, db)

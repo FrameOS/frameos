@@ -90,6 +90,7 @@ static const fos_rule_t k_fos_rules[] = {
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, 16, 0, 0, 0, 0, 0, 0, 0},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 28, 3, 0, 0, 0, 0, 0},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 16},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 17},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 31, 3, 0, 0, 0, 0, 0},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 34, 5, 0, 0, 0, 0, 0},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, 128, 0, 0, 0, 0, 0, 0, 0},
@@ -115,6 +116,7 @@ static const float k_fos_rule_bounds[][2] = {
     {0.0f, 60000.0f},
     {64.0f, 8192.0f},
     {5.0f, 100.0f},
+    {0.0f, 1000.0f},
 };
 static const fos_rule_key_t k_fos_rule_keys[] = {
     {"name", 11, 0},
@@ -196,17 +198,18 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"dim_after_seconds", 35, 0, FOS_CONTRACT_NO_COMPANION},
     {"dim_brightness", 40, 0, FOS_CONTRACT_NO_COMPANION},
     {"dim_render_seconds", 34, 0, FOS_CONTRACT_NO_COMPANION},
-    {"cpu_mode", 52, 1, FOS_CONTRACT_NO_COMPANION},
-    {"epaper_waveform", 53, 1, FOS_CONTRACT_NO_COMPANION},
-    {"epaper_waveform_options", 54, 1, FOS_CONTRACT_NO_COMPANION},
-    {"render_mode", 55, 0, FOS_CONTRACT_NO_COMPANION},
+    {"partial_max_refreshes_before_full", 52, 0, FOS_CONTRACT_NO_COMPANION},
+    {"cpu_mode", 53, 1, FOS_CONTRACT_NO_COMPANION},
+    {"epaper_waveform", 54, 1, FOS_CONTRACT_NO_COMPANION},
+    {"epaper_waveform_options", 55, 1, FOS_CONTRACT_NO_COMPANION},
+    {"render_mode", 56, 0, FOS_CONTRACT_NO_COMPANION},
     {"mic_clk_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"mic_data_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"mic_pwr_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"led_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
-    {"led_type", 56, 0, FOS_CONTRACT_NO_COMPANION},
+    {"led_type", 57, 0, FOS_CONTRACT_NO_COMPANION},
 };
-#define FOS_CONTRACT_SETTINGS_COUNT 54
+#define FOS_CONTRACT_SETTINGS_COUNT 55
 
 /* Every verb in the contract, with the scope it requires (a row of
  * k_fos_contract_scopes, whose first is none) and whether it is a content

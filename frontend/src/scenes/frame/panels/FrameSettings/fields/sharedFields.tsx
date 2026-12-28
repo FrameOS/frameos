@@ -363,6 +363,41 @@ export function AutoRotateField(): JSX.Element | null {
 }
 
 /**
+ * "Partial updates before full" on an ESP32 (utils/partialMax.ts): the Pi's
+ * field of the same name (PartialRefreshSettingsFields) without its switch and
+ * its area, which this firmware does not have.
+ */
+export function PartialMaxField(): JSX.Element | null {
+  const { partialMax, setPartialMax } = useFrameSettings()
+  if (!partialMax) {
+    return null
+  }
+  const { value, panelDefault, disabledReason } = partialMax
+  return (
+    <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-1 @md:flex @md:gap-2">
+      <Label className="@md:w-1/3">
+        Partial updates before full
+        <Tooltip
+          title={
+            disabledReason ??
+            'How many quick black-and-white updates may run before a full refresh clears the ghosting they leave. Higher flashes the panel less often and leaves more ghosting. Leave blank for the panel default. Red that changes always takes a full refresh.'
+          }
+        />
+      </Label>
+      <div className="w-full">
+        <NumberTextInput
+          name="partial_max"
+          aria-label="Partial updates before full"
+          value={value || undefined}
+          onChange={setPartialMax}
+          placeholder={`Panel default: ${panelDefault}`}
+        />
+      </div>
+    </fieldset>
+  )
+}
+
+/**
  * "Waveform" (`epaper_waveform`, docs/epaper-waveforms.md): an experimental
  * e-paper waveform in place of the panel's own, only on a panel that offers
  * one. The one picked says what it does, its warning, whose work it is and,
