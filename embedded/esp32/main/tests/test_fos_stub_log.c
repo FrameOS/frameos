@@ -17,8 +17,9 @@
  * applied, scenes updated or commands run) is tried three times, 30 s apart,
  * and any other rides along with a metrics sample; metrics go once in 15
  * minutes on the RTC, through a deep sleep; a line in flight is not changed
- * or sent twice; without room for TLS only bootup goes; a retry count never
- * wraps.
+ * or sent twice; the panel's revision goes with its pass; without room for
+ * TLS only bootup goes, and a plain http:// backend needs none; a retry count
+ * never wraps.
  */
 #include <stdio.h>
 #include <string.h>
@@ -41,6 +42,7 @@ static int failures = 0;
 #define MIN (60 * S)
 
 static const char *BOOTUP = "{\"event\":\"bootup\",\"source\":\"esp32\",\"version\":\"2026.12.7\"}";
+static const char *REVISION = "{\"event\":\"display:revision\",\"source\":\"esp32\",\"revision\":\"0123456789abcd\"}";
 static const char *DONE_A = "{\"event\":\"render:done\",\"source\":\"esp32\",\"sceneId\":\"a\",\"status\":\"ok\"}";
 static const char *DONE_B = "{\"event\":\"render:done\",\"source\":\"esp32\",\"sceneId\":\"b\",\"status\":\"ok\"}";
 static const char *DONE_C = "{\"event\":\"render:done\",\"source\":\"esp32\",\"sceneId\":\"c\",\"status\":\"ok\"}";
@@ -52,6 +54,7 @@ typedef struct {
     fos_stub_log_kept_t *kept;
     /* As frameos_nim_stub.c has them. */
     char bootup[384];
+    char revision[96];
     char done[832];
     char metrics[768];
 } rig_t;
@@ -60,11 +63,12 @@ typedef struct {
 static void boot(rig_t *r, fos_stub_log_kept_t *kept)
 {
     memset(r->bootup, 0, sizeof(r->bootup));
+    memset(r->revision, 0, sizeof(r->revision));
     memset(r->done, 0, sizeof(r->done));
     memset(r->metrics, 0, sizeof(r->metrics));
     r->kept = kept;
-    fos_stub_log_init(&r->log, r->bootup, sizeof(r->bootup), r->done, sizeof(r->done), r->metrics,
-                      sizeof(r->metrics), kept);
+    fos_stub_log_init(&r->log, r->bootup, sizeof(r->bootup), r->revision, sizeof(r->revision), r->done,
+                      sizeof(r->done), r->metrics, sizeof(r->metrics), kept);
 }
 
 static bool take(rig_t *r, const char *msg, int64_t now, uint64_t rtc, bool woke)
@@ -99,6 +103,7 @@ static int flush(rig_t *r, int64_t now, bool roomy, bool ok, char *body, size_t 
 static void test_kinds(void)
 {
     CHECK(fos_stub_log_kind(BOOTUP) == FOS_STUB_LINE_BOOTUP);
+    CHECK(fos_stub_log_kind(REVISION) == FOS_STUB_LINE_REVISION);
     CHECK(fos_stub_log_kind(DONE_A) == FOS_STUB_LINE_DONE);
     CHECK(fos_stub_log_kind(METRICS) == FOS_STUB_LINE_METRICS);
     CHECK(fos_stub_log_kind(SLEEP) == FOS_STUB_LINE_SLEEP);
@@ -400,6 +405,32 @@ static void test_no_room_sends_bootup_alone(void)
     CHECK(flush(&r, 4 * S, true, true, body, sizeof(body)) == 2);
 }
 
+/* The panel's revision, logged as the first picture goes up, goes with that
+ * picture's render:done and sample; a POST that failed is tried again. */
+static void test_revision_goes_with_its_pass(void)
+{
+    fos_stub_log_kept_t kept = { 0 };
+    rig_t r;
+    boot(&r, &kept);
+    char body[2048];
+    CHECK(take(&r, REVISION, 1 * S, 0, false));
+    CHECK(!fos_stub_log_due(&r.log, 1 * S));
+    take(&r, DONE_A, 2 * S, 0, false);
+    take(&r, METRICS, 3 * S, 3 * S, false);
+    CHECK(flush(&r, 3 * S, true, false, body, sizeof(body)) == 3);
+    CHECK(flush(&r, 33 * S, true, true, body, sizeof(body)) == 2);
+    CHECK(strstr(body, "\"revision\":\"0123456789abcd\"") != NULL && strstr(body, "render:done") != NULL);
+    CHECK(!fos_stub_log_due(&r.log, 10 * MIN));
+}
+
+static void test_only_https_needs_room_for_tls(void)
+{
+    CHECK(!fos_stub_log_needs_tls("http://192.168.1.10:8989"));
+    CHECK(!fos_stub_log_needs_tls("HTTP://frameos.local"));
+    CHECK(fos_stub_log_needs_tls("https://frameos.example"));
+    CHECK(fos_stub_log_needs_tls("frameos.example"));
+}
+
 /* A line too long for its slot is dropped and said so; the longest
  * render:done there can be fits the stub's slot. */
 static void test_too_long(void)
@@ -439,6 +470,8 @@ int main(void)
     test_metrics_take_the_newest_render_done();
     test_in_flight();
     test_no_room_sends_bootup_alone();
+    test_revision_goes_with_its_pass();
+    test_only_https_needs_room_for_tls();
     test_too_long();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

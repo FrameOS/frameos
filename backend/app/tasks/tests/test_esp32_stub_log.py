@@ -38,13 +38,13 @@ def test_stub_slots_are_the_tested_sizes():
     stub = STUB.read_text()
     test = TEST_SOURCE.read_text()
     sizes = []
-    for name in ("STUB_BOOTUP_MAX", "STUB_DONE_MAX", "STUB_METRICS_MAX"):
+    for name in ("STUB_BOOTUP_MAX", "STUB_REVISION_MAX", "STUB_DONE_MAX", "STUB_METRICS_MAX"):
         match = re.search(rf"#define {name} (\d+)", stub)
         assert match, f"{name} is not defined in frameos_nim_stub.c"
         sizes.append(int(match.group(1)))
-    rig = re.search(r"char bootup\[(\d+)\];\s*char done\[(\d+)\];\s*char metrics\[(\d+)\];", test)
-    assert rig, "the test's rig does not declare its three slots"
-    assert [int(rig.group(i)) for i in (1, 2, 3)] == sizes
+    rig = re.search(r"char bootup\[(\d+)\];\s*char revision\[(\d+)\];\s*char done\[(\d+)\];\s*char metrics\[(\d+)\];", test)
+    assert rig, "the test's rig does not declare its four slots"
+    assert [int(rig.group(i)) for i in (1, 2, 3, 4)] == sizes
 
 
 @pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")

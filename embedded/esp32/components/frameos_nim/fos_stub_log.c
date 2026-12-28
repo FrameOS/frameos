@@ -2,13 +2,16 @@
 #include "fos_stub_log.h"
 
 #include <string.h>
+#include <strings.h>
 
-void fos_stub_log_init(fos_stub_log_t *log, char *bootup, size_t bootup_cap, char *done, size_t done_cap,
-                       char *metrics, size_t metrics_cap, fos_stub_log_kept_t *kept)
+void fos_stub_log_init(fos_stub_log_t *log, char *bootup, size_t bootup_cap, char *revision, size_t revision_cap,
+                       char *done, size_t done_cap, char *metrics, size_t metrics_cap, fos_stub_log_kept_t *kept)
 {
     memset(log, 0, sizeof(*log));
     log->slots[FOS_STUB_LOG_BOOTUP].line = bootup;
     log->slots[FOS_STUB_LOG_BOOTUP].cap = bootup_cap;
+    log->slots[FOS_STUB_LOG_REVISION].line = revision;
+    log->slots[FOS_STUB_LOG_REVISION].cap = revision_cap;
     log->slots[FOS_STUB_LOG_DONE].line = done;
     log->slots[FOS_STUB_LOG_DONE].cap = done_cap;
     log->slots[FOS_STUB_LOG_METRICS].line = metrics;
@@ -24,6 +27,7 @@ fos_stub_line_kind_t fos_stub_log_kind(const char *msg)
     if (!msg) return FOS_STUB_LINE_OTHER;
     /* Each name with its closing quote: "sleep" is not "sleep:held". */
     if (has(msg, "\"event\":\"bootup\"")) return FOS_STUB_LINE_BOOTUP;
+    if (has(msg, "\"event\":\"display:revision\"")) return FOS_STUB_LINE_REVISION;
     if (has(msg, "\"event\":\"render:done\"")) return FOS_STUB_LINE_DONE;
     if (has(msg, "\"event\":\"metrics\"")) return FOS_STUB_LINE_METRICS;
     if (has(msg, "\"event\":\"sleep\"")) return FOS_STUB_LINE_SLEEP;
@@ -37,6 +41,7 @@ int fos_stub_log_slot_of(fos_stub_line_kind_t kind)
 {
     switch (kind) {
     case FOS_STUB_LINE_BOOTUP: return FOS_STUB_LOG_BOOTUP;
+    case FOS_STUB_LINE_REVISION: return FOS_STUB_LOG_REVISION;
     case FOS_STUB_LINE_DONE: return FOS_STUB_LOG_DONE;
     case FOS_STUB_LINE_METRICS: return FOS_STUB_LOG_METRICS;
     default: return -1;
@@ -74,6 +79,9 @@ bool fos_stub_log_take(fos_stub_log_t *log, fos_stub_line_kind_t kind, const cha
         keep(s, msg, len);
         wait_for_post(s, 1, woke, now_us);
         log->bootup_taken = true;
+    } else if (kind == FOS_STUB_LINE_REVISION) {
+        keep(s, msg, len);
+        wait_for_post(s, FOS_STUB_LOG_DONE_TRIES, true, now_us);
     } else if (kind == FOS_STUB_LINE_DONE) {
         /* The newest is kept, for the metrics sample to take along. */
         keep(s, msg, len);
@@ -125,6 +133,11 @@ int fos_stub_log_pick(fos_stub_log_t *log, int64_t now_us, bool roomy, bool pick
         count++;
     }
     return count;
+}
+
+bool fos_stub_log_needs_tls(const char *backend_url)
+{
+    return !backend_url || strncasecmp(backend_url, "http://", 7) != 0;
 }
 
 void fos_stub_log_settle(fos_stub_log_t *log, const bool picked[FOS_STUB_LOG_SLOTS], bool ok, int64_t now_us)
