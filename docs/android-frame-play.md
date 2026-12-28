@@ -9,15 +9,28 @@ changed here too.
 
 ## Still to do
 
-1. The release key handed to Play App Signing ("Export and upload a key from
-   Java keystore") **before the first bundle**.
-2. The first release since the upload key was set (2026-12-28:
-   `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASS`, alias
-   `frameos-upload`), which keeps `play-bundle-<version>`, and with the cloud deployed: the app's
-   Report needs the cloud's route.
-3. `play-bundle-<version>` on the internal testing track, tried on a phone and
-   a tablet, then production.
-4. Screenshots (below), and the forms not filled in yet.
+1. The first release since the upload key was set, with the cloud deployed (the
+   app's Report needs the cloud's route). Its run keeps `play-bundle-<version>`;
+   a bundle that fails does not fail the release, so look for it.
+2. That bundle on the internal testing track, **not before 2026-12-30 19:41**:
+   until then Play refuses our upload key ("The keys" below). Tried on a phone
+   and a tablet.
+3. Production, and "Send app for review" in Publishing overview, which holds
+   the listing and the forms until then.
+
+## The keys
+
+Both are in Play Console since 2026-12-28 (Protected with Play, App signing):
+
+- **The app signing key** is the release key, alias `frameos-frame`, the one
+  the APKs on GitHub are signed with (`android-frame/release-cert.sha256`),
+  given to Play in place of the key Google had made. An APK from Play and one
+  from GitHub install over each other.
+- **The upload key**, alias `frameos-upload`, is what the release signs the
+  bundle with (`ANDROID_UPLOAD_KEYSTORE_BASE64`,
+  `ANDROID_UPLOAD_KEYSTORE_PASS`). Play takes it from 2026-12-30 19:41. The
+  SHA-256 of its certificate:
+  `D9:12:FB:C6:B9:DD:BF:31:F7:BD:B4:52:F2:E6:EE:95:A4:7E:C6:44:A9:D2:C6:60:6A:91:6D:03:C0:FB:60:3E`.
 
 ## The listing
 
@@ -42,14 +55,26 @@ changed here too.
   Android").
 - **Icon and feature graphic**: `android-frame/store/`, dark where the phone
   app's are light.
-- **Screenshots**: two to eight of a phone at exactly 9:16 or 16:9, and four of
-  a 10-inch tablet. The app's own screens and scenes with no AI-made picture in
-  them, or the listing is labelled.
+- **Screenshots**: six of a phone and six of a tablet, at 1920x1080 (Play takes
+  exactly 9:16 or 16:9). The 7-inch and the 10-inch tablet are two slots, both
+  required, with the same six. The app's own screens and scenes with no AI-made
+  picture in them: the AI asset declaration is "Don't label assets", as the
+  phone app's is.
 
 ## The forms
 
+All filled in on 2026-12-28.
+
 - **Content rating**: the phone app's answers (`docs/android-play.md`): the
-  same store, so the same scenes.
+  same store, so the same scenes, violence among them. Nothing of it is in the
+  download itself ("Downloaded app": no). Whether the app permits public
+  sharing of nudity or of real, graphic violence is answered no: such a scene
+  is reported and taken down. That gave the phone app's ratings:
+  Teen, PEGI Parental guidance, USK 12, 14 in Brazil, 12+ elsewhere.
+- **Sign-in details**: no part of the app is restricted.
+- **Trader status**: applies (Raaven BV), terms
+  `https://cloud.frameos.net/legal/terms`.
+- **Government, financial features, health, advertising ID**: none.
 - **Target audience**: 16 to 17, and 18 and over.
 - **Data safety**: the app has no account of its own, no ads, no analytics and
   no crash reporting. What leaves the device: requests for scenes to the store,
@@ -58,8 +83,10 @@ changed here too.
   name, settings, scenes, logs and metrics, under the owner's account. So
   declare, as optional and for app functionality: app activity (other
   user-generated content), app info and performance (diagnostics), device or
-  other IDs (the linked frame's). Encrypted in transit; deletable by unlinking
-  and in the account.
+  other IDs (the linked frame's); none of it shared. Encrypted in transit;
+  deletable by unlinking and in the account
+  (`https://cloud.frameos.net/legal/delete-account`). The app makes no
+  accounts; one made on the FrameOS Cloud website can be linked by a code.
 - **Permissions**: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`.
   Google Play's build does not have `REQUEST_INSTALL_PACKAGES`.
 - **User-generated content**: a scene in the list held down is reported, as the
