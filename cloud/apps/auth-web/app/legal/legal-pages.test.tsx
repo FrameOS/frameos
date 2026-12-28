@@ -126,6 +126,15 @@ describe("imprint", () => {
 });
 
 describe("terms and refund policy", () => {
+  // Google Play is told that the FrameOS Frame app does not permit the public
+  // sharing of either (docs/android-frame-play.md "The forms").
+  it("rules out nudity and graphic violence in a published scene", () => {
+    const terms = text(renderToStaticMarkup(<TermsPage />));
+
+    expect(terms).toContain("Publish a scene that shows nudity or sexual content");
+    expect(terms).toContain("graphic violence outside of news or history");
+  });
+
   it("say where a paid plan is withdrawn from, in the words on the button", () => {
     // Consumer Rights Directive arts. 6(1)(h) and 11a: the function's
     // existence and place are part of what a buyer is told beforehand.

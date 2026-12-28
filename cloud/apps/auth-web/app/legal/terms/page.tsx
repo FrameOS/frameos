@@ -154,6 +154,10 @@ export default function TermsPage() {
           person or group.
         </li>
         <li>
+          Publish a scene that shows nudity or sexual content, or real, graphic
+          violence outside of news or history.
+        </li>
+        <li>
           Upload malware, or publish a scene that does something other than
           what it says it does.
         </li>

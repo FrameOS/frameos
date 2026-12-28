@@ -68,8 +68,8 @@ All filled in on 2026-12-28.
 - **Content rating**: the phone app's answers (`docs/android-play.md`): the
   same store, so the same scenes, violence among them. Nothing of it is in the
   download itself ("Downloaded app": no). Whether the app permits public
-  sharing of nudity or of real, graphic violence is answered no: such a scene
-  is reported and taken down. That gave the phone app's ratings:
+  sharing of nudity or of real, graphic violence is answered no: section 5
+  of the terms rules both out, and such a scene is reported and taken down. That gave the phone app's ratings:
   Teen, PEGI Parental guidance, USK 12, 14 in Brazil, 12+ elsewhere.
 - **Sign-in details**: no part of the app is restricted.
 - **Trader status**: applies (Raaven BV), terms
