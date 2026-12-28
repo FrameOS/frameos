@@ -107,6 +107,9 @@ export type CpuMode = 'auto' | 'battery' | 'performance'
 /** The sounds of a tap and a press (docs/cloud-frames-contract.json `click_sounds`). More modes may join. */
 export type ClickSounds = 'silent' | 'normal'
 
+/** The 7.5" B's quick black-and-white refresh on an ESP32 (the contract's `partial_refresh`, utils/partialRefresh.ts). */
+export type PartialRefresh = 'auto' | 'type1' | 'type2' | 'type3' | 'off'
+
 /** Where each kind of sound goes (the contract's `sound_route`, docs/audio.md "Where sounds go"):
  * an output id from the frame's `soundOutputs`, "" or absent the automatic one. Linux only. */
 export interface SoundRoute {
@@ -505,6 +508,9 @@ export interface FrameType {
     microphone_off?: boolean
     inputGain?: number
     input_gain?: number
+    /** ESP32: the 7.5" B's quick black-and-white refresh; unset = auto. A Pi's is `partial`. */
+    partialRefresh?: PartialRefresh
+    partial_refresh?: PartialRefresh
     /** ESP32: the chip's clock (main.c, at boot); unset = auto. */
     cpuMode?: CpuMode
     cpu_mode?: CpuMode
@@ -620,8 +626,8 @@ export interface FrameType {
   dim_brightness?: number
   /** ESP32: while dimmed, drawn at most once every this many seconds, on the clock (`dim_render_seconds`, 2026.12.8+); 0 = as the scene asks. */
   dim_render_seconds?: number
-  /** ESP32: the 7.5" B's quick black-and-white refresh (`partial_refresh`, 2026.12.10+); unset = on. */
-  partial_refresh?: boolean
+  /** ESP32: the 7.5" B's quick black-and-white refresh (`partial_refresh`, 2026.12.10+); unset = auto. */
+  partial_refresh?: PartialRefresh
   battery_pin?: number
   battery_divider?: number
   battery_enable_pin?: number

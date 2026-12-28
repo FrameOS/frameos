@@ -27,6 +27,7 @@ import {
   hardwareCloudFrameSettingsMinVersion,
   renderScaleCloudFrameSettingKeys,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
+import { cloudFramesContract } from "../../lib/cloud-frames-contract.gen";
 import type { FrameType } from "../../../../../../frontend/src/types";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -465,12 +466,10 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     expect(frameLogic({ frameId: sticky("2026.12.3").id }).values.frameForm.sleep_mark).toBe(false);
   });
 
-  it("switches the 7.5\" B's partial refresh off, on the panel that has it", () => {
-    const ON = "On: quick updates where the red stays";
-    const OFF = "Off: every update is a full refresh";
-    // The switch carries its label twice, the first inside the button.
-    const toggle = (label: string) => screen.getAllByText(label)[0]!.closest("button")!;
+  it("offers the types of the 7.5\" B's partial refresh, on the panel that has it", () => {
     const board = (frameosVersion: string, device = "EPD_7in5b_V2") => cloudFrame("esp32", frameosVersion, device);
+    const field = () => screen.getByText("Partial refresh").closest("fieldset")!;
+    const select = () => field().querySelector("select")!;
 
     renderPanel(board("2026.12.10", "EPD_7in5_V2"));
     expect(screen.queryByText("Partial refresh")).toBeNull();
@@ -478,18 +477,21 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
 
     // Firmware from before the key refuses the whole push on it.
     renderPanel(board("2026.12.9"));
-    expect(toggle(ON).matches(":disabled")).toBe(true);
+    expect(field().disabled).toBe(true);
     cleanup();
 
     renderPanel(board("2026.12.10"));
-    fireEvent.click(toggle(ON));
-    expect(frameLogic({ frameId: board("2026.12.10").id }).values.frameForm.partial_refresh).toBe(false);
-    expect(toggle(OFF).matches(":disabled")).toBe(false);
+    expect(field().disabled).toBe(false);
+    expect(select().value).toBe("auto");
+    expect([...select().options].map((option) => option.value)).toEqual(
+      cloudFramesContract.settings.partial_refresh.rule.enum,
+    );
+    fireEvent.change(select(), { target: { value: "type2" } });
+    expect(frameLogic({ frameId: board("2026.12.10").id }).values.frameForm.partial_refresh).toBe("type2");
     cleanup();
 
-    // A backend keeps it in device_config, under the key a Pi's has, and what
-    // else is there stays. Switched on again it is stored: the settings poll
-    // says nothing of a key that is not held.
+    // A backend keeps it in device_config, and what else is there stays, a
+    // Pi's own switch too.
     delete testWindow.FRAMEOS_APP_CONFIG;
     const own = {
       ...board("2026.12.10"),
@@ -498,14 +500,16 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
       mode: "embedded",
       device: "waveshare.EPD_7in5b_V2",
       embedded: { platform: "esp32" },
-      device_config: { deepSleep: false },
+      device_config: { deepSleep: false, partial: false },
     } as unknown as FrameType;
     renderPanel(own);
-    const config = () => frameLogic({ frameId: own.id }).values.frameForm.device_config;
-    fireEvent.click(toggle(ON));
-    expect(config()).toEqual({ deepSleep: false, partial: false });
-    fireEvent.click(toggle(OFF));
-    expect(config()).toEqual({ deepSleep: false, partial: true });
+    expect(select().value).toBe("auto");
+    fireEvent.change(select(), { target: { value: "off" } });
+    expect(frameLogic({ frameId: own.id }).values.frameForm.device_config).toEqual({
+      deepSleep: false,
+      partial: false,
+      partialRefresh: "off",
+    });
   });
 
   it("offers a USB disk's Samsung display on the network, on firmware that knows it", () => {

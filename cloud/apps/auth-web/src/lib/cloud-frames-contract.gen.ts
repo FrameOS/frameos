@@ -1214,7 +1214,14 @@ export const cloudFramesContract = {
     },
     "partial_refresh": {
       "rule": {
-        "type": "bool"
+        "type": "string",
+        "enum": [
+          "auto",
+          "type1",
+          "type2",
+          "type3",
+          "off"
+        ]
       },
       "profiles": {
         "esp32": {

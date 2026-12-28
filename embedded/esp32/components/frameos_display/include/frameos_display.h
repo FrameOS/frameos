@@ -54,9 +54,23 @@ esp_err_t fos_display_init(const fos_display_config_t *config);
  * the board's SHT40): true with whole degrees Celsius, false when unknown. */
 void fos_display_set_temperature_hook(bool (*read_celsius)(int *celsius));
 /* Whether the 7.5" B (GDEW075Z08) may take its black-and-white partial
- * refresh, asked at each picture, so a new setting counts from the next one.
- * Without a hook it may. */
-void fos_display_set_partial_refresh_hook(bool (*enabled)(void));
+ * refresh, and with which registers (the contract's `partial_refresh`, in its
+ * order), asked at each picture. Without a hook it is `auto`. */
+typedef enum {
+    FOS_PARTIAL_AUTO = 0,
+    FOS_PARTIAL_TYPE1 = 1, /* GDEW075Z08's registers, the gates scan the whole glass */
+    FOS_PARTIAL_TYPE2 = 2, /* the same, the gates scan the window alone */
+    FOS_PARTIAL_TYPE3 = 3, /* GDEY075Z08's registers, the window alone */
+    FOS_PARTIAL_OFF = 4,
+} fos_partial_type_t;
+void fos_display_set_partial_refresh_hook(uint8_t (*type)(void));
+/* The type changed since the picture on the glass went up: the next one is
+ * owed whole, unchanged or not, over whatever the last type left there. */
+bool fos_display_full_refresh_owed(void);
+/* Once a boot, after the 7.5" B's first picture: true with what its
+ * controller answered to REV (0x70) as hex, "" for no answer. */
+#define FOS_PANEL_REVISION_BYTES 7
+bool fos_display_take_revision(char out[2 * FOS_PANEL_REVISION_BYTES + 1]);
 /* How a board chip the display drives reaches an I2C bus the firmware
  * already runs (fos_i2c_lend_bus: the PhotoPainter's AXP2101 shares
  * SDA47/SCL48 with its clock and codec). The handle is an

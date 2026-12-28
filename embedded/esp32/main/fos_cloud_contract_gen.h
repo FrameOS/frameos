@@ -90,11 +90,12 @@ static const fos_rule_t k_fos_rules[] = {
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, 16, 0, 0, 0, 0, 0, 0, 0},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 28, 3, 0, 0, 0, 0, 0},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 16},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 31, 3, 0, 0, 0, 0, 0},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 34, 5, 0, 0, 0, 0, 0},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 31, 5, 0, 0, 0, 0, 0},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 36, 3, 0, 0, 0, 0, 0},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 39, 5, 0, 0, 0, 0, 0},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, 128, 0, 0, 0, 0, 0, 0, 0},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 39, 2, 0, 0, 0, 0, 0},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 41, 3, 0, 0, 0, 0, 0},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 44, 2, 0, 0, 0, 0, 0},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 46, 3, 0, 0, 0, 0, 0},
 };
 /* {min, max}: every bound in the contract is exact in a float. */
 static const float k_fos_rule_bounds[][2] = {
@@ -148,7 +149,7 @@ static const fos_rule_key_t k_fos_rule_keys[] = {
 };
 static const int16_t k_fos_rule_children[] = {7, 8, 13, 15, 24, 27, 31, 46, 47, };
 static const int32_t k_fos_rule_int_enums[] = {0, 90, 180, 270, 0, };
-static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "neutral", "warm", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "rgb", "spectra6", "usb", "network", "keep", "off", "on", "auto", "battery", "performance", "stock", "fastwave", "spectra6-fast", "pulse", "grey-partial", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
+static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "neutral", "warm", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "rgb", "spectra6", "usb", "network", "keep", "off", "on", "auto", "type1", "type2", "type3", "off", "auto", "battery", "performance", "stock", "fastwave", "spectra6-fast", "pulse", "grey-partial", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
 
 static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"name", 0, 0, FOS_CONTRACT_NO_COMPANION},
@@ -196,16 +197,16 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"dim_after_seconds", 35, 0, FOS_CONTRACT_NO_COMPANION},
     {"dim_brightness", 40, 0, FOS_CONTRACT_NO_COMPANION},
     {"dim_render_seconds", 34, 0, FOS_CONTRACT_NO_COMPANION},
-    {"partial_refresh", 4, 0, FOS_CONTRACT_NO_COMPANION},
-    {"cpu_mode", 52, 1, FOS_CONTRACT_NO_COMPANION},
-    {"epaper_waveform", 53, 1, FOS_CONTRACT_NO_COMPANION},
-    {"epaper_waveform_options", 54, 1, FOS_CONTRACT_NO_COMPANION},
-    {"render_mode", 55, 0, FOS_CONTRACT_NO_COMPANION},
+    {"partial_refresh", 52, 0, FOS_CONTRACT_NO_COMPANION},
+    {"cpu_mode", 53, 1, FOS_CONTRACT_NO_COMPANION},
+    {"epaper_waveform", 54, 1, FOS_CONTRACT_NO_COMPANION},
+    {"epaper_waveform_options", 55, 1, FOS_CONTRACT_NO_COMPANION},
+    {"render_mode", 56, 0, FOS_CONTRACT_NO_COMPANION},
     {"mic_clk_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"mic_data_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"mic_pwr_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
     {"led_pin", 36, 0, FOS_CONTRACT_NO_COMPANION},
-    {"led_type", 56, 0, FOS_CONTRACT_NO_COMPANION},
+    {"led_type", 57, 0, FOS_CONTRACT_NO_COMPANION},
 };
 #define FOS_CONTRACT_SETTINGS_COUNT 55
 

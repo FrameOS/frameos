@@ -3201,6 +3201,8 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
     if (fos_settings_usb_size(settings, config, false) && fos_display_usb_disk()) restart = true;
     /* The EMDX on the network (fos_emdx.h): read again with what changed. */
     if (applied & FOS_APPLY_EMDX) fos_emdx_config_changed();
+    /* The 7.5" B's partial refresh is another: the picture goes up whole now. */
+    if (fos_display_full_refresh_owed()) fos_client_render_now();
     /* Where the scenes run (docs/server-rendering.md): `remote` hands them to
      * the cloud, which answers this frame's render pulls. Live: the next
      * pass pulls, or renders, the other way. A board without a runtime

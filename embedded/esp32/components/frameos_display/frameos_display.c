@@ -994,9 +994,19 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
  * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
  * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
  * ghosts), is a full refresh. A picture that changes nothing on the glass is
- * no refresh at all and does not count. With `partial_refresh` off every
- * picture is a full refresh: on some of these panels this update leaves the
- * glass blank. The controller is reset and loaded
+ * no refresh at all and does not count.
+ *
+ * On some of these panels the update leaves the glass blank (#1622). Two
+ * glasses are sold as this one: GDEW075Z08, and GDEY075Z08 on a UC8179, for
+ * which GxEPD2 has other registers around the same waveform. `partial_refresh`
+ * picks (fos_partial_type_t): type 1 is what was measured here first, type 2
+ * scans the gates of the window alone as GxEPD2 does on both (after a reset
+ * the controller's memory outside the window holds nothing of ours), type 3
+ * is GxEPD2's for the GDEY075Z08. `off` makes every picture a full refresh.
+ * `auto` is type 1 until the controllers' answers to REV (0x70, read once a
+ * boot and logged as `display:revision`) say which panel wants another.
+ *
+ * The controller is reset and loaded
  * for each one, and is sent only the window that changed (the byte-aligned
  * box around every pixel that differs) of the black-and-white plane on the
  * glass and of the new one. The plane on the glass is kept in PSRAM, or in
@@ -1020,16 +1030,35 @@ static uint32_t s_7in5b_partials_since_full = 0;
 static uint32_t s_7in5b_red_hash = 0;
 /* The black-and-white plane on the glass, where there is PSRAM for it. */
 static uint8_t *s_7in5b_plane = NULL;
-static bool (*s_partial_refresh)(void) = NULL;
+static uint8_t (*s_partial_type)(void) = NULL;
+/* The type set when the glass last had a full refresh, and one more: 0 is not
+ * known (a boot). Kept through a deep sleep, where a setting can change. */
+RTC_DATA_ATTR static uint8_t s_7in5b_type_shown = 0;
+static char s_7in5b_revision[2 * FOS_PANEL_REVISION_BYTES + 1];
+static enum { REVISION_UNREAD, REVISION_READ, REVISION_TAKEN } s_7in5b_revision_state = REVISION_UNREAD;
 
-void fos_display_set_partial_refresh_hook(bool (*enabled)(void))
+void fos_display_set_partial_refresh_hook(uint8_t (*type)(void))
 {
-    s_partial_refresh = enabled;
+    s_partial_type = type;
 }
 
-static bool gdew075z08_partials_on(void)
+static uint8_t gdew075z08_type(void)
 {
-    return !s_partial_refresh || s_partial_refresh();
+    return s_partial_type ? s_partial_type() : FOS_PARTIAL_AUTO;
+}
+
+bool fos_display_full_refresh_owed(void)
+{
+    return s_panel && strcmp(s_panel->name, "EPD_7in5b_V2") == 0 && s_7in5b_type_shown != 0 &&
+           s_7in5b_type_shown != gdew075z08_type() + 1;
+}
+
+bool fos_display_take_revision(char out[2 * FOS_PANEL_REVISION_BYTES + 1])
+{
+    if (s_7in5b_revision_state != REVISION_READ) return false;
+    s_7in5b_revision_state = REVISION_TAKEN;
+    memcpy(out, s_7in5b_revision, sizeof(s_7in5b_revision));
+    return true;
 }
 
 static bool gdew075z08_picture(size_t len)
@@ -1072,6 +1101,22 @@ static void gdew_reset(void)
     DEV_Delay_ms(2);
     DEV_Digital_Write(EPD_RST_PIN, 1);
     DEV_Delay_ms(20);
+}
+
+/* PROD_REV (3), LUT_REV (3), CHIP_REV (1), once a boot. A reset wakes the
+ * controller, and the refresh after this one resets it again. */
+static void read_revision_7in5b(void)
+{
+    if (s_7in5b_revision_state != REVISION_UNREAD) return;
+    s_7in5b_revision_state = REVISION_READ;
+    uint8_t rev[FOS_PANEL_REVISION_BYTES] = {0};
+    refresh_wait();
+    DEV_SPI_Acquire();
+    gdew_reset();
+    EPD_7IN5B_V2_WaitUntilIdle();
+    int got = DEV_SPI_ReadRegister(0x70, rev, sizeof(rev));
+    DEV_SPI_Release();
+    for (int i = 0; i < got; i++) snprintf(s_7in5b_revision + 2 * i, 3, "%02x", rev[i]);
 }
 
 /* FNV-1a of the red plane, the second half of the panel's picture. */
@@ -1207,9 +1252,12 @@ static const uint8_t k_lut_24_lutkk[] = {
     0x00, 0x05, 0x05, 0x00, 0x00, 0x03,
 };
 
-static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
+static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len, uint8_t type)
 {
-    if (!gdew075z08_picture(len) || !gdew075z08_partials_on()) return ESP_ERR_NOT_SUPPORTED;
+    if (!gdew075z08_picture(len) || type == FOS_PARTIAL_OFF) return ESP_ERR_NOT_SUPPORTED;
+    /* Another type than the last full refresh's: a full one first. */
+    if (s_7in5b_type_shown != type + 1) return ESP_ERR_NOT_SUPPORTED;
+    if (type == FOS_PARTIAL_AUTO) type = FOS_PARTIAL_TYPE1;
     if (!s_7in5b_has_base) return ESP_ERR_NOT_SUPPORTED;
     if (hash_red_plane_7in5b(buf) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
 
@@ -1280,11 +1328,11 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     gdew_cmd(0x00); /* PANEL SETTING: KW register LUT */
     gdew_data(0x3F);
 
-    gdew_cmd(0x82); /* VCOM_DC: -2.45V */
-    gdew_data(0x2F);
+    gdew_cmd(0x82); /* VCOM_DC: -2.45V, the GDEY075Z08's -2.5V */
+    gdew_data(type == FOS_PARTIAL_TYPE3 ? 0x30 : 0x2F);
 
-    gdew_cmd(0x50); /* VCOM and data interval */
-    gdew_data(0x10);
+    gdew_cmd(0x50); /* VCOM and data interval; the GDEY075Z08's border floats */
+    gdew_data(type == FOS_PARTIAL_TYPE3 ? 0xA0 : 0x10);
     gdew_data(0x07);
 
     gdew_lut(0x20, k_lut_20_lutc, sizeof(k_lut_20_lutc));
@@ -1308,7 +1356,7 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     gdew_data((uint8_t)(y1 & 0xFF));
     gdew_data((uint8_t)(y2 >> 8));
     gdew_data((uint8_t)(y2 & 0xFF));
-    gdew_data(0x01); /* PT_SCAN 1: the gates scan inside and outside it, as before */
+    gdew_data(type == FOS_PARTIAL_TYPE1 ? 0x01 : 0x00); /* PT_SCAN 1: the gates scan outside it too */
 
     /* The box of the plane on the glass -> 0x13 */
     gdew_cmd(0x13);
@@ -1345,8 +1393,8 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     /* Without the plane kept, the next one could not say what changed. */
     s_7in5b_has_base = keep_plane_7in5b(buf);
     s_7in5b_partials_since_full++;
-    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu box (%u,%u)-(%u,%u) %ux%u took %lld ms",
-             (unsigned long)s_7in5b_partials_since_full,
+    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial (type %u) #%lu box (%u,%u)-(%u,%u) %ux%u took %lld ms",
+             (unsigned)type, (unsigned long)s_7in5b_partials_since_full,
              (unsigned)x1, (unsigned)y1, (unsigned)x2, (unsigned)y2,
              (unsigned)(row_bytes * 8), (unsigned)h,
              (long long)((esp_timer_get_time() - t0) / 1000));
@@ -1364,7 +1412,9 @@ esp_err_t fos_display_blit(const uint8_t *buf, size_t len)
     esp_err_t err = ensure_module();
     if (err != ESP_OK) return err;
 
-    if (try_gdew075z08_bw_partial(buf, len) == ESP_OK) {
+    uint8_t type = gdew075z08_type();
+    if (gdew075z08_picture(len)) read_revision_7in5b();
+    if (try_gdew075z08_bw_partial(buf, len, type) == ESP_OK) {
         return ESP_OK;
     }
 
@@ -1375,7 +1425,8 @@ esp_err_t fos_display_blit(const uint8_t *buf, size_t len)
     }
     if (gdew075z08_picture(len)) {
         /* Off, no update reads the plane: 48 KB of flash writes less a picture. */
-        s_7in5b_has_base = gdew075z08_partials_on() && keep_plane_7in5b(buf);
+        s_7in5b_has_base = type != FOS_PARTIAL_OFF && keep_plane_7in5b(buf);
+        s_7in5b_type_shown = type + 1;
         s_7in5b_partials_since_full = 0;
         s_7in5b_red_hash = hash_red_plane_7in5b(buf);
     }

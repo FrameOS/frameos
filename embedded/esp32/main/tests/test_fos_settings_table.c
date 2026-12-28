@@ -137,7 +137,7 @@ static void test_defaults(void)
     fos_config_t *c = fresh();
     CHECK(c->brightness == 100 && c->dim_brightness == 10 && c->frontlight == 0 && c->frontlight_warmth == 50,
           "light defaults");
-    CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->sleep_mark && c->partial_refresh,
+    CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->sleep_mark,
           "on by default");
     CHECK(!c->auto_rotate && !c->bluetooth && !c->settings_unlock && !c->debug_logging, "off by default");
     CHECK(c->click_sounds == FOS_CLICK_SOUNDS_NORMAL && c->cpu_mode == FOS_CPU_AUTO && c->led_type == FOS_LED_GPIO,
@@ -272,10 +272,15 @@ static void test_backend_poll(void)
           "a backend's sleep mark off, live");
     CHECK(apply(c, "{\"sleep_mark\": true}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED && c->sleep_mark,
           "the cloud's on again");
-    CHECK(apply(c, "{\"partialRefresh\": false}", FOS_SN_FRAME, &refused) == FOS_APPLY_CHANGED && !c->partial_refresh,
+    CHECK(apply(c, "{\"partialRefresh\": \"off\"}", FOS_SN_FRAME, &refused) == FOS_APPLY_CHANGED &&
+              c->partial_refresh == 4,
           "a backend's partial refresh off, live");
-    CHECK(apply(c, "{\"partial_refresh\": true}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED && c->partial_refresh,
-          "the cloud's partial refresh on again");
+    CHECK(apply(c, "{\"partial_refresh\": \"type3\"}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED &&
+              c->partial_refresh == 3,
+          "the cloud's partial refresh of another type");
+    CHECK(apply(c, "{\"partial_refresh\": \"auto\"}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED &&
+              c->partial_refresh == 0,
+          "and auto again");
     CHECK(apply(c, "{\"usbReplugMs\": 100, \"usbInks\": \"spectra6\"}", FOS_SN_FRAME, &refused) ==
               (FOS_APPLY_CHANGED | FOS_APPLY_USB_DISK),
           "usb");

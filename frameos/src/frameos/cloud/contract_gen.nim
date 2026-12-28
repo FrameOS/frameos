@@ -395,7 +395,7 @@ const CloudContractSettings* = @[
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.12.8")]),
   SettingSpec(key: "partial_refresh", rule:
-    Rule(kind: rkBool),
+    Rule(kind: rkString, strEnum: @["auto", "type1", "type2", "type3", "off"]),
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.12.10")]),
   SettingSpec(key: "cpu_mode", rule:

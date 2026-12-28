@@ -489,11 +489,11 @@ describe("cloud settings push", () => {
     expect(esp32CloudFrameSettingKeysForVersion("2026.12.9")).not.toContain("partial_refresh");
     expect(esp32CloudFrameSettingKeysForVersion("2026.12.10")).toContain("partial_refresh");
     const esp32 = { frameosVersion: "2026.12.9", hardware: { platform: "esp32", panel: "EPD_7in5b_V2" } };
-    expect(frameSettingsRefusal(esp32, { partial_refresh: false })).toEqual({
+    expect(frameSettingsRefusal(esp32, { partial_refresh: "type3" })).toEqual({
       error: "settings_need_newer_firmware",
       minFrameosVersion: "2026.12.10",
     });
-    expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.10" }, { partial_refresh: false })).toBeNull();
+    expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.10" }, { partial_refresh: "type3" })).toBeNull();
   });
 
   it("gates the USB disk's Samsung EMDX on the network on its floor, an ESP32-only batch", () => {

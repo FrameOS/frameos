@@ -15,6 +15,7 @@ static const char *const k_fos_setting_names_emdx_standby[] = {"keep", "off", "o
 static const char *const k_fos_setting_names_click_sounds[] = {"silent", "normal"};
 static const char *const k_fos_setting_names_cpu_mode[] = {"auto", "battery", "performance"};
 static const char *const k_fos_setting_names_epaper_waveform[] = {"stock", "fastwave", "spectra6-fast", "pulse", "grey-partial"};
+static const char *const k_fos_setting_names_partial_refresh[] = {"auto", "type1", "type2", "type3", "off"};
 static const char *const k_fos_setting_names_led_type[] = {"gpio", "gpio_inverted", "ws2812"};
 
 const fos_setting_t k_fos_settings[] = {
@@ -99,7 +100,7 @@ const fos_setting_t k_fos_settings[] = {
     {"dim_brightness\000dim_bright\000\001\000dimBrightness\000\001", offsetof(fos_config_t, dim_brightness), sizeof(((fos_config_t *)0)->dim_brightness), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE, 0, 100, {.i = 10}, NULL},
     {"dim_after\000\001\000dim_after_seconds\000dimAfterSeconds\000\003", offsetof(fos_config_t, dim_after_sec), sizeof(((fos_config_t *)0)->dim_after_sec), FOS_ST_U32, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_DESCRIBE, 0, 86400, {.i = 0}, NULL},
     {"dim_render\000\001\000dim_render_seconds\000dimRenderSeconds\000\003", offsetof(fos_config_t, dim_render_sec), sizeof(((fos_config_t *)0)->dim_render_sec), FOS_ST_U32, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_DESCRIBE, 0, 3600, {.i = 0}, NULL},
-    {"partial_refresh\000partial\000\001\000partialRefresh\000\001", offsetof(fos_config_t, partial_refresh), sizeof(((fos_config_t *)0)->partial_refresh), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE, 0, 1, {.i = 1}, NULL},
+    {"partial_refresh\000partial_type\000\001\000partialRefresh\000\001", offsetof(fos_config_t, partial_refresh), sizeof(((fos_config_t *)0)->partial_refresh), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE, 0, 4, {.i = 0}, k_fos_setting_names_partial_refresh},
     {"frontlight\000\001\000\000\000\001", offsetof(fos_config_t, frontlight), sizeof(((fos_config_t *)0)->frontlight), FOS_ST_U8, FOS_SH_FRONTLIGHT, FOS_SF_CLAMP | FOS_SF_READ_CHECK, 0, 100, {.i = 0}, NULL},
     {"\000fl_last\000\000\000", offsetof(fos_config_t, frontlight_last), sizeof(((fos_config_t *)0)->frontlight_last), FOS_ST_U8, FOS_SH_NONE, FOS_SF_READ_CHECK, 1, 100, {.i = 50}, NULL},
     {"frontlight_warmth\000fl_warmth\000\000\000\001", offsetof(fos_config_t, frontlight_warmth), sizeof(((fos_config_t *)0)->frontlight_warmth), FOS_ST_U8, FOS_SH_FRONTLIGHT, FOS_SF_CLAMP | FOS_SF_READ_CHECK, 0, 100, {.i = 50}, NULL},
