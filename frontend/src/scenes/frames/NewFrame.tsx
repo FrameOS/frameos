@@ -913,6 +913,14 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     psramMB: 8,
     pins: { ...SEEED_XIAO_EE_PINS, cs2: 41 },
   },
+  seeed_xiao_ee02_7in09: {
+    label: 'Seeed XIAO ePaper DIY Kit 7.09" (EE02, color ESP32-S3)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'waveshare.EPD_13in3e',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: { ...SEEED_XIAO_EE_PINS, cs2: 41 },
+  },
   seeed_xiao_ee03: {
     label: 'Seeed XIAO ePaper EE03 (10.3" grayscale ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,

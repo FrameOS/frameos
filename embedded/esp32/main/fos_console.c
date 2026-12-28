@@ -1053,6 +1053,11 @@ static int cmd_set(int argc, char **argv)
               PINS(38, 10, 44, 41, 4, 7, 9, 43),
               "2:KEY1\n3:KEY2\n5:KEY3",
               1, 200, 6, 0, 0 },
+            /* The 7.09" XIAO ePaper DIY Kit: an EE02 with the GDEB0709E01. */
+            { "seeed_xiao_ee02_7in09", "EPD_13in3e",
+              PINS(38, 10, 44, 41, 4, 7, 9, 43),
+              "2:KEY1\n3:KEY2\n5:KEY3",
+              1, 200, 6, 0, 0 },
             { "seeed_xiao_ee03", "EPD_10in3",
               PINS(38, 8, 44, -1, 4, 7, 9, 43),
               "2:KEY1\n3:KEY2\n5:KEY3",

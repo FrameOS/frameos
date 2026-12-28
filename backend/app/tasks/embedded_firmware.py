@@ -1567,6 +1567,16 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "gpioButtons": EMBEDDED_SEEED_XIAO_EE_GPIO_BUTTONS,
         **EMBEDDED_SEEED_XIAO_EE_BATTERY,
     },
+    "seeed_xiao_ee02_7in09": {
+        # Seeed's 7.09" XIAO ePaper DIY Kit: an EE02 with the GDEB0709E01
+        # Spectra 6, as many pixels as the 13.3" and driven by the same code.
+        "device": "waveshare.EPD_13in3e",
+        "flashSize": "16MB",
+        "psramMB": 8,
+        "pins": EMBEDDED_SEEED_XIAO_EE02_PINS,
+        "gpioButtons": EMBEDDED_SEEED_XIAO_EE_GPIO_BUTTONS,
+        **EMBEDDED_SEEED_XIAO_EE_BATTERY,
+    },
     "seeed_xiao_ee03": {
         # The E1003's panel: an 8-bit luma canvas on the 8MB module.
         "device": "waveshare.EPD_10in3",
@@ -1827,6 +1837,7 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "seeed_reterminal_e1003": _RETERMINAL_TOP_KEYS,
     "seeed_reterminal_e1004": _RETERMINAL_E1004_KEYS,
     "seeed_xiao_ee02": _XIAO_EE_KEYS,
+    "seeed_xiao_ee02_7in09": _XIAO_EE_KEYS,
     "seeed_xiao_ee03": _XIAO_EE_KEYS,
     "seeed_xiao_ee04": _XIAO_EE_KEYS,
     "seeed_xiao_ee05": _XIAO_EE_KEYS,

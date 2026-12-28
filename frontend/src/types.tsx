@@ -41,6 +41,7 @@ export type FrameEmbeddedHardwarePreset =
   | 'seeed_reterminal_e1003'
   | 'seeed_reterminal_e1004'
   | 'seeed_xiao_ee02'
+  | 'seeed_xiao_ee02_7in09'
   | 'seeed_xiao_ee03'
   | 'seeed_xiao_ee04'
   | 'seeed_xiao_ee05'
