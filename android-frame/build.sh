@@ -69,7 +69,7 @@ mkdir -p out/assets/frameos
 # "./assets/bird.png"); the release ships it in /srv/assets. It is the only
 # asset left: OpenSSL is in lib/<abi>/ now.
 cp ../e2e/assets/bird.png out/assets/frameos/bird.png
-# One drawable: the launcher icon. aapt2 compiles the still resources, then
+# Only the launcher icon (adaptive, and a PNG before Android 8). aapt2 compiles the still resources, then
 # links them into the APK.
 "$BT/aapt2" compile --dir res -o out/res.zip
 "$BT/aapt2" link -o out/app-unsigned.apk -I "$JAR" --manifest AndroidManifest.xml \

@@ -44,8 +44,12 @@ No WebView, no libraries, one Activity.
   goes to the runtime in `SCM_RIGHTS`, because Android's process spawn inherits
   no fd but 0/1/2.
 - `store/` — what the Play listing needs and the APK does not carry:
-  `icon-512.png` and `feature-graphic.png` (1024×500), both from the iOS
-  `AppIcon.png`; `../docs/android-frame.md` is the code's half.
+  `icon-512.png` and `feature-graphic.png` (1024×500), the logo in
+  the colors of a dark page, so the frame is not taken for the phone app, whose
+  icon is light. The installed icon is the same picture:
+  `res/drawable-anydpi-v26/ic_launcher.xml` (adaptive, over
+  `res/drawable/ic_launcher_foreground.xml`), and `ic_launcher.png` before
+  Android 8. `../docs/android-frame.md` is the code's half.
 - `build-bundle.sh` — the Play App Bundle: the same module linked with
   `aapt2 --proto-format`, wrapped by `bundletool` and signed with the upload
   key. Both ABIs in one bundle, each with its own OpenSSL (`assets/` is shared
