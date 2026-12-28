@@ -135,7 +135,8 @@ static int s_variant = EPD_13IN3E_VARIANT_WAVESHARE;
 
 void EPD_13IN3E_SetVariant(int variant)
 {
-    s_variant = (variant == EPD_13IN3E_VARIANT_T133A01 || variant == EPD_13IN3E_VARIANT_GDEP133C02)
+    s_variant = (variant == EPD_13IN3E_VARIANT_T133A01 || variant == EPD_13IN3E_VARIANT_GDEP133C02 ||
+                 variant == EPD_13IN3E_VARIANT_GDEB0709E01)
                     ? variant
                     : EPD_13IN3E_VARIANT_WAVESHARE;
 }
@@ -143,6 +144,13 @@ void EPD_13IN3E_SetVariant(int variant)
 int EPD_13IN3E_GetVariant(void)
 {
     return s_variant;
+}
+
+/* Seeed's tuning: the T133A01, and the 7.09" GDEB0709E01, whose driver in
+ * Seeed_GFX2 (Driver_GDEB0709E01.cpp) writes the same registers. */
+static int EPD_13IN3E_SeeedTuned(void)
+{
+    return s_variant == EPD_13IN3E_VARIANT_T133A01 || s_variant == EPD_13IN3E_VARIANT_GDEB0709E01;
 }
 
 
@@ -164,7 +172,7 @@ static void EPD_13IN3E_SPI_Sand(UBYTE Cmd, const UBYTE *buf, UDOUBLE Len)
 /* The vendor T133A01 sequence leaves 10 ms between init commands. */
 static void EPD_13IN3E_Settle(void)
 {
-    if (s_variant == EPD_13IN3E_VARIANT_T133A01) {
+    if (EPD_13IN3E_SeeedTuned()) {
         DEV_Delay_ms(10);
     }
 }
@@ -185,11 +193,11 @@ static void EPD_13IN3E_RowPace(UDOUBLE row)
 
 static int EPD_13IN3E_ReadBusyH(const char *stage);
 
-/* Runs before every pixel-data transfer (DTM). T133A01 only: CCSET 0x01 to
+/* Runs before every pixel-data transfer (DTM). Seeed's tuning only: CCSET 0x01 to
  * both chips, then wait for BUSY — Seeed_GFX EPD_PUSH_NEW_COLORS. */
 static void EPD_13IN3E_PrepareData(void)
 {
-    if (s_variant != EPD_13IN3E_VARIANT_T133A01) return;
+    if (!EPD_13IN3E_SeeedTuned()) return;
     EPD_13IN3E_CS_ALL(0);
     EPD_13IN3E_SPI_Sand(CCSET, CCSET_V, sizeof(CCSET_V));
     EPD_13IN3E_CS_ALL(1);
@@ -306,13 +314,14 @@ void EPD_13IN3E_Init(void)
 {
     DEV_Debug_Log("init:start", s_variant == EPD_13IN3E_VARIANT_T133A01      ? "\"variant\":\"T133A01\""
                                 : s_variant == EPD_13IN3E_VARIANT_GDEP133C02 ? "\"variant\":\"GDEP133C02\""
+                                : s_variant == EPD_13IN3E_VARIANT_GDEB0709E01 ? "\"variant\":\"GDEB0709E01\""
                                                                              : "\"variant\":\"waveshare\"");
 	EPD_13IN3E_Reset();
     if (EPD_13IN3E_ReadBusyH("init:reset") != 0) {
         return;
     }
 
-    const int t133a01 = (s_variant == EPD_13IN3E_VARIANT_T133A01);
+    const int t133a01 = EPD_13IN3E_SeeedTuned();
 
     DEV_Digital_Write(EPD_CS_M_PIN, 0);
     if (t133a01) {
@@ -671,6 +680,16 @@ parameter:
 void EPD_13IN3E_Sleep(void)
 {
     DEV_Debug_Log("sleep", NULL);
+    if (s_variant == EPD_13IN3E_VARIANT_GDEB0709E01) {
+        /* Its second controller is another chip (EK73601): Seeed's driver
+         * sends the sleep to the first alone and waits for it. */
+        DEV_Digital_Write(EPD_CS_M_PIN, 0);
+        EPD_13IN3E_SendCommand(0x07); // DEEP_SLEEP
+        EPD_13IN3E_SendData(0XA5);
+        EPD_13IN3E_CS_ALL(1);
+        EPD_13IN3E_ReadBusyH("sleep");
+        return;
+    }
     EPD_13IN3E_CS_ALL(0);
     EPD_13IN3E_SendCommand(0x07); // DEEP_SLEEP
     EPD_13IN3E_SendData(0XA5);

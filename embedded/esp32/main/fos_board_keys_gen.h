@@ -98,6 +98,7 @@ static const fos_board_keys_t k_board_keys[] = {
     {"seeed_reterminal_e1003", "\x1c\x02\x03\x04\x05\x0f\x10\x11\x12", "REFRESH=primary LEFT=right RIGHT=left", 0x46eb76a3u},
     {"seeed_reterminal_e1004", "\x1d\x02\x03\x04\x05", "REFRESH=primary LEFT=left RIGHT=right", 0xecfcc7deu},
     {"seeed_xiao_ee02", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
+    {"seeed_xiao_ee02_7in09", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
     {"seeed_xiao_ee03", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
     {"seeed_xiao_ee04", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
     {"seeed_xiao_ee05", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},

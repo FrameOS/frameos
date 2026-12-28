@@ -68,6 +68,11 @@ Every pin comes from Seeed's schematics and Seeed_GFX2 (`seeed_xiao_ee02` …
   UART0 TX; the panel takes it, so the console must be the USB-Serial/JTAG one.
 - [ ] **EE02**: both halves of the 13.3" panel refresh (second CS GPIO41) with
   the T133A01 colours the E1004 shows.
+- [ ] **The 7.09" kit** (`seeed_xiao_ee02_7in09`): `display_test bands` crosses both
+  halves the right way round in the six inks (a refresh is about 27 s), the log
+  says `"variant":"GDEB0709E01"`, and the panel draws again after its sleep.
+  If it never powers up, Good Display's own registers (the `GDEP133C02`
+  variant's, near enough) are the first thing to try.
 - [ ] **EE03**: the `it8951: 1872x1404 … VCOM -1400 mV, mirrored, temperature
   NN C` line, the picture the right way round (the E1003's `mirror_x`), and a
   real temperature from the SHT40 on I2C 42/41.

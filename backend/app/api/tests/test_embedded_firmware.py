@@ -1721,6 +1721,7 @@ def test_embedded_hardware_presets_for_seeed_xiao_epaper_boards():
     base = {"rst": 38, "dc": 10, "cs": 44, "cs2": -1, "busy": 4, "sck": 7, "mosi": 9, "pwr": 43}
     for preset, panel, pins, key3, battery_enable in (
         ("seeed_xiao_ee02", "EPD_13in3e", {**base, "cs2": 41}, 5, 6),
+        ("seeed_xiao_ee02_7in09", "EPD_13in3e", {**base, "cs2": 41}, 5, 6),
         ("seeed_xiao_ee03", "EPD_10in3", {**base, "dc": 8}, 5, 6),
         ("seeed_xiao_ee04", "EPD_7in5_V2", base, 5, 6),
         ("seeed_xiao_ee05", "EPD_7in5_V2", base, 8, 39),

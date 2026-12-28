@@ -100,6 +100,15 @@ describe("standalone boards", () => {
       fast: false,
       flashSize: "16MB",
     });
+    // Seeed's 7.09" kit: the EE02 with a smaller panel of as many pixels.
+    expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee02_7in09")).toMatchObject({
+      platform: "esp32-s3",
+      panelSelectable: false,
+      defaultPanel: "EPD_13in3e",
+      touch: false,
+      fast: false,
+      flashSize: "16MB",
+    });
     // The ESP-Mosaico is an ESP32-S31, flashed with that chip's own image.
     expect(standaloneBoards.find((board) => board.key === "espressif_esp_mosaico")?.platform).toBe("esp32-s31");
     expect(standaloneBoards.find((board) => board.key === "seeed_reterminal_e1002")?.platform).toBe("esp32-s3");

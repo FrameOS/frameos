@@ -247,6 +247,11 @@ const boardChoices = [
     platform: genericPlatform,
   },
   {
+    label: 'Seeed XIAO ePaper DIY Kit 7.09" (EE02, color ESP32-S3)',
+    value: 'hw:seeed_xiao_ee02_7in09',
+    platform: genericPlatform,
+  },
+  {
     label: 'Seeed XIAO ePaper EE03 (10.3" grayscale ESP32-S3)',
     value: 'hw:seeed_xiao_ee03',
     platform: genericPlatform,

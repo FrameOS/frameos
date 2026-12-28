@@ -1096,6 +1096,7 @@ describe("Esp32CloudFlasher", () => {
         "hw:seeed_reterminal_e1004",
         "hw:gooddisplay_esp32_133c02",
         "hw:seeed_xiao_ee02",
+        "hw:seeed_xiao_ee02_7in09",
         "hw:seeed_xiao_ee03",
         "hw:seeed_xiao_ee04",
         "hw:seeed_xiao_ee05",

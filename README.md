@@ -64,6 +64,7 @@ preset: pick it, flash the frame from the browser, and scenes render on the devi
 - [reTerminal E1002](https://frameos.net/devices/seeed-reterminal-e1002) - 7.3" Spectra 6 color ([buy](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 - [reTerminal E1001](https://frameos.net/devices/seeed-reterminal-e1001) - 7.5" black/white, should work but not yet confirmed on hardware ([buy](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 - [reTerminal Sticky](https://frameos.net/devices/seeed-reterminal-sticky) - 3.97" black/white ([buy](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=NK0JMuC&referring_service=link))
+- XIAO ePaper DIY Kit 7.09" - Spectra 6 color at 282 ppi, on the EE02 board, should work but not yet confirmed on hardware ([buy](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-7-09inch-Color-ePaper-Display-p-7074.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 - [XIAO ePaper Display Board EE04](https://frameos.net/devices/seeed-xiao-epaper-ee04) and [EE05](https://frameos.net/devices/seeed-xiao-epaper-ee05) - bring your own panel, should work but not yet confirmed on hardware
   ([buy EE04](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE04-p-6560.html?sensecap_affiliate=NK0JMuC&referring_service=link),
   [buy EE05](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE05-p-6755.html?sensecap_affiliate=NK0JMuC&referring_service=link))

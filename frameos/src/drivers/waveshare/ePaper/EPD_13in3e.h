@@ -73,11 +73,14 @@
  * vendors' init sequences differ in the analogue tuning registers (0x74,
  * 0x50, 0x05/0x06, and an extra 0xA5 on the T133A01). Good Display's own
  * driver for its GDEP133C02 writes Waveshare's registers and refreshes as the
- * T133A01 does. Select before Init; the default is the Waveshare tuning this
- * driver always had. */
+ * T133A01 does. The 7.09" GDEB0709E01 (Seeed's XIAO ePaper DIY Kit) has the
+ * same 1200x1600 split and runs on the T133A01's registers, but is put to
+ * sleep through its first controller alone. Select before Init; the default is
+ * the Waveshare tuning this driver always had. */
 #define EPD_13IN3E_VARIANT_WAVESHARE  0
 #define EPD_13IN3E_VARIANT_T133A01    1
 #define EPD_13IN3E_VARIANT_GDEP133C02 2
+#define EPD_13IN3E_VARIANT_GDEB0709E01 3
 void EPD_13IN3E_SetVariant(int variant);
 int EPD_13IN3E_GetVariant(void);
 void EPD_13IN3E_Init(void);
