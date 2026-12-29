@@ -2670,7 +2670,8 @@ carrying the INTERNAL cap. That includes the
 `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL` pool (64 KB in sdkconfig.defaults):
 ESP-IDF carves it out at boot as a DMA|INTERNAL region *without*
 `MALLOC_CAP_DEFAULT` (`esp_psram_extram_reserve_dma_pool`), a last resort
-for DMA-capable allocations once the main heap is full. `malloc()`, lwIP's
+for DMA-capable allocations once the main heap is full. ESP-IDF 5.5.7 gave it
+that cap, and `malloc()` with it; `main/fos_dma_pool.c` keeps it as it was. `malloc()`, lwIP's
 pbufs and the socket side of a TLS dial never see it, so the familiar number
 overstates what a dial can get by up to 64 KB. `fos_mem_internal_malloc_free()`
 / `_largest()` (`fos_mem.h`) report the `INTERNAL | DEFAULT` subset; the
