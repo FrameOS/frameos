@@ -98,6 +98,9 @@ export function estimatedUsage(
   input: unknown[],
   replyBefore: number,
   replyNow: string,
+  // Bytes of tool-call arguments it had written (a scene is one such call,
+  // tens of kilobytes, and none of it is in the reply).
+  argumentBytes = 0,
 ): ResponseUsage {
   let images = 0;
   const inputJson = JSON.stringify(input, (_key, value: unknown) => {
@@ -112,7 +115,7 @@ export function estimatedUsage(
     cacheWriteTokens: 0,
     cachedInputTokens: 0,
     inputTokens: Math.ceil(inputChars / 4) + images * estimatedImageTokens,
-    outputTokens: Math.ceil(Math.max(0, replyNow.length - replyBefore) / 4),
+    outputTokens: Math.ceil((Math.max(0, replyNow.length - replyBefore) + argumentBytes) / 4),
     reasoningTokens: 0,
   };
 }
@@ -127,6 +130,25 @@ export type ToolArgumentErrorReport = {
   detail: string;
   length: number;
 };
+
+/**
+ * The argument bytes of a round so far, over all its tool calls, off the
+ * progress reports: each says how much of ITS call is written, and a new call
+ * begins at 0 again.
+ */
+export function argumentBytesCounter(): { add: (bytes: number) => void; total: () => number } {
+  let ended = 0;
+  let current = 0;
+  return {
+    add(bytes) {
+      if (bytes < current) {
+        ended += current;
+      }
+      current = bytes;
+    },
+    total: () => ended + current,
+  };
+}
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -253,6 +275,7 @@ export async function runAgentLoop({
     // Progress lines are throttled per call: one per ~4 KB of arguments, so
     // a 70 KB scene shows a steadily rising number instead of a firehose.
     const progressReported = new Map<string, number>();
+    const argumentBytes = argumentBytesCounter();
     let response;
     try {
       response = await streamModel({
@@ -261,6 +284,7 @@ export async function runAgentLoop({
         instructions,
         model,
         onFunctionCallProgress: ({ bytes, name }) => {
+          argumentBytes.add(bytes);
           const last = progressReported.get(name) ?? -1;
           if (bytes !== 0 && bytes - last < 4096) {
             return;
@@ -284,7 +308,7 @@ export async function runAgentLoop({
       });
     } catch (error) {
       // An aborted or failed round is still a round the provider bills: everything
-      // sent was read, and the text streamed so far was generated. Without a
+      // sent was read, and the text and tool arguments streamed so far were generated. Without a
       // usage record the meter saw nothing, so stopping each turn just
       // before completion ran unmetered and uncapped on the shared key. The
       // estimate is the standard ~4 characters per token over the request
@@ -300,7 +324,7 @@ export async function runAgentLoop({
         ...(requestFailed
           ? {}
           : {
-              usage: estimatedUsage(instructions, input, replyBefore, reply),
+              usage: estimatedUsage(instructions, input, replyBefore, reply, argumentBytes.total()),
               usageEstimated: true,
             }),
       });
