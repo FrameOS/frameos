@@ -24,8 +24,9 @@ public final class APIClient: @unchecked Sendable {
     public var onUnauthorized: (@Sendable () -> Void)?
 
     /// `keepsCredentials: false`: nothing it is handed goes to the Keychain.
-    /// For a sign-in that may turn out to be another account's (and what
-    /// `retire` makes of a client the app has let go).
+    /// For a sign-in, which may fail halfway or turn out to be another
+    /// account's, until `keep()` (and what `retire` makes of a client the app
+    /// has let go).
     public init(account: Account, credentials: AccountCredentials, keepsCredentials: Bool = true) {
         self.account = account
         self.credentials = credentials
@@ -76,6 +77,17 @@ public final class APIClient: @unchecked Sendable {
         keepsCredentials = false
         lock.unlock()
         onUnauthorized = nil
+    }
+
+    /// The sign-in this client began is done and its account the app's: what
+    /// it holds goes to the Keychain, and so does what it is handed from here on.
+    func keep() {
+        persistCookiesIfChanged()
+        lock.lock()
+        keepsCredentials = true
+        let snapshot = credentials
+        lock.unlock()
+        snapshot.save(accountId: account.id)
     }
 
     // MARK: paths
@@ -277,7 +289,7 @@ public final class APIClient: @unchecked Sendable {
     func persistCookiesIfChanged() {
         let current = cookies().filter { cookie in
             // Short-lived sign-in helpers stay in memory.
-            cookie.name != "frameos_signin_pending" && cookie.name != "frameos_webauthn_challenge"
+            !["frameos_signin_pending", "frameos_link_pending", "frameos_webauthn_challenge"].contains(cookie.name)
         }.map(StoredCookie.init).sorted { $0.name < $1.name }
         lock.lock()
         let changed = current != lastSavedCookies

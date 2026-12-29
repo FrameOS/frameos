@@ -2,6 +2,10 @@ import Foundation
 
 /// Signing in and out of either plane, with the routes the web sign-in pages
 /// use (cloud: app/api/auth/*, cloud/docs/auth.md; backend: app/api/auth.py).
+///
+/// The clients a sign-in runs on keep nothing: one that fails halfway, or
+/// turns out to be another account's, must not leave its session in the
+/// Keychain, under an account no list has.
 public enum AuthService {
     public enum CloudStep: Sendable {
         /// Signed in: the account and the client that holds its cookie.
@@ -20,7 +24,7 @@ public enum AuthService {
     /// `POST /api/auth/login {email, password}`.
     public static func cloudSignIn(baseURL: URL, email: String, password: String) async throws -> CloudStep {
         let draft = Account(kind: .cloud, baseURL: baseURL, email: email.trimmingCharacters(in: .whitespaces))
-        let client = APIClient(account: draft, credentials: AccountCredentials())
+        let client = APIClient(account: draft, credentials: AccountCredentials(), keepsCredentials: false)
         let answer = try await client.call("POST", "/api/auth/login", body: .json([
             "email": .string(draft.email), "password": .string(password),
         ]))
@@ -42,19 +46,15 @@ public enum AuthService {
         let security = try await client.get("/api/account/security")
         var account = draft
         if let email = security["email"]?.stringValue, !email.isEmpty { account.email = email }
-        client.persistCookiesIfChanged()
-        var credentials = client.currentCredentials
         // The sign-in's own short-lived cookies stay behind; the session goes along.
-        credentials.cookies = client.cookies()
-            .filter { $0.name != "frameos_signin_pending" && $0.name != "frameos_link_pending" }
-            .map(StoredCookie.init)
-        credentials.save(accountId: account.id)
+        client.keep()
         return account
     }
 
     /// The backend's first-run question: is there an account to sign in to yet?
     public static func backendHasFirstUser(baseURL: URL) async throws -> Bool {
-        let probe = APIClient(account: Account(kind: .backend, baseURL: baseURL, email: ""), credentials: AccountCredentials())
+        let probe = APIClient(account: Account(kind: .backend, baseURL: baseURL, email: ""),
+                              credentials: AccountCredentials(), keepsCredentials: false)
         let answer = try await probe.get("/api/has_first_user", timeout: 20)
         return answer["has_first_user"]?.boolValue ?? true
     }
@@ -64,7 +64,7 @@ public enum AuthService {
     /// days. The `frameos_session` cookie from the login is kept for `/ws`.
     public static func backendSignIn(baseURL: URL, email: String, password: String, signUp: Bool = false) async throws -> (Account, APIClient) {
         let draft = Account(kind: .backend, baseURL: baseURL, email: email.trimmingCharacters(in: .whitespaces))
-        let client = APIClient(account: draft, credentials: AccountCredentials())
+        let client = APIClient(account: draft, credentials: AccountCredentials(), keepsCredentials: false)
         let answer: JSONValue
         if signUp {
             answer = try await client.call("POST", "/api/signup", body: .json([
@@ -87,7 +87,7 @@ public enum AuthService {
         }
         var account = draft
         account.projectId = projectId
-        let scoped = APIClient(account: account, credentials: client.currentCredentials)
+        let scoped = APIClient(account: account, credentials: client.currentCredentials, keepsCredentials: false)
         // Carry the login's cookie (the socket's credential) over.
         for cookie in client.cookies() { scoped.session.configuration.httpCookieStorage?.setCookie(cookie) }
         scoped.persistCookiesIfChanged()
@@ -110,7 +110,7 @@ public enum AuthService {
         }
         let final = APIClient(account: account, credentials: scoped.currentCredentials)
         for cookie in scoped.cookies() { final.session.configuration.httpCookieStorage?.setCookie(cookie) }
-        final.currentCredentials.save(accountId: account.id)
+        final.keep()
         return (account, final)
     }
 

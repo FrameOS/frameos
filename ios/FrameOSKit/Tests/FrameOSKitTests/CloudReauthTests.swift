@@ -95,6 +95,44 @@ enum KeychainProbe {
         #expect(AccountCredentials.load(accountId: account.id)?.cookies.map(\.value) == ["fresh"])
         #expect(!signedOut.raised)
     }
+
+    /// A sign-in that stops halfway (the second factor never answered, the
+    /// cloud failing after the session came) leaves nothing in the Keychain:
+    /// no list has its account, so nothing would ever take it out again.
+    @Test func aSignInThatStopsHalfwayKeepsNothing() async throws {
+        var answers: [String: StandInCloud.Answer] = [
+            "/api/auth/login": .init(body: #"{"second_factor_required":true}"#, cookie: "device=d; Path=/; HttpOnly"),
+            "/api/auth/second-factor/code": .init(body: "{}", cookie: "session=half; Path=/; HttpOnly"),
+            "/api/account/security": .init(body: "{}", status: 500),
+        ]
+        let failing = try StandInCloud(answers)
+        let address = try await failing.start()
+        defer { failing.stop() }
+        let step = try await AuthService.cloudSignIn(baseURL: address, email: "me@example.com", password: "p")
+        guard case .secondFactor(let pending) = step else {
+            Issue.record("no second factor asked")
+            return
+        }
+        #expect(AccountCredentials.load(accountId: pending.account.id) == nil)
+        await #expect(throws: APIError.self) { try await AuthService.cloudSecondFactor(pending, code: "123456") }
+        #expect(AccountCredentials.load(accountId: pending.account.id) == nil)
+
+        // One that gets to the end keeps its session, and what it is handed later.
+        answers["/api/account/security"] = .init(body: #"{"email":"me@example.com"}"#)
+        let working = try StandInCloud(answers)
+        let second = try await working.start()
+        defer { working.stop() }
+        guard case .secondFactor(let again) = try await AuthService.cloudSignIn(baseURL: second, email: "me@example.com", password: "p")
+        else {
+            Issue.record("no second factor asked")
+            return
+        }
+        let (account, client) = try await AuthService.cloudSecondFactor(again, code: "123456")
+        defer { AccountCredentials.delete(accountId: account.id) }
+        #expect(AccountCredentials.load(accountId: account.id)?.cookies.map(\.name).sorted() == ["device", "session"])
+        client.updateCredentials { $0.bearer = "later" }
+        #expect(AccountCredentials.load(accountId: account.id)?.bearer == "later")
+    }
 }
 
 final class Flag: @unchecked Sendable {
