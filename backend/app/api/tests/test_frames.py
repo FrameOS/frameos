@@ -3836,6 +3836,19 @@ async def test_api_frame_get_and_list_serve_the_secret_fingerprints(async_client
 
 
 @pytest.mark.asyncio
+async def test_api_frame_adopt_does_not_relay_the_page_that_answered(async_client, db, redis):
+    """The host is typed: whatever answers there (a router, a NAS) is not
+    read back to the caller, as the frame's own sync load is not."""
+    async def mock_fetch(frame_obj, redis_obj, *, path, method="GET", body=None, headers=None):
+        return 500, b'<html>internal build 4711</html>', {'content-type': 'text/html'}
+
+    with patch('app.api.frames._fetch_frame_http_bytes', new=AsyncMock(side_effect=mock_fetch)):
+        response = await async_client.post('/api/frames/adopt', json=_adopt_request_body())
+    assert response.status_code == 502
+    assert response.json()['detail'] == 'Frame admin login failed: 500'
+
+
+@pytest.mark.asyncio
 async def test_api_frame_adopt_reports_login_failure_and_creates_nothing(async_client, db, redis):
     async def mock_fetch(frame_obj, redis_obj, *, path, method="GET", body=None, headers=None):
         if path == '/api/admin/login':

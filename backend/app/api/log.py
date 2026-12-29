@@ -12,6 +12,7 @@ from app.models.log import process_log
 from app.schemas.log import LogRequest, LogResponse
 from app.utils.rate_limit import hit_rate_limit
 from app.utils.request_ip import client_ip_for_request
+from app.utils.upload_limits import read_body_limited
 from app.redis import get_redis
 from . import api_public
 
@@ -66,9 +67,7 @@ async def post_api_log(
     if await hit_rate_limit(redis, "frame_log", str(frame.id), limit=LOG_REQUESTS_PER_MINUTE, window_seconds=60):
         raise HTTPException(status_code=429, detail="Too many log requests")
 
-    body = await request.body()
-    if len(body) > MAX_LOG_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Log batch too large")
+    body = await read_body_limited(request, MAX_LOG_BODY_BYTES, "Log batch too large")
     try:
         data = LogRequest.model_validate(json.loads(body) if body else {})
     except ValueError as exc:  # json.JSONDecodeError is a ValueError

@@ -403,7 +403,12 @@ def _coerce_frame_image_to_png(body: bytes, headers: dict[str, str]) -> bytes:
 
     from PIL import Image
 
-    with Image.open(io.BytesIO(body)) as image:
+    from app.api.scene_images import refuse_too_many_pixels
+
+    # A BMP and nothing Pillow would take in its place, whatever the frame
+    # sent under that type, and no larger than a picture of a panel.
+    with Image.open(io.BytesIO(body), formats=("BMP",)) as image:
+        refuse_too_many_pixels(image)
         out = io.BytesIO()
         image.save(out, format="PNG")
         return out.getvalue()
@@ -1567,6 +1572,7 @@ async def api_frame_get_uploaded_scenes(
 @api_project.get("/frames/{id:int}/ping", response_model=FramePingResponse)
 async def api_frame_ping(
     id: int,
+    request: Request,
     mode: str = Query("icmp"),
     path: str | None = Query(None),
     db: Session = Depends(get_db),
@@ -1598,6 +1604,13 @@ async def api_frame_ping(
         ping_path = f"/{ping_path}"
     if len(ping_path) > 512:
         _bad_request("Ping path is too long")
+    if ping_path != "/ping" and request_token_is_read_only(request):
+        # The request carries the frame's own key and its answer comes back:
+        # any other path is a read of the frame, not a ping.
+        raise HTTPException(
+            status_code=HTTPStatus.FORBIDDEN,
+            detail={"error": "read_only_token", "message": "A read-only API token can only ping /ping"},
+        )
 
     scheme, port = _frame_scheme_port(frame)
     display_target = f"{scheme}://{frame.frame_host}:{port}{ping_path}"

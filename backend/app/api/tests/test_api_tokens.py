@@ -330,3 +330,30 @@ async def test_read_only_token_reads_no_credentials(async_client, db: Session, r
     )
     assert provisioning.status_code == 403
     assert provisioning.json()["detail"]["error"] == "read_only_token"
+
+
+@pytest.mark.asyncio
+async def test_a_read_only_token_pings_and_reads_nothing_else_of_the_frame(async_client, db, redis, monkeypatch):
+    """The HTTP ping goes out with the frame's key and hands the answer back,
+    so its path is a read of any route of the frame."""
+    from app.api import frames as frames_api
+
+    frame = await new_frame(db, redis, "Kitchen", "localhost", "localhost")
+    asked = []
+
+    async def fetch(frame, redis, *, path, method="GET", **kwargs):
+        asked.append(path)
+        return 200, b"pong", {}
+
+    monkeypatch.setattr(frames_api, "_fetch_frame_http_bytes", fetch)
+    url = f"/api/frames/{frame.id}/ping"
+    reader = bearer((await mint(async_client, access="read_only")).json()["token"])
+    assert (await async_client.get(url, params={"mode": "http"}, headers=reader)).json()["ok"] is True
+    refused = await async_client.get(url, params={"mode": "http", "path": "/states"}, headers=reader)
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["error"] == "read_only_token"
+    assert asked == ["/ping"]
+
+    # The owner's own path in the Ping panel, and a full token's.
+    assert (await async_client.get(url, params={"mode": "http", "path": "/states"})).status_code == 200
+    assert asked == ["/ping", "/states"]

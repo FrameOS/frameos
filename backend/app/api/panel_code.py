@@ -30,7 +30,7 @@ from http import HTTPStatus
 from typing import Any
 
 from arq import ArqRedis as Redis
-from fastapi import Depends, Header, Path, Request
+from fastapi import Depends, Header, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -45,6 +45,7 @@ from app.utils.rate_limit import hit_rate_limit
 from app.utils.scene_layouts import scene_layout_problem
 from app.utils.scene_app import scene_nodes
 from app.utils.scene_edits import mark_scene_edited
+from app.utils.upload_limits import read_body_limited
 from . import api_public
 
 __all__ = ["api_frame_panel_code", "api_panel_code", "declared_grants", "grants_widened_by"]
@@ -212,8 +213,9 @@ async def _panel_code(request: Request, id: int | None, authorization: str | Non
     frame = _frame_from_bearer(db, id, authorization)
     if frame.frame_settings_on_screen is False:
         return _refused("panel_locked", HTTPStatus.FORBIDDEN)
-    raw = await request.body()
-    if len(raw) > MAX_BODY_BYTES:
+    try:
+        raw = await read_body_limited(request, MAX_BODY_BYTES)
+    except HTTPException:
         return _refused("too_large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
     try:
         body = json.loads(raw or b"{}")

@@ -566,3 +566,49 @@ async def test_identity_unlink_refuses_a_user_without_a_local_password(async_cli
     db.commit()
     response = await async_client.post("/api/cloud/identity/unlink")
     assert response.status_code == 200, response.text
+
+
+@pytest.mark.asyncio
+async def test_two_first_sign_ins_at_once_make_one_user(no_auth_client, db, redis, login_handoff, monkeypatch):
+    """A password signup that commits between the callback's look at an empty
+    table and its insert is the install's one user: the callback looks again
+    under the signup's lock."""
+    import sys
+
+    from app.database import SessionLocal
+
+    # `app.api.cloud` the attribute is the client module it imports by that name.
+    cloud_api = sys.modules["app.api.cloud"]
+
+    calls, _ = login_handoff
+    make_connected_link(db)
+    assert (await no_auth_client.post("/api/cloud/login/start", json={})).status_code == 200
+    state = calls["start"][0][2]["state"]
+
+    take_lock = cloud_api.lock_user_table_for_first_signup
+
+    def signup_wins_the_lock(session):
+        with SessionLocal() as other:
+            other.add(User(email="first@example.com", password="x"))
+            other.commit()
+        take_lock(session)
+
+    monkeypatch.setattr(cloud_api, "lock_user_table_for_first_signup", signup_wins_the_lock)
+    response = await no_auth_client.get(f"/api/cloud/login/callback?code=abc&state={state}")
+
+    assert response.status_code == 303
+    assert "not_linked" in response.headers["location"]
+    assert "frameos_session" not in response.headers.get("set-cookie", "")
+    db.expire_all()
+    assert [user.email for user in db.query(User).all()] == ["first@example.com"]
+
+
+@pytest.mark.parametrize(
+    "value", ["/\\evil.example", "\\\\evil.example", "//evil.example", "/\t/evil.example", "/\n/evil.example", "https://evil.example", ""]
+)
+def test_next_path_never_leaves_this_origin(value):
+    """What a browser reads as `//evil.example` is no path of ours."""
+    from app.api.cloud import _safe_next_path
+
+    assert _safe_next_path(value) is None
+    assert _safe_next_path("/frames/1?tab=logs#x") == "/frames/1?tab=logs#x"

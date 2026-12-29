@@ -722,7 +722,12 @@ class FrameOSSetupScriptTest(unittest.TestCase):
     def _installed_frame_json(self) -> dict:
         releases = sorted((self.out_dir / "srv" / "frameos" / "releases").glob("release_setup_*"))
         self.assertEqual(len(releases), 1)
-        return json.loads((releases[0] / "frame.json").read_text(encoding="utf-8"))
+        # The service user's alone (it holds the frame's keys and passwords), so
+        # the test user takes it over first; chown keeps the mode.
+        self._restore_tmp_permissions()
+        path = releases[0] / "frame.json"
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def _installed_frameos_service(self) -> str:
         releases = sorted((self.out_dir / "srv" / "frameos" / "releases").glob("release_setup_*"))
