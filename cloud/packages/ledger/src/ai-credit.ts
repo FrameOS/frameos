@@ -360,6 +360,8 @@ export interface AiReturn {
   /** To refund on the card, tax included, a whole number of cents. */
   grossMicros: bigint;
   paymentRef: string | null;
+  /** Handed back of that payment before, net of tax. */
+  returnedMicros: bigint;
   transactionId: string;
 }
 
@@ -412,6 +414,7 @@ export async function planAiReturn(
       result.push({
         grossMicros: gross,
         paymentRef: payment.paymentRef,
+        returnedMicros: earlier.netMicros,
         transactionId: payment.transactionId,
       });
     }
@@ -533,6 +536,26 @@ async function collectingMicros(tx: LedgerExecutor, accountId: string): Promise<
       ),
     );
   return rows.reduce((sum, row) => sum + row.amountMicros, 0n);
+}
+
+/**
+ * AI use on an invoice that could not be collected: given up on, or an
+ * invoice of its own a card did not pay. A renewal's is the plan's to chase.
+ */
+export async function unpaidAiMicros(db: LedgerExecutor, accountId: string): Promise<bigint> {
+  const rows = await db
+    .select({ amountMicros: aiSettlements.amountMicros, kind: aiSettlements.kind, status: aiSettlements.status })
+    .from(aiSettlements)
+    .where(
+      and(
+        eq(aiSettlements.accountId, accountId),
+        inArray(aiSettlements.status, ["open", "uncollectible"]),
+        sql`${aiSettlements.amountMicros} > 0`,
+      ),
+    );
+  return rows
+    .filter((row) => row.status === "uncollectible" || row.kind === "final")
+    .reduce((sum, row) => sum + row.amountMicros, 0n);
 }
 
 /** Note what the provider made of it. */

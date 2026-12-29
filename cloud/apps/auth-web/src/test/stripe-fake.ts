@@ -155,12 +155,21 @@ interface FakeInvoice {
   currency: string;
   customer: string;
   id: string;
-  lines: { amount: number; period: { end: number; start: number }; price: string }[];
+  lines: {
+    amount: number;
+    description?: string;
+    metadata?: Record<string, string>;
+    period: { end: number; start: number };
+    price: string | null;
+  }[];
+  metadata: Record<string, string>;
+  payment_method: string | null;
   number: string;
   paid_at: number | null;
   payment_intent: string | null;
   status: string;
-  subscription: string;
+  /** Null on an invoice no subscription made. */
+  subscription: string | null;
   tax: number;
   total: number;
 }
@@ -194,6 +203,11 @@ export class StripeFake {
   down = false;
   /** The next charge needs the customer (3-D Secure). */
   nextChargeNeedsAction = false;
+  /** Charging the card for an invoice through the API is declined. */
+  cardDeclines = false;
+  /** A charge has no balance transaction yet. */
+  unsettled = false;
+  private idempotent = new Map<string, { body: string; result: Json }>();
   private deliveries: FakeDelivery[] = [];
   private counter = 0;
 
@@ -255,6 +269,7 @@ export class StripeFake {
       canceled_at: subscription.canceled_at,
       currency: "usd",
       customer: subscription.customer,
+      default_payment_method: `pm_${subscription.id}`,
       ended_at: subscription.ended_at,
       id: subscription.id,
       items: {
@@ -300,21 +315,31 @@ export class StripeFake {
       lines: {
         data: invoice.lines.map((line, index) => ({
           amount: line.amount,
+          description: line.description ?? null,
           id: `il_${invoice.id}_${index}`,
+          metadata: line.metadata ?? {},
           object: "line_item",
           period: line.period,
-          pricing: { price_details: { price: line.price, product: this.prices.get(line.price)?.product }, type: "price_details" },
+          pricing: line.price
+            ? { price_details: { price: line.price, product: this.prices.get(line.price)?.product }, type: "price_details" }
+            : null,
+          taxes: invoice.tax > 0
+            ? [{ amount: this.lineTax(invoice, index), tax_behavior: "exclusive", type: "tax_rate_details" }]
+            : [],
         })),
         has_more: false,
         object: "list",
       },
       livemode: false,
+      metadata: invoice.metadata,
       number: invoice.number,
       object: "invoice",
-      parent: {
-        subscription_details: { metadata: {}, subscription: invoice.subscription },
-        type: "subscription_details",
-      },
+      parent: invoice.subscription
+        ? {
+            subscription_details: { metadata: {}, subscription: invoice.subscription },
+            type: "subscription_details",
+          }
+        : null,
       status: invoice.status,
       status_transitions: { paid_at: invoice.paid_at },
       subtotal: invoice.total - invoice.tax,
@@ -332,16 +357,28 @@ export class StripeFake {
     return amount > 0 ? Math.round((amount * (this.options.taxPercent ?? 0)) / 100) : 0;
   }
 
+  /** A line's own tax: the last line takes what rounding leaves. */
+  private lineTax(invoice: FakeInvoice, index: number): number {
+    const share = (amount: number) => Math.round((amount * (this.options.taxPercent ?? 0)) / 100);
+    if (index < invoice.lines.length - 1) {
+      return share(invoice.lines[index]!.amount);
+    }
+    return invoice.tax - invoice.lines.slice(0, -1).reduce((sum, line) => sum + share(line.amount), 0);
+  }
+
+  private total(invoice: FakeInvoice) {
+    const net = Math.max(0, invoice.lines.reduce((sum, line) => sum + line.amount, 0));
+    invoice.tax = this.taxOn(net);
+    invoice.total = net + invoice.tax;
+  }
+
   /** Make an invoice and, unless the card wants the customer, pay it. */
   private invoice(
     subscription: FakeSubscription,
     reason: string,
     lines: FakeInvoice["lines"],
-    options: { fail?: boolean } = {},
+    options: { draft?: boolean; fail?: boolean } = {},
   ): FakeInvoice {
-    const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
-    const net = Math.max(0, subtotal);
-    const tax = this.taxOn(net);
     const invoice: FakeInvoice = {
       amount_paid: 0,
       billing_reason: reason,
@@ -350,16 +387,22 @@ export class StripeFake {
       customer: subscription.customer,
       id: this.id("in"),
       lines,
+      metadata: {},
       number: `FAKE-${String(this.invoices.size + 1).padStart(4, "0")}`,
       paid_at: null,
       payment_intent: null,
-      status: "open",
+      payment_method: null,
+      status: options.draft ? "draft" : "open",
       subscription: subscription.id,
-      tax,
-      total: net + tax,
+      tax: 0,
+      total: 0,
     };
+    this.total(invoice);
     this.invoices.set(invoice.id, invoice);
     subscription.latest_invoice = invoice.id;
+    if (options.draft) {
+      return invoice;
+    }
     const needsAction = this.nextChargeNeedsAction;
     this.nextChargeNeedsAction = false;
     if (invoice.total === 0) {
@@ -413,6 +456,9 @@ export class StripeFake {
       customer = this.id("cus");
       this.customers.set(customer, { email: session["customer_email"], id: customer, object: "customer" });
     }
+    if (session["mode"] === "payment") {
+      return this.completePayment(session);
+    }
     const price = this.prices.get(session["price"] as string)!;
     const subscription: FakeSubscription = {
       cancel_at_period_end: false,
@@ -446,8 +492,46 @@ export class StripeFake {
     return String(session["success_url"]).replace("{CHECKOUT_SESSION_ID}", sessionId);
   }
 
-  /** The period ran out: renew it (paid, or the card fails), or end it. */
-  renew(subscriptionId: string, options: { fail?: boolean } = {}) {
+  /** The buyer paid a one-off checkout: a charge and its paid invoice. */
+  private completePayment(session: Json): string {
+    const now = second(this.now());
+    const invoice: FakeInvoice = {
+      amount_paid: 0,
+      billing_reason: "manual",
+      created: now,
+      currency: "usd",
+      customer: String(session["customer"]),
+      id: this.id("in"),
+      lines: [{ amount: session["unit_amount"] as number, period: { end: now, start: now }, price: null }],
+      metadata: session["invoice_metadata"] as Record<string, string>,
+      number: `FAKE-${String(this.invoices.size + 1).padStart(4, "0")}`,
+      paid_at: null,
+      payment_intent: null,
+      payment_method: null,
+      status: "open",
+      subscription: null,
+      tax: 0,
+      total: 0,
+    };
+    this.total(invoice);
+    this.invoices.set(invoice.id, invoice);
+    this.pay(invoice);
+    session["status"] = "complete";
+    session["payment_status"] = "paid";
+    session["invoice"] = invoice.id;
+    session["amount_total"] = invoice.total;
+    session["total_details"] = { amount_tax: invoice.tax };
+    this.emit("checkout.session.completed", this.sessionObject(session));
+    this.emit("invoice.paid", this.invoiceObject(invoice));
+    return String(session["success_url"]).replace("{CHECKOUT_SESSION_ID}", String(session["id"]));
+  }
+
+  /**
+   * The period ran out: renew it (paid, or the card fails), or end it. With
+   * `draft` the invoice is made and waits, as Stripe's does for an hour, for
+   * `finalize`.
+   */
+  renew(subscriptionId: string, options: { draft?: boolean; fail?: boolean } = {}): string | undefined {
     const subscription = this.subscriptions.get(subscriptionId)!;
     const start = subscription.periodEnd;
     if (subscription.cancel_at_period_end) {
@@ -472,6 +556,11 @@ export class StripeFake {
       ],
       options,
     );
+    this.emit("invoice.created", { ...this.invoiceObject(invoice), status: "draft" });
+    if (options.draft) {
+      this.emit("customer.subscription.updated", this.subscriptionObject(subscription));
+      return invoice.id;
+    }
     if (invoice.status === "paid") {
       this.emit("invoice.paid", this.invoiceObject(invoice));
     } else {
@@ -479,12 +568,49 @@ export class StripeFake {
       this.emit("invoice.payment_failed", this.invoiceObject(invoice));
     }
     this.emit("customer.subscription.updated", this.subscriptionObject(subscription));
+    return invoice.id;
+  }
+
+  /** The hour is over: the renewal's draft is finalized and charged. */
+  finalize(invoiceId: string, options: { fail?: boolean } = {}) {
+    const invoice = this.invoices.get(invoiceId)!;
+    const subscription = this.subscriptions.get(invoice.subscription!)!;
+    invoice.status = "open";
+    if (options.fail) {
+      subscription.status = "past_due";
+      this.emit("invoice.payment_failed", this.invoiceObject(invoice));
+    } else {
+      this.settle(invoice);
+      this.emit("invoice.paid", this.invoiceObject(invoice));
+    }
+    this.emit("customer.subscription.updated", this.subscriptionObject(subscription));
+  }
+
+  /** Paid by the card, or by nobody when there is nothing to pay. */
+  private settle(invoice: FakeInvoice) {
+    if (invoice.total === 0) {
+      invoice.status = "paid";
+      invoice.paid_at = second(this.now());
+    } else {
+      this.pay(invoice);
+    }
+  }
+
+  /** An operator voided it, or Stripe gave up on it. */
+  closeInvoice(invoiceId: string, status: "uncollectible" | "void") {
+    const invoice = this.invoices.get(invoiceId)!;
+    invoice.status = status;
+    this.emit(status === "void" ? "invoice.voided" : "invoice.marked_uncollectible", this.invoiceObject(invoice));
   }
 
   /** The customer paid an open invoice (after 3-D Secure, or a new card). */
   payInvoice(invoiceId: string) {
     const invoice = this.invoices.get(invoiceId)!;
     this.pay(invoice);
+    if (!invoice.subscription) {
+      this.emit("invoice.paid", this.invoiceObject(invoice));
+      return;
+    }
     const subscription = this.subscriptions.get(invoice.subscription)!;
     if (subscription.pending_update) {
       subscription.item.price = subscription.pending_update.price;
@@ -586,9 +712,14 @@ export class StripeFake {
   // ---- The HTTP API ----
 
   private sessionObject(session: Json): Json {
-    const { price: _price, subscription_metadata: _metadata, ...rest } = session;
-    void _price;
-    void _metadata;
+    const {
+      invoice_metadata: _invoice,
+      price: _price,
+      subscription_metadata: _metadata,
+      unit_amount: _amount,
+      ...rest
+    } = session;
+    void [_amount, _invoice, _metadata, _price];
     return { ...rest, object: "checkout.session" };
   }
 
@@ -596,7 +727,25 @@ export class StripeFake {
     return { data, has_more: false, object: "list", url };
   }
 
-  handle(method: string, path: string, params: Json): Json {
+  /** A POST repeated under its idempotency key answers what the first did. */
+  handle(method: string, path: string, params: Json, idempotencyKey?: string): Json {
+    if (method !== "POST" || !idempotencyKey) {
+      return this.answer(method, path, params);
+    }
+    const body = JSON.stringify([path, params]);
+    const before = this.idempotent.get(idempotencyKey);
+    if (before) {
+      if (before.body !== body) {
+        throw new FakeError(400, "idempotency_error", "Keys for idempotent requests can only be used with the same parameters they were first used with.");
+      }
+      return before.result;
+    }
+    const result = this.answer(method, path, params);
+    this.idempotent.set(idempotencyKey, { body, result });
+    return result;
+  }
+
+  private answer(method: string, path: string, params: Json): Json {
     this.calls.push(`${method} ${path}`);
     if (this.down) {
       throw new FakeError(503, "api_error", "Stripe is down (fake)");
@@ -763,10 +912,12 @@ export class StripeFake {
         "customer",
         "customer_email",
         "customer_update",
+        "invoice_creation",
         "line_items",
         "locale",
         "metadata",
         "mode",
+        "payment_intent_data",
         "subscription_data",
         "success_url",
         "tax_id_collection",
@@ -782,7 +933,16 @@ export class StripeFake {
       }
       const items = params["line_items"] as Json[];
       const price = String(items?.[0]?.["price"] ?? "");
-      if (!this.prices.get(price)?.active) {
+      const oneOff = params["mode"] === "payment";
+      const priceData = (items?.[0]?.["price_data"] ?? {}) as Json;
+      if (oneOff) {
+        allow(priceData, ["currency", "product_data", "tax_behavior", "unit_amount"]);
+        if (params["subscription_data"]) {
+          throw new FakeError(400, "invalid_request_error", "You can not pass `subscription_data` in `payment` mode.");
+        }
+      } else if (params["invoice_creation"] || params["payment_intent_data"]) {
+        throw new FakeError(400, "invalid_request_error", "invoice_creation and payment_intent_data are for `payment` mode.");
+      } else if (!this.prices.get(price)?.active) {
         throw new FakeError(400, "invalid_request_error", `No such price: '${price}'`, "resource_missing");
       }
       const id = `cs_test_${randomBytes(12).toString("hex")}`;
@@ -794,6 +954,12 @@ export class StripeFake {
         customer: params["customer"] ?? null,
         customer_email: params["customer_email"] ?? null,
         id,
+        invoice: null,
+        invoice_metadata: stringMap(
+          ((params["invoice_creation"] as Json | undefined)?.["invoice_data"] as Json | undefined)?.["metadata"],
+        ),
+        created: second(this.now()),
+        currency: "usd",
         metadata: stringMap(params["metadata"]),
         mode: params["mode"],
         payment_status: "unpaid",
@@ -803,6 +969,7 @@ export class StripeFake {
         subscription_metadata: stringMap((params["subscription_data"] as Json | undefined)?.["metadata"]),
         success_url: params["success_url"],
         tax_id_collection: params["tax_id_collection"],
+        unit_amount: int(priceData["unit_amount"]) ?? 0,
         url: `https://checkout.stripe.fake/c/pay/${id}`,
       };
       this.checkouts.set(id, session);
@@ -911,6 +1078,103 @@ export class StripeFake {
       }
       return this.invoiceObject(invoice);
     }
+    if (resource === "invoices" && method === "POST" && !id) {
+      allow(params, [
+        "auto_advance",
+        "automatic_tax",
+        "collection_method",
+        "currency",
+        "customer",
+        "default_payment_method",
+        "metadata",
+        "pending_invoice_items_behavior",
+      ]);
+      const invoice: FakeInvoice = {
+        amount_paid: 0,
+        billing_reason: "manual",
+        created: second(this.now()),
+        currency: String(params["currency"]),
+        customer: String(params["customer"]),
+        id: this.id("in"),
+        lines: [],
+        metadata: stringMap(params["metadata"]),
+        number: `FAKE-${String(this.invoices.size + 1).padStart(4, "0")}`,
+        paid_at: null,
+        payment_intent: null,
+        payment_method: params["default_payment_method"] ? String(params["default_payment_method"]) : null,
+        status: "draft",
+        subscription: null,
+        tax: 0,
+        total: 0,
+      };
+      this.invoices.set(invoice.id, invoice);
+      this.emit("invoice.created", this.invoiceObject(invoice));
+      return this.invoiceObject(invoice);
+    }
+    if (resource === "invoices" && method === "POST" && id && (action === "finalize" || action === "pay")) {
+      allow(params, action === "finalize" ? ["auto_advance"] : []);
+      const invoice = this.invoices.get(id)!;
+      if (action === "finalize") {
+        if (invoice.status !== "draft") {
+          throw new FakeError(400, "invalid_request_error", "This invoice is already finalized, you can't re-finalize it.");
+        }
+        invoice.status = "open";
+      } else if (invoice.status !== "open") {
+        throw new FakeError(400, "invalid_request_error", "Invoice is already paid", "invoice_already_paid");
+      } else if (this.cardDeclines) {
+        this.emit("invoice.payment_failed", this.invoiceObject(invoice));
+        throw new FakeError(402, "card_error", "Your card was declined.", "card_declined");
+      } else {
+        this.settle(invoice);
+        this.emit("invoice.paid", this.invoiceObject(invoice));
+      }
+      return this.invoiceObject(invoice);
+    }
+    if (resource === "invoiceitems" && method === "POST" && !id) {
+      allow(params, [
+        "amount",
+        "currency",
+        "customer",
+        "description",
+        "discountable",
+        "invoice",
+        "metadata",
+        "tax_behavior",
+        "tax_code",
+      ]);
+      const invoice = this.invoices.get(String(params["invoice"]));
+      if (!invoice || invoice.customer !== params["customer"]) {
+        throw new FakeError(400, "invalid_request_error", `No such invoice: '${String(params["invoice"])}'`, "resource_missing");
+      }
+      if (invoice.status !== "draft") {
+        throw new FakeError(400, "invalid_request_error", "This invoice is no longer editable", "invoice_not_editable");
+      }
+      const now = second(this.now());
+      invoice.lines.push({
+        amount: int(params["amount"]) ?? 0,
+        description: String(params["description"]),
+        metadata: stringMap(params["metadata"]),
+        period: { end: now, start: now },
+        price: null,
+      });
+      this.total(invoice);
+      return { amount: int(params["amount"]), id: this.id("ii"), invoice: invoice.id, object: "invoiceitem" };
+    }
+    if (resource === "refunds" && method === "POST" && !id) {
+      allow(params, ["amount", "charge", "reason"]);
+      const charge = this.charges.get(String(params["charge"]));
+      if (!charge) {
+        throw new FakeError(404, "invalid_request_error", `No such charge: '${String(params["charge"])}'`, "resource_missing");
+      }
+      const before = [...this.refunds.values()]
+        .filter((refund) => refund["charge"] === charge.id)
+        .reduce((sum, refund) => sum + (refund["amount"] as number), 0);
+      const amount = int(params["amount"]) ?? charge.amount;
+      if (amount + before > charge.amount) {
+        throw new FakeError(400, "invalid_request_error", "Refund amount is greater than unrefunded amount on charge");
+      }
+      return this.refunds.get(this.refund(charge.invoice, { amount }))!;
+    }
     if (resource === "invoice_payments" && method === "GET" && !id) {
       allow(params, ["invoice", "limit", "payment"]);
       const payment = params["payment"] as Json | undefined;
@@ -939,7 +1203,7 @@ export class StripeFake {
       return {
         id,
         latest_charge: expanded
-          ? { balance_transaction: { ...charge.balanceTransaction, object: "balance_transaction" }, id: charge.id, object: "charge" }
+          ? { balance_transaction: this.unsettled ? null : { ...charge.balanceTransaction, object: "balance_transaction" }, id: charge.id, object: "charge" }
           : charge.id,
         object: "payment_intent",
         status: "succeeded",
@@ -994,7 +1258,12 @@ export async function serveStripeFake(current: () => StripeFake): Promise<Runnin
         return;
       }
       try {
-        send(200, current().handle(request.method ?? "GET", url.pathname, params));
+        send(200, current().handle(
+          request.method ?? "GET",
+          url.pathname,
+          params,
+          request.headers["idempotency-key"] as string | undefined,
+        ));
       } catch (error) {
         if (error instanceof FakeError) {
           send(error.status, {

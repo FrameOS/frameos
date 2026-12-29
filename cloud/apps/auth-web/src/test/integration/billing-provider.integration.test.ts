@@ -932,7 +932,7 @@ describe("changing and ending a plan", () => {
 
     clock = fake.subscriptions.get(subscriptionId)!.periodEnd;
     fake.renew(subscriptionId);
-    expect(await deliver()).toEqual([200, 200]);
+    expect(await deliver()).toEqual([200, 200, 200]);
     view = await plan();
     expect(view.plan.code).toBe("private-2");
     expect(view.next_plan_code).toBeNull();

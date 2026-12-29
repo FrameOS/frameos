@@ -34,6 +34,7 @@ export {
   planAiReturn,
   readAiCredit,
   settleAiCredit,
+  unpaidAiMicros,
   type AiCreditBalances,
   type AiCreditState,
   type AiPaymentInput,

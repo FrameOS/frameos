@@ -15,11 +15,16 @@ export const runtime = "nodejs";
 //   ?checkout=pending  paid, and Stripe has not confirmed it yet
 //   ?checkout=failed   the link was not a checkout's, was another account's,
 //                      or the checkout expired
+// A payment into the AI balance (?for=topup) comes back the same way, as
+// ?topup=.
 // Granting the plan here, and not only in the webhook, is what makes the
 // page right the moment the person lands on it.
-function usagePage(outcome: "active" | "failed" | "pending") {
+function usagePageFor(request: NextRequest, outcome: "active" | "failed" | "pending") {
   const url = new URL(getAccountSettingsUrl("usage"));
-  url.searchParams.set("checkout", outcome);
+  url.searchParams.set(
+    request.nextUrl.searchParams.get("for") === "topup" ? "topup" : "checkout",
+    outcome,
+  );
   return NextResponse.redirect(url, {
     headers: { "cache-control": "no-store" },
     status: 303,
@@ -34,6 +39,7 @@ export async function GET(request: NextRequest) {
   if (limited) {
     return limited;
   }
+  const usagePage = (outcome: "active" | "failed" | "pending") => usagePageFor(request, outcome);
   const session = await readSession();
   const setup = stripeSetup();
   const { db } = requireDatabase();
@@ -54,6 +60,10 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     if (error instanceof BillingError && (error.code === "invalid_session" || error.code === "wrong_account")) {
       return usagePage("failed");
+    }
+    if (error instanceof BillingError && error.code === "not_settled") {
+      // Paid; Stripe's fee is not known yet, and the webhook comes again.
+      return usagePage("pending");
     }
     // Stripe could not be read back just now. The payment is not in
     // doubt; the webhook finishes the job.

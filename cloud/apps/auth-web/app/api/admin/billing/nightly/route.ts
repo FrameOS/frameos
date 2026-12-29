@@ -7,6 +7,7 @@ import {
 } from "@frameos-cloud/ledger";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateJobToken } from "../../../../../src/lib/api-tokens";
+import { reconcileAiBilling } from "../../../../../src/lib/ai-billing";
 import { reconcileSubscriptions } from "../../../../../src/lib/billing-provider";
 import { csrfResponse } from "../../../../../src/lib/csrf";
 import { jsonError, requireDatabase } from "../../../../../src/lib/device-flow";
@@ -102,6 +103,15 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  // After it: whether a plan has ended is what says whether the AI use still
+  // owed is charged now or with a renewal.
+  const aiBilling = provider
+    ? await reconcileAiBilling(db, provider)
+    : { charged: 0, failures: [] };
+  for (const failure of aiBilling.failures) {
+    reportError("billing.ai_reconcile_failed", failure.error, { accountId: failure.accountId });
+  }
+
   const subscriptionCycle = await runSubscriptionCycle(db);
   for (const failure of subscriptionCycle.failures) {
     reportError("billing.subscription_cycle_failed", failure.error, {
@@ -122,6 +132,7 @@ export async function POST(request: NextRequest) {
 
   const violations = await checkLedgerIntegrity(db, {
     dailyCapMicros: settings.dailyCapMicros,
+    monthlyCapMicros: settings.monthlyCapMicros,
     overdraftMicros: settings.overdraftMicros,
     sharedKeyDailyCapMicros: settings.sharedKeyDailyCapMicros,
     sharedKeyMonthlyCapMicros: settings.sharedKeyMonthlyCapMicros,
@@ -150,6 +161,7 @@ export async function POST(request: NextRequest) {
   // The daily line, whether or not anything was wrong: a journal with a
   // number in it every night is how a missing night gets noticed.
   logInfo("billing.nightly", {
+    aiInvoicesCharged: aiBilling.charged,
     apiTokenId: job.token.id,
     cogsMicros: summary.cogsMicros.toString(),
     contraRevenueMicros: summary.contraRevenueMicros.toString(),

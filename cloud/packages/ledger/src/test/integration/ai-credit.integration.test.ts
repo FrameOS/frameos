@@ -157,10 +157,10 @@ describe("prepaid balance", () => {
     const occurredAt = new Date("2026-12-01T00:00:00.000Z");
     await purchase(accountId, { occurredAt });
     const early = await planAiReturn(db, accountId, scope, new Date("2026-12-10T00:00:00.000Z"));
-    expect(early).toEqual([{ grossMicros: usd(12.1), paymentRef: "ch_1", transactionId: "in_1" }]);
+    expect(early).toEqual([{ grossMicros: usd(12.1), paymentRef: "ch_1", returnedMicros: 0n, transactionId: "in_1" }]);
     const late = await planAiReturn(db, accountId, scope, new Date("2027-01-10T00:00:00.000Z"));
     // 9.41 of the 10.00, and its share of the tax, in whole cents.
-    expect(late).toEqual([{ grossMicros: usd(11.38), paymentRef: "ch_1", transactionId: "in_1" }]);
+    expect(late).toEqual([{ grossMicros: usd(11.38), paymentRef: "ch_1", returnedMicros: 0n, transactionId: "in_1" }]);
 
     // All of it back: the balance, the fee, the tax.
     await applyProviderRefund(db, {
