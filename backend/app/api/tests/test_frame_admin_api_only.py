@@ -481,6 +481,25 @@ async def test_scene_snapshot_is_pulled_from_the_frame_once(async_client, db, re
         assert [path for _m, path in card.calls if "scene-9" in path] == ["/api/frames/1/scene_images/scene-9"]
 
 
+@pytest.mark.asyncio
+async def test_a_scene_id_names_no_other_route_of_the_frame(db, redis, async_client):
+    """The pull carries the frame's admin session: a scene id is parts of the
+    one path, never a way out of it."""
+    from app.api.scene_images import _pull_scene_image_from_device
+
+    card = FakeCard(_card_payload())
+    frame = await _adopt(async_client, db, card)
+    card.calls.clear()
+    with _device(card):
+        assert await _pull_scene_image_from_device(db, redis, frame, "../assets") is None
+        assert await _pull_scene_image_from_device(db, redis, frame, "a?thumb=1") is None
+        assert await _pull_scene_image_from_device(db, redis, frame, "system/index") is None
+    assert [path for _m, path in card.calls if path != "/api/admin/login"] == [
+        "/api/frames/1/scene_images/a%3Fthumb%3D1",
+        "/api/frames/1/scene_images/system/index",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # The Android frame (docs/android-frame.md): an app, so never a shell
 # ---------------------------------------------------------------------------

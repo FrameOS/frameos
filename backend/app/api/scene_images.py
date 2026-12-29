@@ -295,6 +295,7 @@ async def _pull_scene_image_from_device(
         return None
     from app.api.frame_sync import _frame_admin_request
     from app.utils.frame_http import _fetch_frame_http_bytes
+    from app.utils.url_path import path_segments
 
     miss_key = f"frame:{frame.id}:scene_image_miss:{scene_id}"
     try:
@@ -307,7 +308,7 @@ async def _pull_scene_image_from_device(
             frame,
             redis,
             _fetch_frame_http_bytes,
-            path=f"/api/frames/1/scene_images/{scene_id}",
+            path=f"/api/frames/1/scene_images/{path_segments(scene_id)}",
         )
     except Exception:  # noqa: BLE001 - unreachable frame, no admin login: no picture
         status, body = 0, b""
