@@ -155,6 +155,21 @@ const char *pk_platform_name(void)
 #endif
 }
 
+// The SDK's _sbrk (weak) lets the heap grow to the end of RAM, but the 16 KB
+// stack (CMakeLists.txt) hangs from the top of scratch Y and is 8 KB longer than
+// the two scratch banks: its lower half is the last 8 KB of RAM. A heap that
+// reached them would hand out memory a deep call (a TLS handshake) writes over.
+// This one stops where the stack begins, and malloc fails there instead.
+void *_sbrk(int incr)
+{
+    extern char end, __StackBottom;
+    static char *heap_end = &end;
+    char *previous = heap_end;
+    if (incr > &__StackBottom - heap_end) return (void *)-1;
+    heap_end += incr;
+    return previous;
+}
+
 uint32_t pk_free_heap(void)
 {
     extern char __StackLimit, __bss_end__;
