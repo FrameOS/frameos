@@ -265,10 +265,12 @@ static int address_allowed(int listener, const struct guard_notif *req, uint64_t
         if (size < sizeof(addr.v6)) return 0;
         if (inet_ntop(AF_INET6, &addr.v6.sin6_addr, text, sizeof(text)) == NULL) return 0;
         port = ntohs(addr.v6.sin6_port);
+    } else if (addr.any.sa_family == AF_UNSPEC && req->data.nr != SYS_connect) {
+        return 0; /* a send to family 0: Linux takes the rest for IPv4 */
     } else {
         /* Not the network: a local socket (the resolver's daemon), netlink
-         * (the libc asking which addresses this machine has), AF_UNSPEC
-         * (a socket let go of its peer). */
+         * (the libc asking which addresses this machine has), a connect
+         * to AF_UNSPEC (a socket let go of its peer). */
         return 1;
     }
     return ask(text, port) != 0;

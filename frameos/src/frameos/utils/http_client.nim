@@ -958,8 +958,14 @@ else:
           b[4] == 0 and b[5] == 0 and b[6] == 0 and b[7] == 0 and
           b[8] == 0 and b[9] == 0 and b[10] == 0 and b[11] == 0:
         return isPrivateNetworkAddress($b[12] & "." & $b[13] & "." & $b[14] & "." & $b[15])
+      # 64:ff9b:1::/48 — a network's own NAT64 (RFC 8215), its IPv4 somewhere
+      # in the rest; 2002::/16 — 6to4, an IPv4 network's address behind it.
+      if b[0] == 0 and b[1] == 0x64 and b[2] == 0xff and b[3] == 0x9b and
+          b[4] == 0 and b[5] == 1: return true
+      if b[0] == 0x20 and b[1] == 0x02:
+        return isPrivateNetworkAddress($b[2] & "." & $b[3] & "." & $b[4] & "." & $b[5])
       if (b[0] and 0xfe) == 0xfc: return true                 # fc00::/7 ULA
-      if b[0] == 0xfe and (b[1] and 0xc0) == 0x80: return true # fe80::/10 link-local
+      if b[0] == 0xfe and (b[1] and 0x80) != 0: return true    # fe80::/10 link-local, fec0::/10 site-local
       if b[0] == 0xff: return true                            # ff00::/8 multicast
       false
 
