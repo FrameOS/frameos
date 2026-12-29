@@ -35,8 +35,13 @@ async function logicFrom<Values, Actions>(file: string, name: string): Promise<M
 
 const loginLogic = () =>
   logicFrom<
-    { username: string; password: string },
-    { setUsername: (username: string) => void; setPassword: (password: string) => void; submitLogin: () => void }
+    { error: string | null; username: string; password: string },
+    {
+      setUsername: (username: string) => void;
+      setPassword: (password: string) => void;
+      startCloudLogin: () => void;
+      submitLogin: () => void;
+    }
   >("scenes/login/loginLogic.tsx", "loginLogic");
 const adminLogic = () =>
   logicFrom<{ isAuthenticated: boolean }, { checkSession: () => void }>("scenes/admin/adminLogic.tsx", "adminLogic");
@@ -136,6 +141,21 @@ describe("the on-frame admin page", () => {
     await settled();
     expect(requested()).toEqual(["/api/admin/session"]);
     expect(window.location.pathname + window.location.search).toBe("/admin");
+    logic.unmount();
+  });
+});
+
+describe("the frame's cloud sign-in", () => {
+  // The address is the linked cloud's answer: told to go to `javascript:`, this
+  // page would run it, signed in as whoever is.
+  it("follows a web address alone", async () => {
+    const logic = await loginLogic();
+    logic.mount();
+    fetchMock.mockImplementation(async () => answer({ authorization_url: "javascript:document.title='run'" }));
+    logic.actions.startCloudLogin();
+    await settled();
+    expect(requested()).toContain("/api/cloud/login/start");
+    expect(logic.values.error).toBe("Could not start the FrameOS Cloud login");
     logic.unmount();
   });
 });
