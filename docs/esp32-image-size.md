@@ -5772,4 +5772,8 @@ and one that does not); the 239 Nim suites that need no server, video or
 Bluetooth, built on the host with a trap at each dropped check (the flag set
 where it was found clear) and each jump (the flag clear): the same results as
 without the pass, and no trap reached. The promises about the library joined
-that run after its first 92 suites, and the finallys are not in it.
+that run after its first 92 suites, and the finallys are not in it; all 239
+again through the pass as it ships, both included: the same results. On a
+SenseCAP Indicator the bench's scenes, layouts, input, desktop, storm, soak,
+offline and reboot suites ran without a crash, and nothing was slower than
+2026.12.9 by the bench's own comparison.
