@@ -179,7 +179,7 @@ export default async function AdminBillingPage() {
                   ? "the customer (own key)"
                   : row.credentialSource === "shared"
                     ? "us (operator key)"
-                    : "us (platform key, billable)";
+                    : "the customer (credit or balance)";
               return {
                 cells: [
                   paidBy,
@@ -343,6 +343,7 @@ export default async function AdminBillingPage() {
               aiMarginPercent: String(settings.marginBasisPoints / 100),
               dailyCapMicros: settings.dailyCapMicros.toString(),
               meteringMode: settings.meteringMode,
+              monthlyCapMicros: settings.monthlyCapMicros.toString(),
               overdraftMicros: settings.overdraftMicros.toString(),
               sharedKeyDailyCapMicros: settings.sharedKeyDailyCapMicros.toString(),
               sharedKeyModelCaps: Object.fromEntries(

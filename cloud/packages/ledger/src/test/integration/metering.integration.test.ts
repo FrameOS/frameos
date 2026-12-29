@@ -9,7 +9,7 @@ import {
   checkDailyCapRespected,
   checkLedgerIntegrity,
   checkMeteringCompleteness,
-  customerReceivableCode,
+  customerAiReceivableCode,
   aiUsageEventType,
   markUsageRecordsCredited,
   postingRules,
@@ -127,7 +127,7 @@ describe("AI metering", () => {
     // asset, because a metered turn is money they now owe us rather than a
     // draw-down of a balance they handed us in advance.
     expect(
-      await accountBalanceMicros(db, customerReceivableCode(accountId)),
+      await accountBalanceMicros(db, customerAiReceivableCode(accountId)),
     ).toBe(575_120n);
     expect(await accountBalanceMicros(db, systemAccountCodes.revenueAiUsage)).toBe(
       575_120n,
@@ -175,7 +175,7 @@ describe("AI metering", () => {
 
     expect(result.entries.map((entry) => entry.entryType)).toEqual(["ai_usage_cost"]);
     expect(await accountBalanceMicros(db, systemAccountCodes.cogsOpenai)).toBe(442_400n);
-    expect(await accountBalanceMicros(db, customerReceivableCode(accountId))).toBe(0n);
+    expect(await accountBalanceMicros(db, customerAiReceivableCode(accountId))).toBe(0n);
   });
 
   // Scene conversion is our migration off the legacy compiled path, run for
@@ -195,7 +195,7 @@ describe("AI metering", () => {
     expect(await accountBalanceMicros(db, systemAccountCodes.cogsOpenai)).toBe(442_400n);
     expect(await accountBalanceMicros(db, systemAccountCodes.accruedOpenai)).toBe(442_400n);
     expect(await accountBalanceMicros(db, systemAccountCodes.revenueAiUsage)).toBe(0n);
-    expect(await accountBalanceMicros(db, customerReceivableCode(accountId))).toBe(0n);
+    expect(await accountBalanceMicros(db, customerAiReceivableCode(accountId))).toBe(0n);
 
     // And it is legible as its own line: what the giveaway costs is a number
     // on the books, not a subtraction somebody has to know to do.

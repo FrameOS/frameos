@@ -1281,15 +1281,23 @@ export function SceneAiPanel({
         ) : null}
         {fatal?.kind === "allowance_used" ? (
           <div className="notice ai-panel__notice" role="alert">
-            <strong className="ai-panel__notice-title">The free AI allowance is used up.</strong>
+            <strong className="ai-panel__notice-title">The AI allowance is used up.</strong>
             <p className="copy">
               {fatal.message}
-              {fatal.resetAt ? ` That is ${new Date(fatal.resetAt).toLocaleString()} for you.` : ""}
+              {fatal.resetAt ? ` More AI from ${new Date(fatal.resetAt).toLocaleString()}, your time.` : ""}
               {settingsUrl ? (
                 <>
                   {" "}
                   <a href={settingsUrl} rel="noreferrer" target="_blank">
                     Open the AI chat settings
+                  </a>
+                </>
+              ) : null}
+              {aiSettingsUrl ? (
+                <>
+                  {" "}
+                  <a href={aiSettingsUrl} rel="noreferrer" target="_blank">
+                    See your AI usage
                   </a>
                 </>
               ) : null}

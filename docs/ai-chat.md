@@ -276,4 +276,6 @@ on OpenAI's alone, with its owner's own key (one-sided for now: its loop,
   turn is refused at the line (402 `daily_cap_reached` or
   `monthly_cap_reached`, `model` set when it is one model's), and a chat reply
   under way is stopped 25 cents past it. The app chat, a voice turn and the
-  code editor's `ask` are not stopped midway.
+  code editor's `ask` are not stopped midway. Past it an account on a paid
+  plan can go on, from a balance or on credit (`allowance: "credit"` in a
+  refusal is a limit of that; `cloud/docs/billing.md` "AI credit").

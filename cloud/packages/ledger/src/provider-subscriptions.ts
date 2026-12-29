@@ -4,6 +4,7 @@ import {
   subscriptionPeriods,
   subscriptions,
 } from "@frameos-cloud/db";
+import { postAiRefund } from "./ai-credit";
 import { postEvent, type PostEventOptions } from "./kernel";
 import { grantedPlanProvider, readPlan } from "./plans";
 import {
@@ -80,6 +81,11 @@ export interface ProviderPaymentInput {
   paymentRef?: string | null | undefined;
   /** Provider-specific facts kept for a person (an invoice number). */
   details?: Record<string, unknown> | undefined;
+  /**
+   * The part of the price the customer's prepaid balance paid, already on the
+   * receivable (ai-credit.ts openAiSettlement): the period costs it too.
+   */
+  creditMicros?: bigint | undefined;
 }
 
 export interface ProviderPaymentResult {
@@ -254,7 +260,7 @@ export async function applyProviderPayment(
         periodEnd: end,
         periodStart: start,
         planCode: plan.code,
-        priceMicros: paid + carried,
+        priceMicros: paid + carried + (input.post ? (input.creditMicros ?? 0n) : 0n),
         subscriptionId: row.id,
       })
       .onConflictDoNothing({
@@ -382,6 +388,7 @@ export async function applyProviderRefund(
         planCode: paymentRow.planCode,
         posted: input.post && paymentRow.posted,
         provider: input.provider,
+        purpose: paymentRow.purpose,
         subscriptionId: paymentRow.subscriptionId,
         taxMicros,
         taxRemittedBy: paymentRow.taxRemittedBy,
@@ -393,6 +400,21 @@ export async function applyProviderRefund(
       return { applied: false };
     }
     if (!input.post || !paymentRow.posted || input.amountMicros === 0n) {
+      return { applied: true };
+    }
+
+    if (paymentRow.purpose !== "plan") {
+      await postAiRefund(
+        tx,
+        paymentRow,
+        {
+          amountMicros: input.amountMicros,
+          occurredAt: input.occurredAt ?? now,
+          refundId: input.refundId,
+          taxMicros,
+        },
+        options,
+      );
       return { applied: true };
     }
 

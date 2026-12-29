@@ -513,7 +513,7 @@ export async function dailySummary(
     select coalesce(sum(b.balance_micros), 0)::text as owed
       from ledger_balances b
       join ledger_accounts a on a.id = b.ledger_account_id
-     where a.code like 'asset:receivable:customer:%'
+     where (a.code like 'asset:receivable:customer:%' or a.code like 'asset:receivable_ai:customer:%')
   `);
 
   const revenueMicros = BigInt(row?.revenue ?? "0");

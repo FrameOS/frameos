@@ -17,6 +17,7 @@ import {
   accountBalanceMicros,
   billingSettingKeys,
   customerCreditsCode,
+  customerAiReceivableCode,
   customerReceivableCode,
   listJournalEntries,
   readBillingSettings,
@@ -360,7 +361,7 @@ describe("admin billing routes", () => {
       }),
     );
     expect(reversal.status).toBe(200);
-    expect(await accountBalanceMicros(db, customerReceivableCode(customer))).toBe(0n);
+    expect(await accountBalanceMicros(db, customerAiReceivableCode(customer))).toBe(0n);
     expect((await accountAiUsage(db, customer, utcDayWindow())).chargeableMicros).toBe(0n);
   });
 
@@ -622,7 +623,7 @@ describe("admin billing routes", () => {
     // dollar is well inside the $10 daily cap.
     expect(payload).toMatchObject({ ok: true, violations: [] });
     expect(
-      await accountBalanceMicros(db, customerReceivableCode(customer)),
+      await accountBalanceMicros(db, customerAiReceivableCode(customer)),
     ).toBe(575_120n);
     // The dead-man ping goes to a third party: counts, never an amount.
     expect(payload.summary.revenue_micros).toBe("575120");
@@ -649,7 +650,7 @@ describe("admin billing routes", () => {
     // And it reports rather than repairs: a book that disagrees with itself
     // needs a human, and a silent "correction" is how that goes unnoticed.
     expect(
-      await accountBalanceMicros(db, customerReceivableCode(customer)),
+      await accountBalanceMicros(db, customerAiReceivableCode(customer)),
     ).toBe(575_120n);
   });
 

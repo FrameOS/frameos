@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import {
   accountAiUsage,
   accountBalanceMicros,
+  customerAiReceivableCode,
   customerReceivableCode,
   customerStatement,
   listPlans,
@@ -22,6 +23,8 @@ import {
   requireDatabase,
 } from "../../../../src/lib/device-flow";
 import { accountCapView, resolveAiCredentials } from "../../../../src/lib/ai/api-key";
+import { readPaidAi } from "../../../../src/lib/ai/paid-credit";
+import { topUpDollars } from "../../../../src/lib/ai-billing";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { readSession } from "../../../../src/lib/session";
 
@@ -59,7 +62,7 @@ export async function GET(request: NextRequest) {
   const now = new Date();
   const dayWindow = utcDayWindow(now);
   const receivable = customerReceivableCode(accountId);
-  const [[account], thisMonth, lastMonth, today, turns, settings, plan, plans, owed, credentials, statement] =
+  const [[account], thisMonth, lastMonth, today, turns, settings, plan, plans, owed, credentials, statement, aiStatement] =
     await Promise.all([
       db
         .select({ aiDisabledAt: accounts.aiDisabledAt })
@@ -73,18 +76,20 @@ export async function GET(request: NextRequest) {
       readBillingSettings(db),
       readAccountPlan(db, accountId),
       listPlans(db),
-      // What the books say they owe — the receivable, which is what the
-      // month-end invoice collects and the only number that includes a
-      // subscription charge, a credit or a reversal (§9.2 item 11).
+      // What the books say they owe for their plan: the only number that
+      // includes a subscription charge, a credit or a reversal (§9.2 item 11).
+      // AI use has a receivable of its own, below.
       accountBalanceMicros(db, receivable),
       // Which key the next turn would run on decides which cap applies to
       // it (§5.3): the shared keys have the free allowance, "our money".
       resolveAiCredentials(db, accountId),
       customerStatement(db, receivable, { limit: 1000 }),
+      customerStatement(db, customerAiReceivableCode(accountId), { limit: 1000 }),
     ]);
   if (!account) {
     return jsonError("login_required", 401);
   }
+  const paid = await readPaidAi(db, accountId, settings, { now });
   const cap = accountCapView(credentials, settings);
   // Against the free allowance count the turns on the shared keys alone.
   const free =
@@ -111,13 +116,14 @@ export async function GET(request: NextRequest) {
       },
       balance: {
         // Positive = owed to us; negative = a credit in their favour.
-        receivable_micros: owed.toString(),
+        receivable_micros: (owed + paid.state.owedMicros).toString(),
         // The statement lines that are not metered turns — subscription
         // charges, credits, refunds, write-offs — newest first, the last ten:
         // the turns are `turns`; these are the rest of what the balance is
         // made of.
-        recent_lines: statement.lines
+        recent_lines: [...statement.lines, ...aiStatement.lines]
           .filter((line) => line.entryType !== "ai_usage_charge")
+          .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
           .slice(-10)
           .reverse()
           .map((line) => ({
@@ -127,6 +133,21 @@ export async function GET(request: NextRequest) {
             id: line.entryId,
             occurred_at: line.occurredAt.toISOString(),
           })),
+      },
+      // Paid use past the free allowance (cloud/docs/billing.md "AI credit").
+      credit: {
+        balance_micros: paid.state.balanceMicros.toString(),
+        daily_limit_micros: paid.dailyCapMicros.toString(),
+        enabled: paid.creditOn,
+        monthly_limit_micros: paid.monthlyCapMicros.toString(),
+        offered: paid.offered,
+        owed_micros: paid.state.owedMicros.toString(),
+        owed_today_micros: paid.state.owedTodayMicros.toString(),
+        plan: paid.plan,
+        // When what is owed is charged: with the renewal, or as the plan ends.
+        renews_at: paid.renewsAt?.toISOString() ?? null,
+        top_up_dollars: topUpDollars,
+        unpaid_invoice: paid.unpaidInvoice,
       },
       enabled: account.aiDisabledAt === null,
       margin_basis_points: settings.marginBasisPoints,

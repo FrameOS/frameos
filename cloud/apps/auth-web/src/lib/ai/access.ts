@@ -17,7 +17,7 @@ export function aiRefusalResponse(refusal: AiRefusal) {
   if (refusal.reason === "daily_cap_reached" || refusal.reason === "monthly_cap_reached") {
     return jsonError(refusal.reason, 402, {
       // "shared": the operator's free allowance, not a limit on anything the
-      // account owes.
+      // account owes. "credit": a limit of the paid use after it.
       allowance: refusal.allowance,
       cap_micros: refusal.capMicros,
       detail: refusal.detail,

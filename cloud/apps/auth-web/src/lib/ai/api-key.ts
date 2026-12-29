@@ -35,9 +35,13 @@ import {
 } from "../../../../../../frontend/src/utils/aiChatModels";
 import { storedAccountSettings } from "../account-settings";
 import { configuredChatModel, resolveReasoningEffort } from "./openai";
+import { paidAiAdvice, reachedCreditLimit, readPaidAi, type PaidAi } from "./paid-credit";
+import { INITIAL_TURN_RESERVATION_MICROS } from "./spend-reservations";
 
 type Env = Record<string, string | undefined>;
-export type AiKeySource = "account" | "shared";
+// "shared" is the free allowance on the operator's keys, "platform" the same
+// keys past it, paid for by the account (paid-credit.ts).
+export type AiKeySource = "account" | "platform" | "shared";
 
 export type AiCredentials = {
   apiKey: string;
@@ -62,9 +66,9 @@ export type AiRefusal =
   // The free allowance on the operator's keys is used up for the day or the
   // month (UTC), in all or, with `model`, on that one model. It is a limit on
   // money the account does not owe, and the copy must not pretend otherwise
-  // (§9.3).
+  // (§9.3). "credit" is a limit of the paid use after it.
   | {
-      allowance: "shared";
+      allowance: "credit" | "shared";
       capMicros: string;
       detail: string;
       model: string | null;
@@ -80,6 +84,8 @@ export type AiRefusal =
 // none applies (their own key, an absorbed surface, no cap set).
 export type AiSpendBudget = {
   capMicros: bigint;
+  // What a turn stopped at the line is told.
+  detail: string;
   model: string | null;
   overdraftMicros: bigint;
   // What the ledger has recorded in that line's window. Does NOT include the
@@ -153,7 +159,8 @@ export function sharedKeyAllowedFor(
  * Order matters: the switch first (an account that opted out must not have
  * its spend queried, let alone be told about a cap), then the key, then the
  * allowance, which only binds when a key is OURS: a turn on the customer's
- * own key costs us nothing and capping it would be gratuitous.
+ * own key costs us nothing and capping it would be gratuitous. Past the
+ * allowance the same keys go on for an account that pays (paid-credit.ts).
  */
 export async function resolveAiAccess(
   db: ReturnType<typeof createDb>,
@@ -191,7 +198,25 @@ export async function resolveAiAccess(
 
   const settings = await readBillingSettings(db, env);
   const credentials = await resolveAiCredentials(db, accountId, env, settings);
+  const now = new Date();
+  const inFlight = options.inFlightMicros ?? 0n;
   if (!credentials || (options.needsSpeech && !credentials.openai)) {
+    // No key of theirs and no free allowance here. The operator's keys still
+    // work for an account that pays for them.
+    if (!surfaceIsAbsorbed(options.surface)) {
+      const paid = await readPaidAi(db, accountId, settings, { env, now });
+      const ours = paid.offered || paid.availableMicros > 0n
+        ? await resolveAiCredentials(db, accountId, env, settings, true)
+        : null;
+      if (ours && (!options.needsSpeech || ours.openai)) {
+        return (
+          paidAccess(ours, paid, inFlight, settings) ?? {
+            ok: false,
+            refusal: creditRefusal(paid, inFlight, now, "The AI chat needs an API key of your own, or a paid plan."),
+          }
+        );
+      }
+    }
     return {
       ok: false,
       refusal: {
@@ -209,7 +234,6 @@ export async function resolveAiAccess(
     return { credentials, ok: true };
   }
 
-  const now = new Date();
   const lines = allowanceLines(
     settings,
     await sharedAiSpend(db, accountId, credentials.model, now),
@@ -220,17 +244,30 @@ export async function resolveAiAccess(
   // the line; the shared overdraft is how far past it the runner lets that
   // turn go before stopping it mid-flight, and the tolerance the nightly check
   // allows (§9.2 item 3).
-  const inFlight = options.inFlightMicros ?? 0n;
   // allowanceLines puts the account's lines and the month first, so a person
   // is told the reason that lasts, not one that is gone at midnight.
   const reached = lines.find((line) => line.spentMicros + inFlight >= line.capMicros);
+  const short = lines.some(
+    (line) => line.spentMicros + inFlight + INITIAL_TURN_RESERVATION_MICROS > line.capMicros,
+  );
+  // Less than a turn left of the allowance: an account that pays goes on
+  // there, rather than have a turn stopped in the middle.
+  const paid = short ? await readPaidAi(db, accountId, settings, { env, now }) : null;
+  const goesOn = paid ? paidAccess(credentials, paid, inFlight, settings) : null;
+  if (goesOn) {
+    return goesOn;
+  }
+  if (reached && paid?.offered && reachedCreditLimit(paid, inFlight + INITIAL_TURN_RESERVATION_MICROS)) {
+    return { ok: false, refusal: creditRefusal(paid, inFlight, now, "") };
+  }
   if (reached) {
+    const advice = paid ? paidAiAdvice(paid, inFlight + INITIAL_TURN_RESERVATION_MICROS) : "";
     return {
       ok: false,
       refusal: {
         allowance: "shared",
         capMicros: reached.capMicros.toString(),
-        detail: allowanceDetail(reached),
+        detail: [allowanceDetail(reached), advice].filter(Boolean).join(" "),
         model: reached.model,
         reason: reached.window === "month" ? "monthly_cap_reached" : "daily_cap_reached",
         resetAt: (reached.window === "month" ? utcMonthWindow(now) : utcDayWindow(now)).until.toISOString(),
@@ -245,13 +282,68 @@ export async function resolveAiAccess(
   const left = (line: AllowanceLine) => line.capMicros - line.spentMicros;
   const nearest = rest.reduce((best, line) => (left(line) < left(best) ? line : best), first);
   return {
-    budget: { ...nearest, overdraftMicros: settings.sharedKeyOverdraftMicros },
+    budget: {
+      ...nearest,
+      detail: allowanceDetail(nearest),
+      overdraftMicros: settings.sharedKeyOverdraftMicros,
+    },
     credentials,
     ok: true,
   };
 }
 
-type AllowanceLine = Omit<AiSpendBudget, "overdraftMicros">;
+/** The operator's keys, paid for by the account, when it can pay for a turn. */
+function paidAccess(
+  credentials: AiCredentials,
+  paid: PaidAi,
+  inFlightMicros: bigint,
+  settings: BillingSettings,
+): AiAccess | null {
+  if (paid.availableMicros < inFlightMicros + INITIAL_TURN_RESERVATION_MICROS) {
+    return null;
+  }
+  const bill = (source: AiKeySource): AiKeySource => (source === "account" ? source : "platform");
+  return {
+    budget: {
+      capMicros: paid.availableMicros,
+      detail: [
+        paid.creditLeftMicros > 0n ? "" : "The AI balance of this account is used up.",
+        paidAiAdvice(paid, paid.creditLeftMicros + 1n),
+      ]
+        .filter(Boolean)
+        .join(" "),
+      model: null,
+      // On a balance alone nothing past it can be charged, so nothing past it
+      // is allowed for: a round that was running ends the turn.
+      overdraftMicros: paid.creditLeftMicros > 0n ? settings.sharedKeyOverdraftMicros : 0n,
+      spentMicros: 0n,
+      window: "day",
+    },
+    credentials: {
+      ...credentials,
+      openai: credentials.openai && { ...credentials.openai, source: bill(credentials.openai.source) },
+      source: bill(credentials.source),
+    },
+    ok: true,
+  };
+}
+
+/** An account whose next turn would be a paid one, and which cannot have it. */
+function creditRefusal(paid: PaidAi, inFlightMicros: bigint, now: Date, lead: string): AiRefusal {
+  const needed = inFlightMicros + INITIAL_TURN_RESERVATION_MICROS;
+  const month = reachedCreditLimit(paid, needed) !== "day";
+  return {
+    allowance: "credit",
+    capMicros: (month ? paid.monthlyCapMicros : paid.dailyCapMicros).toString(),
+    detail: [lead, paidAiAdvice(paid, needed)].filter(Boolean).join(" "),
+    model: null,
+    reason: month ? "monthly_cap_reached" : "daily_cap_reached",
+    resetAt: ((month ? paid.renewsAt : null) ?? (month ? utcMonthWindow(now) : utcDayWindow(now)).until).toISOString(),
+    spentMicros: (month ? paid.state.owedMicros : paid.state.owedTodayMicros).toString(),
+  };
+}
+
+type AllowanceLine = Omit<AiSpendBudget, "detail" | "overdraftMicros">;
 
 /** The limits a turn on a shared key answers to, the ones switched off (0)
  * left out: the account's month and day, then the model's own. */
@@ -308,6 +400,8 @@ export async function resolveAiCredentials(
   accountId: string,
   env: Env = process.env,
   billing?: Pick<BillingSettings, "aiDefaultChatModel"> | undefined,
+  // The operator's keys whoever asks, for a turn the account pays for.
+  paid = false,
 ): Promise<AiCredentials | null> {
   // Opened, not masked: this is one of the two readers that get the sealed
   // secrets back as bytes (account-settings.ts): the key goes to the provider.
@@ -326,7 +420,7 @@ export async function resolveAiCredentials(
       own[provider] = value.trim();
     }
   }
-  const shared = await sharedKeysFor(db, accountId, env);
+  const shared = paid ? sharedChatKeys(env) : await sharedKeysFor(db, accountId, env);
   const { aiDefaultChatModel } = billing ?? (await readBillingSettings(db, env));
   const chat = pickChat(configuredChatModel(settings), own, shared, aiDefaultChatModel, env);
   if (!chat) {

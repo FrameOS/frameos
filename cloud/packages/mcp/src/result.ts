@@ -69,6 +69,11 @@ type Hint = string | ((error: CloudApiError) => string);
 const sharedAllowanceHint =
   "The free AI allowance is used up (detail says for the day, the month or one model; reset_at says when it returns). To keep going now, set the account's own key for the AI chat: account_settings_update with {openAI: {backendApiKey}} for OpenAI or {openAI: {anthropicBackendApiKey}} for Claude, or, where detail names one model, another {openAI: {chatModel}}.";
 
+// The limits of paid use after it. The change is the owner's to make, in a
+// browser: it is their money.
+const creditLimitHint =
+  "The account has used all the AI credit it may for now (detail says which limit and what lifts it; reset_at says when there is more). Only the owner can add to the AI balance or change AI credit, in the cloud UI under Account → AI usage; no tool can.";
+
 const hints: Record<string, Hint> = {
   ai_disabled:
     "The account has its AI features switched off. The owner turns them back on in the cloud UI under Account → AI usage; no tool can.",
@@ -79,6 +84,8 @@ const hints: Record<string, Hint> = {
   daily_cap_reached: (error) =>
     error.details.allowance === "shared"
       ? sharedAllowanceHint
+      : error.details.allowance === "credit"
+      ? creditLimitHint
       : "The account's daily AI spend cap is reached (spent_micros of cap_micros; reset_at says when it resets). Wait for the reset, or raise the cap in the cloud UI under Account → AI usage.",
   frame_not_active:
     "The frame is pending or revoked. Pending frames need frame_confirm; revoked ones cannot be used.",
@@ -104,7 +111,8 @@ const hints: Record<string, Hint> = {
     "The free model pass for conversions is out of budget; retry after retry_after seconds, or convert with the account's own OpenAI key (account_settings_update, openAI.apiKey).",
   model_failed:
     "The model request failed upstream. Retry; if it keeps failing, check the account's OpenAI key and model with account_settings_get.",
-  monthly_cap_reached: sharedAllowanceHint,
+  monthly_cap_reached: (error) =>
+    error.details.allowance === "credit" ? creditLimitHint : sharedAllowanceHint,
   missing_api_key:
     "The AI needs an OpenAI API key: set openAI.apiKey with account_settings_update, or ask an admin about the shared key.",
   rate_limited: "Rate limited. Wait retry_after seconds and try again.",

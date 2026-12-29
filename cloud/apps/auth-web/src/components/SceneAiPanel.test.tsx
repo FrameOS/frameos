@@ -369,7 +369,7 @@ describe("SceneAiPanel", () => {
 
     sendPrompt("hello");
 
-    expect(await screen.findByText("The free AI allowance is used up.")).toBeDefined();
+    expect(await screen.findByText("The AI allowance is used up.")).toBeDefined();
     expect(screen.getByText(/This account has used up its allowance\./)).toBeDefined();
     expect(screen.queryByText("Thinking…")).toBeNull();
   });

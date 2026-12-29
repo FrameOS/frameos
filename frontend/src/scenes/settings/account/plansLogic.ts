@@ -116,6 +116,8 @@ export interface PlanLinks {
   /** The public price list, with the reasoning behind it. */
   pricing: string
   refunds: string
+  /** Absent from an older server. */
+  terms?: string
 }
 
 /**

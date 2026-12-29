@@ -2640,6 +2640,14 @@
   and its last results). Live mode sells to superadmins only until
   `STRIPE_CHECKOUT_OPEN=1` (`checkoutOpenTo`): a real payment is made and
   refunded first.
+- **AI past the free allowance is a paid plan's** (the doc's "AI credit"):
+  the allowance, then a balance paid in advance, then credit the customer
+  turned on, up to one daily and one unpaid limit for every plan, charged
+  with the renewal or when the plan ends. Money for it moves through
+  `src/lib/ai-billing.ts` alone, one `ai_settlements` row an invoice; a
+  balance grows by the payment less Stripe's actual fee. Superadmins only
+  until `AI_CREDIT_OPEN=1`; a change to what is charged changes the terms
+  and the refund policy with it.
 
 ## The cloud's legal pages are promises: `cloud/docs/records-of-processing.md`
 

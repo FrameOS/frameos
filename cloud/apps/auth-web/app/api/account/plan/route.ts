@@ -86,6 +86,7 @@ export async function GET(request: NextRequest) {
       links: {
         pricing: getPricingUrl(),
         refunds: new URL("/legal/refunds", getCloudBaseUrl()).toString(),
+        terms: new URL("/legal/terms", getCloudBaseUrl()).toString(),
       },
       // A downgrade waits for the renewal; this names where it lands.
       next_plan_code: current.nextPlanCode,

@@ -18,7 +18,7 @@ import {
   splitProviderUsage,
 } from "@frameos-cloud/ledger";
 import { aiRefusalResponse } from "../../../../src/lib/ai/access";
-import { allowanceDetail, resolveAiAccess } from "../../../../src/lib/ai/api-key";
+import { resolveAiAccess } from "../../../../src/lib/ai/api-key";
 import { aiErrorForPerson } from "../../../../src/lib/ai/errors";
 import { meterAiUsageInBackground } from "../../../../src/lib/billing";
 import { buildInitialInput, runAgentLoop } from "../../../../src/lib/ai/loop";
@@ -710,7 +710,7 @@ export async function POST(request: NextRequest) {
                     turnId,
                   });
                   self.controller.abort(
-                    new Error(`This reply was stopped: ${allowanceDetail(budget)}`),
+                    new Error(`This reply was stopped: ${budget.detail}`),
                   );
                 }
               }

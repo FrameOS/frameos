@@ -254,9 +254,23 @@ function metadataOf(value: unknown): Record<string, string> {
 export const metadataKeys = {
   accountId: "frameos_account_id",
   planCode: "frameos_plan_code",
+  // What a payment, an invoice or a line of one is for when it is not the
+  // plan: `aiPurposes`.
+  purpose: "frameos_purpose",
 } as const;
 
+/** AI use charged, and a payment into the AI balance (ai-billing.ts). */
+export const aiPurposes = { topUp: "ai_credit", usage: "ai_usage" } as const;
+
 export interface StripeInvoiceFacts {
+  /** The account an invoice of ours names itself (one no subscription made). */
+  accountId: string | null;
+  /**
+   * AI money among the lines. `paidCents` is the AI use collected, tax
+   * included, and `taxCents` the tax in it, both part of `amountPaidCents`;
+   * `balanceCents` is prepaid balance taken off the invoice, before tax.
+   */
+  ai: { balanceCents: number; paidCents: number; taxCents: number };
   /** What was collected, tax included, in cents of `currency`. */
   amountPaidCents: number;
   billingReason: string | null;
@@ -273,11 +287,18 @@ export interface StripeInvoiceFacts {
   periodStart: Date | null;
   /** The price of that line: the plan the payment bought. */
   priceId: string | null;
+  /** An `aiPurposes` value on an invoice made for that alone. */
+  purpose: string | null;
   status: string | null;
   subscriptionId: string | null;
   /** The tax in what was collected, in cents. */
   taxCents: number;
+  /** What the lines come to before tax, in cents. */
+  untaxedCents: number;
 }
+
+const isAiLine = (line: Stripe.InvoiceLineItem) =>
+  metadataOf(line.metadata)[metadataKeys.purpose] === aiPurposes.usage;
 
 export function parseInvoice(value: unknown): StripeInvoiceFacts | null {
   if (!value || typeof value !== "object") {
@@ -292,15 +313,18 @@ export function parseInvoice(value: unknown): StripeInvoiceFacts | null {
     idOf((invoice as { subscription?: unknown }).subscription);
   // The line that bought the period: the largest charge for a price. On a
   // renewal it is the only line; on an upgrade's prorated invoice it is the
-  // new plan's remaining time (the old plan's unused time is a credit).
+  // new plan's remaining time (the old plan's unused time is a credit). A
+  // line of AI money is never it, however large.
+  const lines = invoice.lines?.data ?? [];
+  const planLines = lines.filter((entry) => !isAiLine(entry));
   let line: Stripe.InvoiceLineItem | null = null;
-  for (const entry of invoice.lines?.data ?? []) {
+  for (const entry of planLines) {
     if (entry.amount > 0 && (!line || entry.amount > line.amount)) {
       line = entry;
     }
   }
   if (!line) {
-    line = invoice.lines?.data?.[0] ?? null;
+    line = planLines[0] ?? null;
   }
   const amountPaid = typeof invoice.amount_paid === "number" ? invoice.amount_paid : 0;
   const total = typeof invoice.total === "number" ? invoice.total : amountPaid;
@@ -316,7 +340,26 @@ export function parseInvoice(value: unknown): StripeInvoiceFacts | null {
       : total > 0 && amountPaid < total
         ? Math.round((totalTax * amountPaid) / total)
         : Math.min(totalTax, amountPaid);
+  const ai = { balanceCents: 0, paidCents: 0, taxCents: 0 };
+  for (const entry of lines.filter(isAiLine)) {
+    if (entry.amount < 0) {
+      ai.balanceCents -= entry.amount;
+      continue;
+    }
+    const tax = (entry.taxes ?? []).reduce(
+      (sum, part) => sum + part.amount,
+      0,
+    );
+    const inclusive = (entry.taxes ?? []).some((part) => part.tax_behavior === "inclusive");
+    ai.paidCents += entry.amount + (inclusive ? 0 : tax);
+    ai.taxCents += tax;
+  }
+  // Where a customer balance paid part of the invoice, it paid the plan's.
+  ai.paidCents = Math.min(ai.paidCents, amountPaid);
+  ai.taxCents = Math.min(ai.taxCents, taxCents, ai.paidCents);
   return {
+    accountId: metadataOf(invoice.metadata)[metadataKeys.accountId] ?? null,
+    ai,
     amountPaidCents: amountPaid,
     billingReason: invoice.billing_reason ?? null,
     currency: (invoice.currency ?? "usd").toUpperCase(),
@@ -329,9 +372,11 @@ export function parseInvoice(value: unknown): StripeInvoiceFacts | null {
     periodEnd: seconds(line?.period?.end),
     periodStart: seconds(line?.period?.start),
     priceId: idOf(line?.pricing?.price_details?.price),
+    purpose: metadataOf(invoice.metadata)[metadataKeys.purpose] ?? null,
     status: invoice.status ?? null,
     subscriptionId,
     taxCents,
+    untaxedCents: total - totalTax,
   };
 }
 
@@ -340,6 +385,7 @@ export interface StripeSubscriptionFacts {
   cancelAt: Date | null;
   canceledAt: Date | null;
   customerId: string | null;
+  defaultPaymentMethodId: string | null;
   id: string;
   itemId: string | null;
   /** Expanded when we asked for it; otherwise only its id is known. */
@@ -380,6 +426,7 @@ export function parseSubscription(value: unknown): StripeSubscriptionFacts | nul
     cancelAt,
     canceledAt: seconds(subscription.canceled_at) ?? seconds(subscription.ended_at),
     customerId: idOf(subscription.customer),
+    defaultPaymentMethodId: idOf(subscription.default_payment_method),
     id: subscription.id,
     itemId: item?.id ?? null,
     latestInvoice: latest && typeof latest === "object" ? parseInvoice(latest) : null,
@@ -714,14 +761,86 @@ export async function createCheckoutSession(
   });
 }
 
+export interface TopUpInput {
+  accountId: string;
+  /** Paid into the balance, before tax. */
+  amountCents: number;
+  cancelUrl: string;
+  customerId: string;
+  idempotencyKey: string;
+  productName: string;
+  /** Contains Stripe's {CHECKOUT_SESSION_ID} placeholder. */
+  successUrl: string;
+  taxCode: string;
+}
+
+/** A checkout for one payment into the AI balance. */
+export async function createTopUpSession(
+  config: StripeConfig,
+  input: TopUpInput,
+  fetchImpl?: StripeFetch,
+): Promise<{ id: string; url: string }> {
+  const stripe = stripeClient(config, fetchImpl);
+  const metadata = {
+    [metadataKeys.accountId]: input.accountId,
+    [metadataKeys.purpose]: aiPurposes.topUp,
+  };
+  return call("checkout", async () => {
+    const session = await stripe.checkout.sessions.create(
+      {
+        adaptive_pricing: { enabled: false },
+        automatic_tax: { enabled: config.automaticTax },
+        billing_address_collection: "required",
+        cancel_url: input.cancelUrl,
+        client_reference_id: input.accountId,
+        customer: input.customerId,
+        customer_update: { address: "auto", name: "auto" },
+        // A one-off payment makes no invoice unless asked, and this one is
+        // owed a VAT invoice like the plan's.
+        invoice_creation: { enabled: true, invoice_data: { metadata } },
+        line_items: [
+          {
+            price_data: {
+              currency: "usd",
+              product_data: { name: input.productName, tax_code: input.taxCode },
+              tax_behavior: config.taxBehavior,
+              unit_amount: input.amountCents,
+            },
+            quantity: 1,
+          },
+        ],
+        locale: "auto",
+        metadata,
+        mode: "payment",
+        payment_intent_data: { metadata },
+        success_url: input.successUrl,
+        tax_id_collection: { enabled: true },
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    if (!session.url) {
+      throw new StripeApiError(0, null, "Stripe made a checkout without a URL");
+    }
+    return { id: session.id, url: session.url };
+  });
+}
+
 export interface StripeCheckoutFacts {
   accountId: string | null;
+  /** Tax included, in cents of `currency`. */
+  amountCents: number;
+  created: Date | null;
+  currency: string;
   customerId: string | null;
   id: string;
+  /** The invoice of a one-off payment. */
+  invoiceId: string | null;
   mode: string | null;
   paymentStatus: string | null;
+  purpose: string | null;
   status: string | null;
   subscriptionId: string | null;
+  taxCents: number;
 }
 
 export function parseCheckoutSession(value: unknown): StripeCheckoutFacts | null {
@@ -735,12 +854,18 @@ export function parseCheckoutSession(value: unknown): StripeCheckoutFacts | null
   const metadata = metadataOf(session.metadata);
   return {
     accountId: metadata[metadataKeys.accountId] ?? session.client_reference_id ?? null,
+    amountCents: session.amount_total ?? 0,
+    created: seconds(session.created),
+    currency: (session.currency ?? "usd").toUpperCase(),
     customerId: idOf(session.customer),
     id: session.id,
+    invoiceId: idOf(session.invoice),
     mode: session.mode ?? null,
     paymentStatus: session.payment_status ?? null,
+    purpose: metadata[metadataKeys.purpose] ?? null,
     status: session.status ?? null,
     subscriptionId: idOf(session.subscription),
+    taxCents: session.total_details?.amount_tax ?? 0,
   };
 }
 
@@ -1111,6 +1236,134 @@ export async function retrieveDispute(
   });
 }
 
+// ---- AI money on invoices ----
+
+/** A line of AI money on a draft invoice; negative takes balance off it. */
+export async function addAiInvoiceLine(
+  config: StripeConfig,
+  input: {
+    amountCents: number;
+    customerId: string;
+    description: string;
+    idempotencyKey: string;
+    invoiceId: string;
+    taxCode: string;
+  },
+  fetchImpl?: StripeFetch,
+): Promise<string> {
+  const stripe = stripeClient(config, fetchImpl);
+  return call("invoice line", async () => {
+    const item = await stripe.invoiceItems.create(
+      {
+        amount: input.amountCents,
+        currency: "usd",
+        customer: input.customerId,
+        description: input.description,
+        // A plan's promotion is the plan's.
+        discountable: false,
+        invoice: input.invoiceId,
+        metadata: { [metadataKeys.purpose]: aiPurposes.usage },
+        tax_behavior: config.taxBehavior,
+        tax_code: input.taxCode,
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    return item.id;
+  });
+}
+
+/** An empty draft invoice for AI use alone, on the card the plan was paid with. */
+export async function createAiInvoice(
+  config: StripeConfig,
+  input: {
+    accountId: string;
+    customerId: string;
+    idempotencyKey: string;
+    paymentMethodId: string | null;
+  },
+  fetchImpl?: StripeFetch,
+): Promise<string> {
+  const stripe = stripeClient(config, fetchImpl);
+  return call("invoice", async () => {
+    const invoice = await stripe.invoices.create(
+      {
+        // Finalized and charged by us once its line is on it.
+        auto_advance: false,
+        automatic_tax: { enabled: config.automaticTax },
+        collection_method: "charge_automatically",
+        currency: "usd",
+        customer: input.customerId,
+        ...(input.paymentMethodId ? { default_payment_method: input.paymentMethodId } : {}),
+        metadata: {
+          [metadataKeys.accountId]: input.accountId,
+          [metadataKeys.purpose]: aiPurposes.usage,
+        },
+        pending_invoice_items_behavior: "exclude",
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
+    if (!invoice.id) {
+      throw new StripeApiError(0, null, "Stripe made an invoice without an id");
+    }
+    return invoice.id;
+  });
+}
+
+/**
+ * Finalize a draft and charge the card. A declined card is no error: the
+ * invoice stays open, on Stripe's retries, and its page takes the payment.
+ */
+export async function chargeInvoice(
+  config: StripeConfig,
+  invoiceId: string,
+  fetchImpl?: StripeFetch,
+): Promise<StripeInvoiceFacts> {
+  const stripe = stripeClient(config, fetchImpl);
+  return call("invoice payment", async () => {
+    let invoice = await stripe.invoices.retrieve(invoiceId);
+    if (invoice.status === "draft") {
+      invoice = await stripe.invoices.finalizeInvoice(invoiceId, { auto_advance: true });
+    }
+    if (invoice.status === "open") {
+      try {
+        invoice = await stripe.invoices.pay(invoiceId);
+      } catch (error) {
+        const raw = error as { statusCode?: unknown; type?: unknown };
+        if (raw.statusCode !== 402 && raw.type !== "StripeCardError") {
+          throw error;
+        }
+        invoice = await stripe.invoices.retrieve(invoiceId);
+      }
+    }
+    const facts = parseInvoice(invoice);
+    if (!facts) {
+      throw new StripeApiError(0, null, `Stripe returned no invoice for ${invoiceId}`);
+    }
+    return facts;
+  });
+}
+
+/** Hand part of a charge back. */
+export async function refundCharge(
+  config: StripeConfig,
+  input: { amountCents: number; chargeId: string; idempotencyKey: string },
+  fetchImpl?: StripeFetch,
+): Promise<StripeRefundFacts> {
+  const stripe = stripeClient(config, fetchImpl);
+  return call("refund", async () => {
+    const facts = parseRefund(
+      await stripe.refunds.create(
+        { amount: input.amountCents, charge: input.chargeId, reason: "requested_by_customer" },
+        { idempotencyKey: input.idempotencyKey },
+      ),
+    );
+    if (!facts) {
+      throw new StripeApiError(0, null, "Stripe returned no refund");
+    }
+    return facts;
+  });
+}
+
 // ---- The account's own setup ----
 
 export interface StripeAccountChecks {
@@ -1136,9 +1389,13 @@ export const webhookEvents = [
   "customer.subscription.created",
   "customer.subscription.deleted",
   "customer.subscription.updated",
+  // A renewal's draft, which AI use or balance is put on before it is charged.
+  "invoice.created",
+  "invoice.marked_uncollectible",
   "invoice.paid",
   "invoice.payment_action_required",
   "invoice.payment_failed",
+  "invoice.voided",
   "refund.created",
   "refund.updated",
 ] as const;

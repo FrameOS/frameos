@@ -5,8 +5,12 @@ and posted to the customer's receivable), the admin/ops surfaces, the
 account's own usage view with its AI switch, the daily cap, and plans with
 their subscription lifecycle are built, and so is collecting for plans
 through **Stripe** ([`billing.md`](billing.md), 2026-11-07), with the VAT
-it adds booked as owed and its fees as a cost. Nothing collects metered AI
-yet: no invoice is cut for usage and no turn is billable. The open work is §7; §9 is the
+it adds booked as owed and its fees as a cost. AI past the free allowance is
+collected with the plan's renewal, or drawn from a balance paid in advance
+([`billing.md`](billing.md) "AI credit", 2026-12-29), closed to everybody but
+superadmins until `AI_CREDIT_OPEN=1`. That section is what stands where §0
+and §3 differ from it: the postpay invoice of a calendar month was never
+built, and the prepaid balance they shelve was. The open work is §7; §9 is the
 2026-09-01 review and what its fixes did, kept because the code cites its
 item numbers.
 
@@ -258,7 +262,7 @@ Launch chart (system accounts):
 | `asset:psp:main` | asset | debit | money sitting at the payment provider (charges land here, fees and payouts leave) |
 | `asset:bank:main` | asset | debit | our bank account (used once payouts/reconciliation arrive) |
 | `asset:receivable:customer:<id>` | asset | debit | **what a customer owes us for metered usage — the live customer account** (§0) |
-| `liability:credits:customer:<id>` | liability | credit | prepaid credit balance (shelved with §3.5; nothing posts here) |
+| `liability:credits:customer:<id>` | liability | credit | the AI balance a customer paid in advance ([`billing.md`](billing.md) "AI credit") |
 | `liability:credits_promo:customer:<id>` | liability | credit | granted/promo credits, prepaid model only (shelved, §3.5) |
 | `liability:deferred:subscriptions` | liability | credit | subscription fees collected but not yet earned |
 | `liability:refunds_payable` | liability | credit | refunds approved but not yet sent |

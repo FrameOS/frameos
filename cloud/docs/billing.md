@@ -155,6 +155,69 @@ added by Directive (EU) 2023/2673, in force since 19 June 2026).
 - **The refund is a person's job**, within 14 days of the statement: the
   event's `refund_by` is that day. Nothing here checks that it was made.
 
+## AI credit
+
+AI past the free allowance ($1 a day and $5 a month, `/admin/billing`) is
+paid for, by accounts on a paid plan (decided 2026-12-29). There is no paid AI
+on Free.
+
+- **The order is allowance, balance, credit.** The gate is
+  `resolveAiAccess` (`src/lib/ai/api-key.ts`), what an account may still use
+  is `readPaidAi` (`src/lib/ai/paid-credit.ts`), and the usage page shows
+  the same answer. A paid turn runs on the operator's keys with the source
+  `platform`, at provider cost plus the one margin.
+- **Credit is off until the customer turns it on** (`accounts.
+  ai_credit_enabled_at` / `ai_credit_disabled_at`, audited). It stops at $10
+  used on credit in a UTC day (`payg_daily_cap_micros`) and $100 unpaid
+  (`payg_monthly_cap_micros`), the same on every plan. A failed plan payment
+  or an unpaid invoice for AI use stops new credit.
+- **Two balances a customer, netted** (`packages/ledger/src/ai-credit.ts`):
+  what is owed (`asset:receivable_ai:customer`) and what was paid in advance
+  (`liability:credits:customer`). `settleAiCredit` runs after anything moves
+  either, so at most one is above zero and prepaying lifts the limits.
+- **Owed is charged with the renewal.** Stripe announces the renewal's
+  invoice as a draft (`invoice.created`), and holds it about an hour, longer
+  while the webhook has not answered. `settleOnRenewal`
+  (`src/lib/ai-billing.ts`) adds one line: the AI use owed, or a negative
+  one, balance that pays part of the plan. Part of a balance is held out of it
+  until that invoice is paid, voided or given up on.
+- **Or on the day the plan ends**, and when an account is deleted: an invoice
+  of its own, charged at once (`chargeOwedAi`). A declined card leaves it
+  open, on the usage page's invoice list with its Pay link. The nightly job
+  (`reconcileAiBilling`) finishes what a crash left half made and charges
+  what a renewal went by without. Under $0.50, Stripe's smallest charge,
+  is carried on.
+- **One `ai_settlements` row an invoice** (migration 0096), and every call to
+  Stripe is keyed by it, so a notice that comes twice makes one line.
+- **A payment in advance** is a one-off checkout of $5, $10, $25, $50 or
+  $100 plus VAT. The balance grows by the payment less Stripe's **actual**
+  fee, never an estimate: until Stripe has settled the charge the webhook
+  answers 503 and Stripe sends it again.
+- **A balance goes back** on request (`returnAiBalance`, the button on the
+  usage page) and before an account is deleted: refunds of the payments,
+  newest first, with their VAT. Within 14 days of a payment Stripe's fee goes
+  back too (the consumer's right to withdraw); after that it is kept.
+- **A renewal with AI use on it is two payments here**, the plan's under the
+  invoice id and the AI's under `<invoice>:ai`, with one charge and one fee. A
+  refund of it is split between them by what each was.
+
+`AI_CREDIT_OPEN=1` opens it to every paying account; until then only
+superadmins see it. Before setting it:
+
+1. The terms ("Paying for AI") and the refund policy ("AI balance and AI
+   credit") are live.
+2. The accountant has said when VAT is due on a payment in advance (at the
+   payment, as built, or at use), and whether keeping Stripe's fee on a
+   return after 14 days is right.
+3. The live webhook endpoint also sends `invoice.created`, `invoice.voided`
+   and `invoice.marked_uncollectible` (`/admin/billing/payments` names what
+   is missing), and the restricted key may write invoices, invoice items and
+   refunds.
+4. The whole flow has been run in Stripe's test mode, with a test clock. It
+   has only been run against the stand-in so far: a renewal with AI use, one
+   with balance, a cancelled plan, a declined card, a payment in advance and
+   its return within and after 14 days.
+
 ## What the books get
 
 Micro-dollars. Rules in `packages/ledger/src/rules/payment.ts` (v3) and
@@ -171,6 +234,9 @@ journal is append-only).
 | Invoice paid, $5 + $1.05 VAT | `Dr receivable / Cr deferred` $5 (the period's charge); `Dr receivable / Cr liability:sales_tax` $1.05 ("VAT or sales tax"); `Dr psp / Cr receivable` $6.05 |
 | Its charge's fee, €0.53 at 0.8973 | `Dr expense:psp_fees / Cr psp` $0.590638 (`payment.fee`) |
 | Upgrade in the middle of a period | the old period's unearned rest back to the receivable, it closes; the new period is priced at that rest plus what was paid |
+| AI used past the allowance | `Dr receivable_ai / Cr revenue:ai_usage` at the price; the cost as for any turn |
+| Payment in advance, $10 + VAT | `Dr psp`; `Cr liability:credits` $10 less Stripe's fee; `Cr psp_fees` the fee, against the cost booked with it; `Cr sales_tax` the VAT |
+| AI use paid on an invoice | `Dr psp / Cr receivable_ai`, its VAT to `liability:sales_tax` |
 | Refund, VAT included | `Dr receivable / Cr psp` all of it; the VAT share `Dr sales_tax / Cr receivable`; the net share out of the deferral first, then revenue |
 | Dispute lost | as a refund of the disputed amount |
 | Dispute fee (won or lost) | `payment.fee`, at the charge's settlement rate when Stripe gives none |
@@ -210,6 +276,10 @@ when the account is deleted, and is in the account's export
   `changePaidPlan`, `cancelAtPeriodEnd`, `portalLink`, `applyRefund`,
   `applyDisputeClosed`, `completePaymentDetails` (charge and fee),
   `reconcileSubscriptions`, `cancelForErasure`.
+- `src/lib/ai-billing.ts`: AI money at Stripe ("AI credit" above). Its
+  routes are `PUT /api/account/ai/credit` (on or off), `POST
+  .../credit/checkout` and `POST .../credit/refund`, a browser session each,
+  never an API token; the page is `AiCreditCard.tsx`.
 - `src/lib/plan-withdrawal.ts`: the withdrawal function ("Withdrawing
   within 14 days" above): `readPlanWithdrawal`, `submitPlanWithdrawal`,
   `withdrawalDeadline`. Its two emails are in `src/lib/email.ts`.
@@ -274,6 +344,7 @@ when the account is deleted, and is in the account's export
 | `STRIPE_ALLOW_PROMOTION_CODES` | Promotion codes at checkout. Default off. |
 | `STRIPE_TEST_LEDGER` | Test payments post to this database's ledger. Development only. |
 | `STRIPE_CHECKOUT_OPEN` | Live mode: anyone may check out. Unset: superadmins only. |
+| `AI_CREDIT_OPEN` | AI on credit and in advance for every paying account. Unset: superadmins only. Off wherever metering is in shadow mode or payments do not post to the ledger. |
 | `STRIPE_TEST_OPEN` | Anyone may check out in test mode on a production build. |
 | `STRIPE_TEST_CLOCKS` | Test mode: each checkout's customer gets its own test clock, so a renewal can be seen by advancing it. |
 | `STRIPE_API_URL` | Test mode: another API host (the integration suite's stand-in). |
@@ -331,7 +402,8 @@ template, plus **Tax: Write** (read is enough in production) and, for
   part of Stripe's API the plans use, served over HTTP so the SDK's real
   requests reach it; it refuses unknown parameters. It is our reading of
   Stripe's docs and of the test-mode run below, not Stripe.
-  `src/test/integration/billing-provider.integration.test.ts` drives it.
+  `src/test/integration/billing-provider.integration.test.ts` and
+  `ai-billing.integration.test.ts` drive it.
 - **Against Stripe's test mode on a laptop:** a restricted test key in the
   environment, `STRIPE_TEST_CLOCKS=1 STRIPE_TEST_LEDGER=1`, and
   `stripe listen --api-key "$STRIPE_SECRET_KEY" --events <the list>
@@ -387,6 +459,4 @@ giving up after its last retry, a live payment.
   dashboard, and nothing reminds them but the email and the plan event.
 - The payout reconciliation (what Stripe paid out against
   `asset:psp:main`: conversion, Stripe's own monthly fees).
-- Charging for metered AI (an arrears invoice needs the stored card, which
-  Stripe has; the postpay design is in `accounting-todo.md` §0).
 - A yearly price.

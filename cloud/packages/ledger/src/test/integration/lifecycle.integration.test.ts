@@ -5,7 +5,7 @@ import {
   checkLedgerIntegrity,
   customerCreditsCode,
   customerPromoCreditsCode,
-  customerReceivableCode,
+  customerAiReceivableCode,
   dailySummary,
   dollarsToMicros,
   formatMicros,
@@ -87,7 +87,7 @@ describe("a postpay customer's life through the books", () => {
   it("accrues, reverses, reclassifies, and the customer's page agrees at every step", async () => {
     const accountId = await createAccount();
     await writeBillingSetting(db, billingSettingKeys.aiMeteringMode, "live");
-    const receivable = customerReceivableCode(accountId);
+    const receivable = customerAiReceivableCode(accountId);
     const journal = () => listJournalEntries(db, { limit: 100 });
     const month = utcMonthWindow(new Date());
 
@@ -147,25 +147,25 @@ describe("a postpay customer's life through the books", () => {
 
     expect("\n" + renderJournal(await journal())).toBe(`
   ai_usage_charge
-    Dr asset:receivable:customer:<id>     0.575120
+    Dr asset:receivable_ai:customer:<id>  0.575120
     Cr revenue:ai_usage                   0.575120
   ai_usage_cost
     Dr expense:cogs:openai                0.442400
     Cr liability:accrued:openai           0.442400
   ai_usage_charge
-    Dr asset:receivable:customer:<id>     0.575120
+    Dr asset:receivable_ai:customer:<id>  0.575120
     Cr revenue:ai_usage                   0.575120
   ai_usage_cost
     Dr expense:cogs:openai                0.442400
     Cr liability:accrued:openai           0.442400
   ai_usage_charge
-    Dr asset:receivable:customer:<id>     0.575120
+    Dr asset:receivable_ai:customer:<id>  0.575120
     Cr revenue:ai_usage                   0.575120
   ai_usage_cost
     Dr expense:cogs:openai                0.442400
     Cr liability:accrued:openai           0.442400
   ai_usage_charge_reversal
-    Cr asset:receivable:customer:<id>     0.575120
+    Cr asset:receivable_ai:customer:<id>  0.575120
     Dr revenue:ai_usage                   0.575120
   reclassification
     Dr revenue:ai_usage                   0.100000
@@ -174,7 +174,7 @@ describe("a postpay customer's life through the books", () => {
     const balance = await trialBalance(db);
     expect(balance.balanced).toBe(true);
     expect("\n" + renderBalances(balance.rows)).toBe(`
-  asset:receivable:customer:<id>     1.150240
+  asset:receivable_ai:customer:<id>  1.150240
   liability:accrued:openai           1.327200
   revenue:ai_usage                   1.050240
   revenue:subscriptions              0.100000

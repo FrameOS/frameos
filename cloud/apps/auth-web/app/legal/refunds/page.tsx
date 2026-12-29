@@ -2,7 +2,7 @@ import { getLegalEntity, getSupportEmail } from "../../../src/lib/legal";
 
 export const metadata = { title: "Refund policy" };
 
-const lastUpdated = "8 December 2026";
+const lastUpdated = "29 December 2026";
 
 // Short on purpose: someone reads this when they want their money back, and
 // the answer should be on the first screen.
@@ -15,7 +15,7 @@ export default function RefundsPage() {
       <h1>Refund policy</h1>
       <p className="copy">
         Last updated: {lastUpdated}. This covers the paid plans of FrameOS
-        Cloud. The Free plan costs nothing, so there is nothing to refund.
+        Cloud and what you pay for AI. The Free plan costs nothing, so there is nothing to refund.
       </p>
 
       <h2>14 days, no questions</h2>
@@ -49,6 +49,22 @@ export default function RefundsPage() {
         a few days. We look at it and are reasonable about it.
       </p>
 
+      <h2 id="ai">AI balance and AI credit</h2>
+      <p className="copy">
+        You can have an AI balance you paid in advance returned at any time,
+        with &ldquo;Return my balance&rdquo; on the Usage page of your account
+        or by writing to us. What you have not used goes back to the card you
+        paid with, with the VAT that was charged on it. Within 14 days of a
+        payment we return the fee Stripe took from it as well, so an unused
+        balance comes back in full. After 14 days that fee is not returned. If
+        you delete your account, the balance is returned first.
+      </p>
+      <p className="copy">
+        AI you have used, from a balance or on credit, is not refunded, unless
+        we charged it wrongly. If you withdraw from your plan, AI you had
+        already used on credit is still charged.
+      </p>
+
       <h2>When we always refund</h2>
       <ul className="copy">
         <li>You were charged twice, or charged the wrong amount.</li>
@@ -65,7 +81,8 @@ export default function RefundsPage() {
         Stripe, which took the payment, with the VAT that was charged on it. It usually shows within 5 to
         10 working days. We answer refund requests within three working days,
         and a withdrawal is refunded no later than 14 days after we got it. A
-        refund costs you nothing.
+        refund costs you nothing, but for the fee on an AI balance returned
+        after 14 days.
       </p>
 
       <h2>Your legal rights</h2>

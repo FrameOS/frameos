@@ -9,6 +9,7 @@ import { Modal } from '../../../components/Modal'
 import { Spinner } from '../../../components/Spinner'
 import { Tag } from '../../../components/Tag'
 import { TextInput } from '../../../components/TextInput'
+import { AiCreditCard } from './AiCreditCard'
 import { AccountNotice, AccountPageHeader, AccountSection, AccountTable } from './AccountPageHeader'
 import { dollars, formatBytes, formatDate, formatDateTime, surfaceLabel } from './format'
 import { plansLogic, wholeDollars, type AccountInvoice, type PlanCard, type PlanStopLimits } from './plansLogic'
@@ -695,12 +696,12 @@ function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
   const { setAiEnabled } = useActions(usageLogic)
   const thisMonth = ai.months.current
   const lastMonth = ai.months.previous
-  const billable = BigInt(thisMonth.micros || '0') > 0n && !thisMonth.own_key_only
-  // Billed only when metering is live AND something in the month was
-  // actually billable to them: a month spent entirely on the operator's
-  // shared key or on absorbed surfaces owes nothing, and "this is billed at
-  // the end of the month" over that number would be a bill-shaped lie.
-  const billed = ai.metering_mode === 'live' && billable
+  // What the month took past the free allowance: the only part anybody pays
+  // for. The rest ran on the allowance, on their own key or on us.
+  const paidMicros = thisMonth.surfaces
+    .filter((row) => row.credential_source === 'platform')
+    .reduce((sum, row) => sum + BigInt(row.micros || '0'), 0n)
+  const billed = ai.metering_mode === 'live' && paidMicros > 0n
   const sharedKey = ai.cap.allowance === 'shared'
 
   return (
@@ -714,8 +715,8 @@ function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
           You have used <strong>{dollars(thisMonth.micros)}</strong> of AI this month across {thisMonth.turns}{' '}
           {thisMonth.turns === 1 ? 'request' : 'requests'}.{' '}
           {billed
-            ? 'This is billed at the end of the month.'
-            : 'Nothing is billed: every request is currently free to you.'}
+            ? `${dollars(paidMicros)} of it was past the free allowance and is paid for as shown below.`
+            : 'Nothing of it is charged to you.'}
           {lastMonth.turns > 0 ? ` Last month it was ${dollars(lastMonth.micros)}.` : null}
         </p>
       )}
@@ -776,10 +777,8 @@ function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
       </details>
 
       <p className="frameos-muted text-sm leading-relaxed">
-        {billed
-          ? 'A request costs what the model provider charges for its tokens, plus our margin, the same on every plan.'
-          : 'Once AI is billed, a request will cost what the model provider charges for its tokens, plus our margin, the same on every plan.'}{' '}
-        The tokens and prices behind every request are kept, so each number here can be checked.{' '}
+        A request costs what the model provider charges for its tokens, plus our margin, the same on every plan. The
+        tokens and prices behind every request are kept, so each number here can be checked.{' '}
         {sharedKey
           ? `Your requests run on our keys, inside a free allowance.${allowanceLine(
               'Today',
@@ -792,11 +791,13 @@ function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
               ai.cap.monthly_micros,
               ai.cap.month_resets_at
             )} Add your own OpenAI or Anthropic key under Service keys to use AI without the allowance.`
-          : `A daily limit of ${dollars(
-              ai.cap.daily_micros
-            )} applies, so a runaway loop can only cost a bounded amount. Today you have used ${dollars(
-              ai.cap.today_micros
-            )}, and it resets at ${formatDateTime(ai.cap.resets_at)}.`}
+          : ai.credit?.offered
+            ? ''
+            : `A daily limit of ${dollars(
+                ai.cap.daily_micros
+              )} applies, so a runaway loop can only cost a bounded amount. Today you have used ${dollars(
+                ai.cap.today_micros
+              )}, and it resets at ${formatDateTime(ai.cap.resets_at)}.`}
       </p>
 
       {/* The AI opt-out: it says what stops working before it stops it. */}
@@ -851,7 +852,16 @@ export function UsagePage(): JSX.Element {
       <AccountSection id="plans" title={paying ? 'Change plan' : 'Need more?'}>
         <PlanCards />
       </AccountSection>
-      <AccountSection title="AI usage">{ai ? <AiUsageCard ai={ai} /> : aiLoading ? <Spinner /> : null}</AccountSection>
+      <AccountSection title="AI usage">
+        {ai ? (
+          <div className="space-y-4">
+            <AiUsageCard ai={ai} />
+            {ai.credit ? <AiCreditCard credit={ai.credit} /> : null}
+          </div>
+        ) : aiLoading ? (
+          <Spinner />
+        ) : null}
+      </AccountSection>
     </div>
   )
 }

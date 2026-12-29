@@ -3,7 +3,7 @@ import { getLegalEntity, placeholder } from "../../../src/lib/legal";
 
 export const metadata = { title: "Terms of Service" };
 
-const lastUpdated = "28 December 2026";
+const lastUpdated = "29 December 2026";
 
 export default function TermsPage() {
   const entity = getLegalEntity();
@@ -59,7 +59,8 @@ export default function TermsPage() {
         The Free plan costs nothing. Paid plans give you room for more frames
         and more files; what each one includes and costs is on the{" "}
         <a href={getPricingUrl()}>pricing page</a>. Nothing is ever charged without
-        you choosing a plan and paying for it at checkout.
+        you choosing a plan and paying for it at checkout, or turning on AI
+        credit as described below.
       </p>
       <p className="copy">
         Every plan has limits on frames and storage. They are shown on the
@@ -67,9 +68,10 @@ export default function TermsPage() {
         first, and never so as to strand data you have already stored.
       </p>
       <p className="copy">
-        The AI assistant is free while FrameOS Cloud is in beta, within a daily
-        and a monthly allowance. If we start charging for it we will say so clearly first,
-        and you can switch it off for your account at any time.
+        The AI assistant is free within a daily and a monthly allowance, shown
+        on the Usage page of your account. Going past it is for paid plans, and
+        only once you turn on AI credit or pay in advance, as described below.
+        You can switch the AI off for your account at any time.
       </p>
 
       <h3 id="paid-plans">Paid plans</h3>
@@ -93,6 +95,32 @@ export default function TermsPage() {
         at your next renewal. If we change the price of a plan you are on, we
         tell you by email at least 30 days before the renewal it applies to,
         and you can cancel before then.
+      </p>
+
+      <h3 id="ai-credit">Paying for AI</h3>
+      <p className="copy">
+        On a paid plan, where we offer it, you can use the AI past the free
+        allowance. A request costs what the AI provider charges us for it plus
+        our margin, before VAT or sales tax. The Usage page shows every request
+        with its cost.
+      </p>
+      <p className="copy">
+        <strong>AI credit</strong> lets you use AI first and pay later. It is
+        off until you turn it on, and turning it on is your agreement that we
+        charge the card of your plan for what you use. The Usage page shows how
+        much you may use in a day and how much may stand unpaid; a reply that
+        is already being written can run slightly past either. What you used is
+        charged with the next renewal of your plan, or on the day the plan ends
+        if you cancel it or delete your account. If that payment fails, there is
+        no new credit until it is paid. You can turn AI credit off at any time;
+        what you have already used is still charged.
+      </p>
+      <p className="copy">
+        You can also <strong>pay in advance</strong>. What you pay, less the fee
+        Stripe charges us for that payment, becomes your AI balance. The balance
+        is used before any credit, has no daily limit and does not expire. What
+        is left at a renewal pays towards your plan. You can have it returned
+        at any time, as the <a href="/legal/refunds">refund policy</a> explains.
       </p>
 
       <h3 id="cancelling">Cancelling and refunds</h3>

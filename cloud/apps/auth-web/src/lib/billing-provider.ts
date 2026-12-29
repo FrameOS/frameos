@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notLike, or } from "drizzle-orm";
 import {
   accounts,
   providerEvents,
@@ -15,15 +15,27 @@ import {
   applyProviderPayment,
   applyProviderRefund,
   noteProviderNextPlan,
+  readAiCredit,
   readPlan,
   setProviderSubscriptionState,
   type BillingPlan,
 } from "@frameos-cloud/ledger";
+import {
+  aiPaymentId,
+  applyInvoiceAi,
+  applyOwnInvoice,
+  applyTopUp,
+  chargeOwedAi,
+  returnAiBalance,
+  settleOnRenewal,
+} from "./ai-billing";
 import type { PlanGroupKey } from "./plan-catalog";
 import { notifyPlanEvent, type PlanNotice } from "./plan-notifications";
 import { syncPlanRows } from "./plan-rows";
+import { reportError } from "./log";
 import {
   accountChecks,
+  aiPurposes,
   cancelSubscriptionNow,
   centsToMicros,
   changeSubscriptionPrice,
@@ -632,18 +644,23 @@ export async function completePaymentDetails(
   payment: typeof providerPayments.$inferSelect,
   fetchImpl?: StripeFetch,
 ): Promise<boolean> {
-  if (payment.amountMicros === 0n && payment.taxMicros === 0n) {
+  const ai = await paymentRow(db, config.mode, aiPaymentId(payment.transactionId));
+  if (payment.amountMicros === 0n && payment.taxMicros === 0n && !ai) {
     return true;
   }
   const charge = await invoiceCharge(config, payment.transactionId, fetchImpl);
   if (!charge) {
     return false;
   }
-  if (payment.paymentRef !== charge.chargeId) {
-    await db
-      .update(providerPayments)
-      .set({ paymentRef: charge.chargeId })
-      .where(eq(providerPayments.id, payment.id));
+  // The AI use on the invoice was paid by the same charge, whose one fee is
+  // booked with the plan's row.
+  for (const row of [payment, ai]) {
+    if (row && row.paymentRef !== charge.chargeId) {
+      await db
+        .update(providerPayments)
+        .set({ paymentRef: charge.chargeId })
+        .where(eq(providerPayments.id, row.id));
+    }
   }
   if (!charge.fee) {
     return false;
@@ -885,10 +902,13 @@ export async function applySubscription(
       (invoice.priceId ? await planCodeForPrice(db, mode, invoice.priceId) : undefined) ?? planCode;
     const periodStart = invoice.periodStart ?? subscription.periodStart ?? now;
     const periodEnd = invoice.periodEnd ?? subscription.periodEnd ?? addMonth(periodStart);
-    const taxCents = Math.min(invoice.taxCents, invoice.amountPaidCents);
+    // The plan's part of it: AI use on the invoice is booked beside it.
+    const paidCents = invoice.amountPaidCents - invoice.ai.paidCents;
+    const taxCents = Math.min(invoice.taxCents - invoice.ai.taxCents, paidCents);
     const result = await applyProviderPayment(db, {
       accountId,
-      amountMicros: centsToMicros(Math.max(0, invoice.amountPaidCents - taxCents)),
+      amountMicros: centsToMicros(Math.max(0, paidCents - taxCents)),
+      creditMicros: centsToMicros(invoice.ai.balanceCents),
       currency: invoice.currency,
       details: {
         billing_reason: invoice.billingReason,
@@ -909,6 +929,11 @@ export async function applySubscription(
       transactionId: invoice.id,
     });
     paymentApplied = result.applied;
+    await applyInvoiceAi(db, config, invoice, {
+      accountId,
+      planCode: paidPlanCode,
+      subscriptionId: subscription.id,
+    });
     if (result.applied) {
       const previous =
         result.previous && result.previous.provider === stripeProvider
@@ -925,7 +950,7 @@ export async function applySubscription(
         plan: paidPlanCode === plan.code ? plan : ((await readPlan(db, paidPlanCode)) ?? plan),
         previous,
         subscriptionId: subscription.id,
-        taxCents,
+        taxCents: invoice.taxCents,
       });
     }
     const row = await paymentRow(db, mode, invoice.id);
@@ -1035,6 +1060,8 @@ async function paymentForCharge(
           eq(providerPayments.mode, config.mode),
           eq(providerPayments.kind, "payment"),
           eq(providerPayments.paymentRef, charge.chargeId),
+          // The AI use on a plan's invoice is found from the plan's row.
+          notLike(providerPayments.transactionId, "%:ai"),
         ),
       )
       .limit(1);
@@ -1075,30 +1102,39 @@ async function handBack(
       `${input.id} is for invoice ${invoiceId}, whose payment is not recorded yet`,
     );
   }
-  // The refund is tax included, like the payment was. Our share of it is in
-  // the proportion the payment was ours; the rest is tax handed back.
-  const paidWithTax = payment.amountMicros + payment.taxMicros;
+  // An invoice with AI use on it is two payments, and a refund does not say
+  // which it is for: each takes its share.
+  const ai = await paymentRow(db, config.mode, aiPaymentId(payment.transactionId));
+  const gross = (row: typeof payment | undefined) => (row ? row.amountMicros + row.taxMicros : 0n);
+  const paidInAll = gross(payment) + gross(ai);
   const refundMicros = centsToMicros(input.amountCents);
-  const capped = paidWithTax > 0n && refundMicros > paidWithTax ? paidWithTax : refundMicros;
-  const netMicros = paidWithTax > 0n ? (capped * payment.amountMicros) / paidWithTax : capped;
-  const net = netMicros > payment.amountMicros ? payment.amountMicros : netMicros;
-  const { applied } = await applyProviderRefund(db, {
-    accountId: payment.accountId,
-    amountMicros: net,
-    currency: input.currency,
-    details: input.details,
-    mode: config.mode,
-    paymentTransactionId: payment.transactionId,
-    post: postsToLedger(config.mode),
-    provider: stripeProvider,
-    refundId: input.id,
-    taxMicros: capped - net,
-  });
+  const refunded = paidInAll > 0n && refundMicros > paidInAll ? paidInAll : refundMicros;
+  const aiShare = ai && paidInAll > 0n ? (refunded * gross(ai)) / paidInAll : 0n;
+  const take = async (row: typeof payment, shareMicros: bigint, refundId: string) => {
+    // The refund is tax included, like the payment was. Our share of it is in
+    // the proportion the payment was ours; the rest is tax handed back.
+    const net = gross(row) > 0n ? (shareMicros * row.amountMicros) / gross(row) : shareMicros;
+    const { applied } = await applyProviderRefund(db, {
+      accountId: row.accountId,
+      amountMicros: net,
+      currency: input.currency,
+      details: input.details,
+      mode: config.mode,
+      paymentTransactionId: row.transactionId,
+      post: postsToLedger(config.mode),
+      provider: stripeProvider,
+      refundId,
+      taxMicros: shareMicros - net,
+    });
+    return { applied, taxMicros: shareMicros - net };
+  };
+  const plan = await take(payment, refunded - aiShare, input.id);
+  const beside = ai && aiShare > 0n ? await take(ai, aiShare, aiPaymentId(input.id)) : null;
   return {
     accountId: payment.accountId,
-    applied,
+    applied: plan.applied,
     planCode: payment.planCode,
-    taxMicros: capped - net,
+    taxMicros: plan.taxMicros + (beside?.taxMicros ?? 0n),
   };
 }
 
@@ -1277,6 +1313,44 @@ export function redactPayload(value: unknown, depth = 0): unknown {
   return result;
 }
 
+/**
+ * What was used on credit is charged the day the plan ends. Never a reason to
+ * fail the notice of the end itself: the nightly job tries again.
+ */
+async function chargeAtPlanEnd(
+  db: Database,
+  config: StripeConfig,
+  accountId: string,
+  subscriptionId: string,
+  fetchImpl?: StripeFetch,
+): Promise<void> {
+  const latest = await latestProviderSubscription(db, config.mode, accountId);
+  if (latest?.subscriptionId !== subscriptionId || latest.status !== "canceled") {
+    return;
+  }
+  try {
+    await chargeOwedAi(db, config, accountId, fetchImpl);
+  } catch (error) {
+    reportError("billing.ai_final_charge_failed", error, { accountId });
+  }
+}
+
+/** The account an invoice of ours is for, checked against its customer. */
+async function ownInvoiceAccount(
+  db: Database,
+  config: StripeConfig,
+  invoice: StripeInvoiceFacts,
+): Promise<string> {
+  const accountId = invoice.accountId?.toLowerCase() ?? "";
+  const known = uuidPattern.test(accountId)
+    ? await latestProviderSubscription(db, config.mode, accountId)
+    : undefined;
+  if (!known?.customerId || known.customerId !== invoice.customerId) {
+    throw new BillingError("unknown_account", 422, `Invoice ${invoice.id} names no customer of ours`);
+  }
+  return accountId;
+}
+
 export interface WebhookResult {
   /** Something a person should look at now (a dispute was opened). */
   alert?: string | undefined;
@@ -1355,6 +1429,15 @@ export async function handleWebhook(
         subscriptionId = session.subscriptionId;
         const subscription = await retrieveSubscription(config, session.subscriptionId, fetchImpl);
         accountId = (await applySubscription(db, config, subscription, { fetchImpl })).accountId;
+      } else if (session?.purpose === aiPurposes.topUp) {
+        accountId = (
+          await applyTopUp(
+            db,
+            config,
+            await retrieveCheckoutSession(config, session.id, fetchImpl),
+            fetchImpl,
+          )
+        ).accountId;
       } else if (session && !session.accountId) {
         throw new BillingError("not_ours", 422, `Checkout ${session.id} was not started from this service`);
       }
@@ -1366,15 +1449,25 @@ export async function handleWebhook(
       subscriptionId = id;
       const subscription = await retrieveSubscription(config, id, fetchImpl);
       accountId = (await applySubscription(db, config, subscription, { fetchImpl })).accountId;
+      if (eventType === "customer.subscription.deleted") {
+        await chargeAtPlanEnd(db, config, accountId, id, fetchImpl);
+      }
     } else if (eventType.startsWith("invoice.")) {
       // The invoice as our API version shows it: the notice carries it in
       // the endpoint's version, which may lack the tax breakdown.
       const invoiceId = typeof object["id"] === "string" ? object["id"] : "";
       const invoice = invoiceId ? await retrieveInvoice(config, invoiceId, fetchImpl) : null;
       subscriptionId = invoice?.subscriptionId ?? null;
-      if (!invoice || !subscriptionId) {
+      if (!invoice || (!subscriptionId && !(invoice.purpose && invoice.accountId))) {
         throw new BillingError("not_ours", 422, "An invoice that no subscription made");
       }
+      if (!subscriptionId) {
+        // Ours, for AI: a top-up is applied by its checkout, and AI use here.
+        accountId = await ownInvoiceAccount(db, config, invoice);
+        if (invoice.purpose === aiPurposes.usage) {
+          await applyOwnInvoice(db, config, invoice, accountId, fetchImpl);
+        }
+      } else {
       const subscription = await retrieveSubscription(config, subscriptionId, fetchImpl);
       accountId = (
         await applySubscription(db, config, subscription, {
@@ -1382,6 +1475,12 @@ export async function handleWebhook(
           invoice: invoice.paid ? invoice : null,
         })
       ).accountId;
+      if (invoice.status === "draft") {
+        await settleOnRenewal(db, config, invoice, accountId, fetchImpl);
+      } else if (!invoice.paid) {
+        await applyInvoiceAi(db, config, invoice, { accountId, subscriptionId });
+      }
+      }
     } else if (eventType === "refund.created" || eventType === "refund.updated") {
       const refundId = typeof object["id"] === "string" ? object["id"] : "";
       const refund = refundId ? await retrieveRefund(config, refundId, fetchImpl) : parseRefund(object);
@@ -1492,6 +1591,11 @@ export async function handleCheckoutReturn(
   }
   if (session.status === "expired") {
     return "failed";
+  }
+  if (session.purpose === aiPurposes.topUp) {
+    return session.status === "complete" && (await applyTopUp(db, config, session, fetchImpl)).paid
+      ? "active"
+      : "pending";
   }
   if (session.status !== "complete" || !session.subscriptionId) {
     return "pending";
@@ -1748,6 +1852,21 @@ export async function cancelForErasure(
   accountId: string,
   fetchImpl?: StripeFetch,
 ): Promise<number> {
+  // The AI balance goes back and what is owed is charged while there is still
+  // an account to do either for. A balance that cannot be returned stops the
+  // deletion; a card that declines does not.
+  if (setup.config) {
+    await returnAiBalance(db, setup.config, accountId, fetchImpl);
+    await chargeOwedAi(db, setup.config, accountId, fetchImpl).catch((error: unknown) => {
+      reportError("billing.ai_final_charge_failed", error, { accountId });
+    });
+  } else if ((await readAiCredit(db, accountId)).balanceMicros >= 10_000n) {
+    throw new BillingError(
+      "provider_unavailable",
+      503,
+      "This account has an AI balance that could not be returned right now.",
+    );
+  }
   const rows = await db
     .select()
     .from(providerSubscriptions)
@@ -1887,6 +2006,7 @@ export async function reconcileSubscriptions(
         eq(providerPayments.kind, "payment"),
         gt(providerPayments.occurredAt, since),
         gt(providerPayments.amountMicros, 0n),
+        notLike(providerPayments.transactionId, "%:ai"),
       ),
     )
     .orderBy(asc(providerPayments.occurredAt))

@@ -103,6 +103,7 @@ describe("the plan route without a payment provider", () => {
     expect(view.links).toEqual({
       pricing: "https://frameos.net/pricing/",
       refunds: `${baseUrl}/legal/refunds`,
+      terms: `${baseUrl}/legal/terms`,
     });
   });
 

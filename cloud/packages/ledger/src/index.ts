@@ -21,6 +21,27 @@ export {
   type UsageWindow,
 } from "./account-usage";
 export {
+  accountsOwingAi,
+  aiCreditState,
+  applyAiPayment,
+  applyAiPurchase,
+  closeAiSettlement,
+  findAiSettlement,
+  minimumChargeMicros,
+  noteAiSettlement,
+  openAiSettlement,
+  openAiSettlements,
+  planAiReturn,
+  readAiCredit,
+  settleAiCredit,
+  unpaidAiMicros,
+  type AiCreditBalances,
+  type AiCreditState,
+  type AiPaymentInput,
+  type AiReturn,
+  type AiSettlement,
+} from "./ai-credit";
+export {
   fallbackPaygPlan,
   grantedPlanProvider,
   listPlans,
@@ -60,10 +81,12 @@ export {
   runSubscriptionCycle,
   setAccountPlan,
   unearnedMicros,
+  withSubscriptionLock,
   type SubscriptionCycleResult,
   type SubscriptionRecord,
 } from "./subscriptions";
 export {
+  customerAiReceivableCode,
   customerCreditsCode,
   customerPromoCreditsCode,
   customerReceivableCode,
@@ -76,6 +99,7 @@ export {
 } from "./chart";
 export {
   checkAccountingEquation,
+  checkAiCreditRespected,
   checkBalanceCache,
   checkCustomerCreditFloor,
   checkDailyCapRespected,
@@ -154,6 +178,7 @@ export {
   type TrialBalanceRow,
 } from "./reports";
 export {
+  aiCreditEventTypes,
   aiUsageEventType,
   aiUsageRule,
   manualJournalEventType,
