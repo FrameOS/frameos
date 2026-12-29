@@ -11,13 +11,11 @@ import {
 import type { PlanLimits } from "./usage";
 
 const megabyte = 1024 * 1024;
+const gigabyte = 1024 * megabyte;
 const free: PlanLimits = {
-  backupBytes: 100 * megabyte,
   cloudRenderedFrames: 0,
-  frameLogBytes: 100 * megabyte,
   frames: 20,
-  photoBytes: 250 * megabyte,
-  privateSceneBytes: 100 * megabyte,
+  storageBytes: 250 * megabyte,
 };
 
 describe("the plan catalog", () => {
@@ -35,16 +33,13 @@ describe("the plan catalog", () => {
     expect(prices.business?.at(-1)).toBe(499);
   });
 
-  it("makes $2 two people and twice everything else", () => {
+  it("makes $2 two people and two virtual frames, with the storage it names", () => {
     expect(catalogLimits(free, { usd: 0 })).toEqual({ ...free, people: 1 });
-    expect(catalogLimits(free, { frames: 40, usd: 2 })).toEqual({
-      backupBytes: 200 * megabyte,
+    expect(catalogLimits(free, { frames: 40, storageGb: 1, usd: 2 })).toEqual({
       cloudRenderedFrames: 2,
-      frameLogBytes: 200 * megabyte,
       frames: 40,
       people: 2,
-      photoBytes: 500 * megabyte,
-      privateSceneBytes: 200 * megabyte,
+      storageBytes: 1024 * megabyte,
     });
   });
 
@@ -61,11 +56,25 @@ describe("the plan catalog", () => {
       [199, 499],
       [499, 999],
     ]);
-    // Storage still scales with the price.
-    expect(stops.at(-1)?.limits.photo_bytes).toBe(499 * free.photoBytes);
     // A deployment whose free plan holds more never shows a paid stop below it.
-    const roomy = planCatalog({ ...free, frames: 100 }, "payg").groups[1]?.stops[0];
+    const roomy = planCatalog({ ...free, frames: 100, storageBytes: 5 * gigabyte }, "payg").groups[1]?.stops[0];
     expect(roomy?.limits.frames).toBe(100);
+    expect(roomy?.limits.storage_bytes).toBe(5 * gigabyte);
+  });
+
+  it("gives every stop one storage number", () => {
+    const stops = planCatalog(free, "payg").groups.flatMap((group) => group.stops);
+    expect(stops.map((stop) => [stop.code, stop.limits.storage_bytes / gigabyte])).toEqual([
+      ["payg", 250 / 1024],
+      ["private-2", 1],
+      ["private-5", 10],
+      ["private-9", 25],
+      ["private-29", 100],
+      ["business-49", 500],
+      ["business-99", 1024],
+      ["business-199", 2048],
+      ["business-499", 5120],
+    ]);
   });
 
   it("adds features by group, and dedicated support only at $499", () => {
@@ -136,18 +145,15 @@ describe("the plan catalog", () => {
       public: true,
     });
     expect(row.entitlements).toEqual({
-      backup_bytes: 900 * megabyte,
       // Virtual frames exist: the row grants the stop's own number.
       cloud_rendered_frames: 9,
-      frame_log_bytes: 900 * megabyte,
       frames: 80,
-      photo_bytes: 2250 * megabyte,
-      private_scene_bytes: 900 * megabyte,
+      storage_bytes: 25 * gigabyte,
     });
 
     const top = selfServeStops().find((entry) => entry.code === "business-499")!;
     expect(planRowFor(free, top)).toMatchObject({
-      entitlements: { cloud_rendered_frames: 499, frames: 999, photo_bytes: 499 * free.photoBytes },
+      entitlements: { cloud_rendered_frames: 499, frames: 999, storage_bytes: 5120 * gigabyte },
       name: "Business",
       priceMicros: 499_000_000n,
     });

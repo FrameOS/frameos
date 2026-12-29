@@ -3,12 +3,11 @@ import { photoOwnerContext } from "../../../../src/lib/photos/http";
 import {
   acceptedPhotoContentTypes,
   maxPhotoUploadBytes,
-  photoLibraryTotals,
   photosSuspendedAt,
   photosSuspendedMessage,
 } from "../../../../src/lib/photos/library";
 import { activePhotoScanners } from "../../../../src/lib/photos/scan";
-import { photoQuotaBytesForAccount } from "../../../../src/lib/usage";
+import { photoRoomForAccount } from "../../../../src/lib/usage";
 
 export const runtime = "nodejs";
 
@@ -20,10 +19,9 @@ export async function GET(request: NextRequest) {
     return context.response;
   }
   const { accountId, db } = context;
-  const [suspendedAt, totals, quotaBytes] = await Promise.all([
+  const [suspendedAt, room] = await Promise.all([
     photosSuspendedAt(db, accountId),
-    photoLibraryTotals(db, accountId),
-    photoQuotaBytesForAccount(db, accountId),
+    photoRoomForAccount(db, accountId),
   ]);
   const suspended = Boolean(suspendedAt);
   return NextResponse.json(
@@ -34,10 +32,12 @@ export async function GET(request: NextRequest) {
       max_upload_bytes: maxPhotoUploadBytes,
       message: suspended ? photosSuspendedMessage : null,
       problem: suspended ? "suspended" : null,
-      quota_bytes: quotaBytes,
+      quota_bytes: room.maxBytes,
       ready: !suspended,
       scanning: activePhotoScanners(),
-      used_bytes: Math.round(totals.bytes),
+      // Everything quota_bytes is shared by, not the photos alone: what is
+      // left for an upload is the difference.
+      used_bytes: Math.round(room.usedBytes),
     },
     { headers: { "cache-control": "no-store" } },
   );

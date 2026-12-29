@@ -30,13 +30,11 @@ import { usageLogic } from './usageLogic'
 // the support address.
 
 export interface PlanStopLimits {
-  backup_bytes: number
   cloud_rendered_frames: number
-  frame_log_bytes: number
   frames: number
   people: number
-  photo_bytes: number
-  private_scene_bytes: number
+  /** Photos, private scenes, backups and frame logs together. */
+  storage_bytes: number
 }
 
 export interface PlanStop {

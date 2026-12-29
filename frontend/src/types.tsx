@@ -1850,6 +1850,8 @@ export interface CloudUsage {
   scenes: { private_bytes: number; private_max_bytes: number; public_bytes: number }
   backups: { bytes: number; max_bytes: number }
   frame_logs: { bytes: number; max_bytes: number }
+  /** Everything above and photos against one number; absent from a provider that keeps a number for each. */
+  storage?: { bytes: number; max_bytes: number }
 }
 
 export interface CloudStatus {

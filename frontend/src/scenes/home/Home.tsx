@@ -249,17 +249,12 @@ function CloudUsageSection(): JSX.Element {
           {usageResponseLoading ? 'Loading usage…' : 'Usage is not available right now.'}
         </div>
       ) : (
-        <div className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-4">
+        <div className="grid gap-3 @md:grid-cols-3">
           <Stat label="Frames" value={`${usage.frames.count}`} detail={`of ${usage.frames.max_count}`} />
           <Stat
-            label="Photos"
-            value={formatBytes(usage.photos.bytes)}
-            detail={`of ${formatBytes(usage.photos.max_bytes)}`}
-          />
-          <Stat
-            label="Private scenes"
-            value={formatBytes(usage.scenes.private_bytes)}
-            detail={`of ${formatBytes(usage.scenes.private_max_bytes)}`}
+            label="Storage"
+            value={formatBytes(usage.storage.bytes)}
+            detail={`of ${formatBytes(usage.storage.max_bytes)}`}
           />
           <Stat
             label="AI this month"

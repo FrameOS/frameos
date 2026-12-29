@@ -86,7 +86,7 @@ class ApiError(
             "too_many_scenes" -> "This frame has as many scenes as it can."
             "frame_has_own_scenes" -> "This frame has scenes of its own that FrameOS Cloud does not hold, and this would remove them. Open the frame on the web to import or replace them."
             "unsupported_type" -> "Only JPEG, PNG, GIF and WebP photos can be uploaded."
-            "storage_quota_exceeded" -> "Your photo storage is full."
+            "storage_quota_exceeded" -> "Your storage is full."
             "exists" -> "Something with that name is already there."
             "not_found" -> "It is not there any more."
             "photos_unavailable" -> "Photos are not available on this account right now."

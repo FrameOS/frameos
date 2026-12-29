@@ -31,7 +31,7 @@ function meterValue(meter: Meter): string {
 
 // One capacity meter per quota bucket. The numbers next to each bar carry
 // the exact state; the colour shift at 80%/95% is reinforcement, not the
-// only signal. A 100 MB quota with 3 KB used rounds to 0%: keep a visible
+// only signal. A 250 MB quota with 3 KB used rounds to 0%: keep a visible
 // sliver so "there is something here" still reads.
 function UsageMeter({ meter }: { meter: Meter }): JSX.Element {
   const percent = meter.max > 0 ? (meter.value / meter.max) * 100 : 0
@@ -52,12 +52,6 @@ function UsageMeter({ meter }: { meter: Meter }): JSX.Element {
 }
 
 function StorageMeters({ usage }: { usage: AccountUsage }): JSX.Element {
-  const totalBytes =
-    usage.scenes.private_bytes +
-    usage.scenes.public_bytes +
-    usage.backups.bytes +
-    usage.frame_logs.bytes +
-    usage.photos.bytes
   const meters: Meter[] = [
     // First, because it is the quota people actually meet: storage is
     // generous, frames are a countable thing you add one at a time.
@@ -75,10 +69,14 @@ function StorageMeters({ usage }: { usage: AccountUsage }): JSX.Element {
           } satisfies Meter,
         ]
       : []),
-    { label: 'Private scenes', value: usage.scenes.private_bytes, max: usage.scenes.private_max_bytes },
-    { label: 'Backups', value: usage.backups.bytes, max: usage.backups.max_bytes },
-    { label: 'Frame logs', value: usage.frame_logs.bytes, max: usage.frame_logs.max_bytes },
-    { label: 'Photos', value: usage.photos.bytes, max: usage.photos.max_bytes },
+    { label: 'Storage', value: usage.storage.bytes, max: usage.storage.max_bytes },
+  ]
+  // What the one storage number is made of.
+  const stored: [string, number][] = [
+    ['Photos', usage.photos.bytes],
+    ['Private scenes', usage.scenes.private_bytes],
+    ['Backups', usage.backups.bytes],
+    ['Frame logs', usage.frame_logs.bytes],
   ]
   return (
     <div className="space-y-3">
@@ -86,22 +84,26 @@ function StorageMeters({ usage }: { usage: AccountUsage }): JSX.Element {
         {/* Named, because an unnamed limit reads as a bug the first time you
             meet it. Every limit is deployment-tunable, so a paid tier raises
             them without a code change. */}
-        <span className="frameos-muted">{usage.plan.name} · storage used</span>
-        <span className="frameos-strong font-semibold tabular-nums">{formatBytes(totalBytes)}</span>
+        <span className="frameos-muted">{usage.plan.name} plan</span>
       </div>
       {meters.map((meter) => (
         <UsageMeter key={meter.label} meter={meter} />
       ))}
-      {usage.scenes.public_bytes > 0 ? (
-        <div
-          className="grid grid-cols-[8rem_1fr_auto] items-center gap-3 text-sm"
-          title="Published public scenes don't count against any quota"
-        >
-          <span className="frameos-muted">Public scenes</span>
-          <span />
-          <span className="frameos-strong tabular-nums">{formatBytes(usage.scenes.public_bytes)} · free</span>
-        </div>
-      ) : null}
+      <div className="space-y-1.5 text-sm">
+        <p className="frameos-muted">Storage includes everything you keep here:</p>
+        {stored.map(([label, bytes]) => (
+          <div key={label} className="flex justify-between gap-3">
+            <span className="frameos-muted">{label}</span>
+            <span className="frameos-muted tabular-nums">{formatBytes(bytes)}</span>
+          </div>
+        ))}
+        {usage.scenes.public_bytes > 0 ? (
+          <div className="flex justify-between gap-3" title="Published public scenes don't count against your storage">
+            <span className="frameos-muted">Public scenes</span>
+            <span className="frameos-muted tabular-nums">{formatBytes(usage.scenes.public_bytes)} · free</span>
+          </div>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -125,10 +127,9 @@ const planBaseFeatures: Record<string, string[]> = {
   business: ['Everything in Private'],
 }
 
-// A price list rolls over to GB at 1000 MB, so ten times 100 MB reads "1.0 GB".
+// A price list says "1 GB", not "1.0 GB".
 function planBytes(bytes: number): string {
-  const gigabyte = 1024 * 1024 * 1024
-  return bytes >= 1000 * 1024 * 1024 && bytes < gigabyte ? `${(bytes / gigabyte).toFixed(1)} GB` : formatBytes(bytes)
+  return formatBytes(bytes).replace('.0 ', ' ')
 }
 
 interface PlanLimitRow {
@@ -153,10 +154,7 @@ function planLimitRows(limits: PlanStopLimits, plannedLimits: string[]): PlanLim
       limits.cloud_rendered_frames === 0 ? 'None' : count(limits.cloud_rendered_frames),
       limits.cloud_rendered_frames === 0 ? undefined : 'cloud_rendered_frames'
     ),
-    row('Photos', planBytes(limits.photo_bytes)),
-    row('Private scenes', planBytes(limits.private_scene_bytes)),
-    row('Backups', planBytes(limits.backup_bytes)),
-    row('Frame logs', planBytes(limits.frame_log_bytes)),
+    row('Storage', planBytes(limits.storage_bytes)),
   ]
 }
 
@@ -630,6 +628,10 @@ function PlanCards(): JSX.Element {
           <PlanCardBox key={card.group.key} card={card} plannedLimits={plannedLimits} />
         ))}
       </div>
+      <p className="frameos-muted text-sm leading-relaxed">
+        Storage includes everything you keep here: photos, private scenes, backups and frame logs. Scenes you publish
+        are free.
+      </p>
       <p className="frameos-muted text-sm leading-relaxed">
         Paid plans are billed monthly through Stripe. Cancel at any time: the plan runs to the end of the month you paid
         for. Prices are in US dollars and exclude VAT or sales tax, which is added at checkout where it applies.

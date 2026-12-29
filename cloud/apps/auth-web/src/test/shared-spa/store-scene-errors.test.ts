@@ -23,7 +23,7 @@ describe("storeSceneErrorMessage", () => {
 
   it("surfaces the refusals owners hit instead of a bare Failed", () => {
     expect(storeSceneErrorMessage({ error: "storage_quota_exceeded" }, 403)).toMatch(
-      /storage quota/,
+      /storage is full/,
     );
     expect(storeSceneErrorMessage({ error: "scene_pulled" }, 410)).toMatch(/pulled/);
     expect(storeSceneErrorMessage({ error: "rate_limited" }, 429)).toMatch(/wait a moment/);
@@ -76,7 +76,7 @@ describe("storeSceneErrorMessage", () => {
     // …but a known code's wording wins over the detail.
     expect(
       storeSceneErrorMessage({ detail: "quota", error: "storage_quota_exceeded" }, 403),
-    ).toMatch(/storage quota/);
+    ).toMatch(/storage is full/);
   });
 
   it("exposes the code for callers that branch on it", () => {

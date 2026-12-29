@@ -108,6 +108,8 @@ Errors use each plane's usual body (`{"detail": ...}` on the backend,
   while the library is not ready.
 - `location`: where the files live (backend only, `null` on the cloud).
 - `quota_bytes`, `free_bytes`: `null` when there is no such limit.
+  On the cloud `quota_bytes` is the account's storage, which photos share with
+  private scenes and backups, and `used_bytes` counts all three.
 - `accepts`: the content types uploads may have, or `null` for any file.
 - `scanning`: the scanners every upload passes (cloud), e.g.
   `["hash_list", "photodna"]`.
@@ -520,11 +522,12 @@ only rewrites rows. A photo's color profile is the `colors` column (jsonb) of
 its row, its metadata the `metadata` column (jsonb; see Metadata).
 
 Uploads accept JPEG, PNG, GIF and WebP only (every byte stored must pass the
-scan), at most 250 MiB each. Each account has its plan's photo storage once
-its email is verified (a social login counts): `FRAMEOS_CLOUD_MAX_PHOTO_MB`
+scan), at most 250 MiB each. Photos share the account's storage with
+private scenes, backups and frame logs: `FRAMEOS_CLOUD_MAX_STORAGE_MB`
 (default 250) on the free plan, more on a paid one
-(`cloud/docs/accounting-todo.md` §0.1). Until then it has at most
-`FRAMEOS_CLOUD_MAX_UNVERIFIED_PHOTO_MB` (default 250); at most 100 000 entries and 16 unfinished uploads.
+(`cloud/docs/accounting-todo.md` §0.1). Until its email is verified (a social
+login counts) an account has at most `FRAMEOS_CLOUD_MAX_UNVERIFIED_PHOTO_MB`
+(default 250) in photos; at most 100 000 entries and 16 unfinished uploads.
 Unfinished uploads wait on the app server's disk (`FRAMEOS_PHOTO_UPLOAD_DIR`),
 never in the bucket, and a finished one is hashed, scanned, read for its
 metadata, thumbnailed and streamed to the bucket from that file, never held

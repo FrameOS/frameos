@@ -19,17 +19,15 @@ import type { LedgerExecutor } from "./types";
 export const paygPlanCode = "payg";
 
 export interface PlanEntitlements {
-  backupBytes: number;
   // The one entitlement with a real marginal cost (§0.2): frames the cloud
   // renders because there is no computer at the other end. Free plans get
   // none, which is what unblocks thin clients in the cloud flasher.
   cloudRenderedFrames: number;
-  frameLogBytes: number;
   frames: number;
-  // Null when the row does not name it: the free plan's photo storage is the
-  // deployment's FRAMEOS_CLOUD_MAX_PHOTO_MB, which only auth-web reads.
-  photoBytes: number | null;
-  privateSceneBytes: number;
+  // Null when the row does not name it: the free plan's storage (photos,
+  // private scenes, backups and frame logs together) is the deployment's
+  // FRAMEOS_CLOUD_MAX_STORAGE_MB, which only auth-web reads.
+  storageBytes: number | null;
 }
 
 export interface BillingPlan {
@@ -73,21 +71,16 @@ export interface AccountPlan {
 }
 
 // The code-level fallback for a database whose plans have never been seeded,
-// and the shape every entitlement lookup degrades to. Same numbers migration
-// 0045 seeds; free-tier quotas match src/lib/usage.ts's historical defaults,
-// because naming something "the free plan" must not be the thing that takes
-// storage away from anybody who already had it.
+// and the shape every entitlement lookup degrades to. Storage is left
+// to the deployment (src/lib/usage.ts).
 export const fallbackPaygPlan: BillingPlan = {
   code: paygPlanCode,
   currency: "USD",
   description: "Your own frames, the scene store, photos and backups. AI is billed for what you use.",
   entitlements: {
-    backupBytes: 100 * 1024 * 1024,
     cloudRenderedFrames: 0,
-    frameLogBytes: 100 * 1024 * 1024,
     frames: 20,
-    photoBytes: null,
-    privateSceneBytes: 100 * 1024 * 1024,
+    storageBytes: null,
   },
   fromTable: false,
   name: "Free",
@@ -115,12 +108,9 @@ export function entitlementsFrom(value: unknown): PlanEntitlements {
   };
   const base = fallbackPaygPlan.entitlements;
   return {
-    backupBytes: number("backup_bytes", base.backupBytes),
     cloudRenderedFrames: number("cloud_rendered_frames", base.cloudRenderedFrames),
-    frameLogBytes: number("frame_log_bytes", base.frameLogBytes),
     frames: number("frames", base.frames),
-    photoBytes: number("photo_bytes", 0) || null,
-    privateSceneBytes: number("private_scene_bytes", base.privateSceneBytes),
+    storageBytes: number("storage_bytes", 0) || null,
   };
 }
 

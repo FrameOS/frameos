@@ -79,7 +79,7 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        "Usage against every account quota (frames, private scene bytes, backups, frame logs) plus the fixed limits the API enforces (scenes per frame, max zip size, scenes per day, AI chat caps, …). Call this before adding a frame or saving a scene when an earlier call was refused with a quota error.",
+        "Usage against every account quota (frames; storage, which photos, private scenes, backups and frame logs share) plus the fixed limits the API enforces (scenes per frame, max zip size, scenes per day, AI chat caps, …). Call this before adding a frame or saving a scene when an earlier call was refused with a quota error.",
       inputSchema: {},
     },
     async () =>

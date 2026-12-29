@@ -26,7 +26,7 @@ import {
   requireDatabase,
 } from "../../../../src/lib/device-flow";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
-import { accountLimits } from "../../../../src/lib/usage";
+import { storageRoomForAccount } from "../../../../src/lib/usage";
 
 export const runtime = "nodejs";
 
@@ -186,13 +186,11 @@ export async function POST(request: NextRequest) {
       );
       const [countRow] = await tx
         .select({
-          bytes: sql<number>`coalesce(sum(${clientBackups.sizeBytes}), 0)::float8`,
           count: sql<number>`count(*)::int`,
         })
         .from(clientBackups)
         .where(eq(clientBackups.accountId, linkedClient.accountId));
       const count = countRow?.count ?? 0;
-      const accountBytes = Number(countRow?.bytes ?? 0);
       const [existing] = await tx
         .select({ id: clientBackups.id, sizeBytes: clientBackups.sizeBytes })
         .from(clientBackups)
@@ -211,21 +209,20 @@ export async function POST(request: NextRequest) {
           }),
         };
       }
-      const bytesAfterSave =
-        accountBytes - (existing?.sizeBytes ?? 0) + content.length;
-      // The plan's account budget, not the free tier's: the number that
+      const growth = content.length - (existing?.sizeBytes ?? 0);
+      // The account's storage, not the free tier's: the number that
       // refuses has to be the number the account page promises
       // (src/lib/usage.ts). Distinct from `maxBackupBytes` above, which caps
       // ONE backup.
-      const { backupBytes: maxAccountBackupBytes } = await accountLimits(
+      const { maxBytes, roomBytes, usedBytes } = await storageRoomForAccount(
         tx,
         linkedClient.accountId,
       );
-      if (bytesAfterSave > maxAccountBackupBytes) {
+      if (growth > 0 && growth > roomBytes) {
         return {
           refused: jsonError("backup_storage_quota_exceeded", 403, {
-            max_bytes: maxAccountBackupBytes,
-            used_bytes: Math.round(accountBytes),
+            max_bytes: maxBytes,
+            used_bytes: Math.round(usedBytes),
           }),
         };
       }

@@ -101,7 +101,7 @@ const STATUS_MESSAGES: Record<number, string> = {
   415: 'That type of file cannot be stored here.',
   422: 'That file cannot be stored.',
   503: 'Photos is not available right now.',
-  507: 'Your photo storage is full.',
+  507: 'Your storage is full.',
 }
 
 async function errorFromResponse(response: Response): Promise<PhotosApiError> {

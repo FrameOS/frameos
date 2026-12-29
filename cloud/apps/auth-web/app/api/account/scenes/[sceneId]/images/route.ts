@@ -14,10 +14,7 @@ import {
 import { registerStoreImage } from "../../../../../../src/lib/store-images";
 import { storeBanRefusal } from "../../../../../../src/lib/store-ban";
 import { loadOwnedScene } from "../../../../../../src/lib/store-owner";
-import {
-  accountLimits,
-  privateSceneBytesForAccount,
-} from "../../../../../../src/lib/usage";
+import { storageRoomForAccount } from "../../../../../../src/lib/usage";
 
 // One base64 image plus a little JSON around it.
 const maxImageBodyBytes = Math.ceil((maxPreviewImageBytes * 4) / 3) + 64 * 1024;
@@ -80,19 +77,16 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return jsonError("preview_image_fully_transparent", 400);
   }
 
-  // The bytes count against the private-scene quota from this moment: as
+  // The bytes count against the account's storage from this moment: as
   // this account's unbound upload until a version links them, then as the
   // scene's (public scenes are free, usage.ts). Refusing here rather than at
   // Save keeps the draft honest.
   if (scene.visibility !== "public") {
-    const [privateBytes, { privateSceneBytes: maxBytes }] = await Promise.all([
-      privateSceneBytesForAccount(db, session.accountId!),
-      accountLimits(db, session.accountId!),
-    ]);
-    if (privateBytes + content.length > maxBytes) {
+    const { maxBytes, roomBytes, usedBytes } = await storageRoomForAccount(db, session.accountId!);
+    if (content.length > roomBytes) {
       return jsonError("storage_quota_exceeded", 403, {
         max_bytes: maxBytes,
-        private_bytes: Math.round(privateBytes),
+        used_bytes: Math.round(usedBytes),
       });
     }
   }

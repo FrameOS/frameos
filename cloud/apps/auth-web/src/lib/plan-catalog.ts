@@ -1,7 +1,8 @@
 // The plans the usage page offers (cloud/docs/accounting-todo.md §0.1):
-// Free, Private and Business. A paid plan at $N a month is N people, N
-// virtual frames and N times the free plan's storage. Frames grow slower,
-// by a count each stop names: 40 at $2 but 199 at $49, not 980. Business
+// Free, Private and Business. A paid plan at $N a month is N people and N
+// virtual frames. Frames and storage are numbers each stop names: 40 frames
+// and 1 GB at $2, 199 and 500 GB at $49. Storage is one number for photos,
+// private scenes, backups and frame logs together. Business
 // follows the same rules from $49 up and adds its own features, so the
 // higher tiers buy capacity, never features.
 //
@@ -47,6 +48,8 @@ export interface PlanStopDefinition {
   // Frames of your own hardware. Free has none of its own: it is the
   // deployment's number, and no paid stop shows less than that.
   frames?: number;
+  // Storage in GB. Free has none of its own, like frames.
+  storageGb?: number;
   // Whole dollars a month.
   usd: number;
 }
@@ -72,10 +75,10 @@ export const planGroups: PlanGroupDefinition[] = [
     name: "Private",
     selfServe: true,
     stops: [
-      { frames: 40, usd: 2 },
-      { frames: 60, usd: 5 },
-      { frames: 80, usd: 9 },
-      { frames: 160, usd: 29 },
+      { frames: 40, storageGb: 1, usd: 2 },
+      { frames: 60, storageGb: 10, usd: 5 },
+      { frames: 80, storageGb: 25, usd: 9 },
+      { frames: 160, storageGb: 100, usd: 29 },
     ],
   },
   {
@@ -86,10 +89,10 @@ export const planGroups: PlanGroupDefinition[] = [
     // At checkout like Private; single sign-on shows as planned until it ships.
     selfServe: true,
     stops: [
-      { frames: 199, usd: 49 },
-      { frames: 299, usd: 99 },
-      { frames: 499, usd: 199 },
-      { frames: 999, usd: 499 },
+      { frames: 199, storageGb: 500, usd: 49 },
+      { frames: 299, storageGb: 1024, usd: 99 },
+      { frames: 499, storageGb: 2 * 1024, usd: 199 },
+      { frames: 999, storageGb: 5 * 1024, usd: 499 },
     ],
   },
 ];
@@ -98,19 +101,18 @@ export interface CatalogLimits extends PlanLimits {
   people: number;
 }
 
-/** The numbers a stop comes with, from the free plan's. */
-export function catalogLimits(free: PlanLimits, { frames, usd }: PlanStopDefinition): CatalogLimits {
+const gigabyte = 1024 * 1024 * 1024;
+
+/** The numbers a stop comes with, never below the free plan's. */
+export function catalogLimits(free: PlanLimits, { frames, storageGb, usd }: PlanStopDefinition): CatalogLimits {
   if (usd <= 0) {
     return { ...free, people: 1 };
   }
   return {
-    backupBytes: free.backupBytes * usd,
     cloudRenderedFrames: usd,
-    frameLogBytes: free.frameLogBytes * usd,
     frames: Math.max(free.frames, frames ?? 0),
     people: usd,
-    photoBytes: free.photoBytes * usd,
-    privateSceneBytes: free.privateSceneBytes * usd,
+    storageBytes: Math.max(free.storageBytes, (storageGb ?? 0) * gigabyte),
   };
 }
 
@@ -150,14 +152,11 @@ export function planRowFor(free: PlanLimits, entry: SelfServeStop) {
     currency: "USD",
     description: `${entry.groupName} at ${entry.stop.usd} dollars a month.`,
     entitlements: {
-      backup_bytes: limits.backupBytes,
       cloud_rendered_frames: plannedLimits.includes("cloud_rendered_frames")
         ? free.cloudRenderedFrames
         : limits.cloudRenderedFrames,
-      frame_log_bytes: limits.frameLogBytes,
       frames: limits.frames,
-      photo_bytes: limits.photoBytes,
-      private_scene_bytes: limits.privateSceneBytes,
+      storage_bytes: limits.storageBytes,
     },
     name: entry.groupName,
     period: "month",
@@ -201,13 +200,10 @@ export function planCatalog(
           current: code === currentPlanCode,
           features,
           limits: {
-            backup_bytes: limits.backupBytes,
             cloud_rendered_frames: limits.cloudRenderedFrames,
-            frame_log_bytes: limits.frameLogBytes,
             frames: limits.frames,
             people: limits.people,
-            photo_bytes: limits.photoBytes,
-            private_scene_bytes: limits.privateSceneBytes,
+            storage_bytes: limits.storageBytes,
           },
           // The features above that are not built yet.
           planned_features: features.filter((feature) => plannedFeatures.includes(feature)),

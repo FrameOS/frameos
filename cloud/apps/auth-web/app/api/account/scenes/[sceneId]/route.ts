@@ -32,9 +32,8 @@ import {
   sceneHasPhotoShareLink,
 } from "../../../../../src/lib/store-photo-links";
 import {
-  accountLimits,
-  privateSceneBytesForAccount,
   sceneBytesTotal,
+  storageRoomForAccount,
 } from "../../../../../src/lib/usage";
 
 export const runtime = "nodejs";
@@ -257,19 +256,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   // back onto the meter — refuse the flip when it would land the account
   // over quota instead of letting the toggle dodge every other check.
   if (visibility === "private" && scene.visibility === "public") {
-    const [privateBytes, flippedBytes] = await Promise.all([
-      privateSceneBytesForAccount(db, session.accountId!),
+    const [{ maxBytes, roomBytes, usedBytes }, flippedBytes] = await Promise.all([
+      storageRoomForAccount(db, session.accountId!),
       sceneBytesTotal(db, scene.id),
     ]);
-    const { privateSceneBytes: maxBytes } = await accountLimits(
-      db,
-      session.accountId!,
-    );
-    if (privateBytes + flippedBytes > maxBytes) {
+    if (flippedBytes > roomBytes) {
       return jsonError("storage_quota_exceeded", 403, {
         max_bytes: maxBytes,
-        private_bytes: Math.round(privateBytes),
         scene_bytes: Math.round(flippedBytes),
+        used_bytes: Math.round(usedBytes),
       });
     }
   }

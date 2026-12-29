@@ -23,7 +23,7 @@ import type { FramesDatabase } from "../frames";
 import { logWarn } from "../log";
 import { type ObjectFile, isValidObjectKey, objectStore } from "../object-store";
 import { capturePostHogEvent } from "../posthog-capture";
-import { photoQuotaBytesForAccount } from "../usage";
+import { photoRoomForAccount } from "../usage";
 import type { PhotoColors } from "./colors";
 import {
   emptyPhotoMetadata,
@@ -404,21 +404,21 @@ export async function photoLibraryTotals(
   return { bytes: Number(row?.bytes ?? 0), entries: Number(row?.entries ?? 0) };
 }
 
-/** 507 when `extraBytes` more would not fit in the account's photo quota. */
+/** 507 when `extraBytes` more would not fit in the account's storage. */
 export async function assertPhotoQuota(
   db: FramesDatabase,
   accountId: string,
   extraBytes: number,
   extraEntries = 0,
 ) {
-  const [totals, quotaBytes] = await Promise.all([
+  const [totals, room] = await Promise.all([
     photoLibraryTotals(db, accountId),
-    photoQuotaBytesForAccount(db, accountId),
+    photoRoomForAccount(db, accountId),
   ]);
-  if (totals.bytes + extraBytes > quotaBytes) {
+  if (extraBytes > room.roomBytes) {
     throw new PhotoError("storage_quota_exceeded", 507, {
-      max_bytes: quotaBytes,
-      used_bytes: Math.round(totals.bytes),
+      max_bytes: room.maxBytes,
+      used_bytes: Math.round(room.usedBytes),
     });
   }
   if (totals.entries + extraEntries > maxPhotoEntriesPerAccount) {

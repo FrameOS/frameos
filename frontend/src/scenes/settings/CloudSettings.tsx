@@ -36,7 +36,7 @@ function pollErrorMessage(pollError: string): string {
 }
 
 function formatCloudBytes(size: number): string {
-  const units = ['B', 'KB', 'MB', 'GB']
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
   let unitIndex = 0
   while (size >= 1024 && unitIndex < units.length - 1) {
     size /= 1024
@@ -283,15 +283,20 @@ export function CloudSettingsSection({
                 </div>
                 <div className="w-full space-y-1 text-sm">
                   <div className="frameos-muted">
-                    Private scenes {formatCloudBytes(link.usage.scenes.private_bytes)} of{' '}
-                    {formatCloudBytes(link.usage.scenes.private_max_bytes)}
+                    {link.usage.storage
+                      ? `${formatCloudBytes(link.usage.storage.bytes)} of ${formatCloudBytes(
+                          link.usage.storage.max_bytes
+                        )} used, photos included · private scenes ${formatCloudBytes(link.usage.scenes.private_bytes)}`
+                      : `Private scenes ${formatCloudBytes(link.usage.scenes.private_bytes)} of ${formatCloudBytes(
+                          link.usage.scenes.private_max_bytes
+                        )}`}
                     {link.usage.scenes.public_bytes > 0
                       ? ` · public scenes ${formatCloudBytes(link.usage.scenes.public_bytes)} (free)`
                       : ''}
-                    {' · '}backups {formatCloudBytes(link.usage.backups.bytes)} of{' '}
-                    {formatCloudBytes(link.usage.backups.max_bytes)}
-                    {' · '}frame logs {formatCloudBytes(link.usage.frame_logs.bytes)} of{' '}
-                    {formatCloudBytes(link.usage.frame_logs.max_bytes)}
+                    {' · '}backups {formatCloudBytes(link.usage.backups.bytes)}
+                    {link.usage.storage ? '' : ` of ${formatCloudBytes(link.usage.backups.max_bytes)}`}
+                    {' · '}frame logs {formatCloudBytes(link.usage.frame_logs.bytes)}
+                    {link.usage.storage ? '' : ` of ${formatCloudBytes(link.usage.frame_logs.max_bytes)}`}
                   </div>
                 </div>
               </div>

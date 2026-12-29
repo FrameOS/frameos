@@ -85,14 +85,12 @@ Three cards on `/account/usage`, built from one module,
 | People | 1 | N | N |
 | Frames (your own hardware) | 20 | 40, 60, 80, 160 | 199, 299, 499, 999 |
 | Virtual frames (§0.2; thin clients when they can link) | 0 | N | N |
-| Photos | 250 MB | 250 MB × N | 250 MB × N |
-| Private scenes, backups, frame logs | 100 MB each | 100 MB × N each | 100 MB × N each |
+| Storage (photos, private scenes, backups and frame logs together) | 250 MB | 1, 10, 25, 100 GB | 500 GB, 1, 2, 5 TB |
 | Features | | sharing frames, virtual frames | Private's, SSO (SAML), priority support; dedicated support at $499 |
 
-N is the monthly price in dollars, so $2 is two people and twice the free
-plan's storage, and a slider picks the stop (Private 2, 5, 9, 29; Business
-49, 99, 199, 499). Frames grow slower than the price: each stop names its
-own count, never below the free plan's (N times the free plan would be
+N is the monthly price in dollars, so $2 is two people, and a slider picks the stop (Private 2, 5, 9, 29; Business
+49, 99, 199, 499). Frames and storage do not follow the price: each stop
+names its own, never below the free plan's (N times the free plan would be
 980 at $49). The free column is whatever the deployment's free plan comes
 to (`limitsForPlan` on the `payg` row, env floors included), so the cards
 cannot disagree with the meters above them.
@@ -107,10 +105,15 @@ ends, with the same rules and its own features on top.
   step ([`billing.md`](billing.md)). Without one every paid card says
   "Contact support to activate" and an operator uses the operator plan
   route.
-- **Photo storage is a plan number now** (`photo_bytes`, optional on a row).
-  Free's is `FRAMEOS_CLOUD_MAX_PHOTO_MB`, 250 MB by default (was 1 GB); an
-  unverified account stays capped at `FRAMEOS_CLOUD_MAX_UNVERIFIED_PHOTO_MB`
-  whatever its plan.
+- **Storage is one number** (`storage_bytes`, since 2026-12-29; it was four:
+  photos, private scenes, backups, frame logs). Free's is
+  `FRAMEOS_CLOUD_MAX_STORAGE_MB`, 250 MB by default. Every write of user
+  data asks `storageRoomForAccount` (`usage.ts`); frame logs are not in what
+  it counts, because they are culled to what the rest leaves
+  (`frameLogBudget`: 4% to 40% of the storage), so logs never refuse an
+  upload. An account over its number keeps what it has and can add nothing.
+  An unverified account has at most `FRAMEOS_CLOUD_MAX_UNVERIFIED_PHOTO_MB`
+  in photos whatever its plan.
 - **AI is the same on every plan**: priced per request at the `payg` row's
   margin, with the daily cap of §5.3. The 2026-09-01 sketch varied the
   margin instead (Maker $1.99 at 50%, Studio $6.99 at 20%); migration 0069
