@@ -275,6 +275,10 @@ proc newJArray*(): JsonNode =
   ## Creates a new `JArray JsonNode`
   result = JsonNode(kind: JArray, elems: @[])
 
+# FrameOS: these read a node's field in the branch of its own kind, so the
+# check that it is that kind cannot fail; without it they raise nothing, which
+# saves the error check after every call (docs/esp32-image-size.md).
+{.push fieldChecks: off.}
 proc getStr*(n: JsonNode, default: string = ""): string =
   ## Retrieves the string value of a `JString JsonNode`.
   ##
@@ -312,6 +316,8 @@ proc getBool*(n: JsonNode, default: bool = false): bool =
   ## Returns `default` if `n` is not a `JBool`, or if `n` is nil.
   if n.isNil or n.kind != JBool: return default
   else: return n.bval
+
+{.pop.}
 
 proc getFields*(n: JsonNode,
     default = initOrderedTable[string, JsonNode](2)):
@@ -533,6 +539,7 @@ proc hash*(n: OrderedTable[string, JsonNode]): Hash =
     result = result xor (hash(key) !& hash(val))
   result = !$result
 
+{.push fieldChecks: off.} # as at getStr
 proc len*(n: JsonNode): int =
   ## If `n` is a `JArray`, it returns the number of elements.
   ## If `n` is a `JObject`, it returns the number of pairs.
@@ -541,6 +548,7 @@ proc len*(n: JsonNode): int =
   of JArray: result = n.elems.len
   of JObject: result = n.fields.len
   else: result = 0
+{.pop.}
 
 proc `[]`*(node: JsonNode, name: string): JsonNode {.inline.} =
   ## Gets a field from a `JObject`, which must not be nil.
@@ -638,6 +646,7 @@ proc `{}`*(node: JsonNode, index: varargs[int]): JsonNode =
       return
     result = result.elems[i]
 
+{.push fieldChecks: off.} # as at getStr
 proc getOrDefault*(node: JsonNode, key: string): JsonNode =
   ## Gets a field from a `node`. If `node` is nil or not an object or
   ## value at `key` does not exist, returns nil
@@ -645,6 +654,7 @@ proc getOrDefault*(node: JsonNode, key: string): JsonNode =
     result = node.fields.getOrDefault(key)
   else:
     result = nil
+{.pop.}
 
 proc `{}`*(node: JsonNode, key: string): JsonNode =
   ## Gets a field from a `node`. If `node` is nil or not an object or

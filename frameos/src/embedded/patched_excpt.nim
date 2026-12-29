@@ -1,12 +1,13 @@
 # The embedded build's copy of Nim 2.2's system/excpt (config.nims, patchFile,
-# frameosEmbedded only). The one change is `nimInErrorMode`, the flag a raise
+# frameosEmbedded only). The first change is `nimInErrorMode`, the flag a raise
 # sets and the check after every call that can raise reads: a 32-bit word and
 # not a bool. An Xtensa load of a word is two bytes of code and of a byte
 # three (RISC-V: two and four), and the image has some 13,000 of those checks.
 # The C side is components/frameos_nim/fos_nimbase.h, whose NIM_UNLIKELY
 # reads the word; build_nim.sh refuses a nimcache where the flag is no word.
 # Lines that differ from Nim's say "FrameOS". docs/esp32-image-size.md.
-# The other is at the end: the three raisers a failed index, range or field
+# A raise asks no hook (`raiseExceptionAux`), so it always sets the flag.
+# The last is at the end: the three raisers a failed index, range or field
 # check calls in the firmware, which say what failed without the values.
 when (NimMajor, NimMinor) != (2, 2):
   {.error: "re-derive src/embedded/patched_excpt.nim from this Nim's lib/system/excpt.nim".}
@@ -476,10 +477,9 @@ proc raiseExceptionAux(e: sink(ref Exception)) {.nodestroy.} =
       reportUnhandledError(e)
       rawQuit(1)
 
-  if localRaiseHook != nil:
-    if not localRaiseHook(e): return
-  if globalRaiseHook != nil:
-    if not globalRaiseHook(e): return
+  # FrameOS: no `localRaiseHook` and no `globalRaiseHook`. Nothing sets one,
+  # and without them a raise always sets the flag, which
+  # tools/drop_nim_dead_checks.py reads off the C.
   when defined(cpp) and not defined(noCppExceptions) and not gotoBasedExceptions:
     if e == currException:
       {.emit: "throw;".}

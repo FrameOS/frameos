@@ -871,7 +871,9 @@
   (the doc's "The rasterizer's setup is built for size").
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
-  call or unknown C is never clean), writes a string or a seq let go as one
+  call or unknown C is never clean; the flag is followed through each proc,
+  and a `=destroy` that may raise is named in the build log and costs 6 KB),
+  writes a string or a seq let go as one
   call (`call_nim_frees.py`, `fos_nim_free.c`: the owner's ask, 2026-12-25;
   it keeps the list of -O2 modules the component has, held together by
   `test_esp32_call_nim_frees.py`) and folds what Nim writes once per C
