@@ -786,8 +786,13 @@ proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, im
   let rethemed = treeThemeMoved(memo, commit = whole)
   if rethemed and not whole:
     return 1
-  if memo.serial != t.serial:
-    # Another tree (the interpreter was made anew): none of these are its.
+  let other = memo.serial != t.serial
+  if other:
+    # Another tree (the interpreter was made anew): none of these are its,
+    # and what components it has (scene code put it here) all run again.
+    if not whole:
+      return 1
+    treeAdopt(t)
     memo.serial = t.serial
     memo.outs.setLen(0)
     memo.spare.setLen(0)
@@ -805,7 +810,7 @@ proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, im
     typeAtom: t.typeAtom, propsAtom: t.propsAtom, childrenAtom: t.childrenAtom, lengthAtom: t.lengthAtom)
   var state = 0
   if whole:
-    markAgain(memo, t.root, rethemed)
+    markAgain(memo, t.root, rethemed or other)
     discard treeBroken(tree, 0)
     r.readComp(t.root, element, 0)
     if r.failed:
@@ -848,7 +853,7 @@ proc treeAfterLayout*(ctx: ptr JSContext, tree: JSValueConst, images: ptr Table[
     return 0
   memo.effectsOwed = false
   let t = treeOf(tree)
-  if t.isNil:
+  if t.isNil or memo.serial != t.serial:
     return 0
   if not treeBegin(ctx, tree):
     return -1
