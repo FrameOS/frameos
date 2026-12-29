@@ -547,7 +547,7 @@ proc glyphBox*(font: FileFont, glyph: int, box: var Rect): bool {.raises: [].} =
 
 proc parseGlyfGlyph*(font: FileFont, glyphId: uint16, recursionDepth: int): Path {.
     raises: [PixieError], gcsafe.} =
-  if recursionDepth > 64:
+  if recursionDepth > maxCompositeGlyphRecursion:
     fail("composite glyph recursion")
   let glyph = glyphId.int
   if glyph >= font.numGlyphs:
