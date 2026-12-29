@@ -353,6 +353,11 @@ scenes then shows the built-in `system/index` ("No scenes installed yet", its
 address to open) — that is the first-run state, not a failure. Everything lives
 under the app's storage, so `pm uninstall` leaves nothing behind.
 
+None of it is backed up (`allowBackup`, and the extraction rules for Android 12
+and later): not to the owner's Google account, not to a new device over the
+cable. A copy restored elsewhere would be the same frame twice, with its keys.
+A device set up again is a new frame.
+
 ### The first start: scenes, or the cloud
 
 A frame with no scenes is a normal first state, and the runtime shows its
