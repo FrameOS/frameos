@@ -1,5 +1,6 @@
 import std/[httpclient, net, os, strutils, times, unittest]
 
+import zippy
 import ../../spool
 import ../http_client
 
@@ -150,6 +151,29 @@ suite "bounded http client":
     for path in ["/chunk-size-overflow", "/chunk-size-negative"]:
       expect IOError:
         discard boundedGetContent(baseUrl() & path)
+
+  test "a compressed body is inflated, to a bound and no further":
+    let page = "a page that packs well, ".repeat(4000)
+    let gzipped = compress(page, BestCompression, dfGzip)
+    let zlibbed = compress(page, BestCompression, dfZlib)
+    check inflatedBody(gzipped, "Content-Encoding: gzip") == page
+    check inflatedBody(zlibbed, "content-encoding: deflate") == page
+    check inflatedBody(page, "Content-Type: text/html") == page
+    # Exactly the bound is in, a byte more is not.
+    check inflatedBody(gzipped, "Content-Encoding: gzip", page.len) == page
+    for (body, encoding) in [(gzipped, "gzip"), (zlibbed, "deflate")]:
+      expect CatchableError:
+        discard inflatedBody(body, "Content-Encoding: " & encoding, page.len - 1)
+      # Cut anywhere, it is an error (never a Defect, never a read past the end).
+      for cut in [0, 1, 5, 10, 17, 18, 25, body.len div 2, body.len - 9]:
+        if cut == 0: check inflatedBody("", "Content-Encoding: " & encoding) == ""
+        else:
+          expect CatchableError:
+            discard inflatedBody(body[0 ..< cut], "Content-Encoding: " & encoding)
+    var damaged = gzipped
+    damaged[^6] = chr(ord(damaged[^6]) xor 1)
+    expect CatchableError:
+      discard inflatedBody(damaged, "Content-Encoding: gzip")
 
   test "response headers have a bound of their own":
     expect IOError:

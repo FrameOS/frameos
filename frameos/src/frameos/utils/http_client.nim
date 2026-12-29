@@ -841,7 +841,9 @@ when defined(frameosEmbedded) or defined(frameosWasm):
 else:
   import std/[httpclient, locks, nativesockets, net, os, posix, strformat,
               tables, times, uri]
-  import zippy
+  import pixie/common as pixieCommon
+  import pixie/inflatestream
+  import zippy/crc
   import frameos/utils/tls_client
 
   const
@@ -1464,17 +1466,70 @@ else:
       maxSeconds = maxSeconds
     )
 
-  proc inflatedBody*(body, headerLines: string): string =
+  const InflatedBodyMaxBytes* = 64 * 1024 * 1024
+    ## The most a compressed answer may be once inflated. A request's maxBytes
+    ## holds what crosses the network, and deflate packs a thousand to one.
+
+  proc inflatedWithin(data: string, start, stop: int, zlib: bool, limit: int): string =
+    ## The deflate stream at data[start ..< stop] (with a zlib header or none),
+    ## given up at `limit` bytes of output and not after it filled memory.
+    if stop <= start:
+      failIo("Compressed HTTP response is cut short")
+    var output = newStringOfCap(min(limit, (stop - start) * 4))
+    let outputAt = addr output # a var cannot be captured
+    let onData = proc(piece: openArray[uint8]) {.gcsafe, raises: [PixieError].} =
+      if piece.len > 0:
+        let at = outputAt[].len
+        if piece.len > limit - at:
+          raise newException(PixieError, "Compressed HTTP response inflates to more than " & $limit & " bytes")
+        outputAt[].setLen(at + piece.len)
+        copyMem(addr outputAt[][at], unsafeAddr piece[0], piece.len)
+    let bytes = cast[ptr UncheckedArray[uint8]](unsafeAddr data[start])
+    if zlib:
+      uncompressStreamZlib(onData, bytes, stop - start)
+    else:
+      var given = false
+      uncompressStreamDeflate(onData, proc(): InflateSegment {.gcsafe, raises: [PixieError].} =
+        if not given:
+          given = true
+          result = InflateSegment(data: bytes, len: stop - start))
+    move output
+
+  proc gunzippedWithin(data: string, limit: int): string =
+    ## One gzip member (RFC 1952), its checksum and length held to.
+    const cut = "Compressed HTTP response is cut short"
+    if data.len < 18 or data[0] != '\x1f' or data[1] != '\x8b' or data[2] != '\x08':
+      failIo("HTTP response is no gzip")
+    let flags = ord(data[3])
+    var pos = 10
+    if (flags and 4) != 0: # FEXTRA
+      pos += 2 + ord(data[10]) + ord(data[11]) * 256
+    for flag in [8, 16]: # FNAME, FCOMMENT: text up to a zero byte
+      if (flags and flag) != 0:
+        pos = data.find('\0', min(pos, data.len)) + 1
+        if pos == 0: failIo(cut)
+    if (flags and 2) != 0: # FHCRC
+      pos += 2
+    if pos + 8 >= data.len:
+      failIo(cut)
+    result = inflatedWithin(data, pos, data.len - 8, zlib = false, limit)
+    proc word(at: int): uint32 =
+      for i in 0 .. 3:
+        result = result or (uint32(ord(data[at + i])) shl (8 * i))
+    if word(data.len - 8) != crc32(result) or word(data.len - 4) != uint32(result.len):
+      failIo("Compressed HTTP response is damaged")
+
+  proc inflatedBody*(body, headerLines: string, limit = InflatedBodyMaxBytes): string =
     ## A body its `Content-Encoding` (among the response's "name: value"
-    ## lines) says is gzip or deflate, inflated; any other as it is. Raises
-    ## when it does not inflate.
+    ## lines) says is gzip or deflate, inflated to at most `limit` bytes; any
+    ## other as it is. Raises when it does not inflate, or to more.
     result = body
     for line in headerLines.splitLines():
       let colon = line.find(':')
       if colon > 0 and body.len > 0 and cmpIgnoreCase(line[0 ..< colon].strip(), "Content-Encoding") == 0:
         case line[colon + 1 .. ^1].strip().toLowerAscii()
-        of "gzip", "x-gzip": result = uncompress(body, dfGzip)
-        of "deflate": result = uncompress(body, dfZlib)
+        of "gzip", "x-gzip": return gunzippedWithin(body, limit)
+        of "deflate": return inflatedWithin(body, 0, body.len, zlib = true, limit)
         else: discard
 
   proc simpleHeaders(headers: seq[SimpleHttpHeader]): HttpHeaders =
