@@ -4,7 +4,7 @@
 ## page cache and nothing of the glyphs. FrameOS's own test
 ## (src/frameos/utils/tests/test_file_font.nim) runs every font it ships.
 
-import pixie, pixie/paths, pixie/fontformats/filefont, pixie/fontformats/opentype, std/unicode
+import pixie, pixie/paths, pixie/fontformats/filefont, pixie/fontformats/opentype, std/[os, unicode]
 
 const fonts = [
   "tests/fonts/Roboto-Regular_1.ttf",
@@ -56,6 +56,29 @@ block:
       refused = true
     doAssert refused, path
   echo "filefont: refuses what it cannot read in place"
+
+block:
+  # A character map that says it has 2^31 groups: the search is held to what
+  # the file has room for, so a rune it has not is still answered (where an
+  # int is 32 bits, the middle of two such places wrapped and it never was).
+  var data = readFile("tests/fonts/Roboto-Regular_1.ttf")
+  var at = -1
+  for i in countup(0, data.len - 16, 2):
+    if data[i ..< i + 4] == "\x00\x0c\x00\x00" and data[i + 8 ..< i + 13] == "\0\0\0\0\0":
+      at = i
+      break
+  doAssert at > 0
+  for count in ["\x7f\xff\xff\xff", "\x50\x00\x00\x00", "\xff\xff\xff\xff"]:
+    data[at + 12 ..< at + 16] = count
+    let path = getTempDir() / "pixie_test_many_groups.ttf"
+    writeFile(path, data)
+    let font = openFileFont(path, data.len)
+    for rune in [0x41'i32, 0xE000, 0x10FFFF, 0x7FFFFFFF]:
+      discard font.hasGlyph(rune)
+    clearFontPages()
+    releaseFontFiles()
+    removeFile(path)
+  echo "filefont: a character map with more groups than bytes"
 
 block:
   # A colour bitmap (CBDT/CBLC) font is read in place too: the same glyphs
