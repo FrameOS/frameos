@@ -179,6 +179,7 @@ public final class APIClient: @unchecked Sendable {
     /// Sends a request, raising `APIError` on a non-2xx answer.
     @discardableResult
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try ApiPaths.refuseDotSegments(request)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw APIError(status: 0, message: "No answer from \(account.planeLabel).")
@@ -223,6 +224,7 @@ public final class APIClient: @unchecked Sendable {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    try ApiPaths.refuseDotSegments(request)
                     let (bytes, response) = try await session.bytes(for: request)
                     guard let http = response as? HTTPURLResponse else {
                         throw APIError(status: 0, message: "No answer from \(account.planeLabel).")
@@ -338,6 +340,23 @@ public enum ApiPaths {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/?#;%")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    /// Whether a wire path has a `.` or `..` segment, encoded or not. The HTTP
+    /// client or a proxy in front of the plane may resolve it, so an id
+    /// holding one (a scene's, which its author wrote) would name another route.
+    static func hasDotSegment(_ wirePath: String) -> Bool {
+        wirePath.components(separatedBy: "/").contains { part in
+            let plain = part.replacingOccurrences(of: "%2e", with: ".", options: .caseInsensitive)
+            return plain == "." || plain == ".."
+        }
+    }
+
+    static func refuseDotSegments(_ request: URLRequest) throws {
+        guard let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        if hasDotSegment(parts.percentEncodedPath) {
+            throw APIError(status: 0, message: "That name cannot be used in an address.")
+        }
     }
 
     static func formEncode(_ fields: [String: String]) -> String {

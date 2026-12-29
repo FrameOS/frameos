@@ -45,4 +45,29 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Origin") == nil)
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == "path=a%20b%2Fc")
     }
+
+    @Test func anIdCannotClimbToAnotherRoute() async {
+        #expect(ApiPaths.hasDotSegment("/api/frames/../settings"))
+        #expect(ApiPaths.hasDotSegment("/api/frames/%2E%2e/settings"))
+        #expect(ApiPaths.hasDotSegment("/api/frames/./x"))
+        #expect(!ApiPaths.hasDotSegment("/api/frames/7/scene_images/system/index"))
+        #expect(!ApiPaths.hasDotSegment("/api/frames/7/assets/..hidden/a..b.png"))
+
+        // The address has nobody behind it: refused before anything is sent.
+        let account = Account(kind: .cloud, baseURL: URL(string: "http://127.0.0.1:9")!, email: "a@b.c")
+        let client = APIClient(account: account, credentials: AccountCredentials(), keepsCredentials: false)
+        let path = "/api/frames/7/scene_images/\(ApiPaths.encodePath("../../../account"))"
+        do {
+            try await client.call("POST", path)
+            Issue.record("sent \(path)")
+        } catch {
+            #expect((error as? APIError)?.message == "That name cannot be used in an address.")
+        }
+        do {
+            for try await _ in client.lines("POST", path) {}
+            Issue.record("streamed \(path)")
+        } catch {
+            #expect((error as? APIError)?.message == "That name cannot be used in an address.")
+        }
+    }
 }
