@@ -601,3 +601,14 @@ async def test_two_first_sign_ins_at_once_make_one_user(no_auth_client, db, redi
     assert "frameos_session" not in response.headers.get("set-cookie", "")
     db.expire_all()
     assert [user.email for user in db.query(User).all()] == ["first@example.com"]
+
+
+@pytest.mark.parametrize(
+    "value", ["/\\evil.example", "\\\\evil.example", "//evil.example", "/\t/evil.example", "/\n/evil.example", "https://evil.example", ""]
+)
+def test_next_path_never_leaves_this_origin(value):
+    """What a browser reads as `//evil.example` is no path of ours."""
+    from app.api.cloud import _safe_next_path
+
+    assert _safe_next_path(value) is None
+    assert _safe_next_path("/frames/1?tab=logs#x") == "/frames/1?tab=logs#x"

@@ -837,8 +837,13 @@ def _is_first_user(db: Session) -> bool:
 
 
 def _safe_next_path(value: str | None) -> str | None:
-    """Only same-origin absolute paths may be used as a post-login target."""
+    """Only same-origin absolute paths may be used as a post-login target. A
+    browser reads a backslash as a slash (`/\\evil.example` is
+    `//evil.example`) and drops tabs and line breaks out of a URL before it
+    parses it, so neither is a path of ours."""
     if not value or not value.startswith("/") or value.startswith("//"):
+        return None
+    if "\\" in value or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
         return None
     return value
 
