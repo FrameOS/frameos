@@ -403,7 +403,12 @@ def _coerce_frame_image_to_png(body: bytes, headers: dict[str, str]) -> bytes:
 
     from PIL import Image
 
-    with Image.open(io.BytesIO(body)) as image:
+    from app.api.scene_images import refuse_too_many_pixels
+
+    # A BMP and nothing Pillow would take in its place, whatever the frame
+    # sent under that type, and no larger than a picture of a panel.
+    with Image.open(io.BytesIO(body), formats=("BMP",)) as image:
+        refuse_too_many_pixels(image)
         out = io.BytesIO()
         image.save(out, format="PNG")
         return out.getvalue()

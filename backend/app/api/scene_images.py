@@ -99,6 +99,14 @@ def _generate_placeholder(width: int | None = 320, height: int | None = 240) -> 
     buf.seek(0)
     return buf.read()
 
+def refuse_too_many_pixels(img: Image.Image) -> None:
+    """Checked on the header, before the decode: 32 MB of a well-compressed
+    PNG is billions of pixels, and Pillow's own ceiling is a warning under
+    178 MP. The largest real snapshot is an 8K panel's."""
+    if img.size[0] * img.size[1] > MAX_SCENE_IMAGE_PIXELS:
+        raise ValueError("image too large")
+
+
 def _generate_thumbnail(image_bytes: bytes) -> tuple[bytes, int, int]:
     """
     Generate a JPEG thumbnail whose width and height never exceed 320px,
@@ -106,6 +114,7 @@ def _generate_thumbnail(image_bytes: bytes) -> tuple[bytes, int, int]:
     Returns (jpeg_bytes, new_width, new_height).
     """
     with Image.open(io.BytesIO(image_bytes)) as img:
+        refuse_too_many_pixels(img)
         # ensure RGB
         if img.mode != "RGB":
             img = img.convert("RGB")
@@ -223,11 +232,7 @@ def _normalize_scene_image(body: bytes) -> tuple[bytes, int, int, bytes, int, in
     """PNG + thumbnail from whatever bytes arrived. Pure CPU (two PIL passes),
     so the async routes run it on a thread rather than the event loop."""
     with Image.open(io.BytesIO(body)) as img:
-        # Checked on the header, before the decode: 32 MB of a well-compressed
-        # PNG is billions of pixels, and Pillow's own ceiling is a warning
-        # under 178 MP. The largest real snapshot is an 8K panel's.
-        if img.size[0] * img.size[1] > MAX_SCENE_IMAGE_PIXELS:
-            raise ValueError("image too large")
+        refuse_too_many_pixels(img)
         if img.mode != "RGB":
             img = img.convert("RGB")
         width, height = img.size
