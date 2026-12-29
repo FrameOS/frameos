@@ -1,9 +1,9 @@
 // The internal memory kept for DMA (CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL, 64 KB)
 // is no malloc()'s. ESP-IDF 5.5.7 gave its region MALLOC_CAP_DEFAULT, so a
 // malloc() that found the rest of the internal RAM full took from it before it
-// went to PSRAM, and the pool was no reserve any more: on a SenseCAP Indicator
-// the lowest internal RAM of a boot fell from 39 KB to 20 KB with a still scene
-// up. This is ESP-IDF's function with the caps it had until 5.5.6: DMA first,
+// went to PSRAM, and the pool was no reserve any more: a SenseCAP Indicator's
+// lowest internal RAM was 20 KB with a still scene up, and 23 to 25 KB with the
+// pool as here (37 to 39 KB on 5.5.4, whose own libraries take less). This is ESP-IDF's function with the caps it had until 5.5.6: DMA first,
 // then whoever asks for internal RAM by name, never malloc(). What fos_mem.h
 // and the README say of "internal free" stands on that. ESP-IDF's own call of
 // it, in its main task before app_main, comes here (--wrap, main/CMakeLists.txt,
