@@ -15,8 +15,14 @@
     <!-- /github -->
     <!-- extractNativeLibs: the runtime is executed from nativeLibraryDir, and
          a compressed .so in the APK is never extracted there. -->
+    <!-- Never backed up: the app's files are the frame's identity (its cloud
+         key, its access key, its admin password, the service keys), and a
+         copy restored on another device would be the same frame twice. -->
     <application android:label="FrameOS Frame" android:icon="@drawable/ic_launcher"
         android:extractNativeLibs="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
         <!-- Targeting API 36, Android 16 ignores screenOrientation where the

@@ -7,6 +7,7 @@ import { apiFetch, hasNoBackend } from '../../utils/apiFetch'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
 import { inHassioIngress } from '../../utils/inHassioIngress'
 import { getCurrentProjectId } from '../../utils/projectApi'
+import { webUrl } from '../../utils/webUrl'
 
 import type { DeepPartial, DeepPartialMap, FieldName, ValidationErrorType } from 'kea-forms'
 
@@ -669,11 +670,12 @@ export const cloudLogic = kea<cloudLogicType>([
         body: JSON.stringify({ next: window.location.pathname }),
       })
       const payload = await response.json().catch(() => ({}))
-      if (!response.ok || !payload.authorization_url) {
+      const authorizationUrl = webUrl(payload.authorization_url)
+      if (!response.ok || !authorizationUrl) {
         actions.setCloudError(payload.detail || 'Could not start the cloud account link')
         return
       }
-      window.location.href = payload.authorization_url
+      window.location.href = authorizationUrl
     },
     unlinkCloudIdentity: async () => {
       const response = await apiFetch('/api/cloud/identity/unlink', { method: 'POST' })

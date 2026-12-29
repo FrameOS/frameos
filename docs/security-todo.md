@@ -296,6 +296,17 @@ settings page.
   frames when the claimed IP matches the request peer or
   `embedded.followBootIp` is set (deliberate: ESP32 DHCP follow).
 
+### Android frame
+
+- The app signs in to its own runtime at `127.0.0.1:8787` with the admin
+  password and knows nothing of who listens there (`MainActivity.java`, the
+  `/api/admin/login` post). [read] Another app on the device that holds the
+  port while the runtime is down is handed the password, and the runtime
+  cannot bind. Prove the password instead of sending it, or hand the app a
+  session over the input socket, whose far end is known (`SO_PEERCRED`).
+- "Select all" in the app's scene list takes every scene of a shelf, whatever
+  it asks for and whoever published it; each tile says what its scene asks.
+
 ### ESP32 and Pico
 
 - No stack protector, no heap poisoning, no end-of-stack watchpoint (flash
