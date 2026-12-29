@@ -93,6 +93,11 @@ proc preview(asker, store, name: string, show: bool) =
   previewIds = @[]
   for scene in scenes:
     previewIds.add(scene.id.string)
+    # Nobody granted it a service key, and the runtime may hold those of the
+    # scenes the page previews (`settingGrants`).
+    if scene.origin.isNil or scene.origin.kind != JObject:
+      scene.origin = newJObject()
+    scene.origin["settings"] = newJArray()
   previewStore = store
   previewName = name
   previewBack = back

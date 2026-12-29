@@ -21,6 +21,7 @@ import {
   isSealedSettingValue,
   maxAccountSettingValueLength,
   resealLegacyAccountSettings,
+  storedAccountSettings,
 } from "../../lib/account-settings";
 import { mintApiToken } from "../../lib/api-tokens";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
@@ -190,8 +191,18 @@ describe("account settings API", () => {
     expect(await revealed.json()).toEqual({
       frameOS: { apiKey: "2024" },
       homeAssistant: { accessToken: "ha-token", url: "http://ha.local:8123" },
+      openAI: { apiKey: "sk-frames" },
+    });
+    // Of the services it names, when it names any: never the chat's own key,
+    // nor a group that is no service.
+    const some = await getSettings(
+      getRequest("?reveal=1&services=openAI,ssh_keys,unsplash"),
+    );
+    expect(await some.json()).toEqual({ openAI: { apiKey: "sk-frames" } });
+    const none = await getSettings(getRequest("?reveal=1&services="));
+    expect(await none.json()).toEqual({});
+    expect(await storedAccountSettings(db, accountId, { reveal: true })).toMatchObject({
       openAI: { apiKey: "sk-frames", backendApiKey: "sk-backend" },
-      ssh_keys: { keys: [] },
     });
 
     // One row per group, none for the filtered scaffolding — and no key in
@@ -286,7 +297,8 @@ describe("account settings API", () => {
   });
 
   it("keeps a stored key when its mask is posted back, and drops a mask with nothing behind it", async () => {
-    await signIn();
+    const accountId = await signIn();
+    const stored = () => storedAccountSettings(db, accountId, { reveal: true });
     await postSettings(
       postRequest({
         openAI: { apiKey: "sk-1234567890abcdef", chatModel: "gpt-5.5" },
@@ -311,7 +323,7 @@ describe("account settings API", () => {
       openAI: { apiKey: "••••••••cdef", chatModel: "gpt-5.6" },
       unsplash: { accessKey: "••••••••7890" },
     });
-    expect(await (await getSettings(getRequest("?reveal=1"))).json()).toEqual({
+    expect(await stored()).toEqual({
       openAI: { apiKey: "sk-1234567890abcdef", chatModel: "gpt-5.6" },
       unsplash: { accessKey: "u-1234567890" },
     });
@@ -320,12 +332,12 @@ describe("account settings API", () => {
     await postSettings(
       postRequest({ openAI: { apiKey: "sk-replaced-0000", chatModel: "" } }),
     );
-    expect(await (await getSettings(getRequest("?reveal=1"))).json()).toEqual({
+    expect(await stored()).toEqual({
       openAI: { apiKey: "sk-replaced-0000", chatModel: "" },
       unsplash: { accessKey: "u-1234567890" },
     });
     await postSettings(postRequest({ openAI: { apiKey: "" } }));
-    expect(await (await getSettings(getRequest("?reveal=1"))).json()).toEqual({
+    expect(await stored()).toEqual({
       openAI: { apiKey: "" },
       unsplash: { accessKey: "u-1234567890" },
     });
@@ -490,7 +502,7 @@ describe("account settings API", () => {
     expect(value.chatModel).toBe("gpt-5.5");
     expect(JSON.stringify(row?.value)).not.toContain("sk-legacy-plaintext");
     // …and it still opens to the same key.
-    expect(await (await getSettings(getRequest("?reveal=1"))).json()).toEqual({
+    expect(await storedAccountSettings(db, accountId, { reveal: true })).toEqual({
       openAI: { apiKey: "sk-legacy-plaintext", chatModel: "gpt-5.5" },
     });
   });
