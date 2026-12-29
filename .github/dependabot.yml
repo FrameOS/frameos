@@ -13,6 +13,10 @@ updates:
       - "/.github/actions/*"
     schedule:
       interval: weekly
+    # A new release of an action waits a week, long enough for a hijacked one
+    # to be found.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns:

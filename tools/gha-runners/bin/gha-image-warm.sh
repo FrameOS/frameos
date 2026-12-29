@@ -96,7 +96,7 @@ curl -fsSL "$PY_URL" | as_runner tar -xz -C /tmp/python-dist
 (cd /tmp/python-dist && as_runner bash ./setup.sh)
 rm -rf /tmp/python-dist
 PY="$TC/Python/$PY_VERSION/x64/bin"
-as_runner "$PY/python" -m pip install -q --upgrade uv
+as_runner "$PY/python" -m pip install -q uv==0.12.21
 
 # --- Nim, laid out like choosenim's toolchain dir ------------------------------
 NIM_VERSION=2.2.4

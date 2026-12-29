@@ -60,7 +60,11 @@ if __name__ == "__main__":
             sys.exit(1)
 
         try:
-            image = Image.open(io.BytesIO(data))
+            # The driver sends a BMP it encoded itself (inkyPython.nim), so no
+            # other decoder of Pillow's is ever run. The Pillow pinned here has
+            # known holes in several, and 13, which fixes them, breaks inky's
+            # uc8159 and ac073tc1a drivers ("empty palette").
+            image = Image.open(io.BytesIO(data), formats=("BMP",))
 
             set_image = getattr(inky, "set_image", None)
             if not callable(set_image):

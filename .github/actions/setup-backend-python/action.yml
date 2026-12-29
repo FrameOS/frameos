@@ -38,6 +38,6 @@ runs:
       shell: bash
       run: |
         cd backend
-        python -m pip install -q --upgrade uv
+        python -m pip install -q uv==0.12.21
         uv venv
         uv pip install --require-hashes -r requirements.txt
