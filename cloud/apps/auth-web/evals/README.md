@@ -17,7 +17,9 @@ the result with deterministic checks plus a vision judge.
   `DATABASE_URL=… node scripts/import-store-scenes.mjs` mirrors every public
   scene of scenes.frameos.net (27 as of Aug 2026) into the dev database under
   the dev account, which the evals use (`EVAL_ACCOUNT_EMAIL`).
-- `OPENAI_API_KEY` (read from `cloud/.env.local` when unset).
+- `OPENAI_API_KEY` (read from `cloud/.env.local` when unset), for the judge
+  and OpenAI's models; `ANTHROPIC_API_KEY` as well to run a Claude one
+  (`--model claude-opus-5-6`).
 
 ## Running
 

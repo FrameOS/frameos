@@ -24,6 +24,7 @@ export interface AccountUsage {
     enabled: boolean
     metering_mode: string
     month_micros: string
+    monthly_cap_micros?: string
     own_key_only: boolean
     previous_month_micros: string
     today_micros: string
@@ -74,7 +75,16 @@ export interface AiBalanceLine {
 }
 
 export interface AiUsage {
-  cap: { allowance: 'shared' | 'billable'; daily_micros: string; resets_at: string; today_micros: string }
+  cap: {
+    allowance: 'shared' | 'billable'
+    daily_micros: string
+    month_micros: string
+    month_resets_at: string
+    /** "0": no monthly line. */
+    monthly_micros: string
+    resets_at: string
+    today_micros: string
+  }
   balance: { receivable_micros: string; recent_lines?: AiBalanceLine[] }
   enabled: boolean
   metering_mode: string

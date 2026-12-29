@@ -92,6 +92,7 @@ class ApiError(
             "photos_unavailable" -> "Photos are not available on this account right now."
             "ai_disabled" -> "AI is turned off for this account."
             "daily_cap_reached" -> "You have used today's AI allowance."
+            "monthly_cap_reached" -> "You have used this month's AI allowance."
             "missing_api_key" -> "Add an OpenAI key in Settings to use AI."
             "turn_in_progress" -> "The AI is still answering the last message."
             "invalid_frame" -> "That frame is not on this account."

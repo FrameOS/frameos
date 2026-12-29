@@ -421,7 +421,7 @@ describe("AI chat on a store scene", () => {
     expect(contextShownToModel()).not.toContain("Secret counter");
   });
 
-  it("refuses without an OpenAI key unless the shared key is opened up", async () => {
+  it("refuses without a key unless the shared key is opened up", async () => {
     await signIn(false);
     const { response, text } = await chat({ prompt: "hello" });
     expect(response.status).toBe(400);
@@ -757,22 +757,22 @@ describe("context bounds and in-flight spend", () => {
 
   it("counts other turns' reservations against the daily cap", async () => {
     const previousAccess = process.env.FRAMEOS_AI_SHARED_KEY_ACCESS;
-    const previousKey = process.env.OPENAI_API_KEY;
+    const previousKey = process.env.FRAMEOS_AI_CHAT_OPENAI_API_KEY;
     process.env.FRAMEOS_AI_SHARED_KEY_ACCESS = "all";
-    process.env.OPENAI_API_KEY = "sk-shared";
+    process.env.FRAMEOS_AI_CHAT_OPENAI_API_KEY = "sk-shared";
     try {
       const { accountId } = await signIn(false);
       // Two unfinished turns that between them have reserved the whole
-      // $10 default cap: the ledger says nothing was spent, and the gate
+      // $1 allowance: the ledger says nothing was spent, and the gate
       // must still refuse.
-      reserveTurnSpend(accountId, "turn-a", 6_000_000n);
-      reserveTurnSpend(accountId, "turn-b", 4_000_000n);
+      reserveTurnSpend(accountId, "turn-a", 600_000n);
+      reserveTurnSpend(accountId, "turn-b", 400_000n);
       const refused = await chat({ prompt: "hello" });
       expect(refused.response.status).toBe(402);
       expect(JSON.parse(refused.text)).toMatchObject({
         allowance: "shared",
         error: "daily_cap_reached",
-        spent_micros: "10000000",
+        spent_micros: "1000000",
       });
 
       // Another account's reservations do not count.
@@ -792,9 +792,9 @@ describe("context bounds and in-flight spend", () => {
         process.env.FRAMEOS_AI_SHARED_KEY_ACCESS = previousAccess;
       }
       if (previousKey === undefined) {
-        delete process.env.OPENAI_API_KEY;
+        delete process.env.FRAMEOS_AI_CHAT_OPENAI_API_KEY;
       } else {
-        process.env.OPENAI_API_KEY = previousKey;
+        process.env.FRAMEOS_AI_CHAT_OPENAI_API_KEY = previousKey;
       }
     }
   });

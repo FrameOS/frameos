@@ -251,7 +251,6 @@ export async function applyProviderPayment(
       .insert(subscriptionPeriods)
       .values({
         currency: plan.currency,
-        marginBasisPoints: plan.marginBasisPoints,
         periodEnd: end,
         periodStart: start,
         planCode: plan.code,

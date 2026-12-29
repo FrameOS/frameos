@@ -13,6 +13,7 @@ import { sceneLogic } from '../sceneLogic'
 import { globalSettingsSectionIsAllowed, workspaceMode } from '../workspace/workspaceSurfaces'
 import { settingsLogic } from './settingsLogic'
 import { ServiceKeyCards } from './ServiceKeyCards'
+import { AI_CHAT_MODELS, AI_PROVIDER_NAMES } from '../../utils/aiChatModels'
 
 export function SettingsGroupDivider({ label }: { label: string }): JSX.Element {
   return (
@@ -20,6 +21,20 @@ export function SettingsGroupDivider({ label }: { label: string }): JSX.Element 
       <span>{label}</span>
     </div>
   )
+}
+
+/** The chat models on offer, and the one in use where it is another (typed
+ * before there was a list, or set over the API). */
+function chatModelOptions(current: string): { value: string; label: string }[] {
+  const known = AI_CHAT_MODELS.some((model) => model.id === current)
+  return [
+    { value: '', label: 'Default' },
+    ...AI_CHAT_MODELS.map(({ id, label, provider, shared }) => ({
+      value: id,
+      label: shared ? label : `${label} (your own ${AI_PROVIDER_NAMES[provider]} key)`,
+    })),
+    ...(current && !known ? [{ value: current, label: current }] : []),
+  ]
 }
 
 // The "Services" part of the global settings: the keys scenes read, a card a
@@ -67,11 +82,37 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
             </H6>
             <Box className="p-2 space-y-2">
               <p className="text-sm leading-loose">
-                The key the AI in this workspace uses to write and change scenes. It is never sent to a frame.
+                {showBackendOnlyFields
+                  ? 'The key the AI in this workspace uses to write and change scenes. It is never sent to a frame.'
+                  : 'The model that writes and changes your scenes, and your own keys for it. A key of your own is used first and is never sent to a frame. Voice chat always needs OpenAI to hear speech.'}
               </p>
               <Field name="backendApiKey" label="OpenAI API key" secret={!!savedSettings?.openAI?.backendApiKey}>
                 <TextInput name="backendApiKey" />
               </Field>
+              {showBackendOnlyFields ? null : (
+                <>
+                  <Field
+                    name="anthropicBackendApiKey"
+                    label="Anthropic API key"
+                    secret={!!savedSettings?.openAI?.anthropicBackendApiKey}
+                  >
+                    <TextInput name="anthropicBackendApiKey" />
+                  </Field>
+                  <Field
+                    name="chatModel"
+                    label="Chat model"
+                    tooltip="A model you have no key for, and that is not in the free allowance, runs as the default instead."
+                  >
+                    {({ value, onChange }) => (
+                      <Select
+                        value={typeof value === 'string' ? value : ''}
+                        onChange={onChange}
+                        options={chatModelOptions(typeof value === 'string' ? value : '')}
+                      />
+                    )}
+                  </Field>
+                </>
+              )}
               <div className="pt-1">
                 <Button size="small" color="secondary" onClick={toggleOpenAiModelOverrides}>
                   {openAiModelOverridesExpanded ? 'Hide model settings' : 'Show model settings'}
@@ -84,16 +125,15 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
                       <TextInput name="model" placeholder="gpt-6.3-astra" />
                     </Field>
                   ) : null}
-                  <Field
-                    name="chatModel"
-                    label="Chat model"
-                    tooltip="OpenAI model the workspace chat runs on. Leave empty for the default."
-                  >
-                    <TextInput
+                  {showBackendOnlyFields ? (
+                    <Field
                       name="chatModel"
-                      placeholder={showBackendOnlyFields ? 'Use shared model' : 'gpt-6.3-astra'}
-                    />
-                  </Field>
+                      label="Chat model"
+                      tooltip="OpenAI model the workspace chat runs on. Leave empty for the default."
+                    >
+                      <TextInput name="chatModel" placeholder="Use shared model" />
+                    </Field>
+                  ) : null}
                   <Field
                     name="chatReasoningEffort"
                     label="Reasoning effort"

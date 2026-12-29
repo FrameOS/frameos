@@ -56,6 +56,8 @@ export default async function AdminBillingPage() {
       dailyCapMicros: settings.dailyCapMicros,
       overdraftMicros: settings.overdraftMicros,
       sharedKeyDailyCapMicros: settings.sharedKeyDailyCapMicros,
+      sharedKeyMonthlyCapMicros: settings.sharedKeyMonthlyCapMicros,
+      sharedKeyOverdraftMicros: settings.sharedKeyOverdraftMicros,
     }),
     dailySummary(db, window),
     aiUsageSummary(db, window),
@@ -337,11 +339,23 @@ export default async function AdminBillingPage() {
         <section className="card">
           <BillingSettingsForm
             values={{
+              aiDefaultChatModel: settings.aiDefaultChatModel ?? "",
               aiMarginPercent: String(settings.marginBasisPoints / 100),
               dailyCapMicros: settings.dailyCapMicros.toString(),
               meteringMode: settings.meteringMode,
               overdraftMicros: settings.overdraftMicros.toString(),
               sharedKeyDailyCapMicros: settings.sharedKeyDailyCapMicros.toString(),
+              sharedKeyModelCaps: Object.fromEntries(
+                Object.entries(settings.sharedKeyModelCaps).map(([model, cap]) => [
+                  model,
+                  {
+                    daily_micros: cap.dailyCapMicros.toString(),
+                    monthly_micros: cap.monthlyCapMicros.toString(),
+                  },
+                ]),
+              ),
+              sharedKeyMonthlyCapMicros: settings.sharedKeyMonthlyCapMicros.toString(),
+              sharedKeyOverdraftMicros: settings.sharedKeyOverdraftMicros.toString(),
             }}
           />
         </section>

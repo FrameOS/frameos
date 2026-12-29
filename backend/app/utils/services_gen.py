@@ -5,7 +5,7 @@ from typing import Any
 
 # `fields` are what a frame gets, `secrets` what is masked, the backend's own among them.
 KNOWN_SERVICES: dict[str, dict[str, Any]] = {
-    "openAI": {'title': 'OpenAI', 'optional': False, 'fields': ('apiKey',), 'secrets': ('apiKey', 'backendApiKey')},
+    "openAI": {'title': 'OpenAI', 'optional': False, 'fields': ('apiKey',), 'secrets': ('apiKey', 'backendApiKey', 'anthropicBackendApiKey')},
     "unsplash": {'title': 'Unsplash', 'optional': False, 'fields': ('accessKey',), 'secrets': ('accessKey',)},
     "homeAssistant": {'title': 'Home Assistant', 'optional': False, 'fields': ('url', 'accessToken'), 'secrets': ('accessToken', 'mqttPassword')},
     "immich": {'title': 'Immich', 'optional': False, 'fields': ('url', 'apiKey'), 'secrets': ('apiKey',)},

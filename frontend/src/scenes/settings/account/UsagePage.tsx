@@ -683,6 +683,13 @@ function collapseBySurface(month: AiUsageMonth): { micros: bigint; surface: stri
 
 // What AI cost this month, where it went, how it is priced and its daily
 // limit, and the switch that turns it off.
+/** One line of the free allowance; none where that line is switched off. */
+function allowanceLine(when: string, used: string, limit: string, resetsAt: string): string {
+  return BigInt(limit || '0') > 0n
+    ? ` ${when} you have used ${dollars(used)} of ${dollars(limit)}; that resets at ${formatDateTime(resetsAt)}.`
+    : ''
+}
+
 function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
   const { togglingAi } = useValues(usageLogic)
   const { setAiEnabled } = useActions(usageLogic)
@@ -714,8 +721,8 @@ function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
       )}
       {thisMonth.own_key_only && thisMonth.turns > 0 ? (
         <p className="frameos-muted text-sm leading-relaxed">
-          Every request this month ran on your own OpenAI key, so you owe us nothing for it. The figure above is what
-          those tokens cost at OpenAI's list price, for your own reference.
+          Every request this month ran on your own key, so you owe us nothing for it. The figure above is what those
+          tokens cost at the provider's list price, for your own reference.
         </p>
       ) : null}
 
@@ -774,11 +781,17 @@ function AiUsageCard({ ai }: { ai: AiUsage }): JSX.Element {
           : 'Once AI is billed, a request will cost what the model provider charges for its tokens, plus our margin, the same on every plan.'}{' '}
         The tokens and prices behind every request are kept, so each number here can be checked.{' '}
         {sharedKey
-          ? `Your requests run on our shared OpenAI key, with a daily allowance of ${dollars(
-              ai.cap.daily_micros
-            )}. Today you have used ${dollars(ai.cap.today_micros)} of it, and it resets at ${formatDateTime(
+          ? `Your requests run on our keys, inside a free allowance.${allowanceLine(
+              'Today',
+              ai.cap.today_micros,
+              ai.cap.daily_micros,
               ai.cap.resets_at
-            )}. Add your own OpenAI key under Service keys to use AI without the allowance.`
+            )}${allowanceLine(
+              'This month',
+              ai.cap.month_micros,
+              ai.cap.monthly_micros,
+              ai.cap.month_resets_at
+            )} Add your own OpenAI or Anthropic key under Service keys to use AI without the allowance.`
           : `A daily limit of ${dollars(
               ai.cap.daily_micros
             )} applies, so a runaway loop can only cost a bounded amount. Today you have used ${dollars(

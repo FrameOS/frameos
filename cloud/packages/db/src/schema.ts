@@ -2007,9 +2007,8 @@ export const billingPlans = pgTable("billing_plans", {
   priceMicros: bigint("price_micros", { mode: "bigint" }).notNull(),
   currency: text("currency").default("USD").notNull(),
   period: text("period").default("month").notNull(),
-  // Overrides the global `ai_margin_percent` for accounts on this plan, and
-  // is snapshotted per usage record exactly as the global one always was.
-  marginBasisPoints: integer("margin_basis_points").notNull(),
+  // Not read since 0095: the AI margin is `ai_margin_percent`, for every plan.
+  marginBasisPoints: integer("margin_basis_points").default(0).notNull(),
   // cloud_rendered_frames, backup_bytes, frame_log_bytes,
   // private_scene_bytes, frames. Read by src/lib/usage.ts, never by the
   // ledger: a plan's entitlements are not accounting facts.
@@ -2070,11 +2069,12 @@ export const subscriptionPeriods = pgTable(
     subscriptionId: uuid("subscription_id")
       .notNull()
       .references(() => subscriptions.id, { onDelete: "cascade" }),
-    // Snapshotted, not joined: a period is billed at the price and margin in
-    // force when it started, whatever the plan row says afterwards.
+    // Snapshotted, not joined: a period is billed at the price in force when
+    // it started, whatever the plan row says afterwards.
     planCode: text("plan_code").notNull(),
     priceMicros: bigint("price_micros", { mode: "bigint" }).notNull(),
-    marginBasisPoints: integer("margin_basis_points").notNull(),
+    // Not written since 0095, like the plan's.
+    marginBasisPoints: integer("margin_basis_points").default(0).notNull(),
     currency: text("currency").default("USD").notNull(),
     periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
     periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),

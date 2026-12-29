@@ -32,7 +32,10 @@ describe("reportAiError", () => {
   it("reports the same refusal of the operator's key", () => {
     const error = new OpenAiRequestError("You have no credits remaining.", 429);
     reportAiError("ai.chat.turn_failed", error, { credentialSource: "shared" });
-    expect(log.reportError).toHaveBeenCalledWith("ai.chat.turn_failed", error, { credentialSource: "shared" });
+    expect(log.reportError).toHaveBeenCalledWith("ai.chat.turn_failed", error, {
+      aiProvider: "openai",
+      credentialSource: "shared",
+    });
   });
 
   it.each([

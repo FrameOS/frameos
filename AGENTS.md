@@ -1386,6 +1386,12 @@
   thing the wasm host keeps for itself goes outside the Nim heap.
 - Its tools are its plane's MCP tools, run in-process with the chat request's
   own credential (`ai_chat_tools.py`, `mcp-tools.ts`), plus the editor tools.
+  **The cloud's chat runs on OpenAI's models or Claude** (docs/ai-chat.md
+  "Models and providers"; the backend's on OpenAI's alone): the models on
+  offer are `frontend/src/utils/aiChatModels.ts`, every model call goes
+  through `provider.ts` `streamModel`, and `anthropic.ts` translates at the
+  edge. A turn's input only ever grows (Claude refuses an edited history).
+  The shared chat keys are never `OPENAI_API_KEY`, and never fall back to it.
   A new MCP tool is automatically a chat tool; keep `EXCLUDED_MCP_TOOLS` in
   step on both planes. `patch_scene` / `edit_app_source` replay
   `docs/ai-scene-patch-fixtures.json` on both.

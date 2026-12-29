@@ -64,6 +64,16 @@ export const fallbackModelPrices: Record<
   string,
   { cacheWrite?: number; cached: number; input: number; output: number }
 > = {
+  // Claude, from platform.claude.com/docs/en/about-claude/pricing on
+  // 2026-12-29 (5-minute cache writes; migration 0094). Haiku 5.5 costs a
+  // fifth of this for a prompt of up to 100,000 tokens: one price a model is
+  // all a record holds, so it is the higher.
+  "claude-fable-5-2": { cacheWrite: 10, cached: 0.2, input: 8, output: 40 },
+  "claude-haiku-5-5": { cacheWrite: 0.625, cached: 0.05, input: 0.5, output: 2.5 },
+  "claude-opus-5-5": { cacheWrite: 5, cached: 0.2, input: 4, output: 20 },
+  "claude-opus-5-6": { cacheWrite: 5, cached: 0.2, input: 4, output: 20 },
+  "claude-sonnet-5-5": { cacheWrite: 2.5, cached: 0.1, input: 2, output: 10 },
+  "claude-sonnet-5-6": { cacheWrite: 2.5, cached: 0.1, input: 2, output: 10 },
   // Chosen as chat models in account settings (the field is free text).
   // gpt-image-2's output is priced at its image-output rate.
   "gpt-4.1-mini": { cached: 0.1, input: 0.4, output: 1.6 },
@@ -85,8 +95,9 @@ export const fallbackModelPrices: Record<
   // The chat's default from 2026-10-29 to 2026-12-18.
   "gpt-6.1-terra": { cacheWrite: 1.25, cached: 0.05, input: 1, output: 5 },
   "gpt-6.2-astra": { cacheWrite: 10, cached: 0.4, input: 8, output: 40 },
+  // The chat's default since 2026-12-29 (frontend/src/utils/aiChatModels.ts).
   "gpt-6.2-sol": { cacheWrite: 2.5, cached: 0.1, input: 2, output: 10 },
-  // The chat's default since 2026-12-18 (apps/auth-web/src/lib/ai/openai.ts).
+  // The chat's default from 2026-12-18 to 2026-12-29.
   "gpt-6.3-astra": { cacheWrite: 10, cached: 0.4, input: 8, output: 40 },
   "gpt-image-2": { cached: 1.25, input: 5, output: 30 },
   // The voice chat's transcription since 2026-12-18. It bills by the SECOND

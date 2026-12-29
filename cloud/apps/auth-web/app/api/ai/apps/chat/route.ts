@@ -12,7 +12,7 @@ import {
   historyForModel,
 } from "../../../../../src/lib/ai/chat-store";
 import { emptyUsage } from "../../../../../src/lib/ai/openai";
-import { formatAiException } from "../../../../../src/lib/ai/scene-utils";
+import { aiErrorForPerson } from "../../../../../src/lib/ai/errors";
 import { captureAiTurn } from "../../../../../src/lib/ai/telemetry";
 import {
   inFlightSpendMicros,
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
 
   // Same key resolution as the scene chat, which this route used to
   // duplicate by reading the account's setting directly: the account's own
-  // key wins, the operator's shared key stands in where the deployment
+  // key wins, an operator's shared key stands in where the deployment
   // allows it, and the answer says which — so the turn can be metered
   // against whoever actually paid for it.
   const access = await resolveAiAccess(db, accountId, {
@@ -171,6 +171,7 @@ export async function POST(request: NextRequest) {
   const turnId = crypto.randomUUID();
   const startedAt = Date.now();
   reserveTurnSpend(accountId, turnId);
+  let failedUsage = emptyUsage();
   try {
     const result = await runAppChat({
       apiKey: credentials.apiKey,
@@ -179,6 +180,9 @@ export async function POST(request: NextRequest) {
       history,
       model: credentials.model,
       nodeId,
+      onFailedUsage: (usage) => {
+        failedUsage = usage;
+      },
       prompt,
       reasoningEffort: credentials.reasoningEffort,
       sceneId,
@@ -232,8 +236,21 @@ export async function POST(request: NextRequest) {
       ...(result.files ? { files: result.files } : {}),
     });
   } catch (error) {
+    // A call that broke off was still billed for what it had read and written.
+    if (failedUsage.inputTokens > 0) {
+      await meterAiUsage({
+        accountId,
+        chatId: chat.id,
+        credentialSource: credentials.source,
+        model: credentials.model,
+        rounds: 1,
+        surface: "app_chat",
+        turnId,
+        usage: failedUsage,
+      });
+    }
     releaseTurnSpend(turnId);
-    const detail = `App chat failed: ${formatAiException(error)}`;
+    const detail = `App chat failed: ${aiErrorForPerson(error, credentials.source)}`;
     captureAiTurn({
       accountId,
       chatId: chat.id,
@@ -249,7 +266,7 @@ export async function POST(request: NextRequest) {
       toolArgErrors: [],
       toolCalls: [],
       turnId,
-      usage: emptyUsage(),
+      usage: failedUsage,
     });
     try {
       await appendChatMessage(db, chat.id, {

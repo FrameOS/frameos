@@ -7,7 +7,7 @@ import { createAccountScene } from "./account-scene-create";
 import { keepAppTestFiles } from "./retired-apps";
 import { resolveAiAccess } from "./ai/api-key";
 import { frameContextBlock } from "./ai/frame-context";
-import { OpenAiRequestError } from "./ai/openai";
+import { aiErrorForPerson } from "./ai/errors";
 import { reportAiError } from "./ai/report-error";
 import type { JsonObject } from "./ai/scene-utils";
 import { inFlightSpendMicros } from "./ai/spend-reservations";
@@ -158,7 +158,7 @@ async function askPanelCode(
   const base = isObject(body.scene) ? withoutInstallBookkeeping(body.scene) : null;
   const accountId = frame.accountId;
   // The voice chat's door: the account's AI switch, its key or ours, the
-  // daily cap (api-key.ts).
+  // allowance (api-key.ts).
   const access = await resolveAiAccess(db, accountId, {
     inFlightMicros: inFlightSpendMicros(accountId),
     surface: panelCodeAiSurface,
@@ -207,7 +207,7 @@ async function askPanelCode(
       credentialSource: credentials.source,
       frameId: frame.id,
     });
-    const detail = error instanceof OpenAiRequestError ? error.message : String(error);
+    const detail = aiErrorForPerson(error, credentials.source);
     return refused("ai_failed", 502, { detail: detail.slice(0, 500) });
   }
   if (!built.ok) {

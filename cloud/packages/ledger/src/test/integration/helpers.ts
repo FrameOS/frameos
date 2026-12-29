@@ -28,7 +28,8 @@ export async function resetLedger() {
     sql`DELETE FROM ai_model_prices WHERE effective_from > '1970-01-01T00:00:00Z' AND note IS NULL`,
   );
   // Settings are seeded by the migration too, but unlike the chart they are
-  // knobs the tests turn: put them back where 0043 left them.
+  // knobs the tests turn: put them back where 0043 left them (the worked
+  // examples are at its 30% margin).
   await db.execute(sql`
     UPDATE billing_settings SET value = '30' WHERE key = 'ai_margin_percent'
   `);
@@ -37,14 +38,6 @@ export async function resetLedger() {
   `);
   await db.execute(sql`
     UPDATE billing_settings SET value = '10000000' WHERE key = 'payg_daily_cap_micros'
-  `);
-  // An account with no subscription prices at the PAYG row's margin (one
-  // number — plans.ts says why). The seeded ladder puts PAYG at 100%; these
-  // suites were written with worked examples at 30%, so the row is pinned
-  // to 30% here and the one test that cares about the seeded value sets it
-  // back explicitly.
-  await db.execute(sql`
-    UPDATE billing_plans SET margin_basis_points = 3000 WHERE code = 'payg'
   `);
 }
 

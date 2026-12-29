@@ -1,16 +1,12 @@
-// The agent loop: one streaming OpenAI Responses call at a time, executing
+// The agent loop: one streaming model call at a time (OpenAI's or Claude's,
+// provider.ts), executing
 // tool calls between rounds, forwarding text deltas and tool activity to the
 // client as they happen. This replaces the old router → plan → generate →
 // review → repair pipeline (4-6 sequential blocking calls) with a single
 // visible-progress loop.
-import {
-  addUsage,
-  emptyUsage,
-  OpenAiRequestError,
-  streamResponse,
-  type ResponseInputItem,
-  type ResponseUsage,
-} from "./openai";
+import { AiRequestError } from "./errors";
+import { addUsage, emptyUsage, type ResponseInputItem, type ResponseUsage } from "./openai";
+import { streamModel } from "./provider";
 import { PhotoLinkRedactor, SCENE_DELIVERY_TOOLS } from "../photos/share-links-in-scenes";
 import { buildSystemPrompt } from "./prompts";
 import {
@@ -73,14 +69,14 @@ export const outOfStepsReply =
   'I ran out of steps for this reply before finishing. Say "continue" and I will pick up where I stopped.';
 
 // What one model round looked like, for telemetry. Reported after every
-// streamResponse call, failed ones included (then `error` is set and usage
+// streamModel call, failed ones included (then `error` is set and usage
 // is absent).
 export type RoundReport = {
   round: number;
   latencyMs: number;
   usage?: ResponseUsage;
-  // True when `usage` is an estimate: the round was aborted before OpenAI
-  // sent response.completed, so its real usage is unknown — but billed.
+  // True when `usage` is an estimate: the round was aborted before the
+  // provider sent its usage, so its real usage is unknown — but billed.
   usageEstimated?: boolean;
   status: string;
   httpStatus?: number;
@@ -259,7 +255,7 @@ export async function runAgentLoop({
     const progressReported = new Map<string, number>();
     let response;
     try {
-      response = await streamResponse({
+      response = await streamModel({
         apiKey,
         input,
         instructions,
@@ -287,16 +283,16 @@ export async function runAgentLoop({
         tools,
       });
     } catch (error) {
-      // An aborted or failed round is still a round OpenAI bills: everything
+      // An aborted or failed round is still a round the provider bills: everything
       // sent was read, and the text streamed so far was generated. Without a
       // usage record the meter saw nothing, so stopping each turn just
       // before completion ran unmetered and uncapped on the shared key. The
       // estimate is the standard ~4 characters per token over the request
       // and the partial reply; the consumer meters it like any other round.
-      const requestFailed = error instanceof OpenAiRequestError && error.status >= 400;
+      const requestFailed = error instanceof AiRequestError && error.status >= 400;
       onRound?.({
         error: error instanceof Error ? error.message : String(error),
-        ...(error instanceof OpenAiRequestError ? { httpStatus: error.status } : {}),
+        ...(error instanceof AiRequestError ? { httpStatus: error.status } : {}),
         latencyMs: Date.now() - startedAt,
         round: rounds,
         status: "failed",
@@ -393,7 +389,7 @@ export async function runAgentLoop({
   rounds += 1;
   const wrapUpStartedAt = Date.now();
   try {
-    const response = await streamResponse({
+    const response = await streamModel({
       apiKey,
       input,
       instructions,
@@ -416,10 +412,10 @@ export async function runAgentLoop({
     });
     usage = addUsage(usage, response.usage);
   } catch (error) {
-    const requestFailed = error instanceof OpenAiRequestError && error.status >= 400;
+    const requestFailed = error instanceof AiRequestError && error.status >= 400;
     onRound?.({
       error: error instanceof Error ? error.message : String(error),
-      ...(error instanceof OpenAiRequestError ? { httpStatus: error.status } : {}),
+      ...(error instanceof AiRequestError ? { httpStatus: error.status } : {}),
       latencyMs: Date.now() - wrapUpStartedAt,
       round: rounds,
       status: "failed",

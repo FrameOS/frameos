@@ -104,7 +104,7 @@ goes through to the tool as before. The MCP tools themselves are unchanged.
 
 ## One agent loop, two implementations
 
-Both planes run the same loop: a streaming OpenAI Responses call, the tool
+Both planes run the same loop: a streaming model call, the tool
 calls it makes, their results (text, and images for anything that looks at a
 frame) fed back, until the model answers without calling a tool. The cloud's is
 TypeScript (`src/lib/ai/loop.ts`, `openai.ts`), the backend's a port of it
@@ -113,7 +113,7 @@ placeholders before anything reaches the model on both
 (`share-links-in-scenes.ts`, `photo_share_links.py`).
 
 A reply may take 40 rounds (`MAX_TOOL_ROUNDS` on both; on the cloud the
-account's daily AI line, checked after every round, is what stops a runaway).
+account's allowance, checked after every round, is what stops a runaway).
 A reply that uses them all gets one more round with `tool_choice: "none"`
 and a note asking the model what it did and what is left, so it ends on its
 own summary and the user can say "continue" (`outOfStepsNote` /
@@ -241,5 +241,39 @@ text.
 ## Settings
 
 Backend: Settings → OpenAI, `backendApiKey`, `chatModel` (else `model`, else
-the default) and `chatReasoningEffort`. Cloud: the account's own key, or the
-shared operator key under the daily cap (`src/lib/ai/api-key.ts`).
+the default) and `chatReasoningEffort`. Cloud: the account's own keys
+(`backendApiKey` for OpenAI, `anthropicBackendApiKey` for Claude), or the
+operator's shared keys inside the free allowance (below).
+
+## Models and providers (the cloud)
+
+The cloud's chat runs on OpenAI's models or on Claude; a self-hosted backend's
+on OpenAI's alone, with its owner's own key (one-sided for now: its loop,
+`ai_chat_agent.py`, speaks the Responses API and nobody has asked).
+
+- **The models on offer are one list**, `frontend/src/utils/aiChatModels.ts`:
+  the settings select, the admin's default and per-model limits, and what a
+  shared key may run. The model's name says whose it is (`claude-…` is
+  Anthropic's). A new one is a row there and a price in the ledger
+  (`pricing.ts` and a migration).
+- **One door**, `provider.ts` `streamModel`. Everything inside the loop speaks
+  the Responses API's items (`openai.ts`); `anthropic.ts` translates at the
+  edge, over Anthropic's SDK. Claude's answer goes back to it exactly as it
+  came, thinking blocks included, as one opaque item: the API refuses a
+  history that was edited, so the input of a turn only ever grows. Errors of
+  both are `errors.ts`'s; what a person reads of one is `aiErrorForPerson`
+  (a refused shared key is never told in the provider's words).
+- **Whose key** (`api-key.ts`): the account's own for the model it picked,
+  then the shared key of that provider if the model is on offer there, else a
+  default the keys at hand can run. `FRAMEOS_AI_CHAT_OPENAI_API_KEY` and
+  `FRAMEOS_AI_CHAT_ANTHROPIC_API_KEY` are the shared ones, for the accounts
+  `FRAMEOS_AI_SHARED_KEY_ACCESS` names. Neither falls back to the other or to
+  `OPENAI_API_KEY`, which is moderation's, classification's and the
+  converter's: one budget running out stops nothing else.
+- **The free allowance** on the shared keys is per account, $1 a UTC day and
+  $5 a calendar month, with a limit per model where an operator sets one
+  (`/admin/billing`). It counts the turn at its price with the margin. A new
+  turn is refused at the line (402 `daily_cap_reached` or
+  `monthly_cap_reached`, `model` set when it is one model's), and a chat reply
+  under way is stopped 25 cents past it. The app chat, a voice turn and the
+  code editor's `ask` are not stopped midway.

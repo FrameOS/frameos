@@ -341,21 +341,37 @@ describe("SceneAiPanel", () => {
     );
   });
 
-  it("explains a missing OpenAI key and links to the settings page", async () => {
+  it("explains a missing key and links to the settings page", async () => {
     fetchMock.mockResolvedValueOnce(
-      Response.json({ detail: "OpenAI backend API key not set", error: "missing_api_key" }, { status: 400 }),
+      Response.json({ detail: "No API key for the AI chat is set", error: "missing_api_key" }, { status: 400 }),
     );
     renderPanel();
 
     sendPrompt("hello");
 
-    expect(await screen.findByText("The AI needs an OpenAI API key.")).toBeDefined();
-    const link = screen.getByRole("link", { name: /API key for AI chat/ }) as HTMLAnchorElement;
+    expect(await screen.findByText("The AI needs an API key.")).toBeDefined();
+    const link = screen.getByRole("link", { name: /AI chat/ }) as HTMLAnchorElement;
     expect(link.href).toBe("https://cloud.example/account/services#settings-ai-chat");
     // The prompt stays in the transcript; no empty assistant bubble is left behind.
     expect(screen.getByText("hello")).toBeDefined();
     expect(screen.queryByText("Thinking…")).toBeNull();
     expect(renderCheckMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["daily_cap_reached", "monthly_cap_reached"])("says which allowance ran out, in the server's words: %s", async (error) => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { allowance: "shared", detail: "This account has used up its allowance.", error, reset_at: "2027-01-01T00:00:00.000Z" },
+        { status: 402 },
+      ),
+    );
+    renderPanel();
+
+    sendPrompt("hello");
+
+    expect(await screen.findByText("The free AI allowance is used up.")).toBeDefined();
+    expect(screen.getByText(/This account has used up its allowance\./)).toBeDefined();
+    expect(screen.queryByText("Thinking…")).toBeNull();
   });
 
   it("asks signed-out visitors to sign in, with a return link", () => {

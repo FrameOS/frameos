@@ -83,19 +83,16 @@ export type AiChatRequest = {
 export class AiChatRequestError extends Error {
   readonly code: string;
   readonly status: number;
-  // When the daily cap refused the turn: the moment today's number resets,
-  // and whether the cap was the account's own limit or the operator's free
-  // allowance on the shared key ("shared").
+  // When an allowance refused the turn (daily_cap_reached,
+  // monthly_cap_reached): the moment it resets. The detail says which.
   readonly resetAt: string | undefined;
-  readonly allowance: string | undefined;
 
-  constructor(code: string, status: number, detail?: string, resetAt?: string, allowance?: string) {
+  constructor(code: string, status: number, detail?: string, resetAt?: string) {
     super(detail || code);
     this.name = "AiChatRequestError";
     this.code = code;
     this.status = status;
     this.resetAt = resetAt;
-    this.allowance = allowance;
   }
 }
 
@@ -288,7 +285,6 @@ export async function streamAiChat(
   });
   if (!response.ok || !response.body) {
     const payload = (await response.json().catch(() => ({}))) as {
-      allowance?: unknown;
       error?: unknown;
       detail?: unknown;
       reset_at?: unknown;
@@ -304,7 +300,6 @@ export async function streamAiChat(
       response.status,
       typeof payload.detail === "string" ? payload.detail : undefined,
       typeof payload.reset_at === "string" ? payload.reset_at : undefined,
-      typeof payload.allowance === "string" ? payload.allowance : undefined,
     );
   }
 

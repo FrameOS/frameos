@@ -9,7 +9,7 @@ import { resolveAiAccess } from "../../../../../../src/lib/ai/api-key";
 import { appendChatMessage, chatMessages, ensureChat } from "../../../../../../src/lib/ai/chat-store";
 import { assignedScenes, frameContextBlock } from "../../../../../../src/lib/ai/frame-context";
 import { buildInitialInput, runAgentLoop } from "../../../../../../src/lib/ai/loop";
-import { OpenAiRequestError } from "../../../../../../src/lib/ai/openai";
+import { aiErrorForPerson } from "../../../../../../src/lib/ai/errors";
 import { reportAiError } from "../../../../../../src/lib/ai/report-error";
 import type { JsonObject } from "../../../../../../src/lib/ai/scene-utils";
 import { inFlightSpendMicros } from "../../../../../../src/lib/ai/spend-reservations";
@@ -279,6 +279,7 @@ export async function POST(
     const accountId = frame.accountId;
     const access = await resolveAiAccess(db, accountId, {
       inFlightMicros: inFlightSpendMicros(accountId),
+      needsSpeech: true,
       surface: "voice_chat",
     });
     if (!access.ok) {
@@ -286,6 +287,12 @@ export async function POST(
       return failure("ai_unavailable", access.refusal.detail);
     }
     const { credentials } = access;
+    // Hearing and the closed questions are OpenAI's, on a key and a payer of
+    // their own when the chat runs on Claude.
+    const speech = credentials.openai;
+    if (!speech) {
+      return failure("ai_unavailable", "Voice chat needs an OpenAI API key");
+    }
     if (pcm.length < VOICE_MIN_AUDIO_BYTES) {
       return failure("nothing_heard", "the recording was too short");
     }
@@ -313,14 +320,14 @@ export async function POST(
     progress("transcribing");
     try {
       const heard = await transcribePcm(pcm, {
-        apiKey: credentials.apiKey,
+        apiKey: speech.apiKey,
         prompt: scenes.map((scene) => scene.name).join(", ") || undefined,
       });
       transcript = heard.text;
       if (heard.usage) {
         meterAiUsageInBackground({
           accountId,
-          credentialSource: credentials.source,
+          credentialSource: speech.source,
           model: TRANSCRIPTION_MODEL,
           surface: "voice_chat",
           turnId: randomUUID(),
@@ -330,10 +337,10 @@ export async function POST(
     } catch (error) {
       reportAiError("frames.voice_transcription_failed", error, {
         accountId,
-        credentialSource: credentials.source,
+        credentialSource: speech.source,
         frameId: frame.id,
       });
-      return failure("transcription_failed", error instanceof Error ? error.message : String(error));
+      return failure("transcription_failed", aiErrorForPerson(error, speech.source));
     }
     if (!transcript) {
       return failure("nothing_heard", "the transcription came back empty");
@@ -363,11 +370,11 @@ export async function POST(
       const decided = await decideVoiceAction({
         ask: (request) =>
           askDecision(request, {
-            apiKey: credentials.apiKey,
+            apiKey: speech.apiKey,
             onUsage: (usage) =>
               meterAiUsageInBackground({
                 accountId,
-                credentialSource: credentials.source,
+                credentialSource: speech.source,
                 model: DECISION_MODEL,
                 surface: "voice_chat",
                 turnId: randomUUID(),
@@ -789,7 +796,7 @@ export async function POST(
         credentialSource: credentials.source,
         frameId: frame.id,
       });
-      const detail = error instanceof OpenAiRequestError ? error.message : `AI chat failed: ${String(error)}`;
+      const detail = `AI chat failed: ${aiErrorForPerson(error, credentials.source)}`;
       return failure("chat_failed", detail);
     }
     meterAiUsageInBackground({

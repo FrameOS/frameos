@@ -24,6 +24,7 @@ import { DEFAULT_CLOUD_URL, HeadlessRenderer } from "../src/lib/ai/eval/render-c
 import { selectCases } from "./cases/scenes";
 import { DEFAULT_JUDGE_MODEL } from "./lib/judge";
 import { summarize, writeRun } from "./lib/report";
+import { evalKeyFor } from "./lib/keys";
 import { runCase, type RunnerContext } from "./lib/runner";
 import { evalAccountId } from "./lib/store";
 import type { EvalResult, EvalRun } from "./lib/types";
@@ -246,10 +247,9 @@ function runIdNow(): string {
 async function main() {
   loadEnv();
   const options = parseArgs(process.argv.slice(2));
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("OPENAI_API_KEY is required (set it or put it in cloud/.env.local)");
-  }
+  const judgeApiKey = options.judge ? evalKeyFor(DEFAULT_JUDGE_MODEL) : "";
+  // Every model's key is asked for before the first turn is paid for.
+  const apiKeys = new Map(options.models.map((model) => [model, evalKeyFor(model)]));
   const databaseUrl = process.env.DATABASE_URL ?? "postgres://frameos_cloud@127.0.0.1:55432/frameos_cloud";
   const cloudUrl = process.env.CLOUD_URL ?? DEFAULT_CLOUD_URL;
   const accountEmail = process.env.EVAL_ACCOUNT_EMAIL ?? "marius.andra@gmail.com";
@@ -279,9 +279,10 @@ async function main() {
     const startedAt = new Date().toISOString();
     const context: RunnerContext = {
       accountId,
-      apiKey,
+      apiKey: apiKeys.get(model)!,
       db,
       judge: options.judge,
+      judgeApiKey,
       judgeModel: DEFAULT_JUDGE_MODEL,
       log,
       model,

@@ -9,6 +9,7 @@
 // model names, tool names and outcomes. Posting is fire-and-forget through
 // the public project key, exactly like error-tracking.ts.
 
+import { aiProviderOf } from "../../../../../../frontend/src/utils/aiChatModels";
 import { posthogConfig } from "../error-tracking";
 import type { ResponseUsage } from "./openai";
 import type { MissingPrimitive } from "./missing-primitives";
@@ -60,8 +61,9 @@ export type AiGenerationRecord = {
 // schema so the rows show up in its traces UI.
 export function captureAiGeneration(record: AiGenerationRecord) {
   const usage = record.usage;
+  const provider = aiProviderOf(record.model);
   void capture(record.accountId, "$ai_generation", {
-    $ai_base_url: "https://api.openai.com/v1",
+    $ai_base_url: provider === "anthropic" ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1",
     // PostHog's name for the tokens written to the prompt cache, which
     // GPT-5.6 and later bill at 1.25x the input rate.
     $ai_cache_creation_input_tokens: usage?.cacheWriteTokens ?? 0,
@@ -73,7 +75,7 @@ export function captureAiGeneration(record: AiGenerationRecord) {
     $ai_latency: record.latencyMs / 1000,
     $ai_model: record.model,
     $ai_output_tokens: usage?.outputTokens ?? 0,
-    $ai_provider: "openai",
+    $ai_provider: provider,
     $ai_reasoning_tokens: usage?.reasoningTokens ?? 0,
     $ai_span_id: `${record.turnId}:${record.round}`,
     $ai_span_name: `chat round ${record.round}`,

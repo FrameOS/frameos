@@ -97,7 +97,7 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        "Account-level service settings that scenes and the AI use: openAI (apiKey, backendApiKey, chatModel, chatReasoningEffort), unsplash.accessKey, homeAssistant (url, accessToken), immich (url, apiKey), github.api_key, frameOS.apiKey, any other service by its own name (todoist.token), ssh_keys. Secrets are always masked (`••••••••cdef`): the cloud never reveals a stored key to an API token. account_settings_update can replace one.",
+        "Account-level service settings that scenes and the AI use: openAI (apiKey for scenes; backendApiKey and anthropicBackendApiKey for the AI chat; chatModel, e.g. gpt-6.2-sol or claude-opus-5-6; chatReasoningEffort), unsplash.accessKey, homeAssistant (url, accessToken), immich (url, apiKey), github.api_key, frameOS.apiKey, any other service by its own name (todoist.token), ssh_keys. Secrets are always masked (`••••••••cdef`): the cloud never reveals a stored key to an API token. account_settings_update can replace one.",
       inputSchema: {},
     },
     async () =>

@@ -262,11 +262,11 @@ Launch chart (system accounts):
 | `liability:credits_promo:customer:<id>` | liability | credit | granted/promo credits, prepaid model only (shelved, §3.5) |
 | `liability:deferred:subscriptions` | liability | credit | subscription fees collected but not yet earned |
 | `liability:refunds_payable` | liability | credit | refunds approved but not yet sent |
-| `liability:accrued:openai` | liability | credit | provider cost incurred, invoice not yet paid |
+| `liability:accrued:openai`, `:anthropic` | liability | credit | provider cost incurred, invoice not yet paid |
 | `revenue:ai_usage` | revenue | credit | recognized PAYG revenue |
 | `revenue:subscriptions` | revenue | credit | recognized subscription revenue |
 | `contra_revenue:promo` | contra-revenue | debit | cost of granting promo credits |
-| `expense:cogs:openai` | expense | debit | provider cost of metered usage |
+| `expense:cogs:openai`, `:anthropic` | expense | debit | provider cost of metered usage |
 | `expense:psp_fees` | expense | debit | payment-provider fees |
 | `expense:bad_debt` | expense | debit | invoices we gave up collecting (added in Phase 3, §3.2) |
 
@@ -757,7 +757,8 @@ from turning into a model change:
 
 - **A plan's margin is not an accounting fact.** It changes what
   `price_micros` the metering computes — a per-plan override of
-  `billing_settings.ai_margin_percent`, snapshotted into the record's
+  `billing_settings.ai_margin_percent` (gone since 2026-12-29: that setting is
+  every plan's), snapshotted into the record's
   `pricing` exactly as the global setting always was — and `rules/ai-usage`
   never learns that plans exist. Which is the test of whether §0.1 was
   designed or merely priced: if the ladder had needed a new posting rule, it
@@ -1070,6 +1071,16 @@ that payload: `account_quota` is a "can I still do X" answer and has no
 business carrying a hundred rows.
 
 ### 5.3 The daily cap
+
+**Since 2026-12-29 the shared keys have an allowance of their own**, no
+longer a cap that falls back to the billable one: $1 a UTC day
+(`shared_key_daily_cap_micros`), $5 a UTC month
+(`shared_key_monthly_cap_micros`), a limit per model
+(`shared_key_model_caps`, none set) and an overshoot of $0.25
+(`shared_key_overdraft_micros`). `sharedAiSpend` measures it,
+`allowanceLines` in auth-web's `api-key.ts` is the rule, and the nightly
+check has a monthly half (`checkSharedMonthlyCapRespected`). Billable usage
+(`platform`, still returned by nothing) keeps the cap described below.
 
 $10/day per account (§0), as `billing_settings.payg_daily_cap_micros` so it
 is a superadmin edit rather than a deploy (the field is on the form since
@@ -1801,7 +1812,10 @@ Every §9.2 item, with the decision where one had to be made:
    covers every billing table; both account-deletion routes call
    `closeOutSubscriptionForDeletedAccount` first (refund the unearned
    remainder, close the period, cancel); invariant 9 watches the account.
-5. **Ladder** — *decided:* one number, the plan row's. An account with no
+5. **Ladder** — *superseded 2026-12-29 (owner):* one margin for every account
+   and plan, `ai_margin_percent` (50%), the free allowance counted at it too;
+   the plan rows' margins are no longer read (migration 0095). What it said
+   before: one number, the plan row's. An account with no
    subscription prices at the PAYG row (100%, the user's figure), and
    `ai_margin_percent` is only the fallback for a deployment with no plan
    rows. Nothing has ever been billed, so this changes shadow-mode display

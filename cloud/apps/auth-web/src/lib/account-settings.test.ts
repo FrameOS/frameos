@@ -34,6 +34,7 @@ describe("secret setting fields", () => {
       "github.api_key",
       "homeAssistant.accessToken",
       "immich.apiKey",
+      "openAI.anthropicBackendApiKey",
       "openAI.apiKey",
       "openAI.backendApiKey",
       "unsplash.accessKey",
@@ -93,7 +94,7 @@ describe("storableAccountSettingsFields", () => {
       // backendApiKey / chatModel / chatReasoningEffort: the account's own
       // AI-chat key + tuning — storable, not preview fields, never
       // device-deliverable.
-      openAI: ["apiKey", "backendApiKey", "chatModel", "chatReasoningEffort"],
+      openAI: ["anthropicBackendApiKey", "apiKey", "backendApiKey", "chatModel", "chatReasoningEffort"],
       unsplash: ["accessKey"],
     });
   });

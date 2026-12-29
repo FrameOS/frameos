@@ -92,19 +92,17 @@ async function periodsFor(accountId: string) {
 // metered turns price at the PLAN's margin rather than PAYG's, and everything
 // lands on the one receivable a month-end invoice would collect.
 describe("a subscriber's life through the books", () => {
-  it("charges on subscribing, recognizes at period end, and meters at the plan's margin", async () => {
+  it("charges on subscribing, recognizes at period end, and meters AI beside it", async () => {
     const accountId = await createAccount();
     await writeBillingSetting(db, billingSettingKeys.aiMeteringMode, "live");
     const receivable = customerReceivableCode(accountId);
 
-    // 1. They take the Maker plan: $1.99/month, and AI at 50% margin instead
-    //    of PAYG's. The first period opens and charges right here — a plan
+    // 1. They take the Maker plan: $1.99/month. The first period opens and charges right here — a plan
     //    taken and cancelled the same afternoon used to cost nothing because
     //    only the nightly job opened periods (§9.2 item 6).
     await setAccountPlan(db, accountId, "maker");
     const plan = await readAccountPlan(db, accountId);
     expect(plan.plan.code).toBe("maker");
-    expect(plan.plan.marginBasisPoints).toBe(5_000);
     expect(plan.subscribed).toBe(true);
     expect(await accountBalanceMicros(db, receivable)).toBe(1_990_000n);
     // Not revenue yet: they owe for a month we have not served.
@@ -119,7 +117,7 @@ describe("a subscriber's life through the books", () => {
     expect(await runSubscriptionCycle(db)).toMatchObject({ charged: 0, opened: 0, recognized: 0 });
     expect(await accountBalanceMicros(db, receivable)).toBe(1_990_000n);
 
-    // 3. A metered turn, priced at the PLAN's 50%: 442,400 × 1.5 = 663,600.
+    // 3. A metered turn, priced at the one margin, 30% here: 442,400 × 1.3 = 575,120.
     await recordAiUsage(db, {
       accountId,
       credentialSource: "platform",
@@ -128,14 +126,14 @@ describe("a subscriber's life through the books", () => {
       turnId: "00000000-0000-4000-8000-0000000000b1",
       usage: turnUsage,
     });
-    expect(await accountBalanceMicros(db, receivable)).toBe(1_990_000n + 663_600n);
+    expect(await accountBalanceMicros(db, receivable)).toBe(1_990_000n + 575_120n);
     expect(
       await accountBalanceMicros(db, systemAccountCodes.revenueAiUsage),
-    ).toBe(663_600n);
+    ).toBe(575_120n);
 
     // The customer's own view agrees with the books, which is §5.2's point.
     const mine = await accountAiUsage(db, accountId, utcMonthWindow(new Date()));
-    expect(mine.chargeableMicros).toBe(663_600n);
+    expect(mine.chargeableMicros).toBe(575_120n);
     expect(mine.turns).toBe(1);
 
     expect("\n" + renderJournal(await listJournalEntries(db, { limit: 100 }))).toBe(`
@@ -143,8 +141,8 @@ describe("a subscriber's life through the books", () => {
     Dr asset:receivable:customer:<id>     1.990000
     Cr liability:deferred:subscriptions   1.990000
   ai_usage_charge
-    Dr asset:receivable:customer:<id>     0.663600
-    Cr revenue:ai_usage                   0.663600
+    Dr asset:receivable:customer:<id>     0.575120
+    Cr revenue:ai_usage                   0.575120
   ai_usage_cost
     Dr expense:cogs:openai                0.442400
     Cr liability:accrued:openai           0.442400`);
@@ -443,7 +441,7 @@ describe("a subscriber's life through the books", () => {
     expect(violations[0]?.detail).toContain("995000");
   });
 
-  it("puts an account with no subscription on the free plan, at the PAYG row's margin", async () => {
+  it("puts an account with no subscription on the free plan, at the margin every plan has", async () => {
     const accountId = await createAccount();
     const plan = await readAccountPlan(db, accountId);
     expect(plan.plan.code).toBe("payg");
@@ -452,19 +450,22 @@ describe("a subscriber's life through the books", () => {
     expect(await runSubscriptionCycle(db)).toMatchObject({ charged: 0, opened: 0 });
     expect(await db.select().from(subscriptionPeriods)).toHaveLength(0);
 
-    // One margin definition (§9.2 item 5): the PAYG row's, not the global
-    // setting's. The helper pins the row to 30% for the other suites; this
-    // is the seeded 100%.
-    await db.execute(sql`update billing_plans set margin_basis_points = 10000 where code = 'payg'`);
-    const metered = await recordAiUsage(db, {
-      accountId,
-      credentialSource: "platform",
-      model: "gpt-5.6-terra",
-      surface: "scene_chat",
-      turnId: "00000000-0000-4000-8000-0000000000b2",
-      usage: turnUsage,
-    });
-    expect(metered.record.priceMicros).toBe(884_800n);
+    // The seeded plan rows still say 100% and 50%; the setting (30% here) is
+    // what both are priced at.
+    const meter = async (turnId: string) =>
+      (
+        await recordAiUsage(db, {
+          accountId,
+          credentialSource: "platform",
+          model: "gpt-5.6-terra",
+          surface: "scene_chat",
+          turnId,
+          usage: turnUsage,
+        })
+      ).record.priceMicros;
+    expect(await meter("00000000-0000-4000-8000-0000000000b2")).toBe(575_120n);
+    await grantAccountPlan(db, accountId, "maker");
+    expect(await meter("00000000-0000-4000-8000-0000000000b3")).toBe(575_120n);
   });
 });
 

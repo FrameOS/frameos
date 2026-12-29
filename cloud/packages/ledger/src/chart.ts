@@ -13,8 +13,10 @@ import {
 // seeded by migrations 0042 and 0075; the per-customer ones are created on first touch
 // by ensureLedgerAccount.
 export const systemAccountCodes = {
+  accruedAnthropic: "liability:accrued:anthropic",
   accruedOpenai: "liability:accrued:openai",
   bank: "asset:bank:main",
+  cogsAnthropic: "expense:cogs:anthropic",
   cogsOpenai: "expense:cogs:openai",
   deferredSubscriptions: "liability:deferred:subscriptions",
   promoContraRevenue: "contra_revenue:promo",
@@ -56,8 +58,10 @@ export interface LedgerAccountDefinition {
 }
 
 const systemDefinitions: Record<string, LedgerAccountDefinition> = {
+  [systemAccountCodes.accruedAnthropic]: definition("liability", "liabilities"),
   [systemAccountCodes.accruedOpenai]: definition("liability", "liabilities"),
   [systemAccountCodes.bank]: definition("asset", "assets"),
+  [systemAccountCodes.cogsAnthropic]: definition("expense", "cost_of_revenue"),
   [systemAccountCodes.cogsOpenai]: definition("expense", "cost_of_revenue"),
   [systemAccountCodes.deferredSubscriptions]: definition(
     "liability",

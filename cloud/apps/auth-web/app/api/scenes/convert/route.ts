@@ -136,14 +136,14 @@ export async function POST(request: NextRequest) {
         // surface, so it is billed to nobody, capped for nobody, and works
         // without an account at all. Neither the daily cap nor the AI switch
         // may turn a free migration tool we asked people to run into a 402.
-        // The account's key pays; the converter's own model and effort do
+        // The account's OpenAI key pays; the converter's own model and effort do
         // the work (DEFAULT_CONVERT_MODEL says why), never the account's chat
         // model: the conversion prompt is tuned to its model, and the chat's
         // default took the "no faithful port" exit on all twelve retired
         // apps when it was tried here (2026-10-29).
         const credentials = await resolveAiCredentials(createDb(), session.accountId);
-        if (credentials?.source === "account") {
-          apiKey = credentials.apiKey;
+        if (credentials?.openai?.source === "account") {
+          apiKey = credentials.openai.apiKey;
           keySource = "account";
         }
       }

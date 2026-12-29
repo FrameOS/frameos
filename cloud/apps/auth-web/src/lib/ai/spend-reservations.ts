@@ -1,8 +1,8 @@
 // In-flight AI spend, per account, so concurrent turns cannot each be
-// admitted under a daily cap the others are about to spend.
+// admitted under an allowance the others are about to spend.
 //
-// The daily cap (api-key.ts resolveAiAccess) compares what the ledger has
-// recorded for today against the cap. A turn is metered when it ENDS, so
+// The allowance (api-key.ts resolveAiAccess) compares what the ledger has
+// recorded for the day and the month against it. A turn is metered when it ENDS, so
 // while three turns run at once the ledger still says "nothing spent" and a
 // fourth walks in under the same cap. This registry closes that window: a
 // turn reserves an estimate the moment it is admitted, replaces the estimate
@@ -15,7 +15,7 @@
 
 // What a turn reserves before it has spent anything. Deliberately a floor
 // rather than a forecast: a typical scene-chat turn prices at a few cents,
-// and reserving five means that under a $10 cap at most ~200 turns can be
+// and reserving five means that under a $1 allowance at most 20 turns can be
 // in flight before the gate refuses — comfortably more than the three
 // concurrent turns the routes allow, while still stopping the cap from being
 // overshot by a burst of turns admitted in the same second.

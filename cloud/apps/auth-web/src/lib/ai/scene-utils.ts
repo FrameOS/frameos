@@ -15,7 +15,7 @@ export function formatAiException(error: unknown): string {
       : String(error).trim() || "Error";
   if (raw.toLowerCase() === "not found") {
     return (
-      "OpenAI returned Not Found. Check the configured OpenAI model name in Settings -> OpenAI " +
+      "The AI provider returned Not Found. Check the chat model in Settings " +
       "and make sure the API key has access to it."
     );
   }

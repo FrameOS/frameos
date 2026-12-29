@@ -277,9 +277,11 @@ Content-Type: audio/L16; rate=16000; channels=1
   shuts down on 2027-02-26), billed by the second of audio and metered on the
   cloud as one input unit a second, the PCM wrapped as a WAV, the frame's scene names
   as the `prompt` (so "the bird journal" is heard as the scene it is). The
-  key is the one the plane's AI chat uses (backend: Settings → OpenAI
-  `backendApiKey`; cloud: the account's key or the shared operator key
-  through `resolveAiAccess`, surface `voice_chat`). The audio is not stored
+  key is the backend's Settings → OpenAI `backendApiKey`, and on the cloud
+  the account's OpenAI key or the shared one (`credentials.openai` of
+  `resolveAiAccess`, surface `voice_chat`). The cloud's chat may run on
+  Claude (docs/ai-chat.md "Models and providers"); hearing and the voice
+  actions stay OpenAI's, so a voice chat needs a key for it either way. The audio is not stored
   anywhere once the turn is over.
 
 ## Progress on the panel

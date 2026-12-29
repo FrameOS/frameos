@@ -128,10 +128,9 @@ describe("the plan catalog", () => {
     expect(plannedLimits).not.toContain("cloud_rendered_frames");
 
     const stop = selfServeStops().find((entry) => entry.code === "private-9")!;
-    const row = planRowFor(free, stop, 10_000);
+    const row = planRowFor(free, stop);
     expect(row).toMatchObject({
       code: "private-9",
-      marginBasisPoints: 10_000,
       name: "Private",
       priceMicros: 9_000_000n,
       public: true,
@@ -147,7 +146,7 @@ describe("the plan catalog", () => {
     });
 
     const top = selfServeStops().find((entry) => entry.code === "business-499")!;
-    expect(planRowFor(free, top, 10_000)).toMatchObject({
+    expect(planRowFor(free, top)).toMatchObject({
       entitlements: { cloud_rendered_frames: 499, frames: 999, photo_bytes: 499 * free.photoBytes },
       name: "Business",
       priceMicros: 499_000_000n,
