@@ -610,3 +610,25 @@ async def test_an_android_frame_refuses_a_reboot_and_the_shell_verbs(async_clien
     assert db.get(Frame, frame.id).status == "ready"
     restart = await async_client.post(f"/api/frames/{frame.id}/restart")
     assert restart.status_code == 200, restart.text
+
+
+def test_the_admin_api_deploy_sends_a_store_scene_its_grants():
+    """The keys reach a frame as one set, and a scene with no list of its own
+    is held to none: a store scene pushed without `origin.settings` could read
+    a key only the owner's own scene was given."""
+    from app.api import frame_sync
+
+    scenes = [
+        {"id": "mine", "nodes": [], "edges": []},
+        {"id": "stores", "nodes": [], "edges": [], "origin": {"storeSceneId": "abc"},
+         "apps": {"a": {"sources": {"app.ts": "", "app.test.ts": ""}}}},
+    ]
+    frame = Frame(name="card", frame_host="10.0.0.7", frame_port=8787, device="framebuffer", mode="buildroot",
+                  scenes=scenes, service_setting_groups=["unsplash"])
+    sent = {scene["id"]: scene for scene in frame_sync.backend_state_push_payload(frame)["scenes"]}
+    assert "origin" not in sent["mine"]
+    assert sent["stores"]["origin"] == {"storeSceneId": "abc", "settings": ["unsplash"]}
+    # The apps' tests run in the editor, on no frame.
+    assert list(sent["stores"]["apps"]["a"]["sources"]) == ["app.ts"]
+    # The stored list is as it was.
+    assert frame.scenes[1]["origin"] == {"storeSceneId": "abc"}
