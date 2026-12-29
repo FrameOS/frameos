@@ -230,10 +230,6 @@ settings page.
   turn holds nearly every MCP tool under the user's cookie. Since #1032 a
   scene the user does not own is wrapped as untrusted, which narrows who can
   steer it. Fix: a `confirm` tool returns a proposal the user clicks.
-- **Two parses of app text on a board have no depth bound.** [traced,
-  #1034's residue] `storeChooseLayout` (the store's layout action) and
-  `jsFrame` read with std/json; the rest of the runtime's own parses are
-  bounded at 32 on a board. Fix: `parseJsonBounded` at both.
 
 ## Low
 
@@ -340,15 +336,11 @@ Worth a second look; none of these is a finding yet.
   plane a `code` app's save writes a scene with any permissions
   (`saveHereCode`). `frameos setup` installs apt packages a deployed scene's
   app names (`setup.nim:23-31,889`, rpios, charset checked).
-  `frameos.draw(canvas, "<svg…>")` hands scene markup to pixie's SVG and XML
-  reader, whose recursion depth is unchecked. `storeAction('layout')` is not
+  `storeAction('layout')` is not
   behind the `store` permission (it picks a look).
 - **Device.** The root worker reads `./frame.json` by path
-  (`privileged_worker.nim:97-100`, `setup.nim:913-924`); a predictable
-  `/tmp/frameos-setup-<epoch>-<name>` precedes a `sudo install`
-  (`device_setup.nim:385-392`); two worker routes read live config strings
-  without `liveConfigValue` (`server/api.nim:1164-1175,1259`,
-  `web_routes.nim:92,112`); `scenes.json.gz` is written world-readable
+  (`privileged_worker.nim:97-100`, `setup.nim:913-924`); the setup
+  pages read live config strings on a worker (`web_routes.nim`, `setupHtml`); `scenes.json.gz` is written world-readable
   (`setup.nim:1039`). ESP32: the microphone pins, `gpio_buttons` and
   `event_map` are cloud-settable (`fos_cloud.c:2724-2843`), so check a pin
   held low cannot open the microphone with nobody there.
