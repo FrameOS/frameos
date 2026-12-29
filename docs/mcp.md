@@ -65,7 +65,8 @@ How it plugs in (`backend/app/api/auth.py`):
   `app/utils/frame_secrets.py` names), and the reads whose whole answer is
   credentials are refused with `403 read_only_token`: `GET
   /api/backup/export`, a frame's `embedded/provisioning` and its SD image
-  download. A full-access token still reads them: it can deploy to the
+  download. So is a frame's HTTP `ping` of any path but `/ping`: it goes out
+  with the frame's key and answers what came back. A full-access token still reads them: it can deploy to the
   frame anyway.
 - A password change does not revoke tokens: they are the owner's own scripts.
   Revoke them on the settings page when a token leaks.
