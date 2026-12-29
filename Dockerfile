@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1.6
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
-ARG ESP_IDF_VERSION=v5.5.4
+ARG ESP_IDF_VERSION=v5.5.7
+# What that tag was when it was chosen: a tag can be moved, a commit cannot.
+# Bump the two together (`git ls-remote`, the line that ends in ^{}).
+ARG ESP_IDF_COMMIT=90072eb93770b5edeea9fe97456a240fc71645fd
 # Comma-separated list passed to ESP-IDF install.sh; every chip the embedded
 # firmware builds for (ESP32-S3 boards render locally, ESP32-C3 boards are
 # thin clients).
@@ -70,6 +73,7 @@ RUN nim --version && nimble --version
 FROM ${PYTHON_IMAGE} AS esp-idf-toolchain
 
 ARG ESP_IDF_VERSION
+ARG ESP_IDF_COMMIT
 ARG ESP_IDF_TARGET
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -112,6 +116,7 @@ RUN set -eux; \
     mkdir -p "$(dirname "${IDF_PATH}")" "${IDF_TOOLS_PATH}"; \
     git clone --depth 1 --branch "${ESP_IDF_VERSION}" --recursive --shallow-submodules \
       https://github.com/espressif/esp-idf.git "${IDF_PATH}"; \
+    test "$(git -C "${IDF_PATH}" rev-parse HEAD)" = "${ESP_IDF_COMMIT}"; \
     "${IDF_PATH}/install.sh" "${ESP_IDF_TARGET}"; \
     python "${IDF_PATH}/tools/idf_tools.py" install qemu-xtensa; \
     . "${IDF_PATH}/export.sh" >/dev/null 2>&1; \

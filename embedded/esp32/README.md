@@ -160,7 +160,7 @@ Requires [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) v5.5.x:
 
 ```bash
 mkdir -p ~/esp && cd ~/esp
-git clone --depth 1 --branch v5.5.4 --recursive --shallow-submodules \
+git clone --depth 1 --branch v5.5.7 --recursive --shallow-submodules \
   https://github.com/espressif/esp-idf.git
 cd esp-idf && ./install.sh esp32s3,esp32c3
 ```
@@ -177,7 +177,7 @@ the S31.
 The registry components (`main/idf_component.yml`, and
 `components/frameos_display/idf_component.yml`'s TinyUSB for the S3's USB
 disk) are pinned by two locks: `dependencies.lock` (what the S3 solves on
-5.5.4, `espressif/tinyusb` its own) and `dependencies.lock.esp32s31` (what
+5.5.7, `espressif/tinyusb` its own) and `dependencies.lock.esp32s31` (what
 the S31 solves on 6.1.1, its extras `espressif/esp_tinyusb` and
 `espressif/cjson` included; `CMakeLists.txt` names it). A change to the manifest refreshes both, each from a configure of
 its own target in its own toolchain image: a lock whose manifest hash is
