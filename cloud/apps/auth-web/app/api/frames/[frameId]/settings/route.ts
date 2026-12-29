@@ -15,6 +15,7 @@ import {
   mergeFrameSettings,
   redeployAssignedScenesToFrame,
   validateFrameSettings,
+  withoutMaskedFrameSettings,
   withoutRetiredFrameSettings,
 } from '../../../../../src/lib/frames'
 import { rateLimitResponse } from '../../../../../src/lib/rate-limit'
@@ -66,12 +67,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const body = await readJsonObject(request)
-  const pushed = withoutRetiredFrameSettings(body.settings)
+  const pushed = withoutMaskedFrameSettings(withoutRetiredFrameSettings(body.settings))
   if (
     pushed && typeof pushed === 'object' && Object.keys(pushed).length === 0 &&
     body.settings && typeof body.settings === 'object' && Object.keys(body.settings).length > 0
   ) {
-    // Only retired keys (an `interval` from an older app): nothing to change.
+    // Only retired keys (an `interval` from an older app) or a secret sent
+    // back as its mask: nothing to change.
     return NextResponse.json({ command_id: null, status: 'applied' })
   }
   const validated = validateFrameSettings(pushed)
