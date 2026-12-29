@@ -81,6 +81,7 @@ from app.utils.embedded_render import RenderQueueFull, render_error_lines, rende
 from app.utils.embedded_scene_import import scene_import_pending, start_scene_import
 from app.utils.events_contract_gen import BUILT_IN_SCENE_IDS
 from app.utils.frame_commands import pending_command_types, previewed_scenes
+from app.utils.upload_limits import read_body_limited
 from app.utils.server_render import (
     PRERENDER_MAX_SKEW_SECONDS,
     SERVER_RENDERED_BOARD_SCENE,
@@ -950,9 +951,7 @@ async def api_embedded_device_render_with_input(
     one: the same frame, with the presses delivered to the scene first, as
     its driver's `gpio` edges (docs/events.md, "Thin clients")."""
     frame = _embedded_frame_from_bearer(db, id, authorization)
-    raw = await request.body()
-    if len(raw) > MAX_DEVICE_INPUT_BYTES:
-        raise HTTPException(status_code=HTTPStatus.REQUEST_ENTITY_TOO_LARGE, detail="Body too large")
+    raw = await read_body_limited(request, MAX_DEVICE_INPUT_BYTES, "Body too large")
     try:
         body = json.loads(raw or b"null")
     except ValueError:

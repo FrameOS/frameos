@@ -249,3 +249,72 @@ async def test_ai_chat_stores_a_project_derived_id_not_the_callers(async_client,
     assert db.query(Chat).filter(Chat.id == project_chat_id(project_id, foreign.id)).count() == 1
     assert db.query(ChatMessage).filter(ChatMessage.chat_id == foreign.id).count() == 0
     assert (await async_client.get(f"{chats_path}/{foreign.id}")).json()["chat"]["id"] != foreign.id
+
+
+def _counted_body(megabytes: int):
+    """A streamed body with no Content-Length, and how much of it was read."""
+    read = {"bytes": 0}
+
+    async def chunks():
+        for _ in range(megabytes):
+            read["bytes"] += 1024 * 1024
+            yield b" " * (1024 * 1024)
+
+    return chunks(), read
+
+
+@pytest.mark.asyncio
+async def test_a_body_is_read_only_up_to_the_ceiling(no_auth_client):
+    """FastAPI reads a body before it looks at who sends it: a caller with no
+    credential is refused by size, not held in memory."""
+    json_type = {"content-type": "application/json"}
+    body, read = _counted_body(100)
+    response = await no_auth_client.post("/api/projects/1/frames/1", content=body, headers=json_type)
+    assert response.status_code == 413
+    assert read["bytes"] <= 33 * 1024 * 1024
+
+    # A compressed body is read before it is unpacked, and under the same ceiling.
+    body, read = _counted_body(100)
+    response = await no_auth_client.post(
+        "/api/projects/1/frames/1", content=body, headers={**json_type, "content-encoding": "gzip"}
+    )
+    assert response.status_code == 413
+    assert read["bytes"] <= 33 * 1024 * 1024
+
+    # The declared size is enough to refuse.
+    response = await no_auth_client.post(
+        "/api/projects/1/frames/1", content=b"{}", headers={**json_type, "content-length": str(200 * 1024 * 1024)}
+    )
+    assert response.status_code == 413
+
+    # A file may be as large as an asset is, whoever is then refused.
+    body, read = _counted_body(100)
+    response = await no_auth_client.post(
+        "/api/projects/1/frames/1/assets/upload", content=body, headers={"content-type": "application/octet-stream"}
+    )
+    assert response.status_code in (401, 413)
+    assert read["bytes"] <= 66 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path, mode, status",
+    [
+        ("/api/log", "rpios", 413),
+        ("/api/panel/scenes", "rpios", 400),
+        ("/api/panel/code", "rpios", 413),
+        ("/api/frames/{id}/embedded/commands", "embedded", 413),
+        ("/api/frames/{id}/embedded/render", "embedded", 413),
+    ],
+)
+async def test_a_device_route_stops_reading_at_its_own_cap(no_auth_client, db, redis, path, mode, status):
+    """The cap was compared with a body already read whole."""
+    frame = await new_frame(db, redis, "Capped", "localhost", "localhost")
+    frame.mode = mode
+    db.commit()
+    body, read = _counted_body(20)
+    response = await no_auth_client.post(
+        path.format(id=frame.id), content=body, headers={"authorization": f"Bearer {frame.server_api_key}"}
+    )
+    assert response.status_code == status, response.text
+    assert read["bytes"] <= 3 * 1024 * 1024

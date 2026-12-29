@@ -2,6 +2,7 @@
 import os
 import zlib
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.requests import Request
 
 # Cap the decompressed size of an incoming gzip body. A few KB of gzip can
@@ -71,6 +72,27 @@ class GzipRequestMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
         return response
+
+
+class RequestCeilingMiddleware:
+    """A ceiling on every request's body, the first thing a request meets.
+    FastAPI reads and parses a body before any of the route's dependencies
+    run, so without one somebody with no credential at all could have the
+    backend hold a body of any size on every route that takes one. JSON is
+    parsed whole and held to `json_limit`; a file, in whichever shape it is
+    sent, to `limit`. A route that knows better has a smaller cap of its own."""
+
+    def __init__(self, app, limit: int, json_limit: int = MAX_DECOMPRESSED_BODY) -> None:
+        self.files = RequestBodyLimitMiddleware(app, max_body_size=limit)
+        self.json = RequestBodyLimitMiddleware(app, max_body_size=min(limit, json_limit))
+
+    async def __call__(self, scope, receive, send) -> None:
+        content_type = b""
+        for name, value in scope.get("headers") or []:
+            if name.lower() == b"content-type":
+                content_type = value.split(b";", 1)[0].strip().lower()
+        is_json = content_type == b"application/json" or content_type.endswith(b"+json")
+        await (self.json if is_json else self.files)(scope, receive, send)
 
 
 class BodyCeilingMiddleware:
