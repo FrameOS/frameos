@@ -1860,7 +1860,7 @@ export async function cancelForErasure(
     await chargeOwedAi(db, setup.config, accountId, fetchImpl).catch((error: unknown) => {
       reportError("billing.ai_final_charge_failed", error, { accountId });
     });
-  } else if ((await readAiCredit(db, accountId)).balanceMicros > 0n) {
+  } else if ((await readAiCredit(db, accountId)).balanceMicros >= 10_000n) {
     throw new BillingError(
       "provider_unavailable",
       503,

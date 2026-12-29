@@ -124,6 +124,13 @@ async function seed() {
     VALUES ('payg', 'Free', 0, 10000, '{"frames": 20}'::jsonb)
     ON CONFLICT ("code") DO NOTHING
   `);
+  // Other files truncate the prices the migrations wrote.
+  await db.execute(sql`
+    INSERT INTO ai_model_prices ("model", "input_micros_per_mtok", "cached_input_micros_per_mtok",
+      "output_micros_per_mtok", "cache_write_micros_per_mtok", "effective_from")
+    SELECT 'gpt-5.6-terra', 2000000, 200000, 12000000, 2500000, '1970-01-01T00:00:00Z'
+    WHERE NOT EXISTS (SELECT 1 FROM ai_model_prices WHERE model = 'gpt-5.6-terra')
+  `);
 }
 
 beforeEach(async () => {

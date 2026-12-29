@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         detail:
-          "Your paid plan could not be cancelled just now, so the account was not deleted. Try again in a moment.",
+          "Your paid plan could not be cancelled, or your AI balance not returned, just now, so the account was not deleted. Try again in a moment.",
         error: "subscription_cancel_failed",
       },
       { status: 502 },

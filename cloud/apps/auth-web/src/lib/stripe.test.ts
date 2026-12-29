@@ -108,6 +108,8 @@ describe("reading Stripe's objects", () => {
 
   it("reads a paid invoice: what it bought, for how long, and the tax in it", () => {
     expect(parseInvoice(invoice)).toEqual({
+      accountId: null,
+      ai: { balanceCents: 0, paidCents: 0, taxCents: 0 },
       amountPaidCents: 1089,
       billingReason: "subscription_cycle",
       currency: "USD",
@@ -120,9 +122,41 @@ describe("reading Stripe's objects", () => {
       periodEnd: new Date(1_767_225_600_000),
       periodStart: new Date(1_764_547_200_000),
       priceId: "price_9",
+      purpose: null,
       status: "paid",
       subscriptionId: "sub_1",
       taxCents: 189,
+      untaxedCents: 900,
+    });
+  });
+
+  it("tells AI use and AI balance on an invoice apart from the plan, however large", () => {
+    const withAi = (amount: number, purpose: string) =>
+      parseInvoice({
+        ...invoice,
+        amount_paid: 7260,
+        lines: {
+          data: [
+            { amount: 900, period: { end: 2, start: 1 }, pricing: { price_details: { price: "price_9" } } },
+            {
+              amount,
+              metadata: { frameos_purpose: purpose },
+              period: { end: 1, start: 1 },
+              pricing: null,
+              taxes: amount > 0 ? [{ amount: 1071, tax_behavior: "exclusive" }] : [],
+            },
+          ],
+        },
+        total: 7260,
+        total_taxes: [{ amount: 1260 }],
+      });
+    expect(withAi(5100, "ai_usage")).toMatchObject({
+      ai: { balanceCents: 0, paidCents: 6171, taxCents: 1071 },
+      priceId: "price_9",
+    });
+    expect(withAi(-400, "ai_usage")).toMatchObject({
+      ai: { balanceCents: 400, paidCents: 0, taxCents: 0 },
+      priceId: "price_9",
     });
   });
 

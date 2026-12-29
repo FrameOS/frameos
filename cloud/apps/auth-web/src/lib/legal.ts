@@ -175,12 +175,12 @@ export const processors: Processor[] = [
       "Sending account email: address verification, password resets, security notices, and the confirmation of a withdrawal from a paid plan.",
   },
   {
-    data: "Your email address, name, billing address, VAT number and card, the plan you buy and an identifier for your account.",
+    data: "Your email address, name, billing address, VAT number and card, the plan you buy, the amounts you pay for AI and an identifier for your account.",
     location: "Ireland (EU) and the United States",
     name: "Stripe Payments Europe, Limited",
     optional: true,
     privacyUrl: "https://stripe.com/privacy",
-    purpose: "Taking payments for paid plans, the invoices and receipts, and working out the VAT. Only if you buy a plan.",
+    purpose: "Taking payments for paid plans and for AI use, the invoices and receipts, and working out the VAT. Only if you buy a plan.",
   },
   {
     data: "The text and images you submit for publication. In an AI chat: what you type, the scene you are working on, pictures of how it renders, and the name, panel and scene list of the frame it is for. In a voice chat: the recording of what you said, and the words and buttons on the frame's screen as you said it.",

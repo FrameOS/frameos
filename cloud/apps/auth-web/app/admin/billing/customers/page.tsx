@@ -3,6 +3,7 @@ import { accounts, aiUsageRecords, createDb, ledgerAccounts } from "@frameos-clo
 import {
   customerCreditsCode,
   customerPromoCreditsCode,
+  customerAiReceivableCode,
   customerReceivableCode,
   customerStatement,
   listPlans,
@@ -34,9 +35,10 @@ type PageProps = {
 };
 
 // One customer's books, oldest first, with a running balance: the view
-// support needs when somebody asks what they owe and why. Under postpay
-// that is the receivable (§3.1); the prepaid and promo statements are the
-// shelved model (§3.5) and only appear if something ever posted to them.
+// support needs when somebody asks what they owe and why: the plan's
+// receivable, the AI used on credit and the AI balance paid in advance
+// (docs/billing.md "AI credit"). The last two only appear once something
+// posted to them.
 //
 // It is also where the operator's two hands on an account live (§5.1
 // "Superadmin side", §9.3): the AI switch — dunning's terminal step — and
@@ -80,9 +82,10 @@ export default async function AdminBillingCustomersPage({ searchParams }: PagePr
     [...known.map((row) => row.ownerAccountId), accountId],
   );
 
-  const [receivable, paid, promo, usage, plan, plans, [account]] = accountId
+  const [receivable, aiReceivable, paid, promo, usage, plan, plans, [account]] = accountId
     ? await Promise.all([
         customerStatement(db, customerReceivableCode(accountId)),
+        customerStatement(db, customerAiReceivableCode(accountId)),
         customerStatement(db, customerCreditsCode(accountId)),
         customerStatement(db, customerPromoCreditsCode(accountId)),
         db
@@ -99,7 +102,7 @@ export default async function AdminBillingCustomersPage({ searchParams }: PagePr
           .where(eq(accounts.id, accountId))
           .limit(1),
       ])
-    : [null, null, null, [], null, [], []];
+    : [null, null, null, null, [], null, [], []];
 
   return (
     // noCapture: this page is one customer's email and their spending.
@@ -163,12 +166,12 @@ export default async function AdminBillingCustomersPage({ searchParams }: PagePr
             </p>
             {[
               { statement: receivable, title: "Owed to us" },
-              { statement: paid, title: "Prepaid credit" },
+              { statement: aiReceivable, title: "AI used on credit" },
+              { statement: paid, title: "AI balance paid in advance" },
               { statement: promo, title: "Granted credit" },
             ]
-              // The prepaid statements are the shelved model (§3.5): shown
-              // only when something once posted there, so the page does
-              // not open with two "nothing has ever posted" cards.
+              // The others only once something posted there, so the page does
+              // not open with cards that say nothing ever has.
               .filter(({ statement, title }) => title === "Owed to us" || (statement?.lines.length ?? 0) > 0)
               .map(({ statement, title }) => (
               <div key={title}>

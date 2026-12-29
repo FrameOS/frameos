@@ -14,6 +14,7 @@ export type BillingSettingsValues = {
   aiMarginPercent: string;
   dailyCapMicros: string;
   meteringMode: "live" | "shadow";
+  monthlyCapMicros: string;
   overdraftMicros: string;
   sharedKeyDailyCapMicros: string;
   sharedKeyModelCaps: ModelCapValues;
@@ -37,6 +38,7 @@ export function BillingSettingsForm({
   const [margin, setMargin] = useState(values.aiMarginPercent);
   const [overdraft, setOverdraft] = useState(values.overdraftMicros);
   const [dailyCap, setDailyCap] = useState(values.dailyCapMicros);
+  const [monthlyCap, setMonthlyCap] = useState(values.monthlyCapMicros);
   const [sharedCap, setSharedCap] = useState(values.sharedKeyDailyCapMicros);
   const [sharedMonthlyCap, setSharedMonthlyCap] = useState(values.sharedKeyMonthlyCapMicros);
   const [sharedOverdraft, setSharedOverdraft] = useState(values.sharedKeyOverdraftMicros);
@@ -73,6 +75,7 @@ export function BillingSettingsForm({
           ai_margin_percent: margin,
           ai_metering_mode: mode,
           payg_daily_cap_micros: dailyCap,
+          payg_monthly_cap_micros: monthlyCap,
           payg_overdraft_micros: overdraft,
           shared_key_daily_cap_micros: sharedCap,
           shared_key_model_caps: modelCaps,
@@ -115,7 +118,7 @@ export function BillingSettingsForm({
       </div>
 
       <div className="field">
-        <label htmlFor="billing-daily-cap">Daily AI cap per account (micro-dollars)</label>
+        <label htmlFor="billing-daily-cap">AI credit per account and day (micro-dollars)</label>
         <input
           className="input"
           id="billing-daily-cap"
@@ -123,11 +126,27 @@ export function BillingSettingsForm({
           onChange={(event) => setDailyCap(event.target.value)}
           value={dailyCap}
         />
-        <MicrosPreview value={dailyCap} zeroMeansOff />
+        <MicrosPreview value={dailyCap} />
         <p className="copy">
-          Postpay&apos;s credit limit: a turn is refused once an account&apos;s
-          chargeable AI usage for the UTC day reaches this. 10,000,000 is ten
-          dollars; 0 switches the cap off.
+          What a paying account that turned credit on may use past the free
+          allowance and its balance in a UTC day. 10,000,000 is ten dollars; 0
+          gives no credit.
+        </p>
+      </div>
+
+      <div className="field">
+        <label htmlFor="billing-monthly-cap">AI credit per account, unpaid (micro-dollars)</label>
+        <input
+          className="input"
+          id="billing-monthly-cap"
+          inputMode="numeric"
+          onChange={(event) => setMonthlyCap(event.target.value)}
+          value={monthlyCap}
+        />
+        <MicrosPreview value={monthlyCap} />
+        <p className="copy">
+          The most one account may owe for AI before it is charged with the
+          plan&apos;s renewal. 0 gives no credit.
         </p>
       </div>
 
@@ -215,8 +234,8 @@ export function BillingSettingsForm({
         />
         <MicrosPreview value={overdraft} />
         <p className="copy">
-          How far past the daily cap a turn already in flight may run before
-          it is stopped, and how much overshoot the nightly check tolerates.
+          How much overshoot past the credit limits the nightly check
+          tolerates.
           A turn&apos;s cost is unknown until it ends, so this is the
           overshoot we accept — 1,000,000 is one dollar.
         </p>

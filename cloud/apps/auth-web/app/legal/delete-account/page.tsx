@@ -51,7 +51,8 @@ export default function DeleteAccountPage() {
       <p className="copy">
         Your account and everything in it: your email address and name, your
         frames&rsquo; link to the cloud, your scenes, files, photos, share
-        links, chats, backups and API keys. A paid plan is cancelled first.
+        links, chats, backups and API keys. A paid plan is cancelled first,
+        an AI balance is returned, and AI you used on credit is charged.
         Your frames stop taking orders from FrameOS Cloud. Copies of a
         published scene that other people already downloaded stay theirs.
       </p>
