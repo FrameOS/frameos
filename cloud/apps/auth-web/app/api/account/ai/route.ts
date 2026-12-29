@@ -2,13 +2,13 @@ import { eq } from "drizzle-orm";
 import {
   accountAiUsage,
   accountBalanceMicros,
-  accountMarginBasisPoints,
   customerReceivableCode,
   customerStatement,
   listPlans,
   readAccountPlan,
   readBillingSettings,
   recentAccountAiTurns,
+  sharedAiSpend,
   utcDayWindow,
   utcMonthWindow,
 } from "@frameos-cloud/ledger";
@@ -21,7 +21,7 @@ import {
   readJsonObject,
   requireDatabase,
 } from "../../../../src/lib/device-flow";
-import { dailyCapFor, resolveAiCredentials } from "../../../../src/lib/ai/api-key";
+import { accountCapView, resolveAiCredentials } from "../../../../src/lib/ai/api-key";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { readSession } from "../../../../src/lib/session";
 
@@ -31,8 +31,8 @@ export const runtime = "nodejs";
 // (cloud/docs/accounting-todo.md §5.1, §5.2).
 //
 // GET is everything /account/ai renders: this month and last, the breakdown
-// by surface, the recent turns, the daily cap and where today stands against
-// it, and the current plan. Deliberately its own route rather than more of
+// by surface, the recent turns, the allowance and where today and the month
+// stand against it, and the current plan. Deliberately its own route rather than more of
 // /api/account/usage — that payload is the "can I still do X" answer an agent
 // polls, and it has no business carrying a hundred turn rows.
 //
@@ -78,30 +78,36 @@ export async function GET(request: NextRequest) {
       // subscription charge, a credit or a reversal (§9.2 item 11).
       accountBalanceMicros(db, receivable),
       // Which key the next turn would run on decides which cap applies to
-      // it (§5.3): the shared key has its own, smaller, "our money" cap.
+      // it (§5.3): the shared keys have the free allowance, "our money".
       resolveAiCredentials(db, accountId),
       customerStatement(db, receivable, { limit: 1000 }),
     ]);
   if (!account) {
     return jsonError("login_required", 401);
   }
-  // ONE definition of the margin (plans.ts): the same function metering
-  // prices with, so the page cannot name a rate the meter does not use.
-  const marginBasisPoints = await accountMarginBasisPoints(db, accountId, settings);
-  const { allowance, capMicros } = dailyCapFor(credentials, settings);
+  const cap = accountCapView(credentials, settings);
+  // Against the free allowance count the turns on the shared keys alone.
+  const free =
+    cap.allowance === "shared" && credentials
+      ? await sharedAiSpend(db, accountId, credentials.model, now)
+      : null;
 
   return NextResponse.json(
     {
       cap: {
-        // "shared": the operator's free allowance on the shared key, not a
-        // limit on anything the account owes. "billable": their own.
-        allowance,
-        daily_micros: capMicros.toString(),
+        // "shared": the operator's free allowance on the shared keys, not a
+        // limit on anything the account owes. "billable": their own, which
+        // has no monthly line ("0").
+        allowance: cap.allowance,
+        daily_micros: cap.dailyCapMicros.toString(),
+        month_micros: (free?.monthMicros ?? thisMonth.chargeableMicros).toString(),
+        month_resets_at: utcMonthWindow(now).until.toISOString(),
+        monthly_micros: cap.monthlyCapMicros.toString(),
         // When today's number goes back to zero. Named rather than implied:
         // "resets at midnight" is ambiguous in a way a timestamp is not
         // (§8.12 is the open question about whose midnight it should be).
         resets_at: dayWindow.until.toISOString(),
-        today_micros: today.chargeableMicros.toString(),
+        today_micros: (free?.dayMicros ?? today.chargeableMicros).toString(),
       },
       balance: {
         // Positive = owed to us; negative = a credit in their favour.
@@ -123,7 +129,7 @@ export async function GET(request: NextRequest) {
           })),
       },
       enabled: account.aiDisabledAt === null,
-      margin_basis_points: marginBasisPoints,
+      margin_basis_points: settings.marginBasisPoints,
       // 'shadow' means measured and priced but charged to nobody. Every
       // number below is real; only the billing is not, and a UI that does not
       // say so is telling people they owe money they do not.
@@ -135,7 +141,6 @@ export async function GET(request: NextRequest) {
       plan: {
         cancel_at: plan.cancelAt?.toISOString() ?? null,
         code: plan.plan.code,
-        margin_basis_points: plan.plan.marginBasisPoints,
         name: plan.plan.name,
         next_plan_code: plan.nextPlanCode,
         price_micros: plan.plan.priceMicros.toString(),
@@ -147,7 +152,6 @@ export async function GET(request: NextRequest) {
           code: entry.code,
           description: entry.description,
           entitlements: entry.entitlements,
-          margin_basis_points: entry.marginBasisPoints,
           name: entry.name,
           period: entry.period,
           price_micros: entry.priceMicros.toString(),

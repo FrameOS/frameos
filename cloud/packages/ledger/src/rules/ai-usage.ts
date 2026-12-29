@@ -24,6 +24,8 @@ import {
 //   Entry 'ai_usage_cost'     (only when the key was ours)
 //     Dr expense:cogs:openai                 the provider cost
 //     Cr liability:accrued:openai            the provider cost
+//   (`:anthropic` on both for a Claude model: each provider sends its own
+//   invoice, and that is what the accrual is reconciled against)
 //
 // Revenue is recognized immediately rather than deferred: for metered usage
 // the service is rendered at the moment it is used, which is what makes PAYG
@@ -39,6 +41,9 @@ import {
 // else — the cost entry, the metadata, the independence of the two entries —
 // is untouched, and v1 stays readable above because a version bump is a
 // promise that old entries still mean what they said.
+//
+// **Version 3** (2026-12-29) books a Claude turn's cost to Anthropic's
+// accounts. Until then every model was OpenAI's.
 //
 // A turn on the customer's own key produces neither entry, which means it
 // produces no event at all — the kernel refuses a rule that builds nothing,
@@ -93,6 +98,7 @@ export const aiUsageRule: PostingRule = {
     }
 
     if (costMicros > 0n) {
+      const claude = model.startsWith("claude-");
       entries.push({
         description: `Provider cost for AI usage on ${model}`,
         entryType: "ai_usage_cost",
@@ -100,12 +106,14 @@ export const aiUsageRule: PostingRule = {
         occurredAt: event.occurredAt,
         postings: [
           {
-            accountCode: systemAccountCodes.cogsOpenai,
+            accountCode: claude ? systemAccountCodes.cogsAnthropic : systemAccountCodes.cogsOpenai,
             amountMicros: costMicros,
             direction: "debit",
           },
           {
-            accountCode: systemAccountCodes.accruedOpenai,
+            accountCode: claude
+              ? systemAccountCodes.accruedAnthropic
+              : systemAccountCodes.accruedOpenai,
             amountMicros: costMicros,
             direction: "credit",
           },
@@ -122,7 +130,7 @@ export const aiUsageRule: PostingRule = {
     return entries;
   },
   name: "ai_usage",
-  version: 2,
+  version: 3,
 };
 
 // The pricing snapshot, copied onto both entries: token counts, the unit

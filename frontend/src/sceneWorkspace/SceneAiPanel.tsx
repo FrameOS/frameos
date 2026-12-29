@@ -127,10 +127,9 @@ type FatalState =
   | { kind: "missing_api_key" }
   // The account switched AI off (403): nothing is broken, they asked.
   | { kind: "ai_disabled" }
-  // Today's spend is at the cap (402): back tomorrow on its own. `shared`
-  // when the cap was the operator's free allowance, which is not money the
-  // account owes and must not be described as their limit.
-  | { kind: "daily_cap_reached"; resetAt: string | null; shared: boolean }
+  // The free allowance is used up (402): back tomorrow or next month on its
+  // own. The words are the server's, which knows which limit it was.
+  | { kind: "allowance_used"; message: string; resetAt: string | null }
   | { kind: "rate_limited" }
   | { kind: "error"; message: string };
 
@@ -909,12 +908,8 @@ export function SceneAiPanel({
             setFatal({ kind: "missing_api_key" });
           } else if (error.code === "ai_disabled") {
             setFatal({ kind: "ai_disabled" });
-          } else if (error.code === "daily_cap_reached") {
-            setFatal({
-              kind: "daily_cap_reached",
-              resetAt: error.resetAt ?? null,
-              shared: error.allowance === "shared",
-            });
+          } else if (error.code === "daily_cap_reached" || error.code === "monthly_cap_reached") {
+            setFatal({ kind: "allowance_used", message: error.message, resetAt: error.resetAt ?? null });
           } else if (error.code === "rate_limited" || error.status === 429) {
             setFatal({ kind: "rate_limited" });
           } else {
@@ -1256,21 +1251,21 @@ export function SceneAiPanel({
           <div className="notice ai-panel__notice" role="alert">
             <strong className="ai-panel__notice-title">
               <KeyRound aria-hidden size={14} />
-              The AI needs an OpenAI API key.
+              The AI needs an API key.
             </strong>
             <p className="copy">
-              The assistant runs on your own key, which is not set yet.
+              The assistant runs on your own OpenAI or Anthropic key, and none is set yet.
               {settingsUrl ? (
                 <>
                   {" "}
                   Add it under{" "}
                   <a href={settingsUrl} rel="noreferrer" target="_blank">
-                    Settings → OpenAI → API key for AI chat
+                    Settings, AI chat
                   </a>
                   , then try again.
                 </>
               ) : (
-                " Add it in your account's settings (OpenAI → API key for AI chat), then try again."
+                " Add it in your account's settings, under AI chat, then try again."
               )}
             </p>
           </div>
@@ -1284,22 +1279,20 @@ export function SceneAiPanel({
             </p>
           </div>
         ) : null}
-        {fatal?.kind === "daily_cap_reached" ? (
+        {fatal?.kind === "allowance_used" ? (
           <div className="notice ai-panel__notice" role="alert">
-            <strong className="ai-panel__notice-title">
-              {fatal.shared
-                ? "Today\u2019s free AI allowance is used up."
-                : "Today\u2019s AI limit is used up."}
-            </strong>
+            <strong className="ai-panel__notice-title">The free AI allowance is used up.</strong>
             <p className="copy">
-              {fatal.shared
-                ? "This account runs on the operator\u2019s shared key, so nothing is billed for it \u2014 and the allowance is the operator\u2019s daily budget, not yours. It resets"
-                : "The daily limit keeps a runaway loop from costing more than a bounded amount. It resets"}
-              {fatal.resetAt ? ` at ${new Date(fatal.resetAt).toLocaleString()}` : " at midnight UTC"}
-              ; the reply so far is kept.
-              {fatal.shared
-                ? " Add your own OpenAI key under Settings to keep going without it."
-                : ""}
+              {fatal.message}
+              {fatal.resetAt ? ` That is ${new Date(fatal.resetAt).toLocaleString()} for you.` : ""}
+              {settingsUrl ? (
+                <>
+                  {" "}
+                  <a href={settingsUrl} rel="noreferrer" target="_blank">
+                    Open the AI chat settings
+                  </a>
+                </>
+              ) : null}
             </p>
           </div>
         ) : null}

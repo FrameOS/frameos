@@ -42,6 +42,7 @@
     "ai:refresh-previews": "tsx evals/refresh-previews.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@frameos-cloud/auth-client": "workspace:*",
     "@frameos-cloud/db": "workspace:*",
     "@frameos-cloud/ledger": "workspace:*",

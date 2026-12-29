@@ -6,6 +6,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import {
+  accountSettings,
   clientBackups,
   createDb,
   frameLogs,
@@ -30,6 +31,7 @@ import { createSession, sessionCookieName } from "../../lib/session";
 import {
   billingSettingKeys,
   checkDailyCapRespected,
+  checkSharedMonthlyCapRespected,
   recordAiUsage,
   writeBillingSetting,
 } from "@frameos-cloud/ledger";
@@ -203,7 +205,13 @@ async function linkBackend() {
 // which made the real cap $11 and every honest overshoot a nightly alert
 // (§9.2 item 3).
 describe("the daily AI cap", () => {
-  const env = { FRAMEOS_AI_SHARED_KEY_ACCESS: "all", OPENAI_API_KEY: "sk-shared" };
+  const env = {
+    FRAMEOS_AI_CHAT_ANTHROPIC_API_KEY: "sk-ant-shared",
+    FRAMEOS_AI_CHAT_OPENAI_API_KEY: "sk-shared",
+    FRAMEOS_AI_SHARED_KEY_ACCESS: "all",
+  };
+  // A daily line alone, where the month is not what the test is about.
+  const noMonth = () => writeBillingSetting(db, billingSettingKeys.sharedKeyMonthlyCapMicros, "0");
   const turn = (accountId: string, n: number) =>
     recordAiUsage(db, {
       accountId,
@@ -218,8 +226,10 @@ describe("the daily AI cap", () => {
 
   it("lets a turn start under the cap and refuses at it", async () => {
     const accountId = await signIn();
-    // 17 turns: 9,777,040 — under the $10 default cap, with the budget the
-    // runner keeps checking against handed back.
+    await noMonth();
+    await writeBillingSetting(db, billingSettingKeys.sharedKeyDailyCapMicros, "10000000");
+    // 17 turns: 9,777,040, under the cap, with the budget the runner keeps
+    // checking against handed back.
     for (let n = 1; n <= 17; n += 1) {
       await turn(accountId, n);
     }
@@ -228,8 +238,9 @@ describe("the daily AI cap", () => {
     if (under.ok) {
       expect(under.budget).toMatchObject({
         capMicros: 10_000_000n,
-        overdraftMicros: 1_000_000n,
+        overdraftMicros: 250_000n,
         spentMicros: 9_777_040n,
+        window: "day",
       });
     }
 
@@ -256,15 +267,15 @@ describe("the daily AI cap", () => {
   // owe.
   it("caps the shared key on its own allowance, and says so", async () => {
     const accountId = await signIn();
-    for (let n = 1; n <= 3; n += 1) {
-      await turn(accountId, n); // 1,725,360 in all
-    }
-    // Under the $10 default the shared cap falls back to: through, on the
-    // shared allowance.
+    await turn(accountId, 1);
+    // $1 a day until an operator says otherwise.
     const under = await resolveAiAccess(db, accountId, { env, surface: "scene_chat" });
     expect(under.ok).toBe(true);
     if (under.ok) {
-      expect(under.budget).toMatchObject({ allowance: "shared", capMicros: 10_000_000n });
+      expect(under.budget).toMatchObject({ capMicros: 1_000_000n, window: "day" });
+    }
+    for (let n = 2; n <= 3; n += 1) {
+      await turn(accountId, n); // 1,725,360 in all
     }
 
     // A $1.50 shared allowance: the same three turns are over it, while
@@ -287,10 +298,13 @@ describe("the daily AI cap", () => {
     expect((await accountUsage(db, accountId, { env })).ai).toMatchObject({
       daily_cap_allowance: "shared",
       daily_cap_micros: "1500000",
+      monthly_cap_micros: "5000000",
+      today_micros: "1725360",
     });
     expect((await accountUsage(db, accountId, { env: {} })).ai).toMatchObject({
       daily_cap_allowance: "billable",
       daily_cap_micros: "10000000",
+      monthly_cap_micros: "0",
     });
     // The nightly check judges a shared-key day against the shared ceiling.
     const violations = await checkDailyCapRespected(db, {
@@ -303,6 +317,95 @@ describe("the daily AI cap", () => {
     expect(
       await checkDailyCapRespected(db, { dailyCapMicros: 10_000_000n, overdraftMicros: 0n }),
     ).toEqual([]);
+  });
+
+  it("holds a month's allowance over a fresh day's", async () => {
+    const accountId = await signIn();
+    // The 10th and the 20th, so neither day nor month depends on today.
+    const spentOn = new Date("2026-11-10T12:00:00.000Z");
+    const now = new Date("2026-11-20T12:00:00.000Z");
+    for (let n = 1; n <= 9; n += 1) {
+      await turn(accountId, n); // 5,176,080
+    }
+    await db.execute(sql`update ai_usage_records set occurred_at = ${spentOn.toISOString()}::timestamptz`);
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    try {
+      const refused = await resolveAiAccess(db, accountId, { env, surface: "scene_chat" });
+      expect(refused).toMatchObject({
+        ok: false,
+        refusal: {
+          capMicros: "5000000",
+          model: null,
+          reason: "monthly_cap_reached",
+          resetAt: "2026-12-01T00:00:00.000Z",
+          spentMicros: "5176080",
+        },
+      });
+      // A new month starts from nothing.
+      vi.setSystemTime(new Date("2026-12-01T00:00:01.000Z"));
+      expect((await resolveAiAccess(db, accountId, { env, surface: "scene_chat" })).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    const check = (sharedKeyMonthlyCapMicros: bigint, at = now) =>
+      checkSharedMonthlyCapRespected(db, { now: at, sharedKeyMonthlyCapMicros, sharedKeyOverdraftMicros: 0n });
+    expect(await check(5_000_000n)).toHaveLength(1);
+    expect(await check(6_000_000n)).toEqual([]);
+    expect(await check(0n)).toEqual([]);
+    // The night of the 1st still judges the month that ended; the next does not.
+    expect(await check(5_000_000n, new Date("2026-12-01T03:00:00.000Z"))).toHaveLength(1);
+    expect(await check(5_000_000n, new Date("2026-12-02T03:00:00.000Z"))).toEqual([]);
+  });
+
+  it("stops one model at its own limit and leaves the others", async () => {
+    const accountId = await signIn();
+    const pick = (chatModel: string) =>
+      db
+        .insert(accountSettings)
+        .values({ accountId, key: "openAI", value: { chatModel } })
+        .onConflictDoUpdate({
+          set: { value: { chatModel } },
+          target: [accountSettings.accountId, accountSettings.key],
+        });
+    await writeBillingSetting(db, billingSettingKeys.sharedKeyModelCaps, {
+      "claude-opus-5-6": { daily_micros: "100000", monthly_micros: "0" },
+    });
+    await recordAiUsage(db, {
+      accountId,
+      credentialSource: "shared",
+      model: "claude-opus-5-6",
+      surface: "scene_chat",
+      turnId: "00000000-0000-4000-8000-0000000000c1",
+      // $0.04 in, $0.10 out; $0.182 with the 30% fallback margin.
+      usage: { cachedInputTokens: 0, inputTokens: 10_000, outputTokens: 5_000 },
+    });
+    await pick("claude-opus-5-6");
+    expect(await resolveAiAccess(db, accountId, { env, surface: "scene_chat" })).toMatchObject({
+      ok: false,
+      refusal: { model: "claude-opus-5-6", reason: "daily_cap_reached", spentMicros: "182000" },
+    });
+    await pick("claude-sonnet-5-6");
+    expect(await resolveAiAccess(db, accountId, { env, surface: "scene_chat" })).toMatchObject({
+      credentials: { apiKey: "sk-ant-shared", model: "claude-sonnet-5-6", source: "shared" },
+      ok: true,
+    });
+  });
+
+  it("never runs the chat on the store's key, and asks for speech where it is needed", async () => {
+    const accountId = await signIn();
+    const access = (extra: Record<string, string>, needsSpeech = false) =>
+      resolveAiAccess(db, accountId, {
+        env: { FRAMEOS_AI_SHARED_KEY_ACCESS: "all", ...extra },
+        needsSpeech,
+        surface: needsSpeech ? "voice_chat" : "scene_chat",
+      });
+    expect(await access({ OPENAI_API_KEY: "sk-moderation" })).toMatchObject({
+      ok: false,
+      refusal: { reason: "missing_api_key" },
+    });
+    const claude = { FRAMEOS_AI_CHAT_ANTHROPIC_API_KEY: "sk-ant-shared" };
+    expect(await access(claude)).toMatchObject({ credentials: { model: "claude-opus-5-6", openai: null }, ok: true });
+    expect(await access(claude, true)).toMatchObject({ ok: false, refusal: { reason: "missing_api_key" } });
   });
 });
 

@@ -46,6 +46,11 @@ export const KNOWN_SERVICES: readonly KnownService[] = [
         "cloud": true
       },
       {
+        "name": "anthropicBackendApiKey",
+        "secret": true,
+        "cloud": true
+      },
+      {
         "name": "chatModel",
         "cloud": true
       },

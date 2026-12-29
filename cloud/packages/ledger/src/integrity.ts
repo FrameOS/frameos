@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { chargeableExpression, notAbsorbedSurfaceCondition } from "./account-usage";
+import { chargeableExpression, notAbsorbedSurfaceCondition, utcMonthWindow } from "./account-usage";
 import { normalSideForType } from "./chart";
 import { postingRules } from "./rules";
 import type { LedgerAccountType, LedgerExecutor, PostingRuleRegistry } from "./types";
@@ -26,10 +26,13 @@ export interface LedgerIntegrityOptions {
   // How far a customer's credit balance may go below zero before it counts
   // as a violation. Mirrors the payg_overdraft_micros setting.
   overdraftMicros?: bigint | undefined;
-  // The ceiling for account-days that ran entirely on the operator's shared
-  // key (shared_key_daily_cap_micros). Omitted means the same ceiling as
-  // everybody else's, which is also what the setting falls back to.
+  // The free allowance on the operator's shared keys: a day's for the
+  // account-days that ran on them entirely (omitted means the same ceiling as
+  // everybody else's), a month's, and how far a turn may overrun either
+  // (omitted means overdraftMicros).
   sharedKeyDailyCapMicros?: bigint | undefined;
+  sharedKeyMonthlyCapMicros?: bigint | undefined;
+  sharedKeyOverdraftMicros?: bigint | undefined;
   // How long an event may sit unposted before it is a problem rather than a
   // sweep still in flight.
   pendingEventGraceMs?: number | undefined;
@@ -47,6 +50,7 @@ export async function checkLedgerIntegrity(
     ...(await checkEventsPostedOnce(db, options)),
     ...(await checkCustomerCreditFloor(db, options)),
     ...(await checkDailyCapRespected(db, options)),
+    ...(await checkSharedMonthlyCapRespected(db, options)),
     ...(await checkMeteringCompleteness(db, options)),
     ...(await checkReversalsMirror(db)),
     ...(await checkImmutabilityTriggers(db)),
@@ -265,7 +269,10 @@ export async function checkDailyCapRespected(
   // against the shared key's own cap — the one the gate applied to it. A
   // day with any billable turn in it is judged against the main cap, which
   // is the larger of the two whenever the shared one is set at all.
-  const sharedCeiling = (options.sharedKeyDailyCapMicros ?? cap) + overdraft;
+  // A shared cap of 0 is off, and then only the main one is left to hold.
+  const sharedCap = options.sharedKeyDailyCapMicros ?? cap;
+  const sharedCeiling =
+    sharedCap > 0n ? sharedCap + (options.sharedKeyOverdraftMicros ?? overdraft) : ceiling;
   const now = options.now ?? new Date();
   const windowDays = Math.max(1, options.capWindowDays ?? 7);
   const since = new Date(
@@ -296,6 +303,40 @@ export async function checkDailyCapRespected(
   return rows.map((row) => ({
     check: "daily_cap_respected",
     detail: `Account ${row.account_id} metered ${row.spent} micros on ${row.day}, past the ${row.ceiling} ceiling`,
+  }));
+}
+
+// 5c. The month's free allowance held, measured as the gate measures it
+//     (account-usage.ts sharedAiSpend): a month's turns on the shared keys.
+//     The month is yesterday's, so the run on the 1st still judges the last
+//     day of the one that just ended.
+export async function checkSharedMonthlyCapRespected(
+  db: LedgerExecutor,
+  options: LedgerIntegrityOptions = {},
+): Promise<LedgerIntegrityViolation[]> {
+  const cap = options.sharedKeyMonthlyCapMicros;
+  if (cap === undefined || cap <= 0n) {
+    return [];
+  }
+  const ceiling = cap + (options.sharedKeyOverdraftMicros ?? options.overdraftMicros ?? 0n);
+  const month = utcMonthWindow(
+    new Date((options.now ?? new Date()).getTime() - 24 * 60 * 60 * 1000),
+  );
+  const rows = await db.execute<{ account_id: string; spent: string }>(sql`
+    select account_id::text as account_id,
+           sum(${chargeableExpression})::text as spent
+      from ai_usage_records
+     where account_id is not null
+       and credential_source = 'shared'
+       and occurred_at >= ${month.since.toISOString()}::timestamptz
+       and occurred_at < ${month.until.toISOString()}::timestamptz
+       and ${notAbsorbedSurfaceCondition}
+     group by 1
+    having sum(${chargeableExpression}) > ${ceiling.toString()}::numeric
+  `);
+  return rows.map((row) => ({
+    check: "shared_monthly_cap_respected",
+    detail: `Account ${row.account_id} metered ${row.spent} micros on the shared keys since ${month.since.toISOString().slice(0, 10)}, past the ${ceiling} ceiling`,
   }));
 }
 

@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "28 December 2026";
+const lastUpdated = "29 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -143,13 +143,16 @@ export default function PrivacyPage() {
       <h3>AI chat and voice chat</h3>
       <p className="copy">
         Neither runs unless you start it. When you ask the AI chat for
-        something, what you type goes to OpenAI with the scene you are working
-        on, pictures of how it renders, and the name, panel and scene list of
-        the frame it is for. When you hold the voice key of a frame that has a
+        something, what you type goes to the company whose model you chat
+        with, OpenAI or Anthropic, with the scene you are working on, pictures
+        of how it renders, and the name, panel and scene list of the frame it
+        is for. When you hold the voice key of a frame that has a
         microphone, the frame sends us the recording, we pass it to OpenAI to
         be turned into text, and we keep the text: the recording is held in
         memory for that one request and stored nowhere. The words and buttons
-        on the frame's screen go with it, to work out what you meant. Chats stay with your
+        on the frame's screen go with it, to work out what you meant.
+        When the chat model is Anthropic's, the text goes on to Anthropic, and
+        the recording never does. Chats stay with your
         account, so that you can read them again and a follow-up has what came
         before. When you report a reply of the AI, we get a copy of that reply
         with the reason you typed, to look into it, and nothing else of the
@@ -341,7 +344,7 @@ export default function PrivacyPage() {
         </table>
       </div>
       <p className="copy">
-        Hetzner, Cloudflare, PostHog, Postmark and OpenAI
+        Hetzner, Cloudflare, PostHog, Postmark, OpenAI and Anthropic
         {photoDna ? ", and Microsoft for the photo check," : ""} process data
         on our behalf, under contract (art. 28 GDPR) and only on our
         instructions. Stripe, Google and Apple also use what they receive for

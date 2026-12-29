@@ -4,16 +4,26 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { adminRefusalText, adminRequest } from "../lib/admin-request";
 import { previewMicrosInput } from "../lib/format";
+import { AI_CHAT_MODELS } from "../../../../../frontend/src/utils/aiChatModels";
+
+export type ModelCapValues = Record<string, { daily_micros: string; monthly_micros: string }>;
 
 export type BillingSettingsValues = {
+  // "": the code's own default (aiChatModels.ts).
+  aiDefaultChatModel: string;
   aiMarginPercent: string;
   dailyCapMicros: string;
   meteringMode: "live" | "shadow";
   overdraftMicros: string;
   sharedKeyDailyCapMicros: string;
+  sharedKeyModelCaps: ModelCapValues;
+  sharedKeyMonthlyCapMicros: string;
+  sharedKeyOverdraftMicros: string;
 };
 
-// The three knobs, and the one warning worth putting in front of a human:
+const noModelCap = { daily_micros: "0", monthly_micros: "0" };
+
+// The knobs, and the one warning worth putting in front of a human:
 // flipping metering to live is the moment measurement becomes money.
 // Everything it changes is forward-looking — the margin is snapshotted into
 // each record it prices and the mode is stamped on the record itself — so
@@ -28,6 +38,17 @@ export function BillingSettingsForm({
   const [overdraft, setOverdraft] = useState(values.overdraftMicros);
   const [dailyCap, setDailyCap] = useState(values.dailyCapMicros);
   const [sharedCap, setSharedCap] = useState(values.sharedKeyDailyCapMicros);
+  const [sharedMonthlyCap, setSharedMonthlyCap] = useState(values.sharedKeyMonthlyCapMicros);
+  const [sharedOverdraft, setSharedOverdraft] = useState(values.sharedKeyOverdraftMicros);
+  const [modelCaps, setModelCaps] = useState(values.sharedKeyModelCaps);
+  const [chatModel, setChatModel] = useState(values.aiDefaultChatModel);
+  // The models on offer, and any other a limit is already kept for.
+  const cappedModels = [
+    ...new Set([
+      ...AI_CHAT_MODELS.filter((model) => model.shared).map((model) => model.id),
+      ...Object.keys(values.sharedKeyModelCaps),
+    ]),
+  ];
   const [mode, setMode] = useState<"live" | "shadow">(values.meteringMode);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,11 +69,15 @@ export function BillingSettingsForm({
     const answer = await adminRequest({
       body: {
         settings: {
+          ...(chatModel ? { ai_default_chat_model: chatModel } : {}),
           ai_margin_percent: margin,
           ai_metering_mode: mode,
           payg_daily_cap_micros: dailyCap,
           payg_overdraft_micros: overdraft,
           shared_key_daily_cap_micros: sharedCap,
+          shared_key_model_caps: modelCaps,
+          shared_key_monthly_cap_micros: sharedMonthlyCap,
+          shared_key_overdraft_micros: sharedOverdraft,
         },
       },
       label: "Save the billing settings",
@@ -74,7 +99,7 @@ export function BillingSettingsForm({
   return (
     <form className="grid" onSubmit={(event) => void save(event)}>
       <div className="field">
-        <label htmlFor="billing-margin">Fallback margin over provider cost (%)</label>
+        <label htmlFor="billing-margin">AI margin over provider cost (%)</label>
         <input
           className="input"
           id="billing-margin"
@@ -83,10 +108,8 @@ export function BillingSettingsForm({
           value={margin}
         />
         <p className="copy">
-          Accounts price at their plan&apos;s margin — an account on no plan
-          is on the Free plan and uses that row&apos;s rate. This number only
-          applies on a deployment with no plan rows, or to a turn with no
-          account behind it. Snapshotted into every record it prices, so
+          One margin for every account and plan. The free allowance is counted
+          at it too. Snapshotted into every record it prices, so
           changing it never re-prices the past.
         </p>
       </div>
@@ -109,7 +132,7 @@ export function BillingSettingsForm({
       </div>
 
       <div className="field">
-        <label htmlFor="billing-shared-cap">Daily allowance on the shared key (micro-dollars)</label>
+        <label htmlFor="billing-shared-cap">Free allowance per account and day (micro-dollars)</label>
         <input
           className="input"
           id="billing-shared-cap"
@@ -119,11 +142,65 @@ export function BillingSettingsForm({
         />
         <MicrosPreview value={sharedCap} zeroMeansOff />
         <p className="copy">
-          The cap for accounts running on the deployment&apos;s shared OpenAI
-          key — the free tier. That usage is our money, not theirs, so it
-          gets its own, usually smaller, number; the refusal tells them it is
-          the operator&apos;s allowance rather than their limit. Falls back
-          to the daily cap above until it is set.
+          What one account may use of our shared chat keys in a UTC day, all
+          models together. Counted with the margin on top: at 50%, one
+          dollar of allowance costs us about 67 cents.
+        </p>
+      </div>
+
+      <div className="field">
+        <label htmlFor="billing-shared-monthly-cap">Free allowance per account and month (micro-dollars)</label>
+        <input
+          className="input"
+          id="billing-shared-monthly-cap"
+          inputMode="numeric"
+          onChange={(event) => setSharedMonthlyCap(event.target.value)}
+          value={sharedMonthlyCap}
+        />
+        <MicrosPreview value={sharedMonthlyCap} zeroMeansOff />
+        <p className="copy">The same for a calendar month, UTC. Whichever is reached first holds.</p>
+      </div>
+
+      <div className="field">
+        <label htmlFor="billing-shared-overdraft">Overshoot on the free allowance (micro-dollars)</label>
+        <input
+          className="input"
+          id="billing-shared-overdraft"
+          inputMode="numeric"
+          onChange={(event) => setSharedOverdraft(event.target.value)}
+          value={sharedOverdraft}
+        />
+        <MicrosPreview value={sharedOverdraft} />
+        <p className="copy">
+          How far past the free allowance a reply already being written may
+          run before it is stopped.
+        </p>
+      </div>
+
+      <div className="field">
+        <label htmlFor="billing-chat-model">Default chat model</label>
+        <select
+          className="input"
+          id="billing-chat-model"
+          onChange={(event) => setChatModel(event.target.value)}
+          value={chatModel}
+        >
+          {values.aiDefaultChatModel ? null : <option value="">The code&apos;s default</option>}
+          {[
+            ...AI_CHAT_MODELS,
+            ...(chatModel && !AI_CHAT_MODELS.some((model) => model.id === chatModel)
+              ? [{ id: chatModel, label: chatModel }]
+              : []),
+          ].map((model) => (
+            <option key={model.id} value={model.id}>
+              {model.label}
+            </option>
+          ))}
+        </select>
+        <p className="copy">
+          What an account that picked no model chats with. The default is
+          offered on our shared keys whatever it is, so an expensive one eats
+          the free allowance faster.
         </p>
       </div>
 
@@ -161,6 +238,48 @@ export function BillingSettingsForm({
           and no entry reaches the journal. Records keep the mode they were
           written under, so flipping this cannot retroactively bill the shadow
           period.
+        </p>
+      </div>
+
+      <div className="field" style={{ gridColumn: "1 / -1" }}>
+        <span>Limits of one model, inside the free allowance (micro-dollars)</span>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Model</th>
+              <th scope="col">A day</th>
+              <th scope="col">A month</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cappedModels.map((model) => (
+              <tr key={model}>
+                <th scope="row">
+                  <code>{model}</code>
+                </th>
+                {(["daily_micros", "monthly_micros"] as const).map((window) => (
+                  <td key={window}>
+                    <input
+                      aria-label={`${model}, ${window === "daily_micros" ? "a day" : "a month"}`}
+                      className="input"
+                      inputMode="numeric"
+                      onChange={(event) =>
+                        setModelCaps((current) => ({
+                          ...current,
+                          [model]: { ...(current[model] ?? noModelCap), [window]: event.target.value },
+                        }))
+                      }
+                      value={modelCaps[model]?.[window] ?? "0"}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="copy">
+          0 is no limit of its own: the account&apos;s day and month above
+          still hold.
         </p>
       </div>
 

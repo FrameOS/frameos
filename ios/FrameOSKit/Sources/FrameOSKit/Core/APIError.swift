@@ -106,6 +106,7 @@ public struct APIError: Error, LocalizedError, Sendable, Equatable {
         case "photos_unavailable": return "Photos are not available on this account right now."
         case "ai_disabled": return "AI is turned off for this account."
         case "daily_cap_reached": return "You have used today's AI allowance."
+        case "monthly_cap_reached": return "You have used this month's AI allowance."
         case "missing_api_key": return "Add an OpenAI key in Settings to use AI."
         case "turn_in_progress": return "The AI is still answering the last message."
         case "invalid_frame": return "That frame is not on this account."

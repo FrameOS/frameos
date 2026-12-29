@@ -97,6 +97,22 @@ describe("AI metering", () => {
     expect(await checkMeteringCompleteness(db, { pendingEventGraceMs: 0 })).toEqual([]);
   });
 
+  it("books a Claude turn's cost as owed to Anthropic", async () => {
+    await goLive();
+    const accountId = await createAccount();
+    const result = await recordAiUsage(db, {
+      ...turn(accountId, uuid(41)),
+      credentialSource: "shared",
+      model: "claude-opus-5-6",
+    });
+    expect(result.posted).toBe(true);
+    const { costMicros } = result.record;
+    expect(costMicros).toBeGreaterThan(0n);
+    expect(await accountBalanceMicros(db, systemAccountCodes.cogsAnthropic)).toBe(costMicros);
+    expect(await accountBalanceMicros(db, systemAccountCodes.accruedAnthropic)).toBe(costMicros);
+    expect(await accountBalanceMicros(db, systemAccountCodes.accruedOpenai)).toBe(0n);
+  });
+
   it("posts the charge and the cost once the switch is flipped", async () => {
     await goLive();
     const accountId = await createAccount();

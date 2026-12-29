@@ -91,7 +91,6 @@ export async function GET(request: NextRequest) {
       next_plan_code: current.nextPlanCode,
       plan: {
         code: current.plan.code,
-        margin_basis_points: current.plan.marginBasisPoints,
         name: current.plan.name,
         price_micros: current.plan.priceMicros.toString(),
       },
@@ -101,7 +100,6 @@ export async function GET(request: NextRequest) {
           code: plan.code,
           description: plan.description,
           entitlements: plan.entitlements,
-          margin_basis_points: plan.marginBasisPoints,
           name: plan.name,
           period: plan.period,
           price_micros: plan.priceMicros.toString(),

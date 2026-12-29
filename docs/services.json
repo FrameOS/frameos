@@ -11,6 +11,7 @@
       "fields": [{ "name": "apiKey", "label": "API key", "secret": true }],
       "planeFields": [
         { "name": "backendApiKey", "secret": true, "cloud": true },
+        { "name": "anthropicBackendApiKey", "secret": true, "cloud": true },
         { "name": "chatModel", "cloud": true },
         { "name": "chatReasoningEffort", "cloud": true }
       ]

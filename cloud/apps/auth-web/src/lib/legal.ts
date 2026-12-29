@@ -192,6 +192,14 @@ export const processors: Processor[] = [
       "Moderating and categorising scenes published to the Scene Store, answering AI chat requests you start, turning what you say to a frame's voice chat into text, and working out what you meant by it.",
   },
   {
+    data: "In an AI chat that runs on a Claude model: what you type, the scene you are working on, pictures of how it renders, and the name, panel and scene list of the frame it is for. In a voice chat: the same, with what you said as text. Never the recording.",
+    location: "United States",
+    name: "Anthropic",
+    optional: true,
+    privacyUrl: "https://www.anthropic.com/legal/privacy",
+    purpose: "Answering AI chat requests you start, when the chat model is one of Anthropic's (Claude).",
+  },
+  {
     data: "Your Google account identifier and email address.",
     location: "United States",
     name: "Google",

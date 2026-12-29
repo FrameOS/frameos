@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   modelSupportsReasoning,
-  resolveChatModel,
+  configuredChatModel,
   resolveReasoningEffort,
   streamResponse,
 } from "./openai";
@@ -28,10 +28,11 @@ afterEach(() => {
 });
 
 describe("model resolution", () => {
-  it("prefers chatModel, then model, then the default", () => {
-    expect(resolveChatModel({})).toBe("gpt-6.3-astra");
-    expect(resolveChatModel({ model: "gpt-4.1" })).toBe("gpt-4.1");
-    expect(resolveChatModel({ chatModel: "gpt-5.5-mini", model: "gpt-4.1" })).toBe(
+  it("prefers chatModel, then model, then leaves it to us", () => {
+    expect(configuredChatModel({})).toBeNull();
+    expect(configuredChatModel({ chatModel: " " })).toBeNull();
+    expect(configuredChatModel({ model: "gpt-4.1" })).toBe("gpt-4.1");
+    expect(configuredChatModel({ chatModel: "gpt-5.5-mini", model: "gpt-4.1" })).toBe(
       "gpt-5.5-mini",
     );
   });

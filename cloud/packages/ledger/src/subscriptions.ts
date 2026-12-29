@@ -675,7 +675,6 @@ async function openDuePeriodsFor(
       .insert(subscriptionPeriods)
       .values({
         currency: plan.currency,
-        marginBasisPoints: plan.marginBasisPoints,
         periodEnd,
         periodStart,
         planCode: plan.code,
@@ -830,7 +829,6 @@ function periodPayload(
   planName: string,
 ): Record<string, unknown> {
   return {
-    marginBasisPoints: period.marginBasisPoints,
     periodEnd: period.periodEnd.toISOString(),
     periodId: period.id,
     periodStart: period.periodStart.toISOString(),

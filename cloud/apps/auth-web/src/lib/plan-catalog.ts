@@ -143,7 +143,7 @@ export function selfServeStops(): SelfServeStop[] {
  * The billing_plans row a paid stop is activated with: the stop's limits as
  * entitlements, without the ones that are still planned.
  */
-export function planRowFor(free: PlanLimits, entry: SelfServeStop, marginBasisPoints: number) {
+export function planRowFor(free: PlanLimits, entry: SelfServeStop) {
   const limits = catalogLimits(free, entry.stop);
   return {
     code: entry.code,
@@ -159,7 +159,6 @@ export function planRowFor(free: PlanLimits, entry: SelfServeStop, marginBasisPo
       photo_bytes: limits.photoBytes,
       private_scene_bytes: limits.privateSceneBytes,
     },
-    marginBasisPoints,
     name: entry.groupName,
     period: "month",
     priceMicros: BigInt(entry.stop.usd) * 1_000_000n,

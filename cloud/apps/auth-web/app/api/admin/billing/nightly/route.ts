@@ -124,6 +124,8 @@ export async function POST(request: NextRequest) {
     dailyCapMicros: settings.dailyCapMicros,
     overdraftMicros: settings.overdraftMicros,
     sharedKeyDailyCapMicros: settings.sharedKeyDailyCapMicros,
+    sharedKeyMonthlyCapMicros: settings.sharedKeyMonthlyCapMicros,
+    sharedKeyOverdraftMicros: settings.sharedKeyOverdraftMicros,
   });
   for (const violation of violations) {
     // One report per violation, not one for the batch: each is its own

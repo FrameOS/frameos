@@ -23,7 +23,10 @@ const DEFAULT_FRAME = { height: 480, width: 800 };
 export type RunnerContext = {
   db: Db;
   accountId: string;
+  /** The key of the model's own provider. */
   apiKey: string;
+  /** The judge is OpenAI's whatever the chat runs on. */
+  judgeApiKey: string;
   model: string;
   reasoningEffort: string;
   judgeModel: string;
@@ -230,7 +233,7 @@ export async function runCase(evalCase: EvalCase, ctx: RunnerContext): Promise<E
       const { readFile } = await import("node:fs/promises");
       const png = await readFile(render.pngPath);
       judge = await judgeRender({
-        apiKey: ctx.apiKey,
+        apiKey: ctx.judgeApiKey,
         height: frame.height,
         model: ctx.judgeModel,
         png,

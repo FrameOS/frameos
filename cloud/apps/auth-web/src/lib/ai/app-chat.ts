@@ -1,5 +1,5 @@
 // App-code chat: the Chat panel opened on a scene's JS app node, rather than
-// on the scene graph. One Responses call, one optional tool.
+// on the scene graph. One model call, one optional tool.
 //
 // The cloud does not host app sources — the SPA sends the whole file map in
 // the request (chatLogic's `sources`), the same way it does against the
@@ -14,12 +14,10 @@
 // only applies what arrives through write_app_files.
 
 import { PhotoLinkRedactor } from "../photos/share-links-in-scenes";
-import {
-  OpenAiRequestError,
-  streamResponse,
-  type ResponsesToolDefinition,
-  type ResponseUsage,
-} from "./openai";
+import { AiRequestError } from "./errors";
+import { estimatedUsage } from "./loop";
+import type { ResponsesToolDefinition, ResponseUsage } from "./openai";
+import { streamModel } from "./provider";
 import { SCENE_GUIDE_SECTIONS } from "./scene-guide.gen";
 import { captureAiGeneration } from "./telemetry";
 import { parseToolArguments } from "./tool-args";
@@ -193,6 +191,9 @@ export async function runAppChat(input: {
   history: { role: "user" | "assistant"; content: string }[];
   signal?: AbortSignal | undefined;
   telemetry?: AppChatTelemetry | undefined;
+  /** What a call that broke off is taken to have cost: the provider bills
+   * what it read and wrote before the panel went away, and says nothing. */
+  onFailedUsage?: ((usage: ResponseUsage) => void) | undefined;
 }): Promise<AppChatResult> {
   const startedAt = Date.now();
   // The one model round this panel makes, recorded the way the scene chat
@@ -229,38 +230,48 @@ export async function runAppChat(input: {
   // model sees a placeholder and the files it writes get the link back (as
   // in the scene chat, loop.ts).
   const photoLinks = new PhotoLinkRedactor();
+  const instructions = buildAppChatInstructions();
+  const messages = photoLinks.redact([
+    ...input.history.map((message) => ({
+      content: message.content,
+      role: message.role,
+      type: "message",
+    })),
+    {
+      content: `${appContextBlock(input)}\n\n${input.prompt}`,
+      role: "user",
+      type: "message",
+    },
+  ]);
+  let written = "";
   let result;
   try {
-    result = await streamResponse({
+    result = await streamModel({
       apiKey: input.apiKey,
-      input: photoLinks.redact([
-        ...input.history.map((message) => ({
-          content: message.content,
-          role: message.role,
-          type: "message",
-        })),
-        {
-          content: `${appContextBlock(input)}\n\n${input.prompt}`,
-          role: "user",
-          type: "message",
-        },
-      ]),
-      instructions: buildAppChatInstructions(),
+      input: messages,
+      instructions,
       model: input.model,
-      onTextDelta: () => {
-        // The panel's contract is a single JSON body, not a stream — it fakes
-        // typing client-side. Deltas are aggregated by streamResponse.
+      // The panel's contract is a single JSON body, not a stream (it fakes
+      // typing client-side): kept only to say what a broken call cost.
+      onTextDelta: (delta) => {
+        written += delta;
       },
       ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
       tools: [writeAppFilesTool],
     });
   } catch (error) {
+    const refused = error instanceof AiRequestError;
+    const usage = refused ? undefined : estimatedUsage(instructions, messages, 0, written);
+    if (usage) {
+      input.onFailedUsage?.(usage);
+    }
     record({
       error: error instanceof Error ? error.message : String(error),
-      ...(error instanceof OpenAiRequestError ? { httpStatus: error.status } : {}),
+      ...(refused ? { httpStatus: error.status } : {}),
       status: "failed",
       toolCalls: [],
+      ...(usage ? { usage } : {}),
     });
     throw error;
   }

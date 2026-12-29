@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { absorbedSurfaces, surfaceIsAbsorbed } from "./metering";
+import { baseModelName } from "./pricing";
 import type { LedgerExecutor } from "./types";
 
 // What one account's AI usage looks like from the account's own side —
@@ -213,6 +214,55 @@ export async function accountAiSpendMicros(
   window: UsageWindow,
 ): Promise<bigint> {
   return (await accountAiUsage(db, accountId, window)).chargeableMicros;
+}
+
+export interface SharedAiSpend {
+  dayMicros: bigint;
+  modelDayMicros: bigint;
+  modelMonthMicros: bigint;
+  monthMicros: bigint;
+}
+
+/**
+ * What the account has used of the free allowance: its turns on the
+ * operator's shared keys, today and this month (UTC), in all and on one
+ * model. Valued as everything else here (`chargeableExpression`), so the gate
+ * and the page show one number.
+ */
+export async function sharedAiSpend(
+  db: LedgerExecutor,
+  accountId: string,
+  model: string,
+  at: Date = new Date(),
+): Promise<SharedAiSpend> {
+  const day = utcDayWindow(at).since.toISOString();
+  const month = utcMonthWindow(at);
+  const today = sql`occurred_at >= ${day}::timestamptz`;
+  // A dated snapshot name is its base model's (pricing.ts baseModelName).
+  const onModel = sql`regexp_replace(model, '-[0-9]{4}-[0-9]{2}-[0-9]{2}$', '') = ${baseModelName(model)}::text`;
+  const [row] = await db.execute<{
+    day: string;
+    model_day: string;
+    model_month: string;
+    month: string;
+  }>(sql`
+    select coalesce(sum(${chargeableExpression}), 0)::text as month,
+           coalesce(sum(${chargeableExpression}) filter (where ${today}), 0)::text as day,
+           coalesce(sum(${chargeableExpression}) filter (where ${onModel}), 0)::text as model_month,
+           coalesce(sum(${chargeableExpression}) filter (where ${today} and ${onModel}), 0)::text as model_day
+      from ai_usage_records
+     where account_id = ${accountId}
+       and credential_source = 'shared'
+       and occurred_at >= ${month.since.toISOString()}::timestamptz
+       and occurred_at < ${month.until.toISOString()}::timestamptz
+       and ${notAbsorbedSurfaceCondition}
+  `);
+  return {
+    dayMicros: BigInt(row?.day ?? "0"),
+    modelDayMicros: BigInt(row?.model_day ?? "0"),
+    modelMonthMicros: BigInt(row?.model_month ?? "0"),
+    monthMicros: BigInt(row?.month ?? "0"),
+  };
 }
 
 export interface AccountAiTurn {

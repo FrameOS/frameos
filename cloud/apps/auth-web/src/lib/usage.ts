@@ -23,11 +23,11 @@ import {
 import { and, eq, gt, or, sql } from "drizzle-orm";
 import {
   accountAiUsage,
-  accountMarginBasisPoints,
   fallbackPaygPlan,
   paygPlanCode,
   readAccountPlan,
   readBillingSettings,
+  sharedAiSpend,
   utcDayWindow,
   utcMonthWindow,
   type AccountPlan,
@@ -46,7 +46,7 @@ import {
   type createDb,
   virtualFrames,
 } from "@frameos-cloud/db";
-import { dailyCapFor, resolveAiCredentials } from "./ai/api-key";
+import { accountCapView, resolveAiCredentials } from "./ai/api-key";
 import { logWarn } from "./log";
 import type { FramesDatabase } from "./frames";
 
@@ -167,7 +167,6 @@ export interface AccountLimits {
   photoBytes: number;
   plan: {
     code: string;
-    marginBasisPoints: number;
     name: string;
     priceMicros: bigint;
   };
@@ -226,7 +225,6 @@ export async function accountLimits(
       ...freeTierLimits,
       plan: {
         code: paygPlanCode,
-        marginBasisPoints: fallbackPaygPlan.marginBasisPoints,
         name: fallbackPaygPlan.name,
         priceMicros: 0n,
       },
@@ -237,7 +235,6 @@ export async function accountLimits(
     ...limitsForPlan(accountPlan.plan),
     plan: {
       code: accountPlan.plan.code,
-      marginBasisPoints: accountPlan.plan.marginBasisPoints,
       name: accountPlan.plan.name,
       priceMicros: accountPlan.plan.priceMicros,
     },
@@ -593,10 +590,9 @@ export async function accountUsage(
     // beside the numbers rather than presenting them as laws of nature.
     plan: {
       code: limits.plan.code,
-      // Basis points, and a string price: the payload crosses the AGPL
+      // A string price: the payload crosses the AGPL
       // boundary to third-party reimplementations, and a micro-dollar amount
       // is a bigint that JSON's single number type would quietly round.
-      margin_basis_points: limits.plan.marginBasisPoints,
       name: limits.plan.name,
       price_micros: limits.plan.priceMicros.toString(),
       subscribed: limits.subscribed,
@@ -647,26 +643,28 @@ async function accountAiSummary(
     );
     // The cap the account's next turn would actually meet: on the shared key
     // that is the operator's allowance, not the billable cap (the same
-    // dailyCapFor the gate and /api/account/ai use).
-    const cap = dailyCapFor(credentials, settings);
+    // accountCapView /api/account/ai uses).
+    const cap = accountCapView(credentials, settings);
+    // Against the free allowance count the turns on the shared keys alone.
+    const free =
+      cap.allowance === "shared" && credentials
+        ? await sharedAiSpend(db, accountId, credentials.model, now)
+        : null;
     return {
       // What they actually owe, which is narrower than what they used: only
       // the platform key bills anybody (see billing() in metering.ts).
       billable_micros: thisMonth.billableMicros.toString(),
       daily_cap_allowance: cap.allowance as string,
-      daily_cap_micros: cap.capMicros.toString(),
+      daily_cap_micros: cap.dailyCapMicros.toString(),
       enabled: !account?.ai_disabled_at,
-      // The same function metering prices with — one definition (plans.ts).
-      // `known` is the caller's already-read plan; the margin lookup reads it
-      // again only when nobody handed one in.
-      margin_basis_points: known?.plan.fromTable
-        ? known.plan.marginBasisPoints
-        : await accountMarginBasisPoints(db, accountId, settings),
+      margin_basis_points: settings.marginBasisPoints,
       metering_mode: settings.meteringMode as string,
       month_micros: thisMonth.chargeableMicros.toString(),
+      // "0": no monthly line (the billable cap is a day's).
+      monthly_cap_micros: cap.monthlyCapMicros.toString(),
       own_key_only: thisMonth.ownKeyOnly,
       previous_month_micros: lastMonth.chargeableMicros.toString(),
-      today_micros: today.chargeableMicros.toString(),
+      today_micros: (free?.dayMicros ?? today.chargeableMicros).toString(),
       turns_this_month: thisMonth.turns,
     };
   } catch {
@@ -678,6 +676,7 @@ async function accountAiSummary(
       margin_basis_points: 0,
       metering_mode: "shadow" as string,
       month_micros: "0",
+      monthly_cap_micros: "0",
       own_key_only: false,
       previous_month_micros: "0",
       today_micros: "0",

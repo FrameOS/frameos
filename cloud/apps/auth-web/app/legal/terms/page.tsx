@@ -68,7 +68,7 @@ export default function TermsPage() {
       </p>
       <p className="copy">
         The AI assistant is free while FrameOS Cloud is in beta, within a daily
-        allowance. If we start charging for it we will say so clearly first,
+        and a monthly allowance. If we start charging for it we will say so clearly first,
         and you can switch it off for your account at any time.
       </p>
 

@@ -13,12 +13,13 @@ import {
 } from "../../../../src/lib/ai/chat-store";
 import {
   priceUsage,
-  readAccountMargin,
+  readBillingSettings,
   resolveModelPrice,
   splitProviderUsage,
 } from "@frameos-cloud/ledger";
 import { aiRefusalResponse } from "../../../../src/lib/ai/access";
-import { resolveAiAccess } from "../../../../src/lib/ai/api-key";
+import { allowanceDetail, resolveAiAccess } from "../../../../src/lib/ai/api-key";
+import { aiErrorForPerson } from "../../../../src/lib/ai/errors";
 import { meterAiUsageInBackground } from "../../../../src/lib/billing";
 import { buildInitialInput, runAgentLoop } from "../../../../src/lib/ai/loop";
 import { addUsage, emptyUsage } from "../../../../src/lib/ai/openai";
@@ -83,7 +84,7 @@ export const runtime = "nodejs";
 // transport failure while the turn was still fine.
 export const maxDuration = 900;
 
-// AI chat v2: a single streaming agentic loop over the OpenAI Responses API,
+// AI chat v2: a single streaming agentic loop (OpenAI or Claude, provider.ts),
 // replacing the old /api/ai/scenes/chat pipeline (router → plan → generate →
 // review → repair as sequential blocking calls). The response is NDJSON —
 // one JSON event per line (see ChatStreamEvent) — consumed by the shared
@@ -335,7 +336,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // The one gate: the AI switch, the key, and the daily cap, in that order
+  // The one gate: the AI switch, the key, and the allowance, in that order
   // (§5.1/§5.3). Every AI surface goes through it, which is what makes
   // "does the cap apply here?" a question with one answer. The cap counts
   // what this account's unfinished turns have reserved, so a burst of turns
@@ -350,14 +351,14 @@ export async function POST(request: NextRequest) {
   const { apiKey, model, reasoningEffort, source: credentialSource } =
     access.credentials;
   // The in-turn budget (§5.3): the gate let the turn start under the cap,
-  // and this is what stops it once its own rounds have carried the day past
-  // cap + overdraft. Priced the way metering will price it, from the same
+  // and this is what stops it once its own rounds have carried the day or
+  // the month past cap + overdraft. Priced the way metering will price it, from the same
   // price row and the same margin, so the number the runner stops on is the
   // number the record will say.
   const budget = access.budget
     ? {
         ...access.budget,
-        marginBasisPoints: await readAccountMargin(db, accountId),
+        marginBasisPoints: (await readBillingSettings(db)).marginBasisPoints,
         price: await resolveModelPrice(db, model),
       }
     : undefined;
@@ -696,7 +697,7 @@ export async function POST(request: NextRequest) {
                   budget.spentMicros + othersInFlight + soFar >=
                   budget.capMicros + budget.overdraftMicros
                 ) {
-                  // The turn crossed the day's line mid-flight: stop it here
+                  // The turn crossed the line mid-flight: stop it here
                   // rather than let a long tool loop run the overshoot up.
                   // The tokens already burned are metered in onFinish.
                   logWarn("ai.chat.turn_over_budget", {
@@ -709,11 +710,7 @@ export async function POST(request: NextRequest) {
                     turnId,
                   });
                   self.controller.abort(
-                    new Error(
-                      budget.allowance === "shared"
-                        ? "This reply used up today's free AI allowance on the shared key. Nothing is billed for it; it resets at midnight UTC."
-                        : "This account reached its daily AI limit during this reply. Today's limit resets at midnight UTC.",
-                    ),
+                    new Error(`This reply was stopped: ${allowanceDetail(budget)}`),
                   );
                 }
               }
@@ -780,7 +777,7 @@ export async function POST(request: NextRequest) {
           type: "done",
         });
       } catch (error) {
-        const detail = `AI chat failed: ${formatAiException(error)}`;
+        const detail = `AI chat failed: ${aiErrorForPerson(error, credentialSource)}`;
         emit({ detail, type: "error" });
         if (signal.aborted) {
           logWarn("ai.chat.turn_aborted", {

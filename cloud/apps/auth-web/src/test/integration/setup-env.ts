@@ -32,3 +32,5 @@ delete process.env.R2_CLOUD_ENDPOINT;
 delete process.env.R2_CLOUD_ACCESS_KEY_ID;
 delete process.env.R2_CLOUD_SECRET_ACCESS_KEY;
 delete process.env.R2_CLOUD_PUBLIC_BASE_URL;
+// The suites truncate billing_settings; their worked examples are at 30%.
+process.env.FRAMEOS_CLOUD_AI_MARGIN_PERCENT = "30";

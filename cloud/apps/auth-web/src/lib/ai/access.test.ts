@@ -25,7 +25,8 @@ describe("AI refusal responses", () => {
     const refusal: AiRefusal = {
       allowance: "shared",
       capMicros: "10000000",
-      detail: "This account has reached its daily AI limit.",
+      detail: "This account has used up today's free AI allowance.",
+      model: null,
       reason: "daily_cap_reached",
       resetAt: "2026-09-02T00:00:00.000Z",
       spentMicros: "10500000",
@@ -43,9 +44,23 @@ describe("AI refusal responses", () => {
     });
   });
 
+  it("tells the month and one model's limit from the day", async () => {
+    const response = aiRefusalResponse({
+      allowance: "shared",
+      capMicros: "5000000",
+      detail: "Used up.",
+      model: "claude-opus-5-6",
+      reason: "monthly_cap_reached",
+      resetAt: "2027-01-01T00:00:00.000Z",
+      spentMicros: "5000000",
+    });
+    expect(response.status).toBe(402);
+    expect(await body(response)).toMatchObject({ error: "monthly_cap_reached", model: "claude-opus-5-6" });
+  });
+
   it("still reports a genuinely missing key the way it always did", async () => {
     const response = aiRefusalResponse({
-      detail: "OpenAI backend API key not set",
+      detail: "No API key for the AI chat is set",
       reason: "missing_api_key",
     });
     expect(response.status).toBe(400);

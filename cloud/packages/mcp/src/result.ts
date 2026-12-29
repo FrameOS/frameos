@@ -66,6 +66,9 @@ export function failure(message: string, extra?: Record<string, unknown>): CallT
 // means different things on different routes (details tell them apart).
 type Hint = string | ((error: CloudApiError) => string);
 
+const sharedAllowanceHint =
+  "The free AI allowance is used up (detail says for the day, the month or one model; reset_at says when it returns). To keep going now, set the account's own key for the AI chat: account_settings_update with {openAI: {backendApiKey}} for OpenAI or {openAI: {anthropicBackendApiKey}} for Claude, or, where detail names one model, another {openAI: {chatModel}}.";
+
 const hints: Record<string, Hint> = {
   ai_disabled:
     "The account has its AI features switched off. The owner turns them back on in the cloud UI under Account → AI usage; no tool can.",
@@ -75,7 +78,7 @@ const hints: Record<string, Hint> = {
     "The store's moderation refused this text or image. Reword it and try again.",
   daily_cap_reached: (error) =>
     error.details.allowance === "shared"
-      ? "The operator's free AI allowance is used up for today (reset_at says when it returns). To keep going now, set the account's own OpenAI key: account_settings_update with {openAI: {apiKey}}."
+      ? sharedAllowanceHint
       : "The account's daily AI spend cap is reached (spent_micros of cap_micros; reset_at says when it resets). Wait for the reset, or raise the cap in the cloud UI under Account → AI usage.",
   frame_not_active:
     "The frame is pending or revoked. Pending frames need frame_confirm; revoked ones cannot be used.",
@@ -101,6 +104,7 @@ const hints: Record<string, Hint> = {
     "The free model pass for conversions is out of budget; retry after retry_after seconds, or convert with the account's own OpenAI key (account_settings_update, openAI.apiKey).",
   model_failed:
     "The model request failed upstream. Retry; if it keeps failing, check the account's OpenAI key and model with account_settings_get.",
+  monthly_cap_reached: sharedAllowanceHint,
   missing_api_key:
     "The AI needs an OpenAI API key: set openAI.apiKey with account_settings_update, or ask an admin about the shared key.",
   rate_limited: "Rate limited. Wait retry_after seconds and try again.",

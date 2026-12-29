@@ -1,6 +1,5 @@
 import { asc, eq } from "drizzle-orm";
 import { billingPlans, subscriptions } from "@frameos-cloud/db";
-import { readBillingSettings, type BillingSettings } from "./settings";
 import type { LedgerExecutor } from "./types";
 
 // Plans (§0.1) and what an account's plan means for the rest of the system.
@@ -39,10 +38,8 @@ export interface BillingPlan {
   description: string | null;
   entitlements: PlanEntitlements;
   // False when this is the code-level fallback rather than a billing_plans
-  // row — the one case in which the deployment's global margin setting is
-  // still the margin (see accountMarginBasisPoints).
+  // row.
   fromTable: boolean;
-  marginBasisPoints: number;
   name: string;
   period: string;
   priceMicros: bigint;
@@ -93,7 +90,6 @@ export const fallbackPaygPlan: BillingPlan = {
     privateSceneBytes: 100 * 1024 * 1024,
   },
   fromTable: false,
-  marginBasisPoints: 10_000,
   name: "Free",
   period: "month",
   priceMicros: 0n,
@@ -135,7 +131,6 @@ function toPlan(row: PlanRow): BillingPlan {
     description: row.description,
     entitlements: entitlementsFrom(row.entitlements),
     fromTable: true,
-    marginBasisPoints: row.marginBasisPoints,
     name: row.name,
     period: row.period,
     priceMicros: row.priceMicros,
@@ -216,41 +211,4 @@ export async function readAccountPlan(
     status: row.status,
     subscribed: true,
   };
-}
-
-/**
- * The margin to price an account's turn at: ONE number, the plan's. An
- * account with no subscription row is on PAYG, so it prices at the PAYG
- * row's margin — the same row the ladder on /account/ai shows, so what the
- * page says and what the meter does cannot disagree.
- *
- * The global `ai_margin_percent` setting is the fallback for a deployment
- * with no plan rows at all (a self-hoster, or this repo before migration
- * 0045), and for a turn with no account behind it. It used to be what every
- * un-enrolled account paid, which put the ladder upside down: the default
- * (30%) was a better rate than Maker (50%) — §9.2 item 5.
- *
- * Callers pass `settings` when they already read it, which metering.ts does —
- * this must not become a second settings query on the hot path of every turn.
- */
-export async function accountMarginBasisPoints(
-  db: LedgerExecutor,
-  accountId: string | null | undefined,
-  settings: BillingSettings,
-): Promise<number> {
-  if (!accountId) {
-    return settings.marginBasisPoints;
-  }
-  const { plan } = await readAccountPlan(db, accountId);
-  return plan.fromTable ? plan.marginBasisPoints : settings.marginBasisPoints;
-}
-
-/** Convenience for callers with no settings in hand. */
-export async function readAccountMargin(
-  db: LedgerExecutor,
-  accountId: string | null | undefined,
-  env?: Record<string, string | undefined>,
-): Promise<number> {
-  const settings = await readBillingSettings(db, env);
-  return accountMarginBasisPoints(db, accountId, settings);
 }

@@ -11,20 +11,20 @@ export {
   accountAiSpendMicros,
   accountAiUsage,
   recentAccountAiTurns,
+  sharedAiSpend,
   utcDayWindow,
   utcMonthWindow,
   type AccountAiTurn,
   type AccountAiUsage,
   type AccountAiUsageBucket,
+  type SharedAiSpend,
   type UsageWindow,
 } from "./account-usage";
 export {
-  accountMarginBasisPoints,
   fallbackPaygPlan,
   grantedPlanProvider,
   listPlans,
   paygPlanCode,
-  readAccountMargin,
   readAccountPlan,
   readPlan,
   type AccountPlan,
@@ -79,6 +79,7 @@ export {
   checkBalanceCache,
   checkCustomerCreditFloor,
   checkDailyCapRespected,
+  checkSharedMonthlyCapRespected,
   checkDeferredSubscriptions,
   checkPricesCameFromTheTable,
   checkEntriesBalance,
@@ -174,6 +175,7 @@ export {
   writeBillingSetting,
   type BillingSettingKey,
   type BillingSettings,
+  type ModelAllowance,
   type MeteringMode,
 } from "./settings";
 export {

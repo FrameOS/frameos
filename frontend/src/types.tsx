@@ -1784,6 +1784,8 @@ export interface FrameOSSettings {
   openAI?: {
     apiKey?: string
     backendApiKey?: string
+    /** Cloud only: the account's own key for Claude in the AI chat. */
+    anthropicBackendApiKey?: string
     model?: string
     chatModel?: string
     /** Cloud only: reasoning effort for the workspace chat's model

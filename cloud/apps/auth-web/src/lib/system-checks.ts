@@ -154,8 +154,21 @@ export function runSystemChecks(): SystemCheck[] {
     {
       configured: isSet("OPENAI_API_KEY"),
       detail:
-        "Moderation of store names, descriptions, and images; unmoderated when unset.",
+        "Moderation of store names, descriptions, and images (unmoderated when unset), store categories and scene conversion. Never the AI chat.",
       name: "OPENAI_API_KEY",
+      required: false,
+    },
+    {
+      configured: isSet("FRAMEOS_AI_CHAT_OPENAI_API_KEY"),
+      detail:
+        "The AI chat's OpenAI models, and hearing speech in the voice chat, for accounts without a key of their own (FRAMEOS_AI_SHARED_KEY_ACCESS says which).",
+      name: "FRAMEOS_AI_CHAT_OPENAI_API_KEY",
+      required: false,
+    },
+    {
+      configured: isSet("FRAMEOS_AI_CHAT_ANTHROPIC_API_KEY"),
+      detail: "The AI chat's Claude models, for the same accounts.",
+      name: "FRAMEOS_AI_CHAT_ANTHROPIC_API_KEY",
       required: false,
     },
     {

@@ -7,6 +7,12 @@
 // encrypted_content, so nothing about the user's chat is retained by OpenAI
 // beyond the request.
 
+// These items and types are also what the rest of the AI code speaks,
+// whichever provider runs the turn: anthropic.ts translates to and from them,
+// and provider.ts picks between the two by the model's name.
+import { DEFAULT_AI_CHAT_MODEL } from "../../../../../../frontend/src/utils/aiChatModels";
+import { AiRequestError, AiStreamError } from "./errors";
+
 export type ResponseInputItem = Record<string, unknown>;
 
 export type FunctionCallItem = {
@@ -53,41 +59,23 @@ export type StreamedResponse = {
 export type FunctionCallProgress = { name: string; bytes: number };
 
 // A non-2xx answer from OpenAI, with the status for telemetry.
-export class OpenAiRequestError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
+export class OpenAiRequestError extends AiRequestError {
+  constructor(message: string, status: number, code?: string | undefined) {
+    super(message, "openai", status, code);
     this.name = "OpenAiRequestError";
-    this.status = status;
   }
 }
 
 // A turn OpenAI accepted and then failed in the stream, with its error code.
-export class OpenAiStreamError extends Error {
-  readonly code: string | undefined;
-
+export class OpenAiStreamError extends AiStreamError {
   constructor(message: string, code: string | undefined) {
-    super(message);
+    super(message, "openai", code);
     this.name = "OpenAiStreamError";
-    this.code = code;
   }
 }
 
 function stringCode(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
-}
-
-const refusedStatuses = new Set([401, 403, 429]);
-const refusedCodes = new Set(["insufficient_quota", "invalid_api_key", "rate_limit_exceeded"]);
-
-/** OpenAI refused the KEY: expired, out of credits, over its limits. On an
- * account's own key that is the account's to fix, and it is told so. */
-export function isOpenAiKeyRefusal(error: unknown): boolean {
-  return (
-    (error instanceof OpenAiRequestError && refusedStatuses.has(error.status)) ||
-    (error instanceof OpenAiStreamError && error.code !== undefined && refusedCodes.has(error.code))
-  );
 }
 
 export function emptyUsage(): ResponseUsage {
@@ -127,7 +115,11 @@ export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 // lives in the turn runner.
 export const OPENAI_IDLE_TIMEOUT_MS = 120 * 1000;
 
-// gpt-6.3-astra since 2026-12-18 (evals/README.md; the results of the run in
+// The default is frontend/src/utils/aiChatModels.ts's, gpt-6.2-sol since
+// 2026-12-29: a quarter of astra's price, and the owner's call that astra's
+// edge is not worth that for dashboards. What it was picked against:
+//
+// gpt-6.3-astra from 2026-12-18 (evals/README.md; the results of the run in
 // the PR that made it the default). Every candidate passed the suite (28/28,
 // the checks made to accept a one-app scene and an app's onEvent), the 1-5
 // judge within 0.15 of 4.9, so the decision is the pairwise judge's
@@ -138,7 +130,7 @@ export const OPENAI_IDLE_TIMEOUT_MS = 120 * 1000;
 // low 4-1 on the hard cases at +65% cost and +36% time: an account's setting,
 // not the default. gpt-6.1-terra had replaced gpt-5.6-terra on 2026-10-29,
 // and that gpt-5.5 on 2026-08-30.
-export const DEFAULT_CHAT_MODEL = "gpt-6.3-astra";
+export const DEFAULT_CHAT_MODEL = DEFAULT_AI_CHAT_MODEL;
 export const DEFAULT_REASONING_EFFORT = "low";
 // What an account may set (Settings → OpenAI, the effort select): the
 // efforts every current reasoning model takes (the model pages, 2026-12-18:
@@ -149,12 +141,14 @@ export const DEFAULT_REASONING_EFFORT = "low";
 // (app/utils/ai_chat_agent.py normalize_reasoning_effort).
 const REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 
-export function resolveChatModel(settings: Record<string, unknown>): string {
-  const configured = settings.chatModel ?? settings.model;
-  if (typeof configured === "string" && configured.trim()) {
-    return configured.trim();
+/** The chat model the account picked, or null when it left it to us. */
+export function configuredChatModel(settings: Record<string, unknown>): string | null {
+  for (const configured of [settings.chatModel, settings.model]) {
+    if (typeof configured === "string" && configured.trim()) {
+      return configured.trim();
+    }
   }
-  return DEFAULT_CHAT_MODEL;
+  return null;
 }
 
 export function resolveReasoningEffort(
@@ -316,10 +310,12 @@ export async function streamResponse({
 
   if (!response.ok || !response.body) {
     let detail = `OpenAI request failed with status ${response.status}`;
+    let code: string | undefined;
     try {
       const payload = (await response.json()) as {
-        error?: { message?: string };
+        error?: { code?: unknown; message?: string };
       };
+      code = stringCode(payload?.error?.code);
       if (payload?.error?.message) {
         detail = payload.error.message;
       }
@@ -327,10 +323,10 @@ export async function streamResponse({
       // keep the status-based message
     }
     if (response.status === 404) {
-      detail = `Model "${model}" was not found by OpenAI. Check the model name in Settings -> OpenAI.`;
+      detail = `Model "${model}" was not found by OpenAI. Check the chat model in Settings.`;
     }
     clearTimeout(idleTimer);
-    throw new OpenAiRequestError(detail, response.status);
+    throw new OpenAiRequestError(detail, response.status, code);
   }
 
   const reader = response.body.getReader();
