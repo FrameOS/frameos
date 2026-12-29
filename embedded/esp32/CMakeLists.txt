@@ -103,7 +103,7 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     set_property(TARGET ${CMAKE_PROJECT_NAME}.elf APPEND PROPERTY LINK_DEPENDS "${FOS_LINK_ORDER_LD}")
 
     # The copies of the Wi-Fi libraries were made as ESP-IDF named them
-    # (above, before project()). An ESP-IDF that names them another way would
+    # (tools/relax_prebuilt_libs.cmake). An ESP-IDF that names them another way would
     # link the originals without a word and give the bytes back.
     get_property(fos_relaxed GLOBAL PROPERTY FOS_RELAXED)
     foreach(fos_lib net80211 pp)
