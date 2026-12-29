@@ -1487,7 +1487,7 @@ else:
       if piece.len > 0:
         let at = outputAt[].len
         if piece.len > limit - at:
-          raise newException(PixieError, "Compressed HTTP response inflates to more than " & $limit & " bytes")
+          failPixie("Compressed HTTP response inflates to more than # bytes", [limit.int64])
         outputAt[].setLen(at + piece.len)
         copyMem(addr outputAt[][at], unsafeAddr piece[0], piece.len)
     let bytes = cast[ptr UncheckedArray[uint8]](unsafeAddr data[start])
