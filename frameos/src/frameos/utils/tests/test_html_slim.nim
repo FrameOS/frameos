@@ -116,6 +116,9 @@ suite "the HTML slimmer":
     # A tag is read 64 KB far: what ended by then stays, the rest of it is passed over, however the page is cut.
     same "<ul><li><div id=k style=\"background:url(data:image/jpeg;base64," & repeat("B", 70000) & ")\" title=late>in</div></li></ul>",
       "<ul><li><div id=\"k\">in</div></li></ul>"
+    # One inside a dropped element too: past that it is an open one, whatever ends it, and nothing waits for its `>`.
+    same "a<svg><svg x=" & repeat("B", 70000) & "/></svg>b</svg>c", "ac"
+    same "a<svg><svg x=" & repeat("B", 60000) & "/></svg>b", "ab"
     same "<p>a</p><a href=\"/unfinished", "<p>a</p>"
     same "<p>a</p><script>never ends", "<p>a</p>"
     same "<p>a</p><!-- never ends", "<p>a</p>"

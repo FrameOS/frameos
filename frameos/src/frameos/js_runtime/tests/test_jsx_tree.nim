@@ -955,6 +955,49 @@ suite "motion":
   setup:
     motionClock = proc(): float64 = testClock
 
+  test "a tree taken out and put back later is a new reading's, not the last one's":
+    # The tree is an object of the app's entry, which its code can reach: one
+    # put back after another tree was read names places in a list that is gone.
+    let ui = newUi("""
+      const { useState } = globalThis;
+      let turn = 0;
+      let kept = null;
+      const entry = () => Object.values(globalThis.__frameosApps)[0];
+      function Row({ n }) { const [v] = useState(n); return <div className="p-1">{"r" + v}</div>; }
+      export function get() {
+        turn++;
+        if (turn === 2) { kept = entry().tree; entry().tree = undefined; }
+        if (turn === 4) entry().tree = kept;
+        const rows = [];
+        for (let i = 0; i < (turn === 3 ? 1 : 12); i++) rows.push(<Row key={i} n={i} />);
+        return <div className="flex flex-col w-full h-full bg-white">{rows}</div>;
+      }
+      globalThis.report = () => JSON.stringify(turn);
+    """, "tests/tree-put-back", width = 300)
+    for i in 0 ..< 7:
+      let image = ui.render()
+      check image.width == 300
+    check ui.report().getInt() == 7
+
+  test "two apps of one scene that share a tree cannot read past their lists":
+    let ui = newUi("""
+      const { useState } = globalThis;
+      let turn = 0;
+      let first = null;
+      const entry = () => Object.values(globalThis.__frameosApps)[0];
+      function Row({ n }) { const [v] = useState(n); return <div className="p-1">{"r" + v}</div>; }
+      export function get() {
+        turn++;
+        if (turn % 2 === 0) { const now = entry().tree; entry().tree = first ?? undefined; first = now; }
+        const rows = [];
+        for (let i = 0; i < 1 + (turn * 7) % 23; i++) rows.push(<Row key={(i * 5) % 29} n={i} />);
+        return <div className="flex flex-col w-full h-full bg-white">{rows}</div>;
+      }
+      globalThis.report = () => JSON.stringify(turn);
+    """, "tests/tree-swapped", width = 300)
+    for i in 0 ..< 40: discard ui.render()
+    check ui.report().getInt() == 40
+
   test "a UI with motion under way asks for its next frame, which no get() draws":
     let ui = newUi("""
       let gets = 0

@@ -7,6 +7,7 @@
 ## its Wi-Fi network. Hosts keep it where they keep scene state.
 
 import std/[json, strutils]
+import frameos/utils/json_depth
 when not defined(frameosEmbedded):
   import std/locks
 
@@ -56,7 +57,7 @@ proc favouriteScenes*(text = ""): string =
   ## kept first (ids, each once, at most 256).
   if text.len > 0:
     let ids = newJArray()
-    let asked = parseJson(text)
+    let asked = parseJsonBounded(text)
     if asked.kind == JArray:
       for id in asked.elems:
         if id.kind == JString and id.getStr().len in 1 .. 256 and ids.len < 256 and id notin ids.elems:

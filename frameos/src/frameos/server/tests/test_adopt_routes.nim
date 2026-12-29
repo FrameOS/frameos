@@ -81,6 +81,21 @@ suite "adoption by a backend":
     check saved["frameAdminAuth"] == %*{"enabled": true, "user": "admin", "pass": login["password"].getStr()}
     check adminAuthEnabled()
 
+  test "wrong adoption codes, which anybody on the network can send, lock nobody out":
+    writeFrameJson(%*{"enabled": true, "user": "owner", "pass": "hunter2"})
+    for round in 0 ..< 3: # more than the budget's ten, by the routine the route calls
+      let challenge = startLocalAccessChallenge(LocalAccessScopeAdopt)
+      let wrong = if challenge.code == "000000": "000001" else: "000000"
+      for i in 1 .. LocalAccessMaxAttempts:
+        check consumeLocalAccessCode(wrong, LocalAccessScopeAdopt).error ==
+          (if i < LocalAccessMaxAttempts: "invalid_code" else: "too_many_attempts")
+      # The fifth ends this code: guessing on takes somebody at the frame.
+      check pendingLocalAccessScope() == ""
+    check not localAccessRateLimited()
+    let lan = startLocalAccessChallenge(LocalAccessScopeLocalNetwork)
+    check consumeLocalAccessCode(lan.code, LocalAccessScopeLocalNetwork).ok
+    check adopt(startLocalAccessChallenge(LocalAccessScopeAdopt).code).status == 200
+
   test "a body that is not the code costs no attempt":
     writeFrameJson(%*{"enabled": false})
     discard startLocalAccessChallenge(LocalAccessScopeAdopt)

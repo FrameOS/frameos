@@ -202,7 +202,10 @@ proc buildrootOwnershipScript*(user = BuildrootServiceUser, installDir = "/srv/f
       d & "/staging " & d & "/privileged/queue " & d & "/privileged/results; " &
     "chown root:root " & d & "/releases; chmod 0755 " & d & "/releases; " &
     "for r in " & d & "/releases/*/; do [ -d \"$r\" ] || continue; " &
-      "chown " & rg & " \"$r\"; chmod 1775 \"$r\"; " &
+      # Root's alone while root works in it: between a check here and the
+      # chown or chmod after it the runtime could swap a name it owns for a
+      # symlink, and those follow one (a -R's own argument too).
+      "chown root:root \"$r\"; chmod 0755 \"$r\"; " &
       "[ -f \"$r/frameos\" ] && [ ! -L \"$r/frameos\" ] && chown root:root \"$r/frameos\" && chmod 0755 \"$r/frameos\"; " &
       "[ -f \"$r/frameos.service\" ] && [ ! -L \"$r/frameos.service\" ] && chown root:root \"$r/frameos.service\" && chmod 0644 \"$r/frameos.service\"; " &
       # Code-loading roots: root's directories, never something the runtime
@@ -215,12 +218,13 @@ proc buildrootOwnershipScript*(user = BuildrootServiceUser, installDir = "/srv/f
       "for sub in drivers scenes vendor; do " &
         "if [ -L \"$r/$sub\" ] || { [ -e \"$r/$sub\" ] && [ ! -d \"$r/$sub\" ]; }; then rm -f \"$r/$sub\"; fi; " &
         "mkdir -p \"$r/$sub\"; chown -R root:root \"$r/$sub\"; chmod -R u=rwX,go=rX \"$r/$sub\"; done; " &
+      "chown " & rg & " \"$r\"; chmod 1775 \"$r\"; " &
     "done; " &
     "[ -L " & d & "/current ] && chown -h root:root " & d & "/current; " &
     "[ -d " & d & "/vendor ] && chown -R root:root " & d & "/vendor && chmod -R u=rwX,go=rX " & d & "/vendor; " &
     "for p in logs tmp runtime staging state; do " &
       "chown " & rg & " " & d & "/$p; chmod 1770 " & d & "/$p; done; " &
-    "for p in NetworkManager wpa_supplicant; do [ -d " & d & "/state/$p ] && chown -R root:root " & d &
+    "for p in NetworkManager wpa_supplicant; do [ -d " & d & "/state/$p ] && [ ! -L " & d & "/state/$p ] && chown -R root:root " & d &
       "/state/$p && chmod 0700 " & d & "/state/$p; done; " &
     "chown " & rg & " " & d & "/privileged; chmod 0755 " & d & "/privileged; " &
     "chown " & rg & " " & d & "/privileged/queue; chmod 1770 " & d & "/privileged/queue; " &

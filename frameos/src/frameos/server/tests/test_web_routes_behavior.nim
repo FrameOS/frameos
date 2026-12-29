@@ -89,8 +89,11 @@ suite "web route behavior":
     # back to every interface) would have offered it to its whole LAN.
     check isHotspotPeer("10.42.0.23")
     check isHotspotPeer("::ffff:10.42.0.23")
-    check isHotspotPeer("127.0.0.1")
-    check isHotspotPeer("::1")
+    # The frame itself: a scene's own request to the setup form.
+    check not isHotspotPeer("127.0.0.1")
+    check not isHotspotPeer("::ffff:127.0.0.1")
+    check not isHotspotPeer("::1")
+    check not isHotspotPeer("10.42.0.1")
     check not isHotspotPeer("192.168.1.40")
     check not isHotspotPeer("10.42.1.5")
     check not isHotspotPeer("10.4.0.16")

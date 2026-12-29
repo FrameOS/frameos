@@ -48,6 +48,9 @@ suite "private network address classifier":
       "240.0.0.1", "255.255.255.254",             # 240/4 reserved
       "ff02::1", "ff05::c",                       # IPv6 multicast
       "64:ff9b::127.0.0.1",                       # NAT64 wrapper around loopback
+      "64:ff9b:1::8.8.8.8",                       # a network's own NAT64 prefix (RFC 8215)
+      "2002:c0a8:010a::1", "2002:7f00:1::",       # 6to4 around a private IPv4
+      "fec0::1", "feff::1",                       # site-local, fe80::/10's old neighbour
     ]:
       check isPrivateNetworkAddress(address)
 
@@ -67,6 +70,7 @@ suite "private network address classifier":
       "198.17.255.255", "198.20.0.0",             # edges around 198.18/15
       "223.255.255.255",                          # edge below 224/4
       "223.255.255.250",                          # still unicast
+      "2002:808:808::1", "64:ff9b:2::1",          # 6to4 around a public IPv4, past the /48
       "64:ff9b::8.8.8.8",                         # NAT64 wrapper around a public IPv4
     ]:
       check not isPrivateNetworkAddress(address)

@@ -10,11 +10,13 @@ import frameos/channels
 import frameos/events_gen
 import frameos/frame_settings_hooks
 import frameos/interpreter
+import frameos/layout_choice
 import frameos/scene_rhythm
 import frameos/types
 import frameos/js_runtime/app_runtime
 import frameos/js_runtime/app_tests
 import frameos/values
+import frameos/utils/json_depth
 import ../../tests/repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
@@ -174,6 +176,16 @@ suite "frameos.frame":
     # Not an object: handed on as it is, and the host reads nothing in it.
     check call(%*["frame"], "frameos.frame('apply', [1])")["ok"].getBool()
     check applied[^1] == %*[1]
+
+  test "what nests deeper than a board's stack has room for is not read":
+    # The parser calls itself once a bracket (utils/json_depth.nim).
+    jsonDepthLimit = MaxJsonDepth
+    defer: jsonDepthLimit = 0
+    let deep = "(() => { let v = 1; for (let i = 0; i < 200; i++) v = [v]; return v; })()"
+    check call(%*["frame"], "frameos.frame('apply', { rotate: " & deep & " })")["ok"].getBool()
+    check applied.len == 0
+    expect JsonParsingError:
+      discard favouriteScenes(repeat('[', 200) & repeat(']', 200))
 
   test "the frame page links, and says where a link goes":
     check call(%*["frame"], "frameos.frame('apply', { cloudUrl: 'https://cloud.example' })", page = true)[
