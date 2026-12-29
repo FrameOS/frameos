@@ -100,7 +100,7 @@ public struct APIError: Error, LocalizedError, Sendable, Equatable {
         case "too_many_scenes": return "This frame has as many scenes as it can."
         case "frame_has_own_scenes": return "This frame has scenes of its own that FrameOS Cloud does not hold, and this would remove them. Open the frame on the web to import or replace them."
         case "unsupported_type": return "Only JPEG, PNG, GIF and WebP photos can be uploaded."
-        case "storage_quota_exceeded": return "Your photo storage is full."
+        case "storage_quota_exceeded": return "Your storage is full."
         case "exists": return "Something with that name is already there."
         case "not_found": return "It is not there any more."
         case "photos_unavailable": return "Photos are not available on this account right now."

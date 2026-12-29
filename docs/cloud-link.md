@@ -256,9 +256,11 @@ manages the frame may add `settings:services`, `telemetry:logs` and
   ],
   "linked_client_id": "…",
   "usage": {
-    "scenes": { "private_bytes": 0, "private_max_bytes": 209715200, "public_bytes": 0 },
-    "backups": { "bytes": 0, "max_bytes": 104857600 },
-    "frame_logs": { "bytes": 0, "max_bytes": 104857600 }
+    "scenes": { "private_bytes": 0, "private_max_bytes": 262144000, "public_bytes": 0 },
+    "backups": { "bytes": 0, "max_bytes": 262144000 },
+    "frame_logs": { "bytes": 0, "max_bytes": 262144000 },
+    "photos": { "bytes": 0, "max_bytes": 262144000 },
+    "storage": { "bytes": 0, "max_bytes": 262144000 }
   }
 }
 ```
@@ -267,7 +269,9 @@ manages the frame may add `settings:services`, `telemetry:logs` and
 public store scenes are quota-free, hence the private/public split. The
 limits ride along so clients never hardcode them (a provider may raise them
 per account, e.g. for a paid tier). Clients should treat the whole block as
-informational display data.
+informational display data. `storage` (optional) is one number that private
+scenes, backups, frame logs and photos share; a provider that has it gives the
+same limit in each of the others.
 
 `account_email` is a display snapshot, not an identity key. FrameOS may cache
 grant state across short provider outages, but must honor revocation as soon

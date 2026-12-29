@@ -2015,8 +2015,7 @@ export const billingPlans = pgTable("billing_plans", {
   period: text("period").default("month").notNull(),
   // Not read since 0095: the AI margin is `ai_margin_percent`, for every plan.
   marginBasisPoints: integer("margin_basis_points").default(0).notNull(),
-  // cloud_rendered_frames, backup_bytes, frame_log_bytes,
-  // private_scene_bytes, frames. Read by src/lib/usage.ts, never by the
+  // cloud_rendered_frames, frames, storage_bytes. Read by src/lib/usage.ts, never by the
   // ledger: a plan's entitlements are not accounting facts.
   entitlements: jsonb("entitlements").default({}).notNull(),
   sortOrder: integer("sort_order").default(0).notNull(),

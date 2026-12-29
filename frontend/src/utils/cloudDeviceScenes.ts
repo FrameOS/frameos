@@ -160,7 +160,7 @@ export function deviceSceneSkipReason(reason: string): string {
     case 'scene_quota_exceeded':
       return 'your account is at its scene limit'
     case 'storage_quota_exceeded':
-      return 'your account is out of private scene storage'
+      return 'your account is out of storage'
     case 'moderation_unavailable':
       return 'the content check is unavailable right now — try again in a minute'
     case 'content_rejected':

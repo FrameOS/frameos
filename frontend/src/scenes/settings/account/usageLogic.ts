@@ -42,6 +42,8 @@ export interface AccountUsage {
     private_max_bytes: number
     public_bytes: number
   }
+  /** Photos, private scenes, backups and frame logs against the plan's one number. */
+  storage: UsageBucket
 }
 
 export interface AiUsageSurface {

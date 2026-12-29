@@ -5,12 +5,15 @@
 // counted versions only, and three copies of the query drifted.
 //
 // Quota philosophy (cloud/docs/cloud-frames.md "Monetization"):
+//   * Storage is ONE number: photos, private scenes, backups and frame logs
+//     share it, and any of them may fill it.
 //   * PUBLIC store scenes are free — publishing for everyone costs the
-//     account nothing; only private scenes count against the scene quota.
+//     account nothing; only private scenes count.
 //   * Frame logs are telemetry: over budget the OLDEST lines are culled,
-//     never refused (a frame must not learn its logs bounced).
-//   * Scenes and backups are user data: over budget new writes are refused
-//     with a clear error, never deleted.
+//     never refused (a frame must not learn its logs bounced). They make
+//     room for everything else, so they never cost anybody an upload.
+//   * Photos, scenes and backups are user data: over budget new writes are
+//     refused with a clear error, never deleted.
 // Defaults are deliberately generous; paid tiers can raise them later (the
 // limits ride along in every usage payload so UIs never hardcode them).
 
@@ -97,50 +100,86 @@ export {
   settingsRenderOnServer,
 } from "./cloud-rendered";
 
-export const maxPrivateSceneBytesPerAccount = megabyteLimitFromEnv(
-  "FRAMEOS_CLOUD_MAX_PRIVATE_SCENE_MB",
-  100,
-);
-export const maxBackupBytesPerAccount = megabyteLimitFromEnv(
-  "FRAMEOS_CLOUD_MAX_BACKUP_MB",
-  100,
-);
-export const maxFrameLogBytesPerAccount = megabyteLimitFromEnv(
-  "FRAMEOS_CLOUD_MAX_FRAME_LOG_MB",
-  100,
-);
-// The photo library (docs/photos.md): the free plan's storage. A plan row
-// with `photo_bytes` raises it; an unverified account (no confirmed email, no
-// social login) gets at most the second number whatever its plan, because a
-// bucket anyone can fill with a throwaway sign-up is the one that gets abused.
-export const maxPhotoBytesPerAccount = megabyteLimitFromEnv(
-  "FRAMEOS_CLOUD_MAX_PHOTO_MB",
+// The free plan's storage, for everything the account keeps. A plan row with
+// `storage_bytes` raises it.
+export const maxStorageBytesPerAccount = megabyteLimitFromEnv(
+  "FRAMEOS_CLOUD_MAX_STORAGE_MB",
   250,
 );
+// An unverified account (no confirmed email, no social login) keeps at most
+// this much in photos whatever its plan, because a bucket anyone can fill
+// with a throwaway sign-up is the one that gets abused.
 export const maxUnverifiedPhotoBytesPerAccount = megabyteLimitFromEnv(
   "FRAMEOS_CLOUD_MAX_UNVERIFIED_PHOTO_MB",
   250,
 );
 
-/**
- * The photo quota ONE account has: its plan's once any of its sign-in
- * identities has a verified email (a social login arrives verified), capped
- * at the unverified number until then.
- */
-export async function photoQuotaBytesForAccount(
+export interface StorageRoom {
+  maxBytes: number;
+  // What still fits; never below zero.
+  roomBytes: number;
+  // Photos, private scenes and backups. Frame logs are left out: they are
+  // culled to make room (frameLogBudget), so they never refuse a write.
+  usedBytes: number;
+}
+
+/** What the account may still store: the one check every write of photos,
+ *  private scenes and backups goes through. */
+export async function storageRoomForAccount(
   db: FramesDatabase,
   accountId: string,
-  known?: AccountLimits | undefined,
-): Promise<number> {
-  const [limits, [row]] = await Promise.all([
-    known ?? accountLimits(db, accountId),
+): Promise<StorageRoom> {
+  const [limits, scenes, backups, photos] = await Promise.all([
+    accountLimits(db, accountId),
+    privateSceneBytesForAccount(db, accountId),
+    backupBytesForAccount(db, accountId),
+    photoBytesForAccount(db, accountId),
+  ]);
+  const usedBytes = scenes + backups + photos;
+  return {
+    maxBytes: limits.storageBytes,
+    roomBytes: Math.max(0, limits.storageBytes - usedBytes),
+    usedBytes,
+  };
+}
+
+/**
+ * The room as the photo library has it: the account's, and for an account
+ * none of whose sign-in identities has a verified email (a social login
+ * arrives verified) no more than the unverified number in photos.
+ */
+export async function photoRoomForAccount(
+  db: FramesDatabase,
+  accountId: string,
+): Promise<StorageRoom> {
+  const [room, [verified]] = await Promise.all([
+    storageRoomForAccount(db, accountId),
     db
       .select({ id: accountIdentities.id })
       .from(accountIdentities)
       .where(and(eq(accountIdentities.accountId, accountId), eq(accountIdentities.emailVerified, true)))
       .limit(1),
   ]);
-  return row ? limits.photoBytes : Math.min(limits.photoBytes, maxUnverifiedPhotoBytesPerAccount);
+  if (verified) {
+    return room;
+  }
+  const photos = await photoBytesForAccount(db, accountId);
+  return {
+    ...room,
+    maxBytes: Math.min(room.maxBytes, maxUnverifiedPhotoBytesPerAccount),
+    roomBytes: Math.min(room.roomBytes, Math.max(0, maxUnverifiedPhotoBytesPerAccount - photos)),
+  };
+}
+
+/**
+ * What frame logs may take of the storage: whatever the rest leaves, at most
+ * 40% of it (so chatty frames alone never show a full account), and always
+ * 4%, so that a frame can still be debugged on an account full of photos.
+ */
+export function frameLogBudget(storageBytes: number, usedBytes: number): number {
+  return Math.round(
+    Math.min(storageBytes * 0.4, Math.max(storageBytes * 0.04, storageBytes - usedBytes)),
+  );
 }
 
 /**
@@ -151,55 +190,44 @@ export async function photoQuotaBytesForAccount(
  * Every enforcement point takes its limit from here rather than from the
  * constants, because a display that promises 10 GB while the refusal fires
  * at 100 MB is worse than having no plans at all. The constants stay
- * exported as the free tier and the fallback — the numbers migration 0045
- * seeds for `payg` are deliberately identical to them, so nothing an
- * existing account has today gets smaller the day plans land.
+ * exported as the free tier and the fallback.
  */
 export interface AccountLimits {
-  backupBytes: number;
   // Frames the cloud renders because there is no computer at the other end
   // (§0.2). Zero on the free plan: it is the one entitlement with a real
   // marginal cost.
   cloudRenderedFrames: number;
-  frameLogBytes: number;
   frames: number;
-  // Before the unverified-email cap, which photoQuotaBytesForAccount applies.
-  photoBytes: number;
   plan: {
     code: string;
     name: string;
     priceMicros: bigint;
   };
-  privateSceneBytes: number;
+  // Photos, private scenes, backups and frame logs together.
+  storageBytes: number;
   subscribed: boolean;
 }
 
 export type PlanLimits = Omit<AccountLimits, "plan" | "subscribed">;
 
 export const freeTierLimits: PlanLimits = {
-  backupBytes: maxBackupBytesPerAccount,
   cloudRenderedFrames: 0,
-  frameLogBytes: maxFrameLogBytesPerAccount,
   frames: maxFramesPerAccount,
-  photoBytes: maxPhotoBytesPerAccount,
-  privateSceneBytes: maxPrivateSceneBytesPerAccount,
+  storageBytes: maxStorageBytesPerAccount,
 };
 
 /**
  * What a plan's entitlements come to on this deployment: the larger of the
  * plan and the deployment's configured floor, so an operator who raised
- * FRAMEOS_CLOUD_MAX_BACKUP_MB for everybody does not have it silently
+ * FRAMEOS_CLOUD_MAX_STORAGE_MB for everybody does not have it silently
  * lowered by a plan row. accountLimits and the plan catalog both read it.
  */
 export function limitsForPlan(plan: BillingPlan): PlanLimits {
   const { entitlements } = plan;
   return {
-    backupBytes: Math.max(entitlements.backupBytes, maxBackupBytesPerAccount),
     cloudRenderedFrames: entitlements.cloudRenderedFrames,
-    frameLogBytes: Math.max(entitlements.frameLogBytes, maxFrameLogBytesPerAccount),
     frames: Math.max(entitlements.frames, maxFramesPerAccount),
-    photoBytes: Math.max(entitlements.photoBytes ?? 0, maxPhotoBytesPerAccount),
-    privateSceneBytes: Math.max(entitlements.privateSceneBytes, maxPrivateSceneBytesPerAccount),
+    storageBytes: Math.max(entitlements.storageBytes ?? 0, maxStorageBytesPerAccount),
   };
 }
 
@@ -544,7 +572,7 @@ export async function accountUsage(
   // when the accounting tables are not migrated, which both handle.
   const plan = await readAccountPlan(db, accountId).catch(() => undefined);
   const limits = await accountLimits(db, accountId, plan);
-  const [scenes, backups, logs, frameCount, cloudRenderedCount, ai, photos, photoQuota] =
+  const [scenes, backups, logs, frameCount, cloudRenderedCount, ai, photos] =
     await Promise.all([
       sceneBytesForAccount(db, accountId),
       backupBytesForAccount(db, accountId),
@@ -553,13 +581,12 @@ export async function accountUsage(
       countCloudRenderedFramesForAccount(db, accountId),
       accountAiSummary(db, accountId, now, plan, options.env),
       photoBytesForAccount(db, accountId),
-      photoQuotaBytesForAccount(db, accountId, limits),
     ]);
   return {
     ai,
     backups: {
       bytes: Math.round(backups),
-      max_bytes: limits.backupBytes,
+      max_bytes: limits.storageBytes,
     },
     // Not bytes, but the same shape of promise to the account: here is the
     // limit, here is where you are against it. Revoked frames still hold a
@@ -579,12 +606,11 @@ export async function accountUsage(
     },
     frame_logs: {
       bytes: Math.round(logs),
-      max_bytes: limits.frameLogBytes,
+      max_bytes: limits.storageBytes,
     },
-    // The photo library (docs/photos.md): uploads over the limit are refused.
     photos: {
       bytes: Math.round(photos),
-      max_bytes: photoQuota,
+      max_bytes: limits.storageBytes,
     },
     // Which plan these limits came from, so a UI can say "on the Private plan"
     // beside the numbers rather than presenting them as laws of nature.
@@ -599,10 +625,17 @@ export async function accountUsage(
     },
     scenes: {
       private_bytes: Math.round(scenes.privateBytes),
-      private_max_bytes: limits.privateSceneBytes,
+      private_max_bytes: limits.storageBytes,
       // Public scenes are free; reported so UIs can say so instead of
       // summing everything into one misleading number.
       public_bytes: Math.round(scenes.publicBytes),
+    },
+    // The one storage number: photos, private scenes, backups and frame logs
+    // against the plan. The `max_bytes` of each of those above is this same
+    // number, for readers from before they shared it.
+    storage: {
+      bytes: Math.round(photos + scenes.privateBytes + backups + logs),
+      max_bytes: limits.storageBytes,
     },
   };
 }
@@ -685,6 +718,11 @@ async function accountAiSummary(
   }
 }
 
+async function frameLogBudgetForAccount(db: FramesDatabase, accountId: string): Promise<number> {
+  const { maxBytes, usedBytes } = await storageRoomForAccount(db, accountId);
+  return frameLogBudget(maxBytes, usedBytes);
+}
+
 /**
  * Cull the OLDEST frame-log rows across the whole account until the total is
  * back under budget. Runs inside the log-ingestion transaction; the running
@@ -704,7 +742,6 @@ export async function cullFrameLogsForFrameOverBudget(
   accountId: string,
   frameId: string,
 ): Promise<boolean> {
-  const { frameLogBytes } = await accountLimits(db, accountId);
   const [totals] = await db
     .select({
       account: sql<number>`coalesce(sum(${frameLogs.sizeBytes}), 0)::float8`,
@@ -715,6 +752,13 @@ export async function cullFrameLogsForFrameOverBudget(
     .where(eq(frames.accountId, accountId));
   const accountBytes = Number(totals?.account ?? 0);
   const frameBytes = Number(totals?.frame ?? 0);
+  // Every log batch comes through here, so what the rest of the account
+  // stores is only added up once the logs could be over at all.
+  const { storageBytes } = await accountLimits(db, accountId);
+  if (accountBytes <= frameLogBudget(storageBytes, storageBytes)) {
+    return false;
+  }
+  const frameLogBytes = await frameLogBudgetForAccount(db, accountId);
   if (accountBytes <= frameLogBytes) {
     return false;
   }
@@ -738,7 +782,7 @@ export async function cullFrameLogsOverBudget(
   db: FramesDatabase,
   accountId: string,
 ): Promise<void> {
-  const { frameLogBytes } = await accountLimits(db, accountId);
+  const frameLogBytes = await frameLogBudgetForAccount(db, accountId);
   await db.execute(sql`
     with ordered as (
       select fl.id,

@@ -50,10 +50,7 @@ import {
   nextSceneVersion,
   writeSceneVersion,
 } from "../../../../../../src/lib/store-version-write";
-import {
-  accountLimits,
-  privateSceneBytesForAccount,
-} from "../../../../../../src/lib/usage";
+import { storageRoomForAccount } from "../../../../../../src/lib/usage";
 
 export const runtime = "nodejs";
 
@@ -347,21 +344,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const { content, validated } = aligned;
 
   // Every save appends an immutable version; without this check the editor
-  // was the one write path that ignored the account byte quota entirely.
+  // was the one write path that ignored the account's storage entirely.
   // Newly linked images count too. Public scenes are free (usage.ts).
   if (scene.visibility !== "public") {
     const previousShas = new Set(previousImages.map((image) => image.sha256));
     const newImageBytes = images
       .filter((image) => !previousShas.has(image.sha256))
       .reduce((sum, image) => sum + image.sizeBytes, 0);
-    const [privateBytes, { privateSceneBytes: maxBytes }] = await Promise.all([
-      privateSceneBytesForAccount(db, session.accountId!),
-      accountLimits(db, session.accountId!),
-    ]);
-    if (privateBytes + content.length + newImageBytes > maxBytes) {
+    const { maxBytes, roomBytes, usedBytes } = await storageRoomForAccount(db, session.accountId!);
+    if (content.length + newImageBytes > roomBytes) {
       return jsonError("storage_quota_exceeded", 403, {
         max_bytes: maxBytes,
-        private_bytes: Math.round(privateBytes),
+        used_bytes: Math.round(usedBytes),
       });
     }
   }

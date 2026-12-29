@@ -4,27 +4,21 @@ import { addMonth, addMonths } from "./subscriptions";
 import { utcDayWindow, utcMonthWindow } from "./account-usage";
 
 describe("the free plan fallback", () => {
-  // The numbers a deployment falls back to when nobody has seeded plans must
-  // be the numbers it already enforced, or migration 0045 would quietly take
-  // storage away from every existing account.
-  it("matches the historical free tier", () => {
+  it("is the free tier, its storage left to the deployment", () => {
     expect(fallbackPaygPlan.entitlements).toEqual({
-      backupBytes: 100 * 1024 * 1024,
       cloudRenderedFrames: 0,
-      frameLogBytes: 100 * 1024 * 1024,
       frames: 20,
-      photoBytes: null,
-      privateSceneBytes: 100 * 1024 * 1024,
+      storageBytes: null,
     });
     expect(fallbackPaygPlan.priceMicros).toBe(0n);
   });
 
-  // Photo storage is a plan number only when the row names it; otherwise it
+  // Storage is a plan number only when the row names it; otherwise it
   // is the deployment's free-plan figure, which auth-web owns.
-  it("reads photo storage from a row that names it and leaves it to the deployment otherwise", () => {
-    expect(entitlementsFrom({ photo_bytes: 524_288_000 }).photoBytes).toBe(524_288_000);
-    expect(entitlementsFrom({ frames: 100 }).photoBytes).toBeNull();
-    expect(entitlementsFrom({ photo_bytes: "lots" }).photoBytes).toBeNull();
+  it("reads storage from a row that names it and leaves it to the deployment otherwise", () => {
+    expect(entitlementsFrom({ storage_bytes: 524_288_000 }).storageBytes).toBe(524_288_000);
+    expect(entitlementsFrom({ frames: 100 }).storageBytes).toBeNull();
+    expect(entitlementsFrom({ storage_bytes: "lots" }).storageBytes).toBeNull();
   });
 });
 

@@ -135,7 +135,7 @@ const hints: Record<string, Hint> = {
   settings_need_newer_firmware:
     "The frame's firmware is too old for one of these settings; see min_frameos_version. Update the frame first (frame_firmware_update).",
   storage_quota_exceeded:
-    "The account's private scene storage is full. Delete scenes or images, or publish scenes (public scenes are free).",
+    "The account's storage is full (photos, private scenes, backups and frame logs share it; see account_quota). Delete photos, scenes or backups, or publish scenes (public scenes are free).",
   too_many_scenes: (error) =>
     "max_scenes" in error.details
       ? "The request carries more scenes than the route converts at once (max_scenes). Split it into smaller batches."

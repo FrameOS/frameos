@@ -6,7 +6,7 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`
   }
-  const units = ['KB', 'MB', 'GB']
+  const units = ['KB', 'MB', 'GB', 'TB']
   let value = bytes
   let unit = 'B'
   for (const next of units) {

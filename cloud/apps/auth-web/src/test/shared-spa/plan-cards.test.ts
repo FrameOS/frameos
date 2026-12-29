@@ -13,12 +13,9 @@ import { planCatalog } from "../../lib/plan-catalog";
 const megabyte = 1024 * 1024;
 const catalog: PlanCatalog = planCatalog(
   {
-    backupBytes: 100 * megabyte,
     cloudRenderedFrames: 0,
-    frameLogBytes: 100 * megabyte,
     frames: 20,
-    photoBytes: 250 * megabyte,
-    privateSceneBytes: 100 * megabyte,
+    storageBytes: 250 * megabyte,
   },
   "payg",
 );
@@ -66,12 +63,9 @@ describe("the plan cards", () => {
 describe("what a plan card's button does", () => {
   const megabytes = 1024 * 1024;
   const free = {
-    backupBytes: 100 * megabytes,
     cloudRenderedFrames: 0,
-    frameLogBytes: 100 * megabytes,
     frames: 20,
-    photoBytes: 250 * megabytes,
-    privateSceneBytes: 100 * megabytes,
+    storageBytes: 250 * megabytes,
   };
   const buyable = new Set([
     "private-2",

@@ -1,5 +1,5 @@
-// Per-account storage quotas (src/lib/usage.ts): private scenes are metered,
-// public scenes are free, backups refuse over budget, frame logs cull their
+// Per-account storage (src/lib/usage.ts), one number: photos, private scenes
+// and backups refuse over it, public scenes are free, frame logs cull their
 // oldest lines instead. Sizes are seeded via the size_bytes columns — the
 // same numbers the accounting sums — so no test ships hundreds of megabytes.
 import { generateKeyPairSync } from "node:crypto";
@@ -12,6 +12,7 @@ import {
   frameLogs,
   frames,
   linkedClients,
+  photoEntries,
   storeScenes,
   storeSceneVersions,
   upsertAccountFromIdentity,
@@ -40,10 +41,9 @@ import { sealedBackupBase64 } from "./sealed-backup";
 import type { PlanCatalog } from "../../lib/plan-catalog";
 import {
   accountUsage,
-  maxBackupBytesPerAccount,
-  maxFrameLogBytesPerAccount,
-  maxPhotoBytesPerAccount,
-  maxPrivateSceneBytesPerAccount,
+  frameLogBudget,
+  maxStorageBytesPerAccount,
+  storageRoomForAccount,
 } from "../../lib/usage";
 
 const cookieJar = vi.hoisted(() => new Map<string, string>());
@@ -409,6 +409,9 @@ describe("the daily AI cap", () => {
   });
 });
 
+// What frame logs may take on an account that stores nothing else.
+const maxLogBytes = frameLogBudget(maxStorageBytesPerAccount, 0);
+
 describe("account storage usage and quotas", () => {
   it("splits scene bytes by visibility — public scenes are free", async () => {
     const accountId = await signIn();
@@ -418,18 +421,20 @@ describe("account storage usage and quotas", () => {
     const usage = await accountUsage(db, accountId);
     expect(usage.scenes.private_bytes).toBe(5_000_000);
     expect(usage.scenes.public_bytes).toBe(50_000_000);
-    expect(usage.scenes.private_max_bytes).toBe(maxPrivateSceneBytesPerAccount);
-    expect(usage.backups.max_bytes).toBe(maxBackupBytesPerAccount);
-    expect(usage.frame_logs.max_bytes).toBe(maxFrameLogBytesPerAccount);
+    expect(usage.scenes.private_max_bytes).toBe(maxStorageBytesPerAccount);
+    // One number, which everything but the public scenes counts against.
+    expect(usage.storage).toEqual({ bytes: 5_000_000, max_bytes: maxStorageBytesPerAccount });
+    expect(usage.backups.max_bytes).toBe(maxStorageBytesPerAccount);
+    expect(usage.frame_logs.max_bytes).toBe(maxStorageBytesPerAccount);
   });
 
   // The plan cards on the usage page: Free is the account's own limits, the
-  // paid stops multiply them, and only Free can be chosen.
+  // paid stops name more, and only Free can be chosen.
   it("offers Free, Private and Business built from the free plan's own numbers", async () => {
     const accountId = await signIn();
     const usage = await accountUsage(db, accountId);
     expect(usage.plan.name).toBe("Free");
-    expect(usage.photos.max_bytes).toBe(maxPhotoBytesPerAccount);
+    expect(usage.photos.max_bytes).toBe(maxStorageBytesPerAccount);
 
     const response = await getPlan(new NextRequest(new URL("/api/account/plan", baseUrl)));
     expect(response.status).toBe(200);
@@ -442,13 +447,10 @@ describe("account storage usage and quotas", () => {
     const free = catalog.groups[0]?.stops[0];
     expect(free).toMatchObject({ code: "payg", current: true, features: [], price_micros: "0" });
     expect(free?.limits).toEqual({
-      backup_bytes: usage.backups.max_bytes,
       cloud_rendered_frames: usage.cloud_rendered_frames.max_count,
-      frame_log_bytes: usage.frame_logs.max_bytes,
       frames: usage.frames.max_count,
       people: 1,
-      photo_bytes: usage.photos.max_bytes,
-      private_scene_bytes: usage.scenes.private_max_bytes,
+      storage_bytes: usage.storage.max_bytes,
     });
     const privatePlan = catalog.groups[1]?.stops[0];
     expect(privatePlan).toMatchObject({ code: "private-2", current: false, price_micros: "2000000" });
@@ -456,13 +458,13 @@ describe("account storage usage and quotas", () => {
       cloud_rendered_frames: 2,
       frames: 40,
       people: 2,
-      photo_bytes: 2 * usage.photos.max_bytes,
+      storage_bytes: 1024 ** 3,
     });
   });
 
   it("refuses a new private scene over the private byte quota", async () => {
     const accountId = await signIn();
-    await seedScene(accountId, "private", maxPrivateSceneBytesPerAccount);
+    await seedScene(accountId, "private", maxStorageBytesPerAccount);
 
     const response = await createScene(
       postJson("/api/account/scenes", {
@@ -474,10 +476,64 @@ describe("account storage usage and quotas", () => {
     expect((await readJson(response)).error).toBe("storage_quota_exceeded");
   });
 
+  it("counts photos, scenes and backups against the same storage", async () => {
+    const accountId = await signIn();
+    const third = Math.floor(maxStorageBytesPerAccount / 3);
+    await seedScene(accountId, "private", third);
+    await db.insert(photoEntries).values({
+      accountId,
+      kind: "file",
+      path: "a.jpg",
+      sizeBytes: third,
+    });
+    expect((await storageRoomForAccount(db, accountId)).roomBytes).toBe(maxStorageBytesPerAccount - 2 * third);
+    await db.update(photoEntries).set({ sizeBytes: 2 * third + 3 }).where(eq(photoEntries.accountId, accountId));
+    const response = await createScene(
+      postJson("/api/account/scenes", {
+        name: "No room beside the photos",
+        scenes: [{ edges: [], id: "s1", name: "No room", nodes: [] }],
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(await readJson(response)).toMatchObject({
+      error: "storage_quota_exceeded",
+      max_bytes: maxStorageBytesPerAccount,
+    });
+  });
+
+  it("lets frame logs take what the rest leaves, and never refuses for them", async () => {
+    const mb = 1024 * 1024;
+    expect(frameLogBudget(250 * mb, 0)).toBe(100 * mb);
+    expect(frameLogBudget(250 * mb, 200 * mb)).toBe(50 * mb);
+    expect(frameLogBudget(250 * mb, 400 * mb)).toBe(10 * mb);
+
+    const accountId = await signIn();
+    const frame = await seedFrame(accountId);
+    // Logs alone at their share do not take room from a scene.
+    await db.insert(frameLogs).values({
+      frameId: frame.id,
+      payload: { label: "old" },
+      sizeBytes: maxLogBytes - 1024,
+      timestamp: new Date(),
+    });
+    expect((await storageRoomForAccount(db, accountId)).usedBytes).toBe(0);
+    // A full account squeezes them to their floor at the next line.
+    await seedScene(accountId, "private", maxStorageBytesPerAccount);
+    const stored = await storeFrameLogs(
+      db,
+      frame.id,
+      [{ payload: { label: "fresh" }, timestamp: new Date() }],
+      accountId,
+    );
+    expect(stored).toHaveLength(1);
+    const rows = await db.select({ payload: frameLogs.payload }).from(frameLogs).where(eq(frameLogs.frameId, frame.id));
+    expect(rows.map((row) => (row.payload as { label: string }).label)).toEqual(["fresh"]);
+  });
+
   it("ignores public bytes when metering a new private scene", async () => {
     const accountId = await signIn();
     // Way past the quota — but public, so free.
-    await seedScene(accountId, "public", maxPrivateSceneBytesPerAccount * 2);
+    await seedScene(accountId, "public", maxStorageBytesPerAccount * 2);
 
     const response = await createScene(
       postJson("/api/account/scenes", {
@@ -503,7 +559,7 @@ describe("account storage usage and quotas", () => {
           .where(eq(linkedClients.accountId, accountId))
       )[0]!.id,
       sha256: "seeded",
-      sizeBytes: maxBackupBytesPerAccount - 2,
+      sizeBytes: maxStorageBytesPerAccount - 2,
     });
 
     const refused = await saveBackup(
@@ -541,8 +597,8 @@ describe("account storage usage and quotas", () => {
   it("culls the oldest frame logs across the account instead of refusing", async () => {
     const accountId = await signIn();
     const frame = await seedFrame(accountId);
-    // Three fat rows, oldest first: 40 + 40 + 40 MiB > the 100 MiB budget.
-    const fat = Math.floor(maxFrameLogBytesPerAccount * 0.4);
+    // Three fat rows, oldest first: 40 + 40 + 40 MiB > the logs' 100 MiB.
+    const fat = Math.floor(maxLogBytes * 0.4);
     for (const label of ["oldest", "middle", "newest"]) {
       await db.insert(frameLogs).values({
         frameId: frame.id,
@@ -566,7 +622,7 @@ describe("account storage usage and quotas", () => {
       .where(eq(frameLogs.frameId, frame.id))
       .orderBy(frameLogs.id);
     const totalBytes = remaining.reduce((sum, row) => sum + row.sizeBytes, 0);
-    expect(totalBytes).toBeLessThanOrEqual(maxFrameLogBytesPerAccount);
+    expect(totalBytes).toBeLessThanOrEqual(maxLogBytes);
     const labels = remaining.map(
       (row) => (row.payload as Record<string, unknown>).label ?? "fresh",
     );
@@ -586,7 +642,7 @@ describe("account storage usage and quotas", () => {
     await db.insert(frameLogs).values({
       frameId: quiet.id,
       payload: { label: "quiet-history" },
-      sizeBytes: maxFrameLogBytesPerAccount - 10 * 1024,
+      sizeBytes: maxLogBytes - 10 * 1024,
       timestamp: new Date(),
     });
     // Three ~6 KiB lines: only the newest fits the chatty frame's allowance.
@@ -613,7 +669,7 @@ describe("account storage usage and quotas", () => {
     const accountId = await signIn();
     const quiet = await seedFrame(accountId, "-quiet");
     const chatty = await seedFrame(accountId, "-chatty");
-    const fat = Math.floor(maxFrameLogBytesPerAccount * 0.3);
+    const fat = Math.floor(maxLogBytes * 0.3);
     // Quiet frame: 30% of the budget as history, written first (lowest ids
     // = the oldest rows, which the account-wide cull would take first).
     await db.insert(frameLogs).values({
@@ -657,7 +713,7 @@ describe("account storage usage and quotas", () => {
     expect(labels).toContain("fresh");
     const total =
       fat + chattyRows.reduce((sum, row) => sum + row.sizeBytes, 0);
-    expect(total).toBeLessThanOrEqual(maxFrameLogBytesPerAccount);
+    expect(total).toBeLessThanOrEqual(maxLogBytes);
   });
 
   it("reports usage with limits on the grants poll", async () => {
@@ -675,6 +731,6 @@ describe("account storage usage and quotas", () => {
       scenes: { private_bytes: number; private_max_bytes: number };
     };
     expect(usage.scenes.private_bytes).toBe(1_234_567);
-    expect(usage.scenes.private_max_bytes).toBe(maxPrivateSceneBytesPerAccount);
+    expect(usage.scenes.private_max_bytes).toBe(maxStorageBytesPerAccount);
   });
 });

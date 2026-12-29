@@ -56,7 +56,7 @@ export function storeSceneErrorMessage(
 
     // Quotas and limits
     case 'storage_quota_exceeded':
-      return 'Over your private scene storage quota — delete a private scene or free up space first'
+      return 'Your storage is full — delete private scenes, photos or backups first'
     case 'scene_quota_exceeded':
       return 'Scene limit reached'
     case 'daily_scene_limit_exceeded':

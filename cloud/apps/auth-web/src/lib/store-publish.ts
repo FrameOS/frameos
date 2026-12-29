@@ -35,9 +35,8 @@ import {
   writeSceneVersion,
 } from "./store-version-write";
 import {
-  accountLimits,
-  privateSceneBytesForAccount,
   sceneBytesTotal,
+  storageRoomForAccount,
 } from "./usage";
 
 export type PublishActor =
@@ -336,7 +335,6 @@ export async function publishStoreScene(
   // Only PRIVATE scenes are metered — publishing publicly is free. The check
   // uses the visibility this publish RESULTS in.
   if (resultingVisibility !== "public") {
-    const privateBytes = await privateSceneBytesForAccount(db, accountId);
     // A version pushed onto an already-private scene adds `content.length`
     // (plus a new cover); if this publish also flips a public scene private,
     // its existing bytes start counting too — fold them in so the flip
@@ -345,17 +343,16 @@ export async function publishStoreScene(
       existing && existing.visibility === "public"
         ? await sceneBytesTotal(db, existing.id)
         : 0;
-    const { privateSceneBytes: maxBytes } = await accountLimits(db, accountId);
+    const { maxBytes, roomBytes, usedBytes } = await storageRoomForAccount(db, accountId);
     if (
-      privateBytes +
-        flippingPrivateBytes +
+      flippingPrivateBytes +
         content.length +
         (uploadedPreview?.length ?? 0) >
-      maxBytes
+      roomBytes
     ) {
       return jsonError("storage_quota_exceeded", 403, {
         max_bytes: maxBytes,
-        private_bytes: Math.round(privateBytes),
+        used_bytes: Math.round(usedBytes),
       });
     }
   }

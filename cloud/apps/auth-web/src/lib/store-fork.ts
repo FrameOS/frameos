@@ -44,8 +44,7 @@ import { maxSceneDescriptionChars, type SceneListing } from "./store-listing";
 import type { PublishActor } from "./store-publish";
 import { alignZipCover, writeSceneVersion } from "./store-version-write";
 import {
-  accountLimits,
-  privateSceneBytesForAccount,
+  storageRoomForAccount,
 } from "./usage";
 
 type Database = ReturnType<typeof createDb>;
@@ -119,7 +118,7 @@ async function forkStoreSceneLocked(db: Database, input: ForkInput) {
   }
 
   // Same per-account quotas as publishing a new scene. Forks are born
-  // private, so their bytes always count against the private-scene quota.
+  // private, so their bytes always count against the storage.
   const sceneLimit = await sceneCountLimit(accountId);
   if (sceneLimit !== null) {
     const [quota] = await db
@@ -132,7 +131,6 @@ async function forkStoreSceneLocked(db: Database, input: ForkInput) {
       });
     }
   }
-  const privateBytes = await privateSceneBytesForAccount(db, accountId);
   const dailyLimit = await newSceneDailyLimit(accountId);
   const dailyLimited =
     dailyLimit === null
@@ -203,11 +201,11 @@ async function forkStoreSceneLocked(db: Database, input: ForkInput) {
   if (rebuilt.length > maxSceneZipBytes) {
     return jsonError("scene_too_large", 413, { max_bytes: maxSceneZipBytes });
   }
-  const { privateSceneBytes: maxPrivateBytes } = await accountLimits(db, accountId);
-  if (privateBytes + rebuilt.length > maxPrivateBytes) {
+  const { maxBytes, roomBytes, usedBytes } = await storageRoomForAccount(db, accountId);
+  if (rebuilt.length > roomBytes) {
     return jsonError("storage_quota_exceeded", 403, {
-      max_bytes: maxPrivateBytes,
-      private_bytes: Math.round(privateBytes),
+      max_bytes: maxBytes,
+      used_bytes: Math.round(usedBytes),
     });
   }
 

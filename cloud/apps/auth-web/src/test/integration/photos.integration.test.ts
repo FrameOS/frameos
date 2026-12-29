@@ -48,10 +48,10 @@ import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { createSession, sessionCookieName } from "../../lib/session";
 import { hashSecret } from "../../lib/secrets";
 
-// A tiny photo quota for this file (read once, when usage.ts loads), so the
+// A tiny storage quota for this file (read once, when usage.ts loads), so the
 // 507 is reachable with handmade images of a few hundred bytes.
 vi.hoisted(() => {
-  process.env.FRAMEOS_CLOUD_MAX_PHOTO_MB = "0.01";
+  process.env.FRAMEOS_CLOUD_MAX_STORAGE_MB = "0.01";
   process.env.FRAMEOS_CLOUD_MAX_UNVERIFIED_PHOTO_MB = "0.005";
 });
 const quotaBytes = Math.round(0.01 * 1024 * 1024);

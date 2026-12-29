@@ -33,7 +33,7 @@ import { nimSceneNames, maxSceneEditsPerHour, maxSceneZipBytes, rebuildZip, vali
 import { imageSetForVersion } from "./store-images";
 import { photoLinkErrorCode } from "./store-photo-links";
 import { alignZipCover, nextSceneVersion, writeSceneVersion } from "./store-version-write";
-import { accountLimits, privateSceneBytesForAccount } from "./usage";
+import { storageRoomForAccount } from "./usage";
 
 // What the code editor on a frame asks of the cloud (docs/code-editor.md
 // "The plane: POST /api/frames/{id}/panel/code"), with the frame's own
@@ -292,11 +292,8 @@ async function appendSceneVersion(
     return refused(aligned.error, aligned.error === "scene_too_large" ? 413 : 409);
   }
   if (scene.visibility !== "public") {
-    const [privateBytes, { privateSceneBytes: maxBytes }] = await Promise.all([
-      privateSceneBytesForAccount(db, accountId),
-      accountLimits(db, accountId),
-    ]);
-    if (privateBytes + aligned.content.length > maxBytes) {
+    const { maxBytes, roomBytes } = await storageRoomForAccount(db, accountId);
+    if (aligned.content.length > roomBytes) {
       return refused("storage_quota_exceeded", 403, { max_bytes: maxBytes });
     }
   }
