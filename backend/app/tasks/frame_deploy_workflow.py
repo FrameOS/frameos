@@ -21,6 +21,7 @@ from app.models.assets import sync_assets
 from app.models.frame import (
     Frame,
     frame_has_shell_access,
+    is_linked_frame,
     normalize_https_proxy,
     normalize_reboot_crontab,
     record_successful_deploy,
@@ -727,6 +728,17 @@ class FrameDeployWorkflow:
             frame_dict["frameos_version"] = previous_frameos_version
         else:
             frame_dict["frameos_version"] = current_frameos_version()
+        if is_linked_frame(self.frame):
+            notes = [
+                "This frame is connected over its own link: a deploy sends its scenes and the settings that changed, "
+                "now or when it is back. FrameOS itself updates through the frame's own signed release upgrade.",
+            ]
+        else:
+            notes = [
+                "No shell on this frame (no SSH key, password or FrameOS Remote): fast deploy pushes scenes and "
+                "settings over the frame's admin API and reloads the runtime. FrameOS itself updates through the "
+                "frame's own signed release upgrade.",
+            ]
         return FrameDeployPlan(
             mode=mode,
             frame_id=int(self.frame.id),
@@ -736,11 +748,7 @@ class FrameDeployWorkflow:
             previous_frameos_version=previous_frameos_version if isinstance(previous_frameos_version, str) else None,
             fast_deploy=FastDeployPlan(reload_supported=True, tls_settings_changed=False, action="http_admin_api"),
             full_deploy=None,
-            notes=[
-                "No shell on this frame (no SSH key, password or FrameOS Remote): fast deploy pushes scenes and "
-                "settings over the frame's admin API and reloads the runtime. FrameOS itself updates through the "
-                "frame's own signed release upgrade.",
-            ],
+            notes=notes,
         )
 
     async def _plan_fast(self, *, frame_dict: dict[str, Any], previous_frameos_version: str | None) -> FrameDeployPlan:

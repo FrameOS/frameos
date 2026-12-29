@@ -691,6 +691,8 @@ describe("frames the backend reaches only over their admin API", () => {
     expect(isAdminApiOnlyFrame({ ...adoptedCard, agent: { agentEnabled: true, agentRunCommands: false } })).toBe(true);
     // rpios and embedded frames never qualify, whatever the flag says.
     expect(isAdminApiOnlyFrame({ mode: "rpios", buildroot: { adopted: true } })).toBe(false);
+    // Linked over the cloud's protocol: no shell whatever the row still holds.
+    expect(isAdminApiOnlyFrame({ mode: "rpios", linked: true, ssh_keys: ["key-1"] })).toBe(true);
     expect(isAdminApiOnlyFrame({ mode: "embedded", buildroot: { adopted: true } })).toBe(false);
     for (const frame of [undefined, null, {}]) {
       expect(isAdminApiOnlyFrame(frame)).toBe(false);

@@ -159,12 +159,28 @@ device's own signed self-upgrade, with the shell verbs refused and hidden.
 Deliberately NOT an escalation path: nothing installs a Remote or an SSH key
 on such a card.
 
-- [ ] Stage 1: the backend hosts the management WebSocket. Either port
-  `cloud/apps/frame-hub` (~3.7k lines of TS: session auth, protocol,
-  queue, rate limits) into the FastAPI app or run the hub as a sidecar
-  the add-on ships; either way it passes the contract fixtures as the
-  fourth walker. Exit: a cloud-enrolled frame pointed at a backend URL
-  behaves identically.
+Stage 1 is in place too (2026-12-29, `docs/api-triality.md` "Linked
+frames"): the backend hosts the management WebSocket in the FastAPI app
+(`backend/app/ws/frame_hub.py`), enrolls frames by claim token, serves their
+service keys and passes the contract fixtures as the fourth walker. A Linux
+frame given a claim token and this backend's address where it would have the
+cloud's is managed over its own socket, with no change on the frame (tried
+with the released 2026.12.10 runtime). What it left:
+
+- [ ] ESP32 and Pico boards are refused at enrollment
+  (`unsupported_platform`): a set over 512 KiB has to go out in the cloud's
+  parts and patches (`lib/scenes-patch.ts`), and a board has its pulls.
+- [ ] There is no UI: a claim token is minted over the API
+  (`POST …/frames/claim_tokens`), and the device flow (the code on the
+  frame's own screen) is the cloud's alone. Both are stage 2's.
+- [ ] Local network access. The runtime holds any provider's scenes off the
+  LAN until it is turned on (`docs/lan-access.md`), and a backend's owner
+  expects no such block. The verbs that turn it on with the panel's code are
+  not sent by this backend; the frame's own admin page has the switch. And a
+  frame that still runs a provider's scenes cannot enroll with another
+  provider on the LAN: the exemption is the linked provider's address, not
+  the one it is about to enroll with (`hub_client.nim` `policyCacheExempt`).
+
 - [ ] Stage 2: adoption is enrollment. The device mints its keypair, the
   backend mints the token, the write-back sets the provider URL — the
   same write-back adoption does today with `serverHost`. The setup portal,

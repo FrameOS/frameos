@@ -83,8 +83,10 @@ Two rules that shape most entries:
   `docs/cloud-frames.md`, parity matrix in `docs/api-triality.md`. Since
   2026-09-07 the direction is that the backend becomes a provider speaking
   the cloud's protocol and the frame sees one "server to connect to"
-  (`docs/convergence-todo.md` item 7); until that lands, "both" still means
-  both.
+  (`docs/convergence-todo.md` item 7). Its first stage is in: a backend hosts
+  the management WebSocket for a Linux frame that enrolls with a claim token
+  (`docs/api-triality.md` "Linked frames"). Until the rest lands, "both"
+  still means both.
 - **The cloud has no shell verbs, on purpose.** Terminal, ping and debug panels
   are backend-only by design, not by omission. A stolen cloud account must not
   become a shell on someone's LAN. `docs/buildroot-privileges.md` audits how

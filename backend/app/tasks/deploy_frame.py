@@ -140,8 +140,13 @@ async def deploy_frame_task(ctx: dict[str, Any], id: int, task_id: str | None = 
     # deploy: FrameOS on it changes through its own signed upgrade, and
     # everything else is the same push the fast deploy makes. Every enqueue
     # path (the deploy button, next_action, set_next_scene) lands here.
-    from app.models.frame import frame_has_shell_access
+    from app.models.frame import frame_has_shell_access, is_linked_frame
 
+    if is_linked_frame(frame):
+        from app.tasks.fast_deploy_frame import deploy_over_link
+
+        await deploy_over_link(db, redis, id, job_id=job_id, task_id=task_id, task_label="full")
+        return
     if not frame_has_shell_access(frame):
         from app.tasks.fast_deploy_frame import deploy_over_admin_api
 

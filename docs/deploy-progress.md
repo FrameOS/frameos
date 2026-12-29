@@ -205,6 +205,10 @@ the fleet update all get a bar.
 | `notify_update_available` on a Linux frame | `upgrade` (`cloud:upgrade` lines, then the hello) |
 | `restart_runtime`, `reboot` | `restart`, `reboot` |
 
+A self-hosted backend's linked frame (`docs/api-triality.md` "Linked frames")
+has the same kinds, moved by `backend/app/ws/frame_hub.py` from the same
+signals; its deploy is `cloud_scenes`.
+
 The hub moves records with a compare-and-set on `(id, at)` and re-reads on a
 lost race, so a "sent" and an "ack" landing together end where the stage
 gating says, whichever wrote first.

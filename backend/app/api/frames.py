@@ -156,6 +156,7 @@ from app.utils import admin_api_assets, embedded_assets, virtual_assets
 from app.api.frame_sync import (
     _frame_admin_request,
     frame_has_shell_access,
+    is_linked_frame,
     adopt_standalone_frame,
     apply_frame_sync,
     get_frame_sync_status,
@@ -1578,6 +1579,19 @@ async def api_frame_ping(
     if mode_normalised not in {"icmp", "http"}:
         _bad_request("Ping mode must be 'icmp' or 'http'")
 
+    if is_linked_frame(frame):
+        # No address to ping: whether it answers on its link is the question.
+        started = time.perf_counter()
+        try:
+            status, body, _hdrs = await _fetch_frame_http_bytes(frame, redis, path="/ping")
+            message = _format_body_preview(body) or f"HTTP {status}"
+        except HTTPException as exc:
+            status, message = None, str(exc.detail)
+        return FramePingResponse(
+            ok=status == 200, mode="http" if mode_normalised == "http" else "icmp", target="the frame's link",
+            elapsed_ms=(time.perf_counter() - started) * 1000, status=status, message=message,
+        )
+
     if not is_safe_host(frame.frame_host):
         raise HTTPException(status_code=400, detail="Unsafe frame host")
     await assert_target_allowed(frame.frame_host, what="Frame host")
@@ -1767,6 +1781,14 @@ async def dispatch_frame_event(db: Session, redis: Redis, frame: Frame, event: s
             db, redis, frame, scenes_override=upload, scene_id=scene_id
         )
         return "OK"
+    if is_linked_frame(frame):
+        from app.utils.frame_link_transport import dispatch_link_event
+
+        outcome = await dispatch_link_event(db, redis, frame, event, body)
+        if event in {"setCurrentScene", "setSceneState", "uploadScenes"}:
+            target = body.get("sceneId") if isinstance(body, dict) else None
+            await _mark_frame_states_cache_stale(redis, frame, scene_id=target if isinstance(target, str) else None)
+        return outcome
     # A thin client (ESP32-C3, classic ESP32, Pico) renders nothing itself and
     # keeps no scene state: the backend is its runtime, as for a virtual frame.
     # The scene choice and its state go into the store the next render pull is
@@ -1959,6 +1981,8 @@ async def api_frame_upload_scenes(
     scenes, body = _normalize_upload_scenes_payload(body)
     scene_id = body.get("sceneId")
     _validate_upload_scenes_payload(scenes, scene_id)
+    if is_linked_frame(frame):
+        return await dispatch_frame_event(db, redis, frame, "uploadScenes", {**body, "scenes": scenes})
     # The editor's scenes, as this frame's runtime has to receive them (an
     # older one gets data/immich back: utils/retired_apps.py).
     from app.utils.retired_apps import frame_runtime_version, scenes_for_frame
@@ -4737,6 +4761,8 @@ async def api_frame_set_next_scene(
         except Exception as e:
             await _fail_deploy_progress_for(db, redis, frame, str(e))
             raise HTTPException(status_code=HTTPStatus.INTERNAL_SERVER_ERROR, detail=str(e))
+        if is_linked_frame(frame):
+            return {"message": "Scene push queued for the frame"}
         return {"message": "Scene deploy queued over the frame's admin API"}
 
     state_dir = _frame_state_dir(frame)
@@ -4877,7 +4903,7 @@ async def api_frame_update_endpoint(
     # is the one way in: switching it off or blanking it locks the backend
     # out for good. The form disables the switch and says why; this is the
     # same rule for API callers.
-    if "frame_admin_auth" in update_data and not frame_has_shell_access(frame):
+    if "frame_admin_auth" in update_data and not frame_has_shell_access(frame) and not is_linked_frame(frame):
         proposed = normalize_frame_admin_auth(update_data.get("frame_admin_auth"))
         if not (proposed["enabled"] and proposed["user"] and proposed["pass"]):
             raise HTTPException(
