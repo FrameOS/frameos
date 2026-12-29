@@ -61,29 +61,14 @@ if(IDF_TARGET STREQUAL "esp32s31")
 endif()
 # ESP-IDF's Wi-Fi libraries reach the link as Espressif built them, and the
 # linker cannot shorten their code: tools/relax_prebuilt.py says why, and
-# writes a copy it can. The link takes the copies. add_prebuilt_library is
-# ESP-IDF's function for a library that comes built
-# (tools/cmake/utilities.cmake); CMake keeps a function that is defined again
-# under its name with an underscore. Xtensa only: the mark is its assembler's.
+# writes a copy it can. The link takes the copies
+# (tools/relax_prebuilt_libs.cmake, which CMake reads at the end of its own
+# project(): the toolchain is loaded by then, and no component added yet).
+# Xtensa only: the mark is its assembler's.
 set(FOS_RELAX_PREBUILT "${CMAKE_CURRENT_LIST_DIR}/tools/relax_prebuilt.py")
 set(FOS_RELAXED_LIBS net80211 pp core coexist)
 if(IDF_TARGET STREQUAL "esp32s3")
-    function(add_prebuilt_library target_name lib_path)
-        if(target_name IN_LIST FOS_RELAXED_LIBS)
-            get_filename_component(lib_path "${lib_path}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_LIST_DIR}")
-            set(fos_copy "${CMAKE_BINARY_DIR}/fos_relaxed/lib${target_name}.a")
-            idf_build_get_property(fos_python PYTHON)
-            execute_process(
-                COMMAND "${fos_python}" "${FOS_RELAX_PREBUILT}" "${lib_path}" "${fos_copy}"
-                RESULT_VARIABLE fos_relaxed)
-            if(NOT fos_relaxed EQUAL 0)
-                message(FATAL_ERROR "tools/relax_prebuilt.py failed on ${lib_path}")
-            endif()
-            set_property(GLOBAL APPEND PROPERTY FOS_RELAXED "${target_name}")
-            set(lib_path "${fos_copy}")
-        endif()
-        _add_prebuilt_library(${target_name} "${lib_path}" ${ARGN})
-    endfunction()
+    set(CMAKE_PROJECT_frameos_esp32_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/tools/relax_prebuilt_libs.cmake")
 endif()
 project(frameos_esp32)
 
