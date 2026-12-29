@@ -1,10 +1,20 @@
 #include "lcd_splash.h"
 
 #include <stddef.h>
-#include <string.h>
+#include <stdlib.h>
 
-#include "lcd_splash_mark.h"
-#include "lcd_splash_text.h"
+#include "fos_inflate_image.h"
+#include "lcd_splash_runs.h"
+
+fos_lcd_splash_t *fos_lcd_splash_open(void)
+{
+    return (fos_lcd_splash_t *)fos_inflated_image(FOS_SPLASH_DEFLATED, sizeof(FOS_SPLASH_DEFLATED), sizeof(fos_lcd_splash_t));
+}
+
+void fos_lcd_splash_close(fos_lcd_splash_t *splash)
+{
+    free(splash);
+}
 
 /* frameos_mark.svg's squares, bottom-left to top-right (the same three as
  * status_screen.nim's markSquareColors). */
@@ -72,14 +82,14 @@ static void put_run(uint16_t *fb, int width, int height, int x, int y, int count
     for (int k = 0; k < count; k++, index += step) fb[index] = color;
 }
 
-void fos_lcd_splash_draw(uint16_t *fb, int width, int height, uint32_t t_ms, bool squares_only)
+void fos_lcd_splash_draw(const fos_lcd_splash_t *splash, uint16_t *fb, int width, int height, uint32_t t_ms, bool squares_only)
 {
     if (turned()) {
         int swap = width;
         width = height;
         height = swap;
     }
-    if (!fb || width < FOS_SPLASH_MARK_W || height < FOS_SPLASH_MARK_H) return;
+    if (!splash || !fb || width < FOS_SPLASH_MARK_W || height < FOS_SPLASH_MARK_H) return;
     static const uint8_t white[3] = {0xff, 0xff, 0xff};
     uint8_t squares[3][3];
     fos_lcd_splash_square_colors(t_ms, squares);
@@ -95,17 +105,16 @@ void fos_lcd_splash_draw(uint16_t *fb, int width, int height, uint32_t t_ms, boo
     int y0 = (height - FOS_SPLASH_MARK_H) / 2;
     /* In the picture's own sides from here; put_run turns them onto the panel. */
     int pw = turned() ? height : width, ph = turned() ? width : height;
-    for (int y = 0; y < FOS_SPLASH_MARK_H; y++) {
-        int x = 0;
-        for (int i = FOS_SPLASH_MARK_ROWS[y]; i < FOS_SPLASH_MARK_ROWS[y + 1]; i++) {
-            uint16_t run = FOS_SPLASH_MARK_RUNS[i];
-            int length = run >> 8;
-            int layer = (run >> 5) & 7;
-            int alpha = run & 31;
-            if (layer >= first_layer && x + length <= FOS_SPLASH_MARK_W) {
-                put_run(fb, pw, ph, x0 + x, y0 + y, length, shades[layer][alpha]);
-            }
-            x += length;
+    for (int i = 0, x = 0, y = 0; i < FOS_SPLASH_MARK_RUN_COUNT; i++) {
+        int length = splash->mark_lengths[i];
+        int layer = splash->mark_shades[i] >> 5;
+        if (layer >= first_layer) {
+            put_run(fb, pw, ph, x0 + x, y0 + y, length, shades[layer][splash->mark_shades[i] & 31]);
+        }
+        x += length;
+        if (x >= FOS_SPLASH_MARK_W) { /* a row's runs end at the mark's side */
+            x = 0;
+            y++;
         }
     }
 }
@@ -113,7 +122,8 @@ void fos_lcd_splash_draw(uint16_t *fb, int width, int height, uint32_t t_ms, boo
 /* The line's top: this far under the mark. */
 #define STATUS_GAP 28
 
-void fos_lcd_splash_draw_status(uint16_t *fb, int width, int height, fos_lcd_splash_status_t status)
+void fos_lcd_splash_draw_status(const fos_lcd_splash_t *splash, uint16_t *fb, int width, int height,
+                                fos_lcd_splash_status_t status)
 {
     int pw = width, ph = height;
     if (turned()) {
@@ -122,7 +132,7 @@ void fos_lcd_splash_draw_status(uint16_t *fb, int width, int height, fos_lcd_spl
     }
     int mark_y = (height - FOS_SPLASH_MARK_H) / 2;
     int y0 = mark_y + FOS_SPLASH_MARK_H + STATUS_GAP;
-    if (!fb || width < FOS_SPLASH_MARK_W || width < FOS_SPLASH_TEXT_MAX_W || height < FOS_SPLASH_MARK_H ||
+    if (!splash || !fb || width < FOS_SPLASH_MARK_W || width < FOS_SPLASH_TEXT_MAX_W || height < FOS_SPLASH_MARK_H ||
         y0 + FOS_SPLASH_TEXT_H > height) {
         return;
     }
@@ -141,12 +151,12 @@ void fos_lcd_splash_draw_status(uint16_t *fb, int width, int height, fos_lcd_spl
     uint16_t shades[32];
     for (int alpha = 0; alpha < 32; alpha++) shades[alpha] = shade(gray, alpha);
     int x0 = (width - line_w) / 2;
+    const uint8_t *counts = splash->text_counts, *runs = splash->text_runs;
+    for (int skip = line * FOS_SPLASH_TEXT_H; skip > 0; skip--) runs += *counts++;
     for (int y = 0; y < FOS_SPLASH_TEXT_H; y++) {
-        int first = FOS_SPLASH_TEXT_ROWS[line * FOS_SPLASH_TEXT_H + y];
-        int last = FOS_SPLASH_TEXT_ROWS[line * FOS_SPLASH_TEXT_H + y + 1];
         int x = 0;
-        for (int i = first; i < last; i++) {
-            uint8_t run = FOS_SPLASH_TEXT_RUNS[i];
+        for (int left = *counts++; left > 0; left--) {
+            uint8_t run = *runs++;
             int length = (run >> 5) + 1;
             if ((run & 31) != 0 && x + length <= line_w) put_run(fb, pw, ph, x0 + x, y0 + y, length, shades[run & 31]);
             x += length;

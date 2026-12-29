@@ -2095,8 +2095,8 @@ bytecode), not built:
 - What the fold leaves: 123 groups, 7.9 KB (GCC's local `$isra`/`$constprop`
   clones, which a rename cannot reach; the registry's `initScene` ×52, whose
   addresses the app table takes; IDF's own).
-- The LCD splash's tables deflated and inflated by the ROM's tinfl: −3.2 KB
-  net, ~6 KB of PSRAM and the decoder while it shows.
+- (Built 2026-12-30, −3,520: "The boot splash, deflated" below.) The LCD
+  splash's tables deflated and inflated by the ROM's tinfl: −3.2 KB net, ~6 KB of PSRAM and the decoder while it shows.
 - `fos_config.c`'s load and save as a field table: −1.5 to −2 KB.
 - FreeRTOS's `port_IntStack`: 3 KB of stored zeros in `.data` (IDF puts
   `DRAM_ATTR` on an uninitialised array); an IDF patch.
@@ -2404,7 +2404,7 @@ Nothing that keeps every behaviour is near that size. What closes the gap is a d
 | TLS: P-521, non-AES GCM, CCM, deterministic ECDSA, RSA key exchange | −8,192 | Servers that offer only those |
 | `blends.nim` at -Os | −6,976 | Hue, saturation, color, luminosity, soft light, burn and dodge blending about half as fast; normal blending is in images/paints and stays -O2 |
 | `paths.nim`'s per-path setup at -Os (estimate) | ≈ −5,000 | Needs a bench of an animated SVG |
-| The LCD splash's tables deflated | ≈ −3,200 | 18 KB of RAM during the splash |
+| ~~The LCD splash's tables deflated~~ (built 2026-12-30, −3,520) | ≈ −3,200 | 17 KB of PSRAM as it opens, 6.3 KB while it shows |
 | `-d:danger` (every Nim check and assertion) | −108,624 | All of the above at once (−162,464 in September, before the check pass and the folds) |
 
 Each Nim flag was a whole build with it added to `FRAMEOS_EXTRA_NIM_FLAGS`.
@@ -5778,3 +5778,41 @@ again through the pass as it ships, both included: the same results. On a
 SenseCAP Indicator the bench's scenes, layouts, input, desktop, storm, soak,
 offline and reboot suites ran without a crash, and nothing was slower than
 2026.12.9 by the bench's own comparison.
+
+## The boot splash, deflated: −3,520 (2026-12-30)
+
+The mark an LCD shows while it boots and the three lines under it were 6,676
+bytes of tables, read for a few seconds of a boot and by the "Updating"
+screen. They are one raw deflate stream of 2,953 now, which the ROM's tinfl
+inflates (`fos_inflate_image`, the bytecode's inflater, in a file of its own
+since the thin-client build links the splash too).
+
+| | Image | Δ |
+|---|---:|---:|
+| main 6c96ac5d4 (ESP-IDF 5.5.7) | 3,272,576 | |
+| the splash deflated | 3,269,056 | −3,520 |
+
+- Like bytes stand together in what is deflated (the mark's lengths, its
+  shades, the lines' counts, their runs): 2,953 bytes, where the tables as
+  they stood came to about 3,260. The rows' starts are gone: a row of the
+  mark ends at its side, and a line's row says how many runs it has.
+- Who draws opens the splash and closes it (`fos_lcd_splash_open`): the
+  panel's start and the splash's task share one, the "Updating" screen opens
+  its own. It is 6.3 KB of PSRAM while the splash shows and 11 KB more for
+  the inflater's state during the opening. With no room it draws nothing: a
+  black panel until the first picture.
+- What is drawn is the same to the pixel: 1,400 pictures (five panel sizes,
+  four rotations, each status, the animation's frames) by the code before
+  and after.
+
+Looked at with it:
+
+- `FOS_COLD_OPTIONS` for ESP-IDF's protocol code, estimated at −3.1 KB on
+  5.5.4, is −1,072 on 5.5.7 over 23 components and about −1,400 over the
+  five that gain (mbedTLS −688, NVS −246, wpa_supplicant −195, lwIP −140,
+  `esp_http_client` −93); `http_parser` is +274. Not taken for that.
+- What ESP-IDF 5.5.7 added (+33 KB, #1650) is its prebuilt Wi-Fi and
+  Bluetooth code and safer re-pairing: no option of it that a frame could do
+  without.
+- **The console's text stays as it is** (owner, 2026-12-30): stored deflated
+  it was about −11 KB, for 241 `printf`s rewritten and no `-Wformat` on them.

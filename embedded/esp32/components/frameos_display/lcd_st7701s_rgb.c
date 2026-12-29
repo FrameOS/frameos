@@ -901,7 +901,7 @@ static esp_err_t rgb_init_on_isr_core(void)
  * over (Wi-Fi, the runtime, the scene) runs as it would without it. */
 static void splash_task(void *arg)
 {
-    (void)arg;
+    fos_lcd_splash_t *splash = arg; /* the task's to close */
     int64_t start_us = esp_timer_get_time();
     int shown = FOS_LCD_SPLASH_NO_STATUS; /* the line on the glass */
     while (s_splash_on) {
@@ -910,7 +910,7 @@ static void splash_task(void *arg)
         if (s_splash_on) {
             int64_t now_us = esp_timer_get_time();
             uint16_t *fb = (uint16_t *)s_fbs[s_front];
-            fos_lcd_splash_draw(fb, s_width, s_height,
+            fos_lcd_splash_draw(splash, fb, s_width, s_height,
                                 (uint32_t)((now_us - start_us) / 1000), true);
             /* A wait that lasts gets its line; a line already up is
              * replaced at once, so it never says what is already done. */
@@ -918,7 +918,7 @@ static void splash_task(void *arg)
             if (wanted != shown &&
                 (shown != FOS_LCD_SPLASH_NO_STATUS ||
                  now_us - s_splash_status_at_us >= (int64_t)FOS_LCD_SPLASH_STATUS_DELAY_MS * 1000)) {
-                fos_lcd_splash_draw_status(fb, s_width, s_height,
+                fos_lcd_splash_draw_status(splash, fb, s_width, s_height,
                                            (fos_lcd_splash_status_t)wanted);
                 shown = wanted;
             }
@@ -926,6 +926,7 @@ static void splash_task(void *arg)
         }
         xSemaphoreGive(s_write_lock);
     }
+    fos_lcd_splash_close(splash);
     vTaskDelete(NULL);
 }
 
@@ -1263,14 +1264,18 @@ int fos_lcd_st7701s_init(void)
     /* Black with the FrameOS mark until the first picture, not a white
      * panel for the seconds Wi-Fi, the runtime and the scene take: every
      * buffer, so whichever is scanned shows it. */
+    fos_lcd_splash_t *splash = fos_lcd_splash_open();
     for (int i = 0; i < LCD_FBS; i++) {
         memset(s_fbs[i], 0, LCD_FB_BYTES);
-        fos_lcd_splash_draw((uint16_t *)s_fbs[i], s_width, s_height, 0, false);
+        fos_lcd_splash_draw(splash, (uint16_t *)s_fbs[i], s_width, s_height, 0, false);
     }
     backlight_set(true);
     s_ready = true;
     s_splash_on = true;
-    if (xTaskCreate(splash_task, "fos_splash", 2048, NULL, 1, NULL) != pdPASS) s_splash_on = false;
+    if (xTaskCreate(splash_task, "fos_splash", 2048, splash, 1, NULL) != pdPASS) {
+        s_splash_on = false;
+        fos_lcd_splash_close(splash);
+    }
     ESP_LOGI(TAG, "%s %dx%d up: RGB565 scan-out from PSRAM, pclk %lu Hz", s_board->preset, s_width,
              s_height, (unsigned long)s_board->pclk_hz);
     return 0;
@@ -1380,10 +1385,12 @@ esp_err_t fos_lcd_st7701s_backlight(bool on)
 
 static void draw_updating(uint8_t *fb)
 {
+    fos_lcd_splash_t *splash = fos_lcd_splash_open();
     memset(fb, 0, LCD_FB_BYTES);
-    fos_lcd_splash_draw((uint16_t *)fb, s_width, s_height, 0, false);
-    fos_lcd_splash_draw_status((uint16_t *)fb, s_width, s_height,
+    fos_lcd_splash_draw(splash, (uint16_t *)fb, s_width, s_height, 0, false);
+    fos_lcd_splash_draw_status(splash, (uint16_t *)fb, s_width, s_height,
                                FOS_LCD_SPLASH_UPDATING);
+    fos_lcd_splash_close(splash);
 }
 
 /* The esp_timer task: a store that never ended. The picture from before

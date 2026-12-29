@@ -702,7 +702,7 @@ static void present_back(void)
  * only the squares go over the bus. */
 static void splash_task(void *arg)
 {
-    (void)arg;
+    fos_lcd_splash_t *splash = arg; /* the task's to close */
     int64_t start_us = esp_timer_get_time();
     int shown = FOS_LCD_SPLASH_NO_STATUS;
     while (s_splash_on) {
@@ -714,12 +714,12 @@ static void splash_task(void *arg)
             int back = (s_front + 1) % QSPI_FBS;
             memcpy(s_fbs[back], s_fbs[s_front], s_fb_bytes);
             uint16_t *fb = (uint16_t *)s_fbs[back];
-            fos_lcd_splash_draw(fb, s_board->width, s_board->height, (uint32_t)((now_us - start_us) / 1000), true);
+            fos_lcd_splash_draw(splash, fb, s_board->width, s_board->height, (uint32_t)((now_us - start_us) / 1000), true);
             int wanted = s_splash_status;
             if (wanted != shown &&
                 (shown != FOS_LCD_SPLASH_NO_STATUS ||
                  now_us - s_splash_status_at_us >= (int64_t)FOS_LCD_SPLASH_STATUS_DELAY_MS * 1000)) {
-                fos_lcd_splash_draw_status(fb, s_board->width, s_board->height, (fos_lcd_splash_status_t)wanted);
+                fos_lcd_splash_draw_status(splash, fb, s_board->width, s_board->height, (fos_lcd_splash_status_t)wanted);
                 shown = wanted;
             }
             s_generation[back]++;
@@ -728,6 +728,7 @@ static void splash_task(void *arg)
         }
         xSemaphoreGive(s_write_lock);
     }
+    fos_lcd_splash_close(splash);
     vTaskDelete(NULL);
 }
 
@@ -876,9 +877,10 @@ int fos_lcd_qspi_init(void)
     }
     /* Black with the FrameOS mark until the first picture, in both buffers,
      * onto the glass before it is lit. */
+    fos_lcd_splash_t *splash = fos_lcd_splash_open();
     for (int i = 0; i < QSPI_FBS; i++) {
         memset(s_fbs[i], 0, s_fb_bytes);
-        fos_lcd_splash_draw((uint16_t *)s_fbs[i], b->width, b->height, 0, false);
+        fos_lcd_splash_draw(splash, (uint16_t *)s_fbs[i], b->width, b->height, 0, false);
     }
     s_front = 0;
     push_all(s_fbs[0]);
@@ -893,7 +895,10 @@ int fos_lcd_qspi_init(void)
     s_stats.spi_hz = b->spi_hz;
     s_ready = true;
     s_splash_on = true;
-    if (xTaskCreate(splash_task, "fos_splash", 2560, NULL, 1, NULL) != pdPASS) s_splash_on = false;
+    if (xTaskCreate(splash_task, "fos_splash", 2560, splash, 1, NULL) != pdPASS) {
+        s_splash_on = false;
+        fos_lcd_splash_close(splash);
+    }
     ESP_LOGI(TAG, "%s %dx%d up: RGB565 on %d lane(s) at %lu Hz", b->preset, b->width, b->height,
              b->dc >= 0 ? 1 : 4, (unsigned long)b->spi_hz);
     return 0;
