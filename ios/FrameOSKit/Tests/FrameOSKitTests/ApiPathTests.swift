@@ -70,4 +70,10 @@ import Testing
             #expect((error as? APIError)?.message == "That name cannot be used in an address.")
         }
     }
+
+    @Test func aFilesNameStaysInItsHeader() {
+        let part = APIClient.MultipartPart(name: "file", filename: "a\"\r\n\r\nb\n.jpg", data: Data("x".utf8))
+        #expect(String(decoding: ApiPaths.multipartBody([part], boundary: "B"), as: UTF8.self)
+            == "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a_____b_.jpg\"\r\n\r\nx\r\n--B--\r\n")
+    }
 }

@@ -379,13 +379,19 @@ public enum ApiPaths {
         }.joined(separator: "&")
     }
 
+    /// A name inside a part's header: a file's own name may hold a quote or a
+    /// line break, which would end the value, or the header, there.
+    private static func quoted(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { "\"\r\n".unicodeScalars.contains($0) ? "_" : $0 }))
+    }
+
     static func multipartBody(_ parts: [APIClient.MultipartPart], boundary: String) -> Data {
         var body = Data()
         for part in parts {
             body.append(Data("--\(boundary)\r\n".utf8))
-            var disposition = "Content-Disposition: form-data; name=\"\(part.name)\""
+            var disposition = "Content-Disposition: form-data; name=\"\(quoted(part.name))\""
             if let filename = part.filename {
-                disposition += "; filename=\"\(filename.replacingOccurrences(of: "\"", with: "_"))\""
+                disposition += "; filename=\"\(quoted(filename))\""
             }
             body.append(Data("\(disposition)\r\n".utf8))
             if let contentType = part.contentType {
