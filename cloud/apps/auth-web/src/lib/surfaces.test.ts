@@ -24,6 +24,18 @@ afterEach(() => {
 });
 
 describe("surface routing", () => {
+  it("never redirects to a host named in the path", () => {
+    configureMergedOrigins();
+    process.env.FRAMEOS_FLASHER_APP_URL = "https://flash.frameos.net";
+    process.env.FRAMEOS_PLAYGROUND_APP_URL = "https://playground.frameos.net";
+    for (const host of ["flash", "playground"]) {
+      expectRoute(`https://${host}.frameos.net//evil.example/x`, {
+        kind: "redirect",
+        url: "https://cloud.frameos.net/evil.example/x",
+      });
+    }
+  });
+
   // cloud/docs/flasher.md: flash.frameos.net in production, /flash on the
   // cloud origin without one.
   it("serves the flasher at the root of its own host", () => {
