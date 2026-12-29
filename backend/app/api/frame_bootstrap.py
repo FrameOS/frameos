@@ -501,9 +501,12 @@ if [ -d "$artifact_root/vendor" ]; then
   cp -R "$artifact_root/vendor/." "$FRAMEOS_DIR/vendor/"
 fi
 
+# The frame's keys, passwords and Wi-Fi: its owner's to read, as after a
+# deploy, and never anybody else's in between.
+install -m 0600 /dev/null "$frameos_release_dir/frame.json"
 cat > "$frameos_release_dir/frame.json" <<'FRAMEOS_CONFIG_JSON'
 {config_json}FRAMEOS_CONFIG_JSON
-cp "$frameos_release_dir/frame.json" "$remote_release_dir/frame.json"
+install -m 0600 "$frameos_release_dir/frame.json" "$remote_release_dir/frame.json"
 
 cat > "$work_dir/scenes.json" <<'FRAMEOS_SCENES_JSON'
 {scenes_json}FRAMEOS_SCENES_JSON

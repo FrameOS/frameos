@@ -353,7 +353,7 @@ final class ScenePicker extends LinearLayout {
         }
     }
 
-    /** One scene or layout: its picture with the tick on it, its name and a line about it. */
+    /** One scene or layout: its picture with the tick on it, its name, a line about it and what it may do here. */
     private final class Tile extends LinearLayout {
         final SceneStore.Scene scene;
         final boolean layout;
@@ -401,6 +401,11 @@ final class ScenePicker extends LinearLayout {
             about.setLines(2);
             about.setEllipsize(TextUtils.TruncateAt.END);
             addView(about);
+            if (!scene.asks.isEmpty()) {
+                TextView asks = Ui.text(host, scene.asks, 12, Ui.WARN);
+                asks.setPadding(0, Ui.dp(host, 2), 0, 0);
+                addView(asks);
+            }
             usual = Ui.text(host, "", 13, Ui.TEXT);
             usual.setTypeface(null, Typeface.BOLD);
             usual.setPadding(0, Ui.dp(host, 10), 0, Ui.dp(host, 10));

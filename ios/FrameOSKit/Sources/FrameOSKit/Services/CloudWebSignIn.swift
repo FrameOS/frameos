@@ -111,7 +111,7 @@ extension AuthService {
         }
         var account = existing ?? signingIn.account
         if !email.isEmpty { account.email = email }
-        let client = APIClient(account: account, credentials: signingIn.currentCredentials)
+        let client = APIClient(account: account, credentials: signingIn.currentCredentials, keepsCredentials: false)
         return (try await finishCloud(account, client), client)
     }
 

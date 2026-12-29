@@ -56,6 +56,8 @@ suite "the scene store in the browser preview":
     check show.kind == spcShow
     check show.scenes.len == 2
     check show.scenes[0].id.string == "radar"
+    for scene in show.scenes: # no service key of the page's own scenes
+      check scene.origin{"settings"} == newJArray()
     check show.dropIds.len == 0
     # Taken once.
     check takeStorePreviewChange().kind == spcNone

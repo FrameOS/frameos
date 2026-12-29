@@ -433,6 +433,21 @@ static void test_scopes(void)
           "and it does not adopt the frame");
     CHECK(fos_lan_access_consume("232323", t0 + 12, LAN) == FOS_LAN_ACCESS_OK, "it turns access on");
     CHECK(fos_lan_access_panel_code(t0 + FOS_LAN_ACCESS_TTL_SEC + 20, LAN, NULL) == 0, "nothing pending later");
+    /* POST /api/adopt takes no login: wrong adoption codes from the network
+     * spend no budget, and a spent one keeps no backend out. */
+    int64_t t = t0 + 3 * FOS_LAN_ACCESS_BUDGET_QUIET_SEC;
+    for (int round = 0; round < 3; round++, t += 10) {
+        script(one, 1);
+        CHECK(fos_lan_access_start(t, scripted_rng, ADOPT) != 0, "an adoption code starts (%d)", round);
+        for (int i = 0; i < FOS_LAN_ACCESS_MAX_ATTEMPTS; i++) fos_lan_access_consume("000000", t, ADOPT);
+        CHECK(fos_lan_access_consume("212121", t, ADOPT) == FOS_LAN_ACCESS_CODE_EXPIRED, "five tries end it");
+    }
+    CHECK(!fos_lan_access_rate_limited(t), "the budget is whole");
+    spend_budget(t);
+    CHECK(fos_lan_access_rate_limited(t + 100), "spent by local network codes");
+    script(one, 1);
+    CHECK(fos_lan_access_start(t + 100, scripted_rng, ADOPT) != 0, "an adoption code still starts");
+    CHECK(fos_lan_access_consume("212121", t + 101, ADOPT) == FOS_LAN_ACCESS_OK, "and is taken");
 }
 
 int main(void)

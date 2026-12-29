@@ -2766,7 +2766,9 @@ proc decodeWebpInfo*(data: string): WebpInfo {.raises: [PixieError].} =
       fourcc = data.readStrChecked(pos, 4)
       size = data.readUint32le(pos + 4).int
       payloadOffset = pos + 8
-    if size > result.fileSize - payloadOffset:
+    # Past 2 GB it is a negative int where an int is 32 bits (a board, wasm):
+    # a chunk of -8 bytes was read again, and kept again, for ever.
+    if size < 0 or size > result.fileSize - payloadOffset:
       failInvalid("truncated " & fourcc & " chunk")
 
     let kind = fourcc.chunkKind()

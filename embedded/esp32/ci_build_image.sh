@@ -238,6 +238,16 @@ idf.py "${IDF_PREVIEW[@]}" -B "$BUILD_DIR" \
     -D SDKCONFIG_DEFAULTS="$SDKCONFIG_DEFAULTS" \
     reconfigure build merge-bin
 
+# Kconfig drops a setting it does not know without a word, and what it kept out
+# of the image comes back. The S3's alone: the other chips' overlays turn
+# PSRAM and Bluetooth off under the settings of sdkconfig.defaults, and QEMU's
+# is no image anybody runs.
+if [[ "$CHIP" == "esp32-s3" && "$QEMU_SMOKE" != "1" ]]; then
+    IFS=';' read -r -a asked_defaults <<<"$SDKCONFIG_DEFAULTS"
+    python "$SCRIPT_DIR/tools/check_sdkconfig.py" "$SDKCONFIG_PATH" \
+        "$BUILD_DIR/config/kconfig_menus.json" "${asked_defaults[@]}"
+fi
+
 # link_order.txt may name objects of ESP-IDF's and the toolchain's as well as
 # FrameOS's own. One that ESP-IDF's linker script places itself (code it sends
 # to IRAM) must not be in it: no image from a build where one is.

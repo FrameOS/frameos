@@ -593,7 +593,7 @@ proc runOnScene(loop: EventLoop, scene: FrameScene, name: string, payload: JsonN
       loop.c.render_wanted = true
   of raNever: discard
 
-proc mapped(loop: EventLoop, rules: JsonNode, scope: string, sceneId: string,
+proc mapped(loop: EventLoop, origin: EventOrigin, rules: JsonNode, scope: string, sceneId: string,
             name: string, payload: var JsonNode): bool =
   ## One event map (event_map.nim) applied to an event on its way to a
   ## scene: the frame's (`scope` "frame") or the installed scene's. False
@@ -625,7 +625,10 @@ proc mapped(loop: EventLoop, rules: JsonNode, scope: string, sceneId: string,
       # The lock this makes is of this rule (`lockRule`); a scene's map is no
       # place a wake finds one.
       loop.lockRuleSeen = if sceneId.len == 0: index else: -1
-    loop.enqueue(eoEventMap, emit, copy(write))
+    # A press a scene made up presses the owner's rule with a scene's hand:
+    # what no scene may send (the volume) is refused as the scene's.
+    loop.enqueue(if origin == eoScene and not originMayEmit(eoScene, emit): eoScene else: eoEventMap,
+      emit, copy(write))
     return false
   loop.log(entry)
   payload = applyEventMapRule(rule, payload)
@@ -636,14 +639,14 @@ proc frameMapped(loop: EventLoop, origin: EventOrigin, name: string, payload: va
   ## the frame's whatever is showing. What the map itself emitted is exempt.
   if origin == eoEventMap or loop.frameConfig.isNil:
     return true
-  loop.mapped(loop.frameConfig.eventMap, "frame", "", name, payload)
+  loop.mapped(origin, loop.frameConfig.eventMap, "frame", "", name, payload)
 
 proc sceneMapped(loop: EventLoop, origin: EventOrigin, scene: FrameScene, name: string,
                  payload: var JsonNode): bool =
   ## The installed scene's event map, after the frame's.
   if origin == eoEventMap:
     return true
-  loop.mapped(scene.eventMap, "scene", scene.id.string, name, payload)
+  loop.mapped(origin, scene.eventMap, "scene", scene.id.string, name, payload)
 
 proc refused(loop: EventLoop, envelope: EventEnvelope, reason: string, sceneId = ""): bool =
   ## Logs `event:refused` (docs/events.md) and is false, so a caller can

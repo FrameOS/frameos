@@ -31,6 +31,8 @@ import { parseRenderScale } from '../../../../utils/renderScale'
 import { collectScenePreviewPayloadScenes, scenesLogic } from './scenesLogic'
 import { appsModel } from '../../../../models/appsModel'
 import { gatePreviewSettings } from './previewKeyConsentLogic'
+import { collectSecretSettingsFromScenes } from '../secretSettings'
+import { revealServicesQuery } from '../../../../utils/sceneServices'
 import type { FrameType } from '../../../../types'
 import { sceneNodes, scenesJsonForPreviewRuntime } from '../../../../utils/sceneApp'
 
@@ -712,12 +714,17 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
       // secret-using apps still previews fine if this fails. On the cloud
       // GET /api/settings already answers with the merged {group: value}
       // object; the backend assembles the same shape per frame.
+      // Only what the previewed scenes declare is asked for, and with nothing
+      // declared nothing is.
+      const services = collectSecretSettingsFromScenes(payloadScenes, appsModel.findMounted()?.values.apps ?? {})
       let settings: Record<string, any> = {}
       try {
-        if (isCloudMode()) {
+        if (services.length === 0) {
+          // no keys to read
+        } else if (isCloudMode()) {
           // reveal=1: the cloud masks secrets by default; the preview runs the
           // scene in this browser and needs the real keys. Session-only.
-          const response = await apiFetch(`/api/settings?reveal=1`)
+          const response = await apiFetch(`/api/settings?${revealServicesQuery(services)}`)
           if (response.ok) {
             settings = (await response.json()) ?? {}
           } else if (response.status === 403) {

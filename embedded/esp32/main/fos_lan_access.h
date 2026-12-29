@@ -14,7 +14,10 @@
  * The same ceremony adopts the frame by a backend (docs/scene-settings.md
  * "Connecting the frame"): a code minted for the `adopt` scope is shown by
  * the frame page and only POST /api/adopt (fos_http.c) takes it. A code is
- * good for the scope it was shown for alone, and the budget is shared.
+ * good for the scope it was shown for alone. An adoption code has no part in
+ * the budget: its route takes no login, so anybody on the network could spend
+ * it, for days, for the local network code too. Each five tries at one take a
+ * person at the frame.
  *
  * Plain C with no IDF beyond a spinlock, so main/tests/test_fos_lan_access.c
  * runs the whole state machine on a laptop: the clock and the RNG are the
@@ -96,7 +99,8 @@ typedef enum {
 
 /* Start a challenge for `scope` at `now_s` (fos_lan_access_now()), replacing
  * any pending one. Returns its generation, never 0 — or 0 when the wrong-code
- * budget is spent (`rate_limited`), leaving any pending challenge as it was. */
+ * budget is spent (`rate_limited`, never for ADOPT), leaving any pending
+ * challenge as it was. */
 uint32_t fos_lan_access_start(int64_t now_s, fos_lan_access_rng_t rng, fos_lan_access_scope_t scope);
 
 /* Check `code` (NULL or "" = none given, `code_required`) for `scope`. With
@@ -104,7 +108,7 @@ uint32_t fos_lan_access_start(int64_t now_s, fos_lan_access_rng_t rng, fos_lan_a
  * pending for another scope is `code_expired` and costs no attempt: there is
  * no code for this scope to guess (the Pi's consumeLocalAccessCode). OK
  * clears the challenge, so does the wrong code that spends the last attempt;
- * every wrong code counts against the budget. */
+ * every wrong code but an adoption's counts against the budget. */
 fos_lan_access_result_t fos_lan_access_consume(const char *code, int64_t now_s, fos_lan_access_scope_t scope);
 
 /* Drop any pending challenge (local network access turned off: the code has nothing

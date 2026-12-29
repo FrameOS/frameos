@@ -69,7 +69,7 @@ extension AuthService {
                                             nonce: String, givenName: String?, familyName: String?) async throws -> AppleStep
     {
         let draft = Account(kind: .cloud, baseURL: baseURL, email: "")
-        let client = APIClient(account: draft, credentials: AccountCredentials())
+        let client = APIClient(account: draft, credentials: AccountCredentials(), keepsCredentials: false)
         var body: [String: JSONValue] = [
             "authorization_code": .string(authorizationCode),
             "identity_token": .string(identityToken),

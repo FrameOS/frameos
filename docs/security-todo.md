@@ -19,7 +19,7 @@ the code has moved since. Items carry how far they were taken:
 **Where it stands.** What is open is, in order:
 
 1. **The settings group**: which stored keys and secrets reach a scene, a
-   preview or a frame. One of its items is High.
+   preview or a frame.
 2. **Settings only the owner can change**: repository, organization and
    service settings no pull request can reach.
 3. **Design decisions** and small residues the fix-up left, then leads.
@@ -54,29 +54,9 @@ Rules that came out of the reviews and apply to new code:
 
 ---
 
-## High — the settings group
+## The settings group
 
-- **The browser preview gives the previewed scene every saved secret.**
-  [confirmed] `frontend/src/sceneWorkspace/SceneLivePreview.tsx:816` fetches
-  `settings?reveal=1`, keeps every group with string fields (`:826-842`) and
-  hands them all to the wasm runtime (`:954`), which releases a group to any
-  app that names it. On the cloud that is the six service groups plus
-  `openAI.backendApiKey`, inside the reveal window (two hours by default); a
-  public store page `/s/<slug>` is enough and the Preview panel is on by
-  default. On a backend a browser session gets them (API tokens no longer
-  do, since #1028) and the groups include `buildHost.sshKey`,
-  `defaults.wifiPassword`, `modalSandbox` and `homeAssistant.mqttPassword`.
-  The "Run preview" gate (`sceneWorkspace/lib/preview-settings.ts`,
-  `gatedServicesForScenes`) knows only the six service groups, stops at
-  `node.data.sources = {}` where the runtime falls back to `scene.apps`
-  (`interpreter.nim:324-331`), and exempts an unchanged repo app that
-  shares its JS realm with the scene's other apps. The frames workspace's
-  older consent (`previewKeyConsent.ts`, `secretSettings.ts`,
-  `sceneApps.ts:157`) has the same holes. Fix: the preview gets only the
-  service groups this scene was granted, `?reveal=1` narrows to those
-  fields, and "declared" is computed in one place.
-
-The rest of the group, Medium unless marked:
+Medium unless marked:
 
 - **A kept secret follows a changed URL.** [traced] `POST /api/settings`
   (`app/api/settings/route.ts:149-205`) asks no recent auth and refuses no
@@ -215,10 +195,6 @@ settings page.
   turn holds nearly every MCP tool under the user's cookie. Since #1032 a
   scene the user does not own is wrapped as untrusted, which narrows who can
   steer it. Fix: a `confirm` tool returns a proposal the user clicks.
-- **Two parses of app text on a board have no depth bound.** [traced,
-  #1034's residue] `storeChooseLayout` (the store's layout action) and
-  `jsFrame` read with std/json; the rest of the runtime's own parses are
-  bounded at 32 on a board. Fix: `parseJsonBounded` at both.
 
 ## Low
 
@@ -285,6 +261,17 @@ settings page.
   frames when the claimed IP matches the request peer or
   `embedded.followBootIp` is set (deliberate: ESP32 DHCP follow).
 
+### Android frame
+
+- The app signs in to its own runtime at `127.0.0.1:8787` with the admin
+  password and knows nothing of who listens there (`MainActivity.java`, the
+  `/api/admin/login` post). [read] Another app on the device that holds the
+  port while the runtime is down is handed the password, and the runtime
+  cannot bind. Prove the password instead of sending it, or hand the app a
+  session over the input socket, whose far end is known (`SO_PEERCRED`).
+- "Select all" in the app's scene list takes every scene of a shelf, whatever
+  it asks for and whoever published it; each tile says what its scene asks.
+
 ### ESP32 and Pico
 
 - No stack protector, no heap poisoning, no end-of-stack watchpoint (flash
@@ -321,11 +308,8 @@ Worth a second look; none of these is a finding yet.
   (`saveHereCode`). `storeAction('layout')` is not
   behind the `store` permission (it picks a look).
 - **Device.** The root worker reads `./frame.json` by path
-  (`privileged_worker.nim:97-100`, `setup.nim:913-924`); a predictable
-  `/tmp/frameos-setup-<epoch>-<name>` precedes a `sudo install`
-  (`device_setup.nim:385-392`); two worker routes read live config strings
-  without `liveConfigValue` (`server/api.nim:1164-1175,1259`,
-  `web_routes.nim:92,112`); `scenes.json.gz` is written world-readable
+  (`privileged_worker.nim:97-100`, `setup.nim:913-924`); the setup
+  pages read live config strings on a worker (`web_routes.nim`, `setupHtml`); `scenes.json.gz` is written world-readable
   (`setup.nim:1039`). ESP32: the microphone pins, `gpio_buttons` and
   `event_map` are cloud-settable (`fos_cloud.c:2724-2843`), so check a pin
   held low cannot open the microphone with nobody there.

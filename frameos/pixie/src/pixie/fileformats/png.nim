@@ -1062,6 +1062,16 @@ else:
     for i in 0 ..< len:
       result = pngCrcTable[(result xor data[i].uint32) and 0xff] xor (result shr 8)
 
+proc chunkLength(value: uint32): int {.raises: [PixieError].} =
+  ## A chunk's length as an int, compared as the unsigned number it is: past
+  ## 2 GB it is a negative int where an int is 32 bits (a board, wasm), which
+  ## no "past the end of the file" refused, and a palette of -3 bytes was a
+  ## copy of 4 GB. A gigabyte at most, so that adding a place in the file to
+  ## it does not wrap either.
+  if value > 0x40000000'u32:
+    failInvalid()
+  value.int
+
 func chunkKind(name: openArray[char]): uint32 =
   ## A chunk's type, its four letters, as one number: what a chunk is is
   ## then a comparison of numbers, where a string made of the letters was an
@@ -1216,13 +1226,10 @@ proc parsePngStructure(
     if r.pos + 8 > r.total:
       failInvalid()
 
-    let chunkLen = r.readU32be().int
+    let chunkLen = r.readU32be().chunkLength
     crc = 0xffffffff'u32
     r.readBytesCrc(cast[ptr UncheckedArray[uint8]](chunkType[0].addr), 4, crc, true)
     let chunk = chunkKind(chunkType)
-
-    if chunkLen > high(int32).int:
-      failInvalid()
 
     if r.pos + chunkLen + 4 > r.total:
       failInvalid()
@@ -1411,9 +1418,7 @@ proc decodePngStreamScaledInto*(
   while idatRemaining < 0:
     if r.totalLen > 0 and r.pos + 8 > r.totalLen:
       failInvalid()
-    let chunkLen = r.readU32be().int
-    if chunkLen > high(int32).int:
-      failInvalid()
+    let chunkLen = r.readU32be().chunkLength
     if r.totalLen > 0 and r.pos + 4 + chunkLen + 4 > r.totalLen:
       failInvalid()
     crc = 0xffffffff'u32
@@ -1481,9 +1486,7 @@ proc decodePngStreamScaledInto*(
           failCRC()
         if r.totalLen > 0 and r.pos + 8 > r.totalLen:
           failInvalid()
-        let chunkLen = r.readU32be().int
-        if chunkLen > high(int32).int:
-          failInvalid()
+        let chunkLen = r.readU32be().chunkLength
         crc = 0xffffffff'u32
         r.readExactCrc(
           cast[ptr UncheckedArray[uint8]](chunkType[0].addr), 4, crc, true)

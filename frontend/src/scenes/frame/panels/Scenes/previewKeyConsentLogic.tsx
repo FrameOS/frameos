@@ -1,6 +1,8 @@
 import { MakeLogicType, actions, kea, listeners, path, reducers } from 'kea'
 
 import type { AppConfig, FrameScene } from '../../../../types'
+import { previewServiceSettings, type ServiceSettings } from '../../../../utils/sceneServices'
+import { collectSecretSettingsFromScenes } from '../secretSettings'
 import {
   PreviewKeyConsentAnswer,
   PreviewKeyConsentRequest,
@@ -110,25 +112,27 @@ export function requestPreviewKeyConsent(request: PreviewKeyConsentRequest): Pro
   })
 }
 
-export interface GatedPreviewSettings<T extends Record<string, unknown>> {
+export interface GatedPreviewSettings {
   /** The settings to hand the preview, or null when the user cancelled. */
-  settings: T | null
+  settings: ServiceSettings | null
   /** Groups kept out of this preview (denied now or remembered). */
   withheld: string[]
 }
 
 /**
  * The gate every browser preview goes through once it has fetched settings:
- * remembered answers apply silently, the rest asks. Owner-authored scenes
- * never ask (`treatAllAsStore` marks a store template preview whose scenes
+ * the preview gets the services its scenes declare and nothing else of the
+ * settings, remembered answers apply silently, the rest asks. Owner-authored
+ * scenes never ask (`treatAllAsStore` marks a store template preview whose scenes
  * are not stamped yet).
  */
-export async function gatePreviewSettings<T extends Record<string, unknown>>(
+export async function gatePreviewSettings(
   scenes: FrameScene[],
   apps: Record<string, AppConfig>,
-  settings: T,
+  allSettings: Record<string, unknown>,
   treatAllAsStore = false
-): Promise<GatedPreviewSettings<T>> {
+): Promise<GatedPreviewSettings> {
+  const settings = previewServiceSettings(allSettings, collectSecretSettingsFromScenes(scenes, apps))
   let remembered = readRememberedPreviewKeyDecisions()
   const toAsk = previewKeyGroupsToAsk(scenes, apps, settings, remembered, treatAllAsStore)
   let deniedNow: string[] = []

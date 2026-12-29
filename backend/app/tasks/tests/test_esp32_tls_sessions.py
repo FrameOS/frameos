@@ -260,12 +260,19 @@ def test_the_image_has_tls_13_for_a_client_and_no_more():
     cmake = (COMPONENT / "CMakeLists.txt").read_text()
     for wrapped in (
         "mbedtls_ssl_config_defaults",
-        "mbedtls_ssl_tls13_handshake_server_step",
         "mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets",
         "psa_crypto_init",
     ):
         assert f'"-Wl,--wrap={wrapped}"' in cmake
-    assert "fos_mbedtls_config.h" in (ESP32_DIR / "CMakeLists.txt").read_text()
+    project = (ESP32_DIR / "CMakeLists.txt").read_text()
+    assert "fos_mbedtls_config.h" in project
+    # ESP-IDF wraps the server's step itself since 5.5.7: its wrap is given the
+    # glue's refusal for the real one, and a second wrap fails the link.
+    assert "--wrap=mbedtls_ssl_tls13_handshake_server_step" not in cmake
+    assert '"__real_mbedtls_ssl_tls13_handshake_server_step=fos_tls13_no_server_step"' in project
+    assert "return MBEDTLS_ERR_SSL_BAD_CONFIG;" in _function(
+        GLUE.read_text(), "int fos_tls13_no_server_step(mbedtls_ssl_context *ssl)"
+    )
     config = (ESP32_DIR / "fos_mbedtls_config.h").read_text()
     assert "RSA" not in re.sub(r"/\*.*?\*/", "", config, flags=re.S)
     # Boards that run no scene.
@@ -274,18 +281,14 @@ def test_the_image_has_tls_13_for_a_client_and_no_more():
 
 
 def test_the_esp32_s31_has_it_too_on_esp_idf_6():
-    # mbedTLS 4 has no signal to switch off, and ESP-IDF 6.1 wraps the server's
-    # half itself: a second wrap of either fails the link.
+    # mbedTLS 4 has no signal to switch off, and its own locks around PSA: a
+    # wrap of either fails the link.
     assert "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set" not in (ESP32_DIR / "sdkconfig.defaults.esp32s31").read_text()
     cmake = (COMPONENT / "CMakeLists.txt").read_text()
     tls13 = cmake[cmake.index("if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)") :]
     idf5 = tls13[tls13.index("if(IDF_VERSION_MAJOR LESS 6)") : tls13.index("endif()")]
     assert "mbedtls_ssl_config_defaults" not in idf5
-    for wrapped in (
-        "mbedtls_ssl_tls13_handshake_server_step",
-        "mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets",
-        "psa_crypto_init",
-    ):
+    for wrapped in ("mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets", "psa_crypto_init"):
         assert f'"-Wl,--wrap={wrapped}"' in idf5
 
 

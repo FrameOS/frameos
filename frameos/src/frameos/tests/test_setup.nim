@@ -400,12 +400,13 @@ block test_release_activation_switches_staged_release_current_symlink:
     ("", 0)
   )
   try:
-    let setupResult = setupReleaseActivation("/srv/frameos/releases/release_build123")
+    let setupResult = setupReleaseActivation("/srv/frameos/releases/release_build123", proc(link, dir: string) =
+      commands.add("link " & link & " to " & dir))
 
     doAssert not setupResult.rebootRequired
     doAssert commands == @[
       "mkdir -p /srv/frameos/state",
-      "rm -rf '/srv/frameos/releases/release_build123/state' && ln -s /srv/frameos/state '/srv/frameos/releases/release_build123/state'",
+      "link /srv/frameos/releases/release_build123/state to /srv/frameos/state",
       # Before the symlink moves, never after: a reset between the two leaves
       # `current` on the old release, which still works.
       "sync",
@@ -414,6 +415,34 @@ block test_release_activation_switches_staged_release_current_symlink:
   finally:
     resetSetupCommandRunnerForTest()
 
+block test_shared_state_link_follows_nothing_planted_in_its_place:
+  # Root makes the link in a directory a Buildroot runtime can add names to.
+  let root = getTempDir() / ("frameos-state-link-" & $epochTime().int64)
+  let (release, state, other) = (root / "release", root / "state", root / "other")
+  for dir in [release, state, other]: createDir(dir)
+  writeFile(other / "keep", "root's")
+  try:
+    let link = release / "state"
+    linkSharedState(link, state)
+    doAssert expandSymlink(link) == state
+    linkSharedState(link, state) # again, over its own
+    doAssert expandSymlink(link) == state
+    # A link to a directory: replaced, never written into or emptied.
+    removeFile(link)
+    createSymlink(other, link)
+    linkSharedState(link, state)
+    doAssert expandSymlink(link) == state
+    # A directory holding a link out: gone, and what the link named is not.
+    removeFile(link)
+    createDir(link / "sub")
+    createSymlink(other, link / "sub" / "out")
+    linkSharedState(link, state)
+    doAssert expandSymlink(link) == state
+    doAssert readFile(other / "keep") == "root's"
+    doAssert not symlinkExists(other / "state")
+  finally:
+    removeDir(root)
+
 block test_release_activation_does_not_repoint_current_when_running_current_release:
   var commands: seq[string] = @[]
   setSetupCommandRunnerForTest(proc(command: string): SetupCommandResult =
@@ -421,12 +450,13 @@ block test_release_activation_does_not_repoint_current_when_running_current_rele
     ("", 0)
   )
   try:
-    let setupResult = setupReleaseActivation("/srv/frameos/current")
+    let setupResult = setupReleaseActivation("/srv/frameos/current", proc(link, dir: string) =
+      commands.add("link " & link & " to " & dir))
 
     doAssert not setupResult.rebootRequired
     doAssert commands == @[
       "mkdir -p /srv/frameos/state",
-      "rm -rf '/srv/frameos/current/state' && ln -s /srv/frameos/state '/srv/frameos/current/state'",
+      "link /srv/frameos/current/state to /srv/frameos/state",
       # A fast deploy rewrites frame.json and scenes.json.gz inside
       # /srv/frameos/current, so the flush matters there too even though no
       # symlink moves.

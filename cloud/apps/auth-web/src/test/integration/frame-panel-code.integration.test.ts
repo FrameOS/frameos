@@ -20,13 +20,18 @@ import {
   storeSceneVersions,
   upsertAccountFromIdentity,
 } from "@frameos-cloud/db";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseInputItem, ResponsesToolDefinition } from "../../lib/ai/openai";
 
 const cookieJar = vi.hoisted(() => new Map<string, string>());
 const script = vi.hoisted(() => ({
   requests: [] as { input: ResponseInputItem[]; instructions: string; tools: ResponsesToolDefinition[] }[],
-  rounds: [] as { text: string; calls: { name: string; arguments: Record<string, unknown>; call_id: string }[] }[],
+  rounds: [] as {
+    text: string;
+    calls: { name: string; arguments: Record<string, unknown>; call_id: string }[];
+    fails?: string;
+    usage?: { inputTokens: number; outputTokens: number };
+  }[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -48,16 +53,22 @@ vi.mock("../../lib/ai/openai", async (importOriginal) => {
       instructions,
       tools,
       onTextDelta,
+      signal,
     }: {
       input: ResponseInputItem[];
       instructions: string;
       tools: ResponsesToolDefinition[];
       onTextDelta: (delta: string) => void;
+      signal?: AbortSignal;
     }) => {
+      signal?.throwIfAborted();
       script.requests.push({ input: JSON.parse(JSON.stringify(input)), instructions, tools });
       const round = script.rounds[script.requests.length - 1] ?? { calls: [], text: "" };
       if (round.text) {
         onTextDelta(round.text);
+      }
+      if (round.fails) {
+        throw new Error(round.fails);
       }
       const functionCalls = round.calls.map((call) => ({
         arguments: JSON.stringify(call.arguments),
@@ -75,7 +86,14 @@ vi.mock("../../lib/ai/openai", async (importOriginal) => {
         ],
         outputText: round.text,
         status: "completed",
-        usage: { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 10, outputTokens: 5, reasoningTokens: 0 },
+        usage: {
+          cacheWriteTokens: 0,
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          ...round.usage,
+        },
       };
     },
   };
@@ -95,6 +113,7 @@ import { POST as assignFrameScenes } from "../../../app/api/frames/[frameId]/sce
 import { POST as panelCode } from "../../../app/api/frames/[frameId]/panel/code/route";
 import { POST as saveAccountSettings } from "../../../app/api/settings/route";
 import { waitForPendingAiMetering } from "../../lib/billing";
+import { inFlightSpendMicros, resetSpendReservationsForTests } from "../../lib/ai/spend-reservations";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { createSession, sessionCookieName } from "../../lib/session";
 
@@ -111,6 +130,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   resetRateLimitForTests();
+  resetSpendReservationsForTests();
   cookieJar.clear();
   script.requests.length = 0;
   script.rounds.length = 0;
@@ -320,6 +340,68 @@ describe("POST /api/frames/{id}/panel/code: ask", () => {
     expect(await assignments(frame.frame_id)).toEqual([]);
     expect(await newestPush(frame.frame_id)).toBeUndefined();
     expect(await db.select().from(storeScenes)).toEqual([]);
+  });
+
+  describe("on the operator's key", () => {
+    beforeEach(() => {
+      vi.stubEnv("FRAMEOS_AI_SHARED_KEY_ACCESS", "all");
+      vi.stubEnv("FRAMEOS_AI_CHAT_OPENAI_API_KEY", "sk-shared");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    // One round of this is worth more than a day's allowance and its overdraft.
+    const dear = { inputTokens: 0, outputTokens: 2_000_000 };
+    const search = { calls: [{ arguments: { query: "clock" }, call_id: "s", name: "search_apps" }], text: "" };
+
+    it("stops a draft once its rounds have used up the allowance, and meters it", async () => {
+      const frame = await activeFrame();
+      script.rounds.push({ ...search, usage: dear }, search, search);
+      const response = await code(frame.frame_id, frame.access_token, { action: "ask", prompt: "a clock" });
+      expect(await response.json()).toMatchObject({
+        detail: expect.stringContaining("free AI allowance"),
+        error: "ai_unavailable",
+      });
+      expect(script.requests).toHaveLength(1);
+      await waitForPendingAiMetering();
+      expect(await db.select().from(aiUsageRecords)).toMatchObject([
+        { credentialSource: "shared", outputTokens: 2_000_000, surface: "code_editor" },
+      ]);
+      expect(inFlightSpendMicros(frame.accountId)).toBe(0n);
+      // And the next one is not let in.
+      const next = await code(frame.frame_id, frame.access_token, { action: "ask", prompt: "a clock" });
+      expect(next.status).toBe(503);
+      expect(script.requests).toHaveLength(1);
+    });
+
+    it("meters a draft that broke off", async () => {
+      const frame = await activeFrame();
+      script.rounds.push({ ...search, usage: { inputTokens: 1_000, outputTokens: 700 } }, { calls: [], fails: "socket hang up", text: "" });
+      const response = await code(frame.frame_id, frame.access_token, { action: "ask", prompt: "a clock" });
+      expect(response.status).toBe(502);
+      await waitForPendingAiMetering();
+      const [record, ...rest] = await db.select().from(aiUsageRecords);
+      expect(rest).toEqual([]);
+      expect(record).toMatchObject({ outputTokens: 700, rounds: 2 });
+      // The round that failed is counted by its estimate.
+      expect(record!.inputTokens).toBeGreaterThan(1_000);
+    });
+
+    it("runs three at once and no more", async () => {
+      const frame = await activeFrame();
+      const answers = await Promise.all(
+        Array.from({ length: 8 }, () =>
+          code(frame.frame_id, frame.access_token, { action: "ask", prompt: "a clock" }),
+        ),
+      );
+      expect(answers.filter((answer) => answer.status === 503)).toHaveLength(5);
+      expect(script.requests).toHaveLength(3);
+      expect(await answers.find((answer) => answer.status === 503)!.json()).toMatchObject({
+        detail: expect.stringContaining("At most 3"),
+        error: "ai_unavailable",
+      });
+    });
   });
 
   it("changes the scene it is given and keeps its id", async () => {

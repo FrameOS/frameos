@@ -193,8 +193,14 @@ on Free.
   $100 plus VAT. The balance grows by the payment less Stripe's **actual**
   fee, never an estimate: until Stripe has settled the charge the webhook
   answers 503 and Stripe sends it again.
+- **A turn is let in, measured and metered in one place**, `admitAiTurn`
+  (`src/lib/ai/turn-spend.ts`), on every surface: the two chats, a frame's
+  voice chat and its code editor. It is reserved before the gate is asked, so
+  requests that arrive together count each other, each round is checked
+  against the line (sub-turns included), and it stays reserved until what it
+  used is in the ledger. An account has three running a surface.
 - **A balance goes back** on request (`returnAiBalance`, the button on the
-  usage page) and before an account is deleted: refunds of the payments,
+  usage page; refused with `ai_in_use` while a reply runs on it) and before an account is deleted: refunds of the payments,
   newest first, with their VAT. Within 14 days of a payment Stripe's fee goes
   back too (the consumer's right to withdraw); after that it is kept.
 - **A renewal with AI use on it is two payments here**, the plan's under the

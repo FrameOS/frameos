@@ -6,6 +6,7 @@ import {
   isLinkOfKind,
 } from "../../../../src/lib/backend-auth";
 import { jsonError, requireDatabase } from "../../../../src/lib/device-flow";
+import { linkedFrameIsPending } from "../../../../src/lib/frame-device-auth";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { accountUsage } from "../../../../src/lib/usage";
 
@@ -39,6 +40,9 @@ export async function GET(request: NextRequest) {
     !isLinkOfKind(linkedClient, "frame")
   ) {
     return jsonError("insufficient_scope", 403);
+  }
+  if (await linkedFrameIsPending(db, linkedClient)) {
+    return jsonError("frame_not_active", 409);
   }
 
   // Display/contact snapshot only, so the backend can show "Connected as

@@ -53,10 +53,13 @@ from app.utils.rate_limit import hit_rate_limit
 from app.utils.retired_apps import frame_runtime_version
 from app.utils.scene_app import scene_app_key
 from app.utils.scene_edits import scene_edited
+from app.utils.upload_limits import read_body_limited
 from . import api_public
 
 __all__ = ["api_frame_panel_scenes", "api_panel_scenes"]
 
+# An action and a scene's id: a few hundred bytes.
+MAX_BODY_BYTES = 4 * 1024
 PANEL_ACTIONS = ("install", "update", "updateAll", "updates", "remove", "preview", "discard")
 STORE_SCENE_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_STORE_SCENES_BYTES = 4 * 1024 * 1024
@@ -411,8 +414,8 @@ async def api_frame_panel_scenes(
 async def _panel_scenes(request: Request, id: int | None, authorization: str | None, db: Session, redis: Redis):
     frame = _frame_from_bearer(db, id, authorization)
     try:
-        body = json.loads((await request.body())[: 4 * 1024] or b"{}")
-    except ValueError:
+        body = json.loads(await read_body_limited(request, MAX_BODY_BYTES) or b"{}")
+    except (ValueError, HTTPException):
         body = None
     reading = isinstance(body, dict) and body.get("action") == "updates"
     if await hit_rate_limit(

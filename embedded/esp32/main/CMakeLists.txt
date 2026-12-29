@@ -23,6 +23,7 @@ idf_component_register(
         # (docs/audio.md "One volume, one mute").
         "../../../frameos/src/frameos/audio/fos_volume.c"
         "fos_restart.c"
+        "fos_dma_pool.c"
         "fos_led.c"
         "fos_i2c.c"
         "fos_charger.c"
@@ -244,6 +245,19 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_fstat_r" "-u __wra
 # linked after main.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler"
     "-u __wrap_esp_panic_handler")
+
+# The internal RAM kept for DMA stays out of malloc()'s reach (fos_dma_pool.c).
+# The wrap holds only while ESP-IDF's startup calls this function: a renamed
+# one would give the pool to malloc() again and the link would say nothing.
+if(CONFIG_SPIRAM)
+    file(READ "${fos_idf_path}/components/freertos/app_startup.c" fos_app_startup)
+    if(NOT fos_app_startup MATCHES "esp_psram_extram_reserve_dma_pool\\(CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL\\)")
+        message(FATAL_ERROR "ESP-IDF's app_startup.c no longer calls esp_psram_extram_reserve_dma_pool: "
+            "see main/fos_dma_pool.c")
+    endif()
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_psram_extram_reserve_dma_pool"
+        "-u __wrap_esp_psram_extram_reserve_dma_pool")
+endif()
 
 # A restart on the S3 lets the data cache's preload finish first
 # (fos_restart.c): the RGB panel driver starts one after every bounce buffer,

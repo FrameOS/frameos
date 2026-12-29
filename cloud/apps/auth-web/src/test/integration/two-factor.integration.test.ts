@@ -22,12 +22,14 @@ import {
   DELETE as removeTotp,
   POST as startTotp,
 } from "../../../app/api/account/two-factor/totp/route";
+import { POST as linkProvider } from "../../../app/api/auth/link/route";
 import { POST as login } from "../../../app/api/auth/login/route";
 import { POST as passkeySignInOptions } from "../../../app/api/auth/passkey/options/route";
 import { POST as passkeySignInVerify } from "../../../app/api/auth/passkey/verify/route";
 import { POST as secondFactorCode } from "../../../app/api/auth/second-factor/code/route";
 import { POST as secondFactorPasskeyOptions } from "../../../app/api/auth/second-factor/passkey/options/route";
 import { POST as signup } from "../../../app/api/auth/signup/route";
+import { createPendingLinkToken, pendingLinkCookieName } from "../../lib/provider-link";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { createSession, readSession, sessionCookieName } from "../../lib/session";
 import {
@@ -279,6 +281,56 @@ describe("authenticator app enrollment", () => {
 });
 
 describe("sign-in with a second factor", () => {
+  it("attaches a Google identity only after the second factor, not on the password alone", async () => {
+    const user = await signUpVerifiedUser();
+    const live = await establishSession(user.accountId, user.email);
+    const { secret } = await enrollTotp();
+    const link = await createPendingLinkToken({
+      accountId: user.accountId,
+      email: user.email,
+      providerIssuer: "https://accounts.google.com",
+      providerKey: "google",
+      providerSubject: "google-sub-second-factor",
+    });
+    const providers = async () =>
+      (
+        await db
+          .select({ key: accountIdentities.providerKey })
+          .from(accountIdentities)
+          .where(eq(accountIdentities.accountId, user.accountId))
+      )
+        .map((row) => row.key)
+        .sort();
+
+    const first = await linkProvider(
+      request("/api/auth/link", { body: { password }, cookies: { [pendingLinkCookieName]: link } }),
+    );
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ redirect: "/login/verify", second_factor_required: true });
+    // Whoever has the password alone added nothing and signed nobody out.
+    expect(await providers()).toEqual(["password"]);
+    cookieJar.set(sessionCookieName, live);
+    expect((await readSession())?.accountId).toBe(user.accountId);
+
+    const pending = responseCookies(first).get(pendingSignInCookieName)!;
+    const second = await secondFactorCode(
+      request("/api/auth/second-factor/code", {
+        body: { code: totpCodeAtStep(secret, totpStepFor() + 1) },
+        cookies: { [pendingSignInCookieName]: pending },
+      }),
+    );
+    expect(second.status).toBe(200);
+    expect(await providers()).toEqual(["google", "password"]);
+    // The link ends the sessions before it, as it does with no second factor.
+    expect(await readSession()).toBeUndefined();
+    cookieJar.set(sessionCookieName, responseCookies(second).get(sessionCookieName)!);
+    expect((await readSession())?.accountId).toBe(user.accountId);
+    const events = await latestAuditTypes(user.accountId, 5);
+    expect(events.find((event) => event.eventType === "account.google_linked")?.metadata).toMatchObject({
+      proof: "second_factor",
+    });
+  });
+
   it("withholds the session until a valid code arrives, and blocks replay", async () => {
     const user = await signUpVerifiedUser();
     await establishSession(user.accountId, user.email);

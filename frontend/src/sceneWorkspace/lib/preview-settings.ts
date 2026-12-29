@@ -13,6 +13,7 @@
 import { keyedRepoAppSources } from "../../generated/keyedRepoApps";
 import { sceneNodes } from "../../utils/sceneApp";
 import { KNOWN_SERVICES } from "../../generated/services.gen";
+import { appFiles, declaredServices } from "../../utils/sceneServices";
 import { isOwnService, serviceFields } from "../../utils/services";
 
 export type PreviewSettingsField = {
@@ -52,48 +53,7 @@ export const previewSettingsGroups: Readonly<
     .map((id) => [id, previewGroup(id)]),
 );
 
-// App keyword → settings groups, from the apps' config.json `settings` lists.
-// Retired Nim apps (retired-apps.ts: data/immich, data/unsplash, …) stay
-// listed: store versions saved before they were retired still name them, and
-// a frame on firmware older than their JavaScript replacements is sent them.
-const appSettings: Record<string, string[]> = {
-  "data/frameOSGallery": ["frameOS"],
-  "data/haSensor": ["homeAssistant"],
-  "data/immich": ["immich"],
-  "data/openaiImage": ["openAI"],
-  "data/openaiText": ["openAI"],
-  "data/unsplash": ["unsplash"],
-};
-
 type AppSources = Record<string, string>;
-
-type SceneJson = {
-  nodes?: {
-    type?: string;
-    data?: { keyword?: string; sources?: AppSources };
-  }[];
-  apps?: Record<string, { sources?: AppSources }>;
-};
-
-// A scene can carry an edited copy of an app's own config.json, as a JSON
-// STRING under sources["config.json"] — on the node, or on the scene's apps
-// map. Reading `.config.settings` (an object that never exists in real scene
-// JSON) silently missed every custom app.
-function settingsFromSources(sources?: AppSources): string[] {
-  const raw = sources?.["config.json"];
-  if (typeof raw !== "string" || raw === "") {
-    return [];
-  }
-  try {
-    const settings = (JSON.parse(raw) as { settings?: unknown })?.settings;
-    return Array.isArray(settings)
-      ? settings.filter((key): key is string => typeof key === "string")
-      : [];
-  } catch {
-    // A scene with unparseable sources must not break the settings form.
-    return [];
-  }
-}
 
 // The groups of `keys`: the services every frame knows, then the owner's own
 // (docs/service-keys.md) with the keys the scenes name.
@@ -108,39 +68,12 @@ function settingsGroups(keys: ReadonlySet<string>, scenes: readonly unknown[]): 
 }
 
 // The settings groups the given scenes need, in a stable order. Accepts the
-// raw parsed scenes.json (shape narrowed internally).
-//
-// Mirrors get_frame_json in backend/app/models/frame.py: only `app` nodes
-// count, embedded sources are AUTHORITATIVE when present (an edited app that
-// dropped a dependency must not keep it), and the keyword table is the
-// fallback for stock apps. The cloud has no app catalog to read config.json
-// files from — appSettings above is that catalog, kept honest by a drift test.
+// raw parsed scenes.json. What a scene declares is read in one place
+// (utils/sceneServices.ts), which the preview's keys are narrowed by too.
 export function requiredSettingsForScenes(
-  rawScenes: Record<string, unknown>[],
+  scenes: Record<string, unknown>[],
 ): PreviewSettingsGroup[] {
-  const scenes = rawScenes as SceneJson[];
-  const keys = new Set<string>();
-  for (const scene of scenes) {
-    for (const node of sceneNodes(scene)) {
-      if (node.type !== "app") {
-        continue;
-      }
-      const keyword = node.data?.keyword;
-      const sources =
-        node.data?.sources ??
-        (keyword ? scene.apps?.[keyword]?.sources : undefined);
-      if (sources && Object.keys(sources).length > 0) {
-        for (const key of settingsFromSources(sources)) {
-          keys.add(key);
-        }
-      } else if (keyword) {
-        for (const key of appSettings[keyword] ?? []) {
-          keys.add(key);
-        }
-      }
-    }
-  }
-  return settingsGroups(keys, rawScenes);
+  return settingsGroups(new Set(declaredServices(scenes)), scenes);
 }
 
 // The pay-per-request services the given scenes call (see `paid` above). The
@@ -212,41 +145,35 @@ export function isUnchangedRepoApp(sources: AppSources | undefined): boolean {
   });
 }
 
-// Settings groups a scene claims through app sources it carries itself
-// (a config.json under sources), as opposed to the stock apps' catalogue.
-// Scene code is untrusted — a published scene can be anyone's — and an app
-// that ships its own config.json decides which of the viewer's stored keys
-// it may read. The stock apps are ours, and so is a repo app whose code the
-// scene carries unchanged (isUnchangedRepoApp); anything else is not.
+// Whether all the code a scene carries is FrameOS's own: every app with files
+// a repo app unchanged, none of its fields naming a key, no code node. All of
+// a scene's code runs in one JavaScript realm, so one stranger beside our
+// Immich app is enough to read what our app reads.
+function sceneCodeIsOurs(scene: Record<string, unknown>): boolean {
+  const nodes: { data?: Record<string, unknown> | null }[] = sceneNodes(scene);
+  const apps = Object.values((scene["apps"] ?? {}) as Record<string, { sources?: unknown } | null>);
+  const carried = [...apps, ...nodes.map((node) => node?.data)]
+    .map((app) => appFiles(app?.["sources"]))
+    .filter((files) => files !== null);
+  return (
+    carried.every(isUnchangedRepoApp) &&
+    fieldKeys(scene).length === 0 &&
+    !nodes.some((node) => node?.data?.["codeJS"] || node?.data?.["code"])
+  );
+}
+
+// The settings groups that scenes with code of their own declare. Scene code
+// is untrusted (a published scene can be anyone's), and what it declares
+// decides which of the viewer's stored keys it may read.
 export function embeddedSourceSettingsForScenes(
-  rawScenes: Record<string, unknown>[],
+  scenes: Record<string, unknown>[],
 ): PreviewSettingsGroup[] {
-  const scenes = rawScenes as SceneJson[];
-  const keys = new Set<string>();
-  for (const scene of scenes) {
-    for (const node of sceneNodes(scene)) {
-      if (node.type !== "app") {
-        continue;
-      }
-      const keyword = node.data?.keyword;
-      const sources =
-        node.data?.sources ??
-        (keyword ? scene.apps?.[keyword]?.sources : undefined);
-      // (Not with a key put into one of the scene's own fields.)
-      if (isUnchangedRepoApp(sources) && fieldKeys(scene).length === 0) {
-        continue;
-      }
-      for (const key of settingsFromSources(sources)) {
-        keys.add(key);
-      }
-    }
-  }
-  return settingsGroups(keys, rawScenes);
+  return requiredSettingsForScenes(scenes.filter((scene) => !sceneCodeIsOurs(scene)));
 }
 
 // What the live preview must wait for a click on before rendering: paid
-// services (every render bills), and any service a scene's own bundled app
-// code asks for (every render hands that code the viewer's stored key).
+// services (every render bills), and any service of a scene with code of its
+// own (every render hands that code the viewer's stored key).
 export function gatedServicesForScenes(
   rawScenes: Record<string, unknown>[],
 ): PreviewSettingsGroup[] {

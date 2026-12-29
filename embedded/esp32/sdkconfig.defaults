@@ -312,10 +312,15 @@ CONFIG_BT_NIMBLE_LOG_LEVEL_ERROR=y
 # own) and without the direct test mode: -2.6 KB; pairing the frame from the
 # iOS app (the frame advertising to the phone) will want advertising back. No
 # HCI error names in the host's error lines (docs/esp32-image-size.md).
+# (ESP-IDF 5.5.7 asks under the second name, and links TinyCrypt without it.)
 CONFIG_BT_NIMBLE_CRYPTO_STACK_MBEDTLS=y
+CONFIG_BT_SMP_CRYPTO_STACK_MBEDTLS=y
 # CONFIG_BT_NIMBLE_PRINT_ERR_NAME is not set
 # CONFIG_BT_CTRL_BLE_ADV is not set
 # CONFIG_BT_CTRL_DTM_ENABLE is not set
+# Connection intervals shorter than Bluetooth allows, on by itself since
+# ESP-IDF 5.5.7: no keyboard or mouse asks for one.
+# CONFIG_BT_CTRL_BLE_MIN_CONN_INTERVAL_ENABLE is not set
 
 # Code no path of the firmware reaches (docs/esp32-image-size.md, "Settings
 # with nothing behind them"). Each names a feature FrameOS does not use, so

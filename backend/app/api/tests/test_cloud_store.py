@@ -358,3 +358,36 @@ async def test_drive_image_proxy_serves_svg_as_a_download(async_client, db, monk
     response = await async_client.get("/api/cloud/store/drive/image/abc")
     assert response.headers["content-disposition"].startswith("inline")
     assert response.headers["content-security-policy"] == "default-src 'none'; sandbox"
+
+
+@pytest.mark.asyncio
+async def test_an_id_from_the_url_names_nothing_else_on_the_provider(async_client, db, monkeypatch):
+    """The link's token goes along, so an id is one segment of the path it is
+    pasted into and never another route of the provider."""
+    make_connected_link(db)
+    asked = []
+
+    async def cloud_get_binary(provider_url, path, access_token):
+        asked.append(path)
+        return 200, "image/jpeg", b"jpeg-bytes"
+
+    async def cloud_request(method, provider_url, path, **kwargs):
+        asked.append(f"{method} {path}")
+        return 200, {}
+
+    monkeypatch.setattr(cloud_link, "cloud_get_binary", cloud_get_binary)
+    monkeypatch.setattr(cloud_link, "cloud_request", cloud_request)
+
+    await async_client.get("/api/cloud/store/drive/image/abc%3Fdraft=1%23")
+    assert asked == ["/api/store/scenes/abc%3Fdraft%3D1%23/image"]
+    asked.clear()
+    await async_client.delete("/api/cloud/backups/abc%3Fall=1")
+    assert asked == ["DELETE /api/backends/backups/abc%3Fall%3D1"]
+    asked.clear()
+    with pytest.raises(ValueError):
+        await cloud_link.backup_delete(PROVIDER, "token", "..")
+    response = await async_client.post(
+        "/api/cloud/backups/restore", json={"backup_id": "../../store/account", "project_id": async_client.project_id}
+    )
+    assert response.status_code == 502, response.text
+    assert asked == ["GET /api/backends/backups/..%2F..%2Fstore%2Faccount"]

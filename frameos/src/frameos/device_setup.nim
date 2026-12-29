@@ -1,4 +1,4 @@
-import std/[json, os, sequtils, sets, strutils, times]
+import std/[json, os, sequtils, sets, strutils, tempfiles, times]
 import frameos/hdmi_panels
 import frameos/privileged
 import frameos/utils/process
@@ -383,7 +383,10 @@ proc writePrivilegedFile*(path: string, content: string, private = false) =
         writeFileAtomically(path, content)
     except CatchableError as writeError:
       let writeErrorMessage = writeError.msg
-      let tmpPath = getTempDir() / ("frameos-setup-" & $epochTime().int64 & "-" & lastPathPart(path))
+      # A directory of our own (0700, a name nobody can guess): what root
+      # installs from /tmp must be what was written there.
+      let tmpDir = createTempDir("frameos-setup-", "")
+      let tmpPath = tmpDir / lastPathPart(path)
       if private:
         writePrivateFile(tmpPath, content)
       else:
@@ -397,8 +400,7 @@ proc writePrivilegedFile*(path: string, content: string, private = false) =
           "Cannot write " & path & ": " & writeErrorMessage & "; privileged install failed: " & installError.msg,
         )
       finally:
-        if fileExists(tmpPath):
-          removeFile(tmpPath)
+        removeDir(tmpDir)
 
 proc setupBootConfig*(requestedLines: seq[string], bootConfigPath = ""): SetupResult =
   if requestedLines.len == 0:

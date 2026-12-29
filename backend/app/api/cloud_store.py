@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import io
 from http import HTTPStatus
+from urllib.parse import quote
 
 from arq import ArqRedis as Redis
 from fastapi import Depends, HTTPException
@@ -37,6 +38,7 @@ from app.schemas.cloud import CloudStatusResponse, CloudStorePublishRequest
 from app.tenancy import get_user_project
 from app.utils import cloud_link
 from app.utils.asset_headers import inert_asset_headers
+from app.utils.url_path import path_segment
 
 from . import api_user
 
@@ -160,9 +162,9 @@ async def cloud_store_drive(
     for template in payload.get("templates", []):
         scene_id = template.get("sceneId")
         if scene_id and template.get("image"):
-            template["image"] = f"/api/cloud/store/drive/image/{scene_id}"
+            template["image"] = f"/api/cloud/store/drive/image/{quote(str(scene_id), safe='')}"
         if scene_id and template.get("zip"):
-            template["zip"] = f"{provider}/api/store/scenes/{scene_id}/download"
+            template["zip"] = f"{provider}/api/store/scenes/{quote(str(scene_id), safe='')}/download"
     return payload
 
 
@@ -175,8 +177,12 @@ async def cloud_store_drive_image(
     _require_user(current_user)
     link, access_token = _require_linked(db, "store:publish")
     try:
+        segment = path_segment(scene_id)
+    except ValueError:
+        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Image not found")
+    try:
         status_code, content_type, content = await cloud_link.cloud_get_binary(
-            link.provider_url, f"/api/store/scenes/{scene_id}/image", access_token
+            link.provider_url, f"/api/store/scenes/{segment}/image", access_token
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(

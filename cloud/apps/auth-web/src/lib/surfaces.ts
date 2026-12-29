@@ -393,7 +393,10 @@ function redirectTo(source: URL, origin: URL, path: string): SurfaceRoute {
   // `path` may carry its own fragment (an account section that moved onto
   // an anchor of a page); the request's own fragment never reaches a server
   // anyway, and its query rides along.
-  const destination = new URL(path, origin);
+  // The path is the visitor's on some hosts, and "//evil.example" resolved
+  // against an origin is another host. Next folds repeated slashes before the
+  // proxy runs; this does not lean on it.
+  const destination = new URL(path.replace(/^[/\\]+/, "/"), origin);
   destination.search = source.search;
   if (!destination.hash) {
     destination.hash = source.hash;

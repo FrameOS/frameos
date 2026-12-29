@@ -102,7 +102,8 @@ offers Preview, then Show and Discard, and says installs happen on the frame
 itself. A preview fetches the store scene's `scenes.json`, and at the start of
 the runtime's next pass loads its scenes beside the page's and shows the first
 (the action comes from inside the store's own tap); Discard drops them and
-goes back to the store, as does a second preview's Discard. The page's scene
+goes back to the store, as does a second preview's Discard. Such a scene reads
+no service key: nobody granted it one. The page's scene
 select follows the runtime (the worker posts `sceneInfo` when the runtime
 switches by itself), so the store is picked there again, and it opens on the
 scene it previewed: the preview keeps a scene's `persist: "disk"` fields

@@ -762,6 +762,10 @@
   `app/utils/services.py`, the two kits' `Services`), pinned by
   `docs/service-key-fixtures.json`; the frame has no list, it takes what its
   plane sends.
+- **A browser preview is handed the services its scenes declare**, read in one
+  place (`utils/sceneServices.ts` `declaredServices`, `previewServiceSettings`;
+  docs/service-keys.md): a new preview goes through both, and asks the settings
+  route for those alone (`?reveal=1&services=…`), never for all of them.
 - A form that shows or saves keys draws the cards of `ServiceKeyCards.tsx`
   (the settings page and the on-device admin), never one of its own.
 
@@ -867,7 +871,9 @@
   (the doc's "The rasterizer's setup is built for size").
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
-  call or unknown C is never clean), writes a string or a seq let go as one
+  call or unknown C is never clean; the flag is followed through each proc,
+  and a `=destroy` that may raise is named in the build log and costs 6 KB),
+  writes a string or a seq let go as one
   call (`call_nim_frees.py`, `fos_nim_free.c`: the owner's ask, 2026-12-25;
   it keeps the list of -O2 modules the component has, held together by
   `test_esp32_call_nim_frees.py`) and folds what Nim writes once per C

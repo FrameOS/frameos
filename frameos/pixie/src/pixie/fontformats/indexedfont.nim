@@ -279,7 +279,7 @@ proc glyfRecord(font: IndexedFont, glyph: int): string =
 
 proc parseGlyfGlyph*(font: IndexedFont, glyphId: uint16, recursionDepth: int): Path {.
     raises: [PixieError], gcsafe.} =
-  if recursionDepth > 64:
+  if recursionDepth > maxCompositeGlyphRecursion:
     fail("composite glyph recursion")
   let record = font.glyfRecord(glyphId.int)
   if record.len == 0:

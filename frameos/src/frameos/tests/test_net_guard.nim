@@ -14,7 +14,7 @@ const ClientCommand = "net-guard-client"
 
 when netGuardBuilt:
   proc clientMain(args: seq[string]): int =
-    ## tcp | udp | sendto <address> <port>: 0 when the kernel took it, 13
+    ## tcp | udp | sendto | unspec (a send whose address says no family) <address> <port>: 0 when the kernel took it, 13
     ## when it was refused with EACCES, 1 for anything else (said on stderr).
     let kind = args[0]
     let port = parseInt(args[2])
@@ -25,7 +25,9 @@ when netGuardBuilt:
     let fd = posix.socket(posix.AF_INET, (if kind == "tcp": posix.SOCK_STREAM else: posix.SOCK_DGRAM), 0)
     doAssert fd.cint >= 0
     var failed: cint
-    if kind == "sendto":
+    if kind == "unspec":
+      address.sin_family = TSa_Family(posix.AF_UNSPEC)
+    if kind in ["sendto", "unspec"]:
       var byte = 'x'
       failed = cint(posix.sendto(fd, addr byte, 1, 0, cast[ptr SockAddr](addr address), SockLen(sizeof(address))))
       if failed > 0: failed = 0
@@ -98,7 +100,7 @@ suite "net guard":
       # Nothing else private, however it is written.
       for address in ["127.0.0.1", "192.168.1.1", "10.0.0.5", "172.16.3.4", "169.254.169.254", "100.64.0.1",
           "0.0.0.0", "::1", "::", "fe80::1", "fd00::1", "::ffff:192.168.1.1", "::ffff:127.0.0.1",
-          "64:ff9b::c0a8:101", "224.0.0.251", "not an address", ""]:
+          "64:ff9b::c0a8:101", "64:ff9b:1::c0a8:101", "2002:c0a8:101::1", "fec0::1", "224.0.0.251", "not an address", ""]:
         checkpoint address
         check not guardAllows(reach, resolvers, address, 80)
       # DNS to this machine's resolvers, and to no other private address.
@@ -148,6 +150,8 @@ suite "net guard":
         let port = receiver.getLocalAddr()[1].int
         check held(@["127.0.0.1:9"], @["sendto", "127.0.0.1", $port]).code == 13
         check held(@["127.0.0.1:9"], @["udp", "127.0.0.1", $port]).code == 13
+        # Linux sends a datagram addressed to family 0 as IPv4.
+        check held(@["127.0.0.1:9"], @["unspec", "127.0.0.1", $port]).code == 13
         var readable = @[receiver.getFd()]
         check selectRead(readable, 200) == 0
         # The address it was given, the same way.

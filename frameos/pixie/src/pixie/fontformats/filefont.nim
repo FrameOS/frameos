@@ -262,6 +262,12 @@ proc i16(font: FileFont, at: int): int {.inline.} =
 proc u32(font: FileFont, at: int): int {.inline.} =
   (font.u16(at) shl 16) or font.u16(at + 2)
 
+proc entries(font: FileFont, at, size: int): int =
+  ## A table's own count of its entries, `size` bytes each, to search in: no
+  ## more than the file has room for. As it stands it can be near 2^31, where
+  ## the middle of two places wraps in 32 bits and a search has no end.
+  min(font.u32(at), font.fileSize div size)
+
 proc bytes(font: FileFont, at, len: int): string =
   ## `len` bytes of the file from `at`, page by page.
   result = newString(len)
@@ -432,7 +438,7 @@ proc lookupGlyph(font: FileFont, rune: int32): int =
   if font.cmapFormat == 12:
     var
       lo = 0
-      hi = font.u32(at + 12) - 1
+      hi = font.entries(at + 12, 12) - 1
     while lo <= hi:
       let
         mid = (lo + hi) div 2
@@ -541,7 +547,7 @@ proc glyphBox*(font: FileFont, glyph: int, box: var Rect): bool {.raises: [].} =
 
 proc parseGlyfGlyph*(font: FileFont, glyphId: uint16, recursionDepth: int): Path {.
     raises: [PixieError], gcsafe.} =
-  if recursionDepth > 64:
+  if recursionDepth > maxCompositeGlyphRecursion:
     fail("composite glyph recursion")
   let glyph = glyphId.int
   if glyph >= font.numGlyphs:
@@ -762,7 +768,7 @@ proc bitmapRecord(font: FileFont, strike, glyph: int,
     of 4:
       var
         lo = 0
-        hi = font.u32(sub + 8) - 1
+        hi = font.entries(sub + 8, 4) - 1
       dataLen = 0
       while lo <= hi:
         let
@@ -780,7 +786,7 @@ proc bitmapRecord(font: FileFont, strike, glyph: int,
       metricsAt = sub + 12
       var
         lo = 0
-        hi = font.u32(sub + 20) - 1
+        hi = font.entries(sub + 20, 2) - 1
         found = -1
       while lo <= hi:
         let
