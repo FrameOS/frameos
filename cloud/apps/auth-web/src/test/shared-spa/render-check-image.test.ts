@@ -11,7 +11,7 @@ vi.mock("../../../../../../frontend/src/scenes/frame/panels/Scenes/scenesLogic",
   collectScenePreviewPayloadScenes: (scene: unknown) => [scene],
 }));
 vi.mock("../../../../../../frontend/src/models/wasmPreviewModel", () => ({
-  fetchSettingsJson: async () => "{}",
+  fetchPreviewSettings: async () => ({}),
   previewProxy: async () => ({ proxyUrl: "", proxyFirst: false }),
 }));
 

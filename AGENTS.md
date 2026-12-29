@@ -762,6 +762,10 @@
   `app/utils/services.py`, the two kits' `Services`), pinned by
   `docs/service-key-fixtures.json`; the frame has no list, it takes what its
   plane sends.
+- **A browser preview is handed the services its scenes declare**, read in one
+  place (`utils/sceneServices.ts` `declaredServices`, `previewServiceSettings`;
+  docs/service-keys.md): a new preview goes through both, and asks the settings
+  route for those alone (`?reveal=1&services=…`), never for all of them.
 - A form that shows or saves keys draws the cards of `ServiceKeyCards.tsx`
   (the settings page and the on-device admin), never one of its own.
 

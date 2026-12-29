@@ -4,6 +4,7 @@ import json
 import pytest
 
 from app.ha import HA_SYNC_CHANNEL, HA_SYNC_REQUEST_KEY
+from app.models.settings import get_settings_dict
 
 
 async def next_pubsub_message(pubsub, timeout=5.0):
@@ -108,33 +109,67 @@ async def test_settings_secrets_are_masked_by_default(async_client):
     response = await async_client.get('/api/settings?reveal=1')
     assert response.json()["openAI"]["apiKey"] == "sk-1234567890abcdef"
     assert response.json()["homeAssistant"]["accessToken"] == "short"
-    assert response.json()["defaults"]["wifiPassword"] == "hunter2hunter2"
 
 
 @pytest.mark.asyncio
-async def test_settings_mask_posted_back_keeps_the_stored_secret(async_client):
+async def test_settings_reveal_answers_the_services_a_preview_may_read_alone(async_client):
+    """What a preview gets: a service's fields as a frame gets them, never the
+    Wi-Fi password, the build host's SSH key or the chat's own OpenAI key."""
+    response = await async_client.post(
+        '/api/settings',
+        json={
+            "openAI": {"apiKey": "sk-scenes", "backendApiKey": "sk-backend"},
+            "homeAssistant": {"url": "http://ha.local", "accessToken": "ha", "mqttPassword": "mqtt"},
+            "unsplash": {"accessKey": ""},
+            "defaults": {"wifiSSID": "home", "wifiPassword": "hunter2hunter2"},
+            "buildHost": {"host": "build.local", "sshKey": "-----BEGIN"},
+            "todoist": {"token": "td"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    services = {
+        "openAI": {"apiKey": "sk-scenes"},
+        "homeAssistant": {"url": "http://ha.local", "accessToken": "ha"},
+        "todoist": {"token": "td"},
+    }
+    assert (await async_client.get('/api/settings?reveal=1')).json() == services
+    asked = await async_client.get('/api/settings?reveal=1&services=todoist,buildHost,defaults,nothing')
+    assert asked.json() == {"todoist": {"token": "td"}}
+    assert (await async_client.get('/api/settings?reveal=1&services=')).json() == {}
+
+
+@pytest.mark.asyncio
+async def test_settings_mask_posted_back_keeps_the_stored_secret(async_client, db):
+    def stored():
+        db.expire_all()
+        return get_settings_dict(db, project_id=async_client.project_id)
+
     await async_client.post('/api/settings', json={"openAI": {"apiKey": "sk-1234567890abcdef"}})
 
     # The form posts the whole group back, mask included: nothing changes.
     response = await async_client.post('/api/settings', json={"openAI": {"apiKey": "••••••••cdef", "model": "gpt-5"}})
     assert response.status_code == 200, response.text
-    revealed = (await async_client.get('/api/settings?reveal=1')).json()
+    revealed = stored()
     assert revealed["openAI"] == {"apiKey": "sk-1234567890abcdef", "model": "gpt-5"}
 
     # A mask for a field with nothing stored is dropped, never stored.
     response = await async_client.post('/api/settings', json={"unsplash": {"accessKey": "••••••••zzzz"}})
     assert response.status_code == 200, response.text
-    assert "accessKey" not in (await async_client.get('/api/settings?reveal=1')).json()["unsplash"]
+    assert "accessKey" not in stored()["unsplash"]
 
     # A new value replaces, an empty string clears.
     await async_client.post('/api/settings', json={"openAI": {"apiKey": "sk-newkey-0000000000"}})
-    assert (await async_client.get('/api/settings?reveal=1')).json()["openAI"]["apiKey"] == "sk-newkey-0000000000"
+    assert stored()["openAI"]["apiKey"] == "sk-newkey-0000000000"
     await async_client.post('/api/settings', json={"openAI": {"apiKey": ""}})
-    assert (await async_client.get('/api/settings?reveal=1')).json()["openAI"]["apiKey"] == ""
+    assert stored()["openAI"]["apiKey"] == ""
 
 
 @pytest.mark.asyncio
-async def test_settings_ssh_private_keys_are_masked_and_kept(async_client):
+async def test_settings_ssh_private_keys_are_masked_and_kept(async_client, db):
+    def stored():
+        db.expire_all()
+        return get_settings_dict(db, project_id=async_client.project_id)
+
     keys = [
         {"id": "k1", "name": "one", "private": "-----BEGIN PRIVATE KEY----- one", "public": "ssh-ed25519 AAAA one"},
         {"id": "k2", "name": "two", "private": "-----BEGIN PRIVATE KEY----- two", "public": "ssh-ed25519 AAAA two"},
@@ -150,7 +185,7 @@ async def test_settings_ssh_private_keys_are_masked_and_kept(async_client):
     posted = [dict(masked[1], name="renamed")]
     response = await async_client.post('/api/settings', json={"ssh_keys": {"keys": posted, "default": "k2"}})
     assert response.status_code == 200, response.text
-    revealed = (await async_client.get('/api/settings?reveal=1')).json()["ssh_keys"]
+    revealed = stored()["ssh_keys"]
     assert revealed["keys"] == [
         {"id": "k2", "name": "renamed", "private": "-----BEGIN PRIVATE KEY----- two", "public": "ssh-ed25519 AAAA two"},
     ]

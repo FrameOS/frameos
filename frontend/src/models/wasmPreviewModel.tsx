@@ -19,6 +19,8 @@ import {
 import { framesModel } from './framesModel'
 import { appsModel } from './appsModel'
 import { gatePreviewSettings } from '../scenes/frame/panels/Scenes/previewKeyConsentLogic'
+import { collectSecretSettingsFromScenes } from '../scenes/frame/panels/secretSettings'
+import { previewServiceSettings, revealServicesQuery, type ServiceSettings } from '../utils/sceneServices'
 import { scenesJsonForPreviewRuntime } from '../utils/sceneApp'
 
 // Cloud and backend modes: renders a frame's assigned scene in the browser
@@ -45,38 +47,39 @@ interface CapturedFrame {
   buffer: ArrayBuffer
 }
 
-// App settings (API keys etc.) for data apps, like livePreviewLogic fetches
-// per preview: one merged object on the cloud, assembled per frame by the
-// backend. Cached per key until a settings save says otherwise (a key saved
-// after the first preview must reach the next one); a failed fetch degrades to
-// no secrets for that render only.
-const settingsJsonPromises = new Map<string, Promise<string>>()
-onSettingsChanged(() => settingsJsonPromises.clear())
-export function fetchSettingsJson(frameId: FrameId): Promise<string> {
-  const cacheKey = isCloudMode() ? 'cloud' : `frame:${frameId}`
-  let promise = settingsJsonPromises.get(cacheKey)
+// The saved keys of the services a preview's scenes declare, for its data
+// apps: read from the account on the cloud, assembled per frame by the
+// backend, and narrowed to those services on both (utils/sceneServices.ts).
+// Cached until a settings save says otherwise (a key saved after the first
+// preview must reach the next one); a failed fetch degrades to no secrets for
+// that render only.
+const settingsPromises = new Map<string, Promise<ServiceSettings>>()
+onSettingsChanged(() => settingsPromises.clear())
+export function fetchPreviewSettings(frameId: FrameId, scenes: FrameScene[]): Promise<ServiceSettings> {
+  const services = collectSecretSettingsFromScenes(scenes, appsModel.findMounted()?.values.apps ?? {})
+  if (services.length === 0) {
+    return Promise.resolve({})
+  }
+  const query = revealServicesQuery(services)
+  const cacheKey = `${isCloudMode() ? 'cloud' : `frame:${frameId}`}?${query}`
+  let promise = settingsPromises.get(cacheKey)
   if (!promise) {
     promise = (async () => {
-      if (isCloudMode()) {
-        // reveal=1: the cloud masks secrets by default; the in-browser runtime
-        // needs the real keys (session-only, see the cloud's settings route).
-        const response = await apiFetch('/api/settings?reveal=1')
-        if (!response.ok) {
-          throw new Error(`settings fetch failed: ${response.status}`)
-        }
-        return JSON.stringify((await response.json()) ?? {})
-      }
-      const response = await apiFetch(`/api/frames/${frameId}/scene_preview_settings`)
+      // The cloud masks secrets by default; the in-browser runtime needs the
+      // real keys (session-only, see the cloud's settings route).
+      const response = await apiFetch(
+        isCloudMode() ? `/api/settings?${query}` : `/api/frames/${frameId}/scene_preview_settings`
+      )
       if (!response.ok) {
         throw new Error(`settings fetch failed: ${response.status}`)
       }
       const data = await response.json()
-      return JSON.stringify(data?.settings ?? {})
+      return previewServiceSettings(isCloudMode() ? data : data?.settings, services)
     })().catch(() => {
-      settingsJsonPromises.delete(cacheKey)
-      return '{}'
+      settingsPromises.delete(cacheKey)
+      return {}
     })
-    settingsJsonPromises.set(cacheKey, promise)
+    settingsPromises.set(cacheKey, promise)
   }
   return promise
 }
@@ -145,7 +148,7 @@ async function renderSceneToDataUrl(frame: FrameType, sceneId: string): Promise<
   const gated = await gatePreviewSettings(
     payloadScenes,
     appsModel.findMounted()?.values.apps ?? {},
-    JSON.parse(await fetchSettingsJson(frame.id)) as Record<string, unknown>
+    await fetchPreviewSettings(frame.id, payloadScenes)
   )
   if (gated.settings === null) {
     throw new Error('preview cancelled')

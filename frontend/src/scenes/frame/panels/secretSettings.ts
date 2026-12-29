@@ -1,8 +1,7 @@
 import { AppConfig, FrameOSSettings, FrameScene } from '../../../types'
-import { sceneAppToAppConfig } from '../../../utils/sceneApps'
 import { KNOWN_SERVICES } from '../../../generated/services.gen'
-import { sceneNodes } from '../../../utils/sceneApp'
-import { isOwnService, isService, serviceFields } from '../../../utils/services'
+import { declaredServices } from '../../../utils/sceneServices'
+import { isOwnService, serviceFields } from '../../../utils/services'
 
 interface SettingsDetails {
   title: string
@@ -74,26 +73,12 @@ function hasValue(value: unknown) {
   return value !== undefined && value !== null && (typeof value === 'string' ? value.trim() !== '' : true)
 }
 
+/** The services the scenes declare, one reading for every surface (utils/sceneServices.ts). */
 export function collectSecretSettingsFromScenes(
   scenes: FrameScene[] | undefined,
   apps: Record<string, AppConfig>
 ): string[] {
-  const settingsKeys = new Set<string>()
-  for (const scene of scenes ?? []) {
-    for (const node of sceneNodes(scene)) {
-      if (node.type === 'app') {
-        const keyword = (node.data as { keyword?: string } | undefined)?.keyword
-        const sceneApp = keyword ? scene.apps?.[keyword] : undefined
-        const appConfig = sceneApp ? sceneAppToAppConfig(sceneApp) : resolveAppConfig(apps, keyword)
-        for (const setting of appConfig?.settings ?? []) {
-          if (isService(setting)) {
-            settingsKeys.add(setting)
-          }
-        }
-      }
-    }
-  }
-  return Array.from(settingsKeys)
+  return declaredServices(scenes ?? [], apps)
 }
 
 export function getMissingSecretSettingKeys(

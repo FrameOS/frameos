@@ -1,8 +1,5 @@
 # Security — what is still open
 
-> **The High list below is the settings group, still open (2026-11-24).** It
-> waits on the settings refactor; delete this note when that group ships.
-
 Open work only, most severe first, from the full-repo security reviews of
 2026-09-02 and 2026-09-09, the device HTTP-server pass of 2026-09-19 and the
 full-repo audit of 2026-11-24; what has shipped is in git history. **When an
@@ -24,7 +21,7 @@ moved since. Items carry how far they were taken:
 
 1. **The settings group**, deferred to the settings refactor (owner's call,
    2026-11-24): which stored keys and secrets reach a scene, a preview or a
-   frame. One of its items is High.
+   frame.
 2. **Settings only the owner can change**: repository, organization and
    service settings no pull request can reach.
 3. **Design decisions** and small residues the fix-up left, then leads.
@@ -59,29 +56,9 @@ Rules that came out of the reviews and apply to new code:
 
 ---
 
-## High — the settings refactor (deferred)
+## The settings group
 
-- **The browser preview gives the previewed scene every saved secret.**
-  [confirmed] `frontend/src/sceneWorkspace/SceneLivePreview.tsx:816` fetches
-  `settings?reveal=1`, keeps every group with string fields (`:826-842`) and
-  hands them all to the wasm runtime (`:954`), which releases a group to any
-  app that names it. On the cloud that is the six service groups plus
-  `openAI.backendApiKey`, inside the reveal window (two hours by default); a
-  public store page `/s/<slug>` is enough and the Preview panel is on by
-  default. On a backend a browser session gets them (API tokens no longer
-  do, since #1028) and the groups include `buildHost.sshKey`,
-  `defaults.wifiPassword`, `modalSandbox` and `homeAssistant.mqttPassword`.
-  The "Run preview" gate (`sceneWorkspace/lib/preview-settings.ts`,
-  `gatedServicesForScenes`) knows only the six service groups, stops at
-  `node.data.sources = {}` where the runtime falls back to `scene.apps`
-  (`interpreter.nim:324-331`), and exempts an unchanged repo app that
-  shares its JS realm with the scene's other apps. The frames workspace's
-  older consent (`previewKeyConsent.ts`, `secretSettings.ts`,
-  `sceneApps.ts:157`) has the same holes. Fix: the preview gets only the
-  service groups this scene was granted, `?reveal=1` narrows to those
-  fields, and "declared" is computed in one place.
-
-The rest of the group, Medium unless marked:
+Medium unless marked:
 
 - **A kept secret follows a changed URL.** [traced] `POST /api/settings`
   (`app/api/settings/route.ts:149-205`) asks no recent auth and refuses no
