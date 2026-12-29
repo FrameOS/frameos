@@ -122,13 +122,14 @@ if(NIM_GENERATED_SRCS)
     if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)
         target_link_libraries(${COMPONENT_LIB} INTERFACE
             "-Wl,--wrap=mbedtls_ssl_config_defaults" "-u __wrap_mbedtls_ssl_config_defaults")
-        # What ESP-IDF 5.5 needs besides (TLS13_IDF5 in the glue). On 6.1
-        # ESP-IDF wraps the server half itself, so it stays in the image (the
-        # ESP32-S31's 4032 KB slot has the room); mbedTLS 4 has no such
-        # signal, and locks of its own around PSA.
+        # What ESP-IDF 5.5 needs besides (TLS13_IDF5 in the glue). ESP-IDF
+        # wraps the server half itself: on 5.5 the project's CMakeLists.txt
+        # hands that wrap the glue's refusal for the real step, on 6.1 it stays
+        # in the image (the ESP32-S31's 4032 KB slot has the room). mbedTLS 4
+        # has no such signal, and locks of its own around PSA.
         if(IDF_VERSION_MAJOR LESS 6)
             target_link_libraries(${COMPONENT_LIB} INTERFACE
-                "-Wl,--wrap=mbedtls_ssl_tls13_handshake_server_step" "-u __wrap_mbedtls_ssl_tls13_handshake_server_step"
+                "-u fos_tls13_no_server_step"
                 "-Wl,--wrap=mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets"
                 "-u __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets"
                 "-Wl,--wrap=psa_crypto_init" "-u __wrap_psa_crypto_init")

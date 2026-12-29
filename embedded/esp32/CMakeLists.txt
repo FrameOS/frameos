@@ -284,6 +284,20 @@ endif()
 if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 AND IDF_VERSION_MAJOR LESS 6)
     idf_build_set_property(COMPILE_DEFINITIONS
         "MBEDTLS_USER_CONFIG_FILE=\"${CMAKE_CURRENT_LIST_DIR}/fos_mbedtls_config.h\"" APPEND)
+    # No server of the firmware's speaks 1.3, so mbedTLS's half for one stays
+    # out of the image. ESP-IDF wraps its step itself since 5.5.7 (the dynamic
+    # buffers), and a second wrap is a link error: what ESP-IDF's calls as the
+    # real one is the glue's refusal instead (frameos_nim_glue.c "A host that
+    # wants TLS 1.3"). An error where ESP-IDF moved it: the server half would
+    # come back into the image without a word.
+    idf_component_get_property(fos_mbedtls_dir mbedtls COMPONENT_DIR)
+    file(STRINGS "${fos_mbedtls_dir}/port/dynamic/esp_ssl_srv.c" fos_tls13_server_step
+        REGEX "__real_mbedtls_ssl_tls13_handshake_server_step\\(ssl\\)")
+    if(NOT fos_tls13_server_step)
+        message(FATAL_ERROR "esp_ssl_srv.c does not wrap mbedTLS's TLS 1.3 server step (ESP-IDF 5.5.7 does)")
+    endif()
+    target_compile_definitions(mbedtls PRIVATE
+        "__real_mbedtls_ssl_tls13_handshake_server_step=fos_tls13_no_server_step")
 endif()
 
 # A failed assert calls __assert_func with no arguments, in everything
