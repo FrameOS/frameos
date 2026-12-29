@@ -60,6 +60,12 @@ export const accounts = pgTable("accounts", {
   // "since when" is answerable, and null for every account that never touched
   // the switch.
   aiDisabledAt: timestamp("ai_disabled_at", { withTimezone: true }),
+  // Paid AI use (migration 0096): the account agreed to be charged for AI past
+  // the free allowance, and when it took that back. On while the first is set
+  // and the second is not; the first stays, because what was used under it is
+  // still owed.
+  aiCreditEnabledAt: timestamp("ai_credit_enabled_at", { withTimezone: true }),
+  aiCreditDisabledAt: timestamp("ai_credit_disabled_at", { withTimezone: true }),
   displayName: text("display_name"),
   isSuperadmin: boolean("is_superadmin").default(false).notNull(),
   // Null for accounts that only sign in through an external provider.
@@ -2209,6 +2215,13 @@ export const providerPayments = pgTable(
     provider: text("provider").notNull(),
     mode: text("mode").notNull(),
     kind: text("kind").notNull(),
+    // What it was for (migration 0096): "plan", "ai_credit" (paid into the AI
+    // balance) or "ai_usage" (AI use charged). A renewal invoice with AI use on
+    // it is two rows, the second under "<invoice>:ai".
+    purpose: text("purpose").default("plan").notNull(),
+    // What an "ai_credit" payment added to the balance, or its refund took
+    // back out of it.
+    creditMicros: bigint("credit_micros", { mode: "bigint" }).default(0n).notNull(),
     transactionId: text("transaction_id").notNull(),
     accountId: uuid("account_id").notNull(),
     subscriptionId: text("subscription_id"),
@@ -2252,6 +2265,39 @@ export const providerPayments = pgTable(
       table.mode,
       table.kind,
       table.transactionId,
+    ),
+  }),
+);
+
+// AI money on an invoice (migration 0096, cloud/docs/billing.md "AI credit"):
+// AI use charged with it (positive) or prepaid balance that pays part of a
+// renewal (negative, and out of the balance while this is open). One a
+// invoice. "uncollectible": the provider gave up on it, and it is not put on
+// another invoice by itself.
+export const aiSettlements = pgTable(
+  "ai_settlements",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountId: uuid("account_id").notNull(),
+    provider: text("provider").notNull(),
+    mode: text("mode").notNull(),
+    // "renewal": a line on the plan's invoice. "final": an invoice of its own.
+    kind: text("kind").notNull(),
+    subscriptionId: text("subscription_id"),
+    // Null until the provider made it (a "final" one).
+    invoiceId: text("invoice_id"),
+    // The line on it, once it is there.
+    itemId: text("item_id"),
+    amountMicros: bigint("amount_micros", { mode: "bigint" }).notNull(),
+    status: text("status").default("open").notNull(),
+    ...timestamps,
+  },
+  (table) => ({
+    accountIdx: index("ai_settlements_account_idx").on(table.accountId, table.status),
+    invoiceUnique: uniqueIndex("ai_settlements_invoice_unique").on(
+      table.provider,
+      table.mode,
+      table.invoiceId,
     ),
   }),
 );

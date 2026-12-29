@@ -22,6 +22,8 @@ export interface LedgerIntegrityOptions {
   // "no cap configured", and the check is skipped rather than assumed to be
   // zero — a missing setting must not report every account as a violation.
   dailyCapMicros?: bigint | undefined;
+  // What one account may owe for AI in all (payg_monthly_cap_micros).
+  monthlyCapMicros?: bigint | undefined;
   now?: Date | undefined;
   // How far a customer's credit balance may go below zero before it counts
   // as a violation. Mirrors the payg_overdraft_micros setting.
@@ -50,6 +52,7 @@ export async function checkLedgerIntegrity(
     ...(await checkEventsPostedOnce(db, options)),
     ...(await checkCustomerCreditFloor(db, options)),
     ...(await checkDailyCapRespected(db, options)),
+    ...(await checkAiCreditRespected(db, options)),
     ...(await checkSharedMonthlyCapRespected(db, options)),
     ...(await checkMeteringCompleteness(db, options)),
     ...(await checkReversalsMirror(db)),
@@ -267,8 +270,9 @@ export async function checkDailyCapRespected(
   const ceiling = cap + overdraft;
   // An account-day served entirely by the operator's shared key is judged
   // against the shared key's own cap — the one the gate applied to it. A
-  // day with any billable turn in it is judged against the main cap, which
-  // is the larger of the two whenever the shared one is set at all.
+  // day with any billable turn in it may be the free allowance and then the
+  // main cap, less what was paid for that day: a prepaid balance is used past
+  // the cap, and a payment of what is owed makes room under it.
   // A shared cap of 0 is off, and then only the main one is left to hold.
   const sharedCap = options.sharedKeyDailyCapMicros ?? cap;
   const sharedCeiling =
@@ -278,32 +282,94 @@ export async function checkDailyCapRespected(
   const since = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (windowDays - 1)),
   );
+  const free = options.sharedKeyDailyCapMicros === undefined ? 0n : sharedCeiling;
   const rows = await db.execute<{
     account_id: string;
     ceiling: string;
     day: string;
     spent: string;
   }>(sql`
+    with days as (
+      select account_id,
+             date_trunc('day', occurred_at at time zone 'UTC') as day,
+             sum(${chargeableExpression}) as spent,
+             sum(${chargeableExpression}) filter (where credential_source = 'shared') as spent_free,
+             bool_and(credential_source = 'shared') as free_only
+        from ai_usage_records
+       where account_id is not null
+         and occurred_at >= ${since.toISOString()}::timestamptz
+         and ${notAbsorbedSurfaceCondition}
+       group by 1, 2
+    ), paid as (
+      select a.owner_account_id as account_id,
+             date_trunc('day', e.occurred_at at time zone 'UTC') as day,
+             sum(p.amount_micros) as micros
+        from ledger_postings p
+        join ledger_accounts a on a.id = p.ledger_account_id
+        join ledger_entries e on e.id = p.entry_id
+       where a.code like 'asset:receivable_ai:customer:%'
+         and p.direction = 'credit'
+         and e.reverses_entry_id is null
+         and e.occurred_at >= ${since.toISOString()}::timestamptz
+       group by 1, 2
+    ), judged as (
+      select days.account_id, days.day, days.spent,
+             case when days.free_only
+                  then ${sharedCeiling.toString()}::numeric
+                  else ${ceiling.toString()}::numeric + coalesce(paid.micros, 0)
+                       + least(coalesce(days.spent_free, 0), ${free.toString()}::numeric)
+             end as ceiling
+        from days
+        left join paid on paid.account_id = days.account_id and paid.day = days.day
+    )
     select account_id::text as account_id,
-           to_char(date_trunc('day', occurred_at at time zone 'UTC'), 'YYYY-MM-DD') as day,
-           sum(${chargeableExpression})::text as spent,
-           (case when bool_and(credential_source = 'shared')
-                 then ${sharedCeiling.toString()}::numeric
-                 else ${ceiling.toString()}::numeric end)::text as ceiling
-      from ai_usage_records
-     where account_id is not null
-       and occurred_at >= ${since.toISOString()}::timestamptz
-       and ${notAbsorbedSurfaceCondition}
-     group by 1, 2
-    having sum(${chargeableExpression}) >
-           case when bool_and(credential_source = 'shared')
-                then ${sharedCeiling.toString()}::numeric
-                else ${ceiling.toString()}::numeric end
+           to_char(day, 'YYYY-MM-DD') as day,
+           spent::text as spent,
+           ceiling::text as ceiling
+      from judged
+     where spent > ceiling
   `);
   return rows.map((row) => ({
     check: "daily_cap_respected",
     detail: `Account ${row.account_id} metered ${row.spent} micros on ${row.day}, past the ${row.ceiling} ceiling`,
   }));
+}
+
+// 5b'. No account owes more for AI than it may use on credit, and no balance is
+//      set against a debt that is still standing (ai-credit.ts nets the two).
+export async function checkAiCreditRespected(
+  db: LedgerExecutor,
+  options: LedgerIntegrityOptions = {},
+): Promise<LedgerIntegrityViolation[]> {
+  const rows = await db.execute<{ account_id: string; balance: string; owed: string }>(sql`
+    select a.owner_account_id::text as account_id,
+           b.balance_micros::text as owed,
+           coalesce(cb.balance_micros, 0)::text as balance
+      from ledger_accounts a
+      join ledger_balances b on b.ledger_account_id = a.id
+      left join ledger_accounts c
+        on c.code = 'liability:credits:customer:' || a.owner_account_id::text
+      left join ledger_balances cb on cb.ledger_account_id = c.id
+     where a.code like 'asset:receivable_ai:customer:%'
+  `);
+  const cap = options.monthlyCapMicros;
+  const ceiling = cap === undefined ? null : cap + (options.overdraftMicros ?? 0n);
+  return rows.flatMap((row) => {
+    const owed = BigInt(row.owed);
+    const problems: string[] = [];
+    if (owed < 0n) {
+      problems.push(`was paid ${-owed} micros more than it owed, and has no balance for it`);
+    } else if (owed > 0n && BigInt(row.balance) > 0n) {
+      problems.push(`owes ${owed} micros beside a balance of ${row.balance}`);
+    }
+    if (ceiling !== null && owed > ceiling) {
+      problems.push(`owes ${owed} micros for AI, past the ${ceiling} ceiling`);
+    }
+    return problems.map((problem) => ({
+      check: "ai_credit_respected",
+      detail: `Account ${row.account_id} ${problem}`,
+    }));
+  });
 }
 
 // 5c. The month's free allowance held, measured as the gate measures it

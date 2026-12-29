@@ -1,5 +1,13 @@
 import type { PostingRuleRegistry } from "../types";
 import { aiUsageEventType, aiUsageRule } from "./ai-usage";
+import {
+  aiCreditEventTypes,
+  aiCreditMovedRule,
+  aiCreditPurchasedRule,
+  aiCreditReturnedRule,
+  aiPaymentReceivedRule,
+  aiPaymentRefundedRule,
+} from "./ai-credit";
 import { manualJournalEventType, manualJournalRule } from "./manual-journal";
 import {
   paymentFeeEventType,
@@ -28,6 +36,11 @@ import {
 // recipe (credit_purchase, psp_fee, subscription_charge) is adding a line
 // here.
 export const postingRules: PostingRuleRegistry = {
+  [aiCreditEventTypes.moved]: aiCreditMovedRule,
+  [aiCreditEventTypes.paid]: aiPaymentReceivedRule,
+  [aiCreditEventTypes.paymentRefunded]: aiPaymentRefundedRule,
+  [aiCreditEventTypes.purchased]: aiCreditPurchasedRule,
+  [aiCreditEventTypes.returned]: aiCreditReturnedRule,
   [aiUsageEventType]: aiUsageRule,
   [manualJournalEventType]: manualJournalRule,
   [paymentFeeEventType]: paymentFeeRule,
@@ -40,6 +53,7 @@ export const postingRules: PostingRuleRegistry = {
   [subscriptionRefundEventType]: subscriptionRefundRule,
 };
 
+export { aiCreditEventTypes } from "./ai-credit";
 export { aiUsageEventType, aiUsageRule } from "./ai-usage";
 export { manualJournalEventType, manualJournalRule } from "./manual-journal";
 export {

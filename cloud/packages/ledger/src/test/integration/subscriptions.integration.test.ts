@@ -9,6 +9,7 @@ import {
   checkDeferredSubscriptions,
   checkLedgerIntegrity,
   closeOutSubscriptionForDeletedAccount,
+  customerAiReceivableCode,
   customerReceivableCode,
   formatMicros,
   grantAccountPlan,
@@ -89,8 +90,8 @@ async function periodsFor(accountId: string) {
 
 // The postpay + subscription golden file (cloud/docs/accounting-todo.md §3.6):
 // a customer subscribes, the period is charged the moment they do, their
-// metered turns price at the PLAN's margin rather than PAYG's, and everything
-// lands on the one receivable a month-end invoice would collect.
+// metered turns price at the PLAN's margin rather than PAYG's, on
+// a receivable of their own beside the plan's.
 describe("a subscriber's life through the books", () => {
   it("charges on subscribing, recognizes at period end, and meters AI beside it", async () => {
     const accountId = await createAccount();
@@ -126,7 +127,9 @@ describe("a subscriber's life through the books", () => {
       turnId: "00000000-0000-4000-8000-0000000000b1",
       usage: turnUsage,
     });
-    expect(await accountBalanceMicros(db, receivable)).toBe(1_990_000n + 575_120n);
+    expect(await accountBalanceMicros(db, receivable)).toBe(1_990_000n);
+    // Apart from the plan's: this is what goes on their next invoice.
+    expect(await accountBalanceMicros(db, customerAiReceivableCode(accountId))).toBe(575_120n);
     expect(
       await accountBalanceMicros(db, systemAccountCodes.revenueAiUsage),
     ).toBe(575_120n);
@@ -141,7 +144,7 @@ describe("a subscriber's life through the books", () => {
     Dr asset:receivable:customer:<id>     1.990000
     Cr liability:deferred:subscriptions   1.990000
   ai_usage_charge
-    Dr asset:receivable:customer:<id>     0.575120
+    Dr asset:receivable_ai:customer:<id>  0.575120
     Cr revenue:ai_usage                   0.575120
   ai_usage_cost
     Dr expense:cogs:openai                0.442400

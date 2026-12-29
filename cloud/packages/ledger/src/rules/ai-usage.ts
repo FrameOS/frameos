@@ -1,4 +1,4 @@
-import { customerReceivableCode, systemAccountCodes } from "../chart";
+import { customerAiReceivableCode, systemAccountCodes } from "../chart";
 import { parseMicros } from "../money";
 import {
   LedgerError,
@@ -18,7 +18,7 @@ import {
 // sit between.
 //
 //   Entry 'ai_usage_charge'   (only when the turn is billable)
-//     Dr asset:receivable:customer:<id>      the price
+//     Dr asset:receivable_ai:customer:<id>   the price
 //     Cr revenue:ai_usage                    the price
 //
 //   Entry 'ai_usage_cost'     (only when the key was ours)
@@ -44,6 +44,10 @@ import {
 //
 // **Version 3** (2026-12-29) books a Claude turn's cost to Anthropic's
 // accounts. Until then every model was OpenAI's.
+//
+// **Version 4** (2026-12-29) charges a receivable of AI's own, because that
+// balance is what goes on the customer's next invoice (ai-credit.ts). No
+// customer had been charged for a turn before it.
 //
 // A turn on the customer's own key produces neither entry, which means it
 // produces no event at all — the kernel refuses a rule that builds nothing,
@@ -84,7 +88,7 @@ export const aiUsageRule: PostingRule = {
         occurredAt: event.occurredAt,
         postings: [
           {
-            accountCode: customerReceivableCode(event.accountId),
+            accountCode: customerAiReceivableCode(event.accountId),
             amountMicros: priceMicros,
             direction: "debit",
           },
@@ -130,7 +134,7 @@ export const aiUsageRule: PostingRule = {
     return entries;
   },
   name: "ai_usage",
-  version: 3,
+  version: 4,
 };
 
 // The pricing snapshot, copied onto both entries: token counts, the unit

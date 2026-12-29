@@ -20,6 +20,7 @@ export const billingSettingKeys = {
   aiMarginPercent: "ai_margin_percent",
   aiMeteringMode: "ai_metering_mode",
   paygDailyCapMicros: "payg_daily_cap_micros",
+  paygMonthlyCapMicros: "payg_monthly_cap_micros",
   paygOverdraftMicros: "payg_overdraft_micros",
   sharedKeyDailyCapMicros: "shared_key_daily_cap_micros",
   sharedKeyModelCaps: "shared_key_model_caps",
@@ -47,9 +48,11 @@ export interface BillingSettings {
   // default. Only the name is kept here; auth-web's catalog says which names
   // it knows (frontend/src/utils/aiChatModels.ts).
   aiDefaultChatModel: string | null;
-  // The ceiling on one account's chargeable AI usage in a UTC day (§5.3).
-  // Postpay's credit limit, wearing a unit users think in.
+  // How much AI one paying account may use on credit (ai-credit.ts): in a UTC
+  // day, and in all until it is paid for. The same for every plan; a balance
+  // paid in advance is used first and counts towards neither.
   dailyCapMicros: bigint;
+  monthlyCapMicros: bigint;
   // What a turn is priced at over its provider cost: one number for every
   // account and plan, and what the free allowance is counted at.
   marginBasisPoints: number;
@@ -73,6 +76,7 @@ export const defaultBillingSettings: BillingSettings = {
   dailyCapMicros: 10_000_000n,
   marginBasisPoints: 5_000,
   meteringMode: "shadow",
+  monthlyCapMicros: 100_000_000n,
   overdraftMicros: 1_000_000n,
   sharedKeyDailyCapMicros: 1_000_000n,
   sharedKeyModelCaps: {},
@@ -109,6 +113,9 @@ export async function readBillingSettings(
       meteringModeFrom(values.get(billingSettingKeys.aiMeteringMode)) ??
       meteringModeFrom(env.FRAMEOS_CLOUD_AI_METERING_MODE) ??
       defaultBillingSettings.meteringMode,
+    monthlyCapMicros:
+      microsFrom(values.get(billingSettingKeys.paygMonthlyCapMicros)) ??
+      defaultBillingSettings.monthlyCapMicros,
     overdraftMicros:
       microsFrom(values.get(billingSettingKeys.paygOverdraftMicros)) ??
       defaultBillingSettings.overdraftMicros,
@@ -192,6 +199,7 @@ function validateSetting(key: BillingSettingKey, value: unknown): void {
         );
       }
       return;
+    case billingSettingKeys.paygMonthlyCapMicros:
     case billingSettingKeys.sharedKeyDailyCapMicros:
     case billingSettingKeys.sharedKeyMonthlyCapMicros:
     case billingSettingKeys.sharedKeyOverdraftMicros:

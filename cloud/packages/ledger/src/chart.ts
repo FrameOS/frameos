@@ -50,6 +50,13 @@ export function customerReceivableCode(accountId: string): string {
   return `asset:receivable:customer:${requireUuid(accountId)}`;
 }
 
+// What a customer owes for AI use alone. Apart from the plans' receivable,
+// where an operator's unpaid plan may sit that nobody collects: this balance is
+// put on the customer's next invoice.
+export function customerAiReceivableCode(accountId: string): string {
+  return `asset:receivable_ai:customer:${requireUuid(accountId)}`;
+}
+
 export interface LedgerAccountDefinition {
   groupCode: string;
   normalSide: PostingDirection;
@@ -82,6 +89,11 @@ const systemDefinitions: Record<string, LedgerAccountDefinition> = {
 const customerPrefixes: Record<string, Omit<LedgerAccountDefinition, "ownerAccountId">> =
   {
     "asset:receivable:customer:": {
+      groupCode: "assets",
+      normalSide: "debit",
+      type: "asset",
+    },
+    "asset:receivable_ai:customer:": {
       groupCode: "assets",
       normalSide: "debit",
       type: "asset",

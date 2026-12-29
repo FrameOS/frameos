@@ -224,7 +224,7 @@ describe("ai usage rule", () => {
     ]);
     expect(entries[0]?.postings).toEqual([
       {
-        accountCode: `asset:receivable:customer:${customerId}`,
+        accountCode: `asset:receivable_ai:customer:${customerId}`,
         amountMicros: 575_120n,
         direction: "debit",
       },

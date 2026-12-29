@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
 import { aiUsageRecords, ledgerEntries } from "@frameos-cloud/db";
+import { settleAiCredit } from "./ai-credit";
 import { postEvent, type PostEventOptions } from "./kernel";
 import {
   priceUsage,
@@ -9,6 +10,7 @@ import {
 } from "./pricing";
 import { aiUsageEventType } from "./rules/ai-usage";
 import { readBillingSettings, type MeteringMode } from "./settings";
+import { withSubscriptionLock } from "./subscriptions";
 import type { LedgerExecutor, PostedEntry } from "./types";
 
 // Metering: the bridge between "a chat turn finished" and the ledger.
@@ -118,10 +120,10 @@ export function surfaceIsAbsorbed(surface: string | null | undefined): boolean {
 // Who pays the provider decides both numbers. The customer's own key costs
 // us nothing and is charged nothing — we still keep the record, because
 // "how much AI is this account using" is a question worth answering whoever
-// paid for it. The operator's shared key is a real cost we absorb: booked as
-// COGS, billed to nobody. Only the platform key is billable, and Phase 3 is
-// what starts returning it — except on an absorbed surface, which is a cost
-// and never a charge.
+// paid for it. "shared" is the free allowance on the operator's keys: a real
+// cost we absorb, booked as COGS, billed to nobody. "platform" is the same
+// keys past the allowance, paid for by the customer (ai-credit.ts) — except
+// on an absorbed surface, which is a cost and never a charge.
 function billing(
   source: CredentialSource,
   surface: string | null | undefined,
@@ -232,6 +234,24 @@ export async function postUsageRecord(
   db: LedgerExecutor,
   row: UsageRow,
   options: PostEventOptions = {},
+): Promise<{ entries: PostedEntry[]; eventId: string }> {
+  const { accountId } = row;
+  if (!accountId || row.priceMicros === 0n) {
+    return postUsageEvent(db, row, options);
+  }
+  // A charge draws on the customer's prepaid balance in the same breath, so
+  // what is owed is never more than what is unpaid.
+  return withSubscriptionLock(db, accountId, async (tx) => {
+    const posted = await postUsageEvent(tx, row, options);
+    await settleAiCredit(tx, accountId, { occurredAt: row.occurredAt });
+    return posted;
+  });
+}
+
+async function postUsageEvent(
+  db: LedgerExecutor,
+  row: UsageRow,
+  options: PostEventOptions,
 ): Promise<{ entries: PostedEntry[]; eventId: string }> {
   const result = await postEvent(
     db,
@@ -372,7 +392,13 @@ export async function markUsageRecordsCredited(
     .where(
       and(eq(aiUsageRecords.eventId, entry.eventId), isNull(aiUsageRecords.creditedAt)),
     )
-    .returning({ id: aiUsageRecords.id });
+    .returning({ accountId: aiUsageRecords.accountId, id: aiUsageRecords.id });
+  for (const { accountId } of updated) {
+    if (accountId) {
+      // What had been paid for it goes back to the balance.
+      await settleAiCredit(db, accountId);
+    }
+  }
   return updated.length;
 }
 
