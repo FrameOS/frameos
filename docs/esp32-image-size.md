@@ -3298,6 +3298,33 @@ The S3 generic image, against main cb606cfcc:
 
 ---
 
+## What the bytecode said and nothing read: −2,288 (2026-12-30)
+
+QuickJS compiled with no debug info leaves out a local's name. Two things it
+still writes are read by nothing on a frame: for each local, the next one of
+its scope, which the compiler and a direct `eval` follow, and the names of a
+module's own variables, which are found by their index. `prelude_bytecode.nim`
+walks every script's bytecode already (the check of what the firmware reads),
+and writes the two as none (`withoutUnread`). A name nothing else in the
+script names is written empty in its table, so the names after it keep their
+numbers and the code is not touched.
+
+| | Deflated before | After |
+|---|---:|---:|
+| scene settings | 26,745 | 25,681 |
+| scene switcher | 13,067 | 12,651 |
+| the graph interpreter's six files | 28,113 | 27,507 |
+| status screen | 5,742 | 5,590 |
+| the two preludes (not deflated) | 18,362 | 18,318 |
+| **the image**, against main 6c96ac5d4 | 3,272,576 | 3,270,288 |
+
+- What it costs: a system app that read one of its module's variables before
+  it was set would say "lexical variable is not initialized", without the
+  variable's name. The names of functions stay (−734 more): an error's stack
+  and a component are known by them.
+- A script with a direct `eval` in it stops the tool: such a function keeps
+  its locals' names, and reads the scopes.
+
 # The embedded entry points, said once: −6,256 (2026-12-26)
 
 `embedded_main.nim` and `embedded_runtime.nim` are the Nim behind the
