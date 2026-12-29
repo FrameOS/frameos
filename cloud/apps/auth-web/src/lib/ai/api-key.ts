@@ -77,7 +77,9 @@ export type AiRefusal =
       spentMicros: string;
     }
   // No key available to this account at all.
-  | { detail: string; reason: "missing_api_key" };
+  | { detail: string; reason: "missing_api_key" }
+  // As many as may are running already (turn-spend.ts).
+  | { detail: string; reason: "too_many_turns" };
 
 // The line the turn is nearest to, as it stood when the turn was let through,
 // for the runner to keep checking against while the turn runs. Absent when

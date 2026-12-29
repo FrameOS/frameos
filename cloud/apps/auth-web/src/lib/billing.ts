@@ -82,12 +82,14 @@ const pendingMetering = new Set<Promise<void>>();
 
 // Fire-and-forget form, for the places that must not await: a chat turn's
 // onFinish is a synchronous observer the turn runner calls while tearing
-// down, and blocking it would hold the turn open.
-export function meterAiUsageInBackground(input: MeterAiUsageInput): void {
+// down, and blocking it would hold the turn open. The promise is for whoever
+// has something to do once it is written (turn-spend.ts); it never rejects.
+export function meterAiUsageInBackground(input: MeterAiUsageInput): Promise<void> {
   const pending = meterAiUsage(input).finally(() => {
     pendingMetering.delete(pending);
   });
   pendingMetering.add(pending);
+  return pending;
 }
 
 // Settle every background metering write. Loops because one write can be

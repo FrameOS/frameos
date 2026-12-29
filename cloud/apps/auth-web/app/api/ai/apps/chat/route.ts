@@ -1,6 +1,7 @@
+import type { createDb } from "@frameos-cloud/db";
 import { NextRequest, NextResponse } from "next/server";
 import { aiRefusalResponse } from "../../../../../src/lib/ai/access";
-import { resolveAiAccess } from "../../../../../src/lib/ai/api-key";
+import { admitAiTurn, maxRunningAiTurnsPerSurface, type AiTurn } from "../../../../../src/lib/ai/turn-spend";
 import {
   readAppSources,
   runAppChat,
@@ -14,12 +15,6 @@ import {
 import { emptyUsage } from "../../../../../src/lib/ai/openai";
 import { aiErrorForPerson } from "../../../../../src/lib/ai/errors";
 import { captureAiTurn } from "../../../../../src/lib/ai/telemetry";
-import {
-  inFlightSpendMicros,
-  releaseTurnSpend,
-  reserveTurnSpend,
-} from "../../../../../src/lib/ai/spend-reservations";
-import { meterAiUsage } from "../../../../../src/lib/billing";
 import { csrfResponse } from "../../../../../src/lib/csrf";
 import {
   jsonError,
@@ -107,14 +102,40 @@ export async function POST(request: NextRequest) {
   // key wins, an operator's shared key stands in where the deployment
   // allows it, and the answer says which — so the turn can be metered
   // against whoever actually paid for it.
-  const access = await resolveAiAccess(db, accountId, {
-    inFlightMicros: inFlightSpendMicros(accountId),
+  const admitted = await admitAiTurn(db, accountId, {
+    maxRunning: maxRunningAiTurnsPerSurface,
     surface: "app_chat",
   });
-  if (!access.ok) {
-    return aiRefusalResponse(access.refusal);
+  if (!admitted.ok) {
+    return aiRefusalResponse(admitted.refusal);
   }
-  const credentials = access.credentials;
+  const { turn } = admitted;
+  try {
+    return await answerAppChat(request, { accountId, body, db, prompt, sources, turn });
+  } finally {
+    turn.finish();
+  }
+}
+
+async function answerAppChat(
+  request: NextRequest,
+  {
+    accountId,
+    body,
+    db,
+    prompt,
+    sources,
+    turn,
+  }: {
+    accountId: string;
+    body: Awaited<ReturnType<typeof readJsonObject>>;
+    db: ReturnType<typeof createDb>;
+    prompt: string;
+    sources: NonNullable<ReturnType<typeof readAppSources>>;
+    turn: AiTurn;
+  },
+): Promise<Response> {
+  const { credentials } = turn;
 
   // A frame id the account does not own is dropped rather than refused: the
   // chat is about the app's code, and the frame is only how the panel groups
@@ -166,11 +187,9 @@ export async function POST(request: NextRequest) {
   await appendChatMessage(db, chat.id, { content: prompt, role: "user" });
 
   // The metering handle for this call. The panel makes one model call per
-  // request, so the request is the turn. Reserved against the daily cap
-  // until metered (spend-reservations.ts).
-  const turnId = crypto.randomUUID();
+  // request, so the request is the turn.
+  const turnId = turn.id;
   const startedAt = Date.now();
-  reserveTurnSpend(accountId, turnId);
   let failedUsage = emptyUsage();
   try {
     const result = await runAppChat({
@@ -190,17 +209,15 @@ export async function POST(request: NextRequest) {
       sources,
       telemetry: { accountId, chatId: chat.id, turnId },
     });
-    await meterAiUsage({
-      accountId,
+    turn.add(result.usage);
+    await turn.meter({
       chatId: chat.id,
       credentialSource: credentials.source,
       model: credentials.model,
       rounds: 1,
-      surface: "app_chat",
       turnId,
       usage: result.usage,
     });
-    releaseTurnSpend(turnId);
     // The turn summary the scene chat emits from its turn loop; here the
     // request is the turn. Same surface name as the meter row above, so the
     // reconcile can pair them.
@@ -238,18 +255,16 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     // A call that broke off was still billed for what it had read and written.
     if (failedUsage.inputTokens > 0) {
-      await meterAiUsage({
-        accountId,
+      turn.add(failedUsage);
+      await turn.meter({
         chatId: chat.id,
         credentialSource: credentials.source,
         model: credentials.model,
         rounds: 1,
-        surface: "app_chat",
         turnId,
         usage: failedUsage,
       });
     }
-    releaseTurnSpend(turnId);
     const detail = `App chat failed: ${aiErrorForPerson(error, credentials.source)}`;
     captureAiTurn({
       accountId,
