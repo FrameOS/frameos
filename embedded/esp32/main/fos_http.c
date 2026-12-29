@@ -410,8 +410,6 @@ static bool protected_access_allowed(httpd_req_t *req)
      * also serves the station interface for a moment when the stored
      * network answers after all, and that path is not physical access. */
     if (s_portal_mode && request_from_hotspot(req)) return true;
-    bool credentials_configured = config->api_key[0] != '\0' || admin_auth_configured(config);
-    if (s_portal_mode && !credentials_configured) return true;
     return request_bearer_matches(req, config) || request_basic_matches(req, config);
 }
 
