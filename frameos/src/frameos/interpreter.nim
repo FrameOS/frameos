@@ -2428,10 +2428,12 @@ proc readApps(s: string, i: var int, keyword: string): JsonNode =
     if keyword.len == 0:
       skipJson(s, i)
       result[key] = newJObject()
-    elif key == keyword and openValue(s, i, '{'):
-      while moreItems(s, i, '}'):
-        if readKey(s, i) == "sources": result = readJson(s, i)
-        else: skipJson(s, i)
+    elif key == keyword:
+      result = nil # the last of a repeated key wins, with files or without
+      if openValue(s, i, '{'):
+        while moreItems(s, i, '}'):
+          if readKey(s, i) == "sources": result = readJson(s, i)
+          else: skipJson(s, i)
     else:
       skipJson(s, i)
 
@@ -2483,32 +2485,34 @@ proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
     if not listed: sceneAppNames(result)
     else: result.app = ""
 
-proc appSourcesInObject(s: string, i: var int, sceneId, keyword: string, found: var JsonNode): bool =
-  ## Inside an object of a scene JSON (one scene, or an upload's
-  ## `{"scenes": [...]}`): the `sources` of app `keyword` when this object is
-  ## scene `sceneId`, read and nothing else built. True once found.
+proc appSourcesInObject(s: string, i: var int, sceneId, keyword: string, found: var JsonNode, top = false) =
+  ## Inside an object of a scene JSON: `found` is app `keyword`'s `sources`
+  ## when this object is scene `sceneId` (nil when it has none), and nothing
+  ## else is built. `top`: the text's one object, which may be an upload
+  ## (`{"scenes": [...]}`). In a scene that key is nothing: files read from
+  ## there ran with what no plane had shown of them.
   var id = ""
   var sources: JsonNode = nil
   while moreItems(s, i, '}'):
     let key = readKey(s, i)
     if key == "id":
       id = readText(s, i)
-    elif not defined(frameosEmbedded) and key == "scenes" and openValue(s, i, '['):
+    elif not defined(frameosEmbedded) and top and key == "scenes" and openValue(s, i, '['):
       # An upload, state/uploaded.json: a Pi's. A board's slot is one scene.
       while moreItems(s, i, ']'):
-        if openValue(s, i, '{') and appSourcesInObject(s, i, sceneId, keyword, found):
-          return true
+        if openValue(s, i, '{'): appSourcesInObject(s, i, sceneId, keyword, found)
     elif key == "apps":
       sources = readApps(s, i, keyword)
     else:
       skipJson(s, i)
-  if id == sceneId and not sources.isNil:
+  if id == sceneId:
     found = sources
-    return true
 
 proc appSourcesInJson*(text, sceneId, keyword: string): JsonNode =
   ## One app's files out of a scene JSON: a list of scenes, one scene, or an
-  ## upload (`{"scenes": [...]}`). nil when it has none.
+  ## upload (`{"scenes": [...]}`). nil when it has none. Of two scenes of one
+  ## id the last is the scene (buildInterpretedScenes), so its files are the
+  ## ones run: the first one's ran with permissions the last never showed.
   var i = 0
   eatSpace(text, i)
   if i >= text.len:
@@ -2516,11 +2520,10 @@ proc appSourcesInJson*(text, sceneId, keyword: string): JsonNode =
   if text[i] == '[':
     inc i
     while moreItems(text, i, ']'):
-      if openValue(text, i, '{') and appSourcesInObject(text, i, sceneId, keyword, result):
-        return
+      if openValue(text, i, '{'): appSourcesInObject(text, i, sceneId, keyword, result)
   elif text[i] == '{':
     inc i
-    discard appSourcesInObject(text, i, sceneId, keyword, result)
+    appSourcesInObject(text, i, sceneId, keyword, result, top = true)
 
 # -------------------------
 # Scene registry (loader)
