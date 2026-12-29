@@ -1,4 +1,5 @@
 import clsx from 'clsx'
+import type { ReactElement } from 'react'
 import { Tag } from '../../../../components/Tag'
 import { SceneAccessFlag, sceneAccessTags, type SceneAccessTag } from '../../../../utils/sceneAccess'
 
@@ -25,7 +26,7 @@ function tagColor(tag: SceneAccessTag): 'red' | 'orange' | 'gray' {
  * own JSON (or the store's flags for a catalog entry), so they say the same
  * thing wherever the scene shows up.
  */
-export function SceneAccessTags({ flags, className, tagClassName }: SceneAccessTagsProps): JSX.Element | null {
+export function SceneAccessTags({ flags, className, tagClassName }: SceneAccessTagsProps): ReactElement | null {
   if (flags.length === 0) {
     return null
   }

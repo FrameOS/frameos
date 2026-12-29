@@ -372,7 +372,10 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   of them. "A few to start with" is first and ticked on a frame that has none
   (the flasher's starters of a touch board, `cloud-frontend`
   `starterScenes.ts`). Left out: what needs `linux` or `video`, shell scenes,
-  and scenes that wait for a service key.
+  and scenes that wait for a service key. Anybody can publish to the store, so
+  a tile says what the scene may do past showing something ("changes frame
+  settings", "writes files"): the red tags of every other list of scenes, in
+  their words (`SceneStore.ASKS`).
 - **A layout comes with them** (one tile, ticked): `Pocket apps`
   (`SceneStore.DEFAULT_LAYOUT`), a thin bar with the time over every scene; a
   tap on it is the list of them, as a home screen. Without one a scene has the
