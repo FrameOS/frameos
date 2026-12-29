@@ -134,6 +134,8 @@ const
     (sizeof(cint) + CmsgAlign - 1) div CmsgAlign * CmsgAlign
 
 var MSG_NOSIGNAL {.importc, header: "<sys/socket.h>".}: cint
+when defined(linux) or defined(android):
+  var SO_PEERCRED {.importc, header: "<sys/socket.h>".}: cint
 
 proc cRecvMsg(fd: cint, msg: ptr MsgHdr, flags: cint): int {.
   importc: "recvmsg", header: "<sys/socket.h>".}
@@ -320,7 +322,21 @@ proc handleLine(line: string, width, height: int) =
   of 'c': emit(dikPointerCancel, -1, 0, 0, width, height)
   else: discard
 
-proc connectInput(name: cstring): cint =
+proc peerIsOurs(fd: cint): bool =
+  ## Whether the other end is a process of this one's own user. An abstract
+  ## name belongs to whoever binds it first, and before Android 9 any app may
+  ## connect to any: one that took ours would be handed the picture and could
+  ## touch the frame. Android gives each app a user of its own.
+  when declared(SO_PEERCRED):
+    # struct ucred: pid, uid, gid.
+    var peer: array[3, uint32]
+    var length = SockLen(sizeof(peer))
+    posix.getsockopt(SocketHandle(fd), SOL_SOCKET, SO_PEERCRED, addr peer, addr length) == 0 and
+      int(length) == sizeof(peer) and peer[1] == uint32(posix.getuid())
+  else:
+    true  # a developer's Mac, which has no abstract names either
+
+proc connectInput*(name: cstring): cint =
   let fd = posix.socket(AF_UNIX, posix.SOCK_STREAM, 0)
   if int(fd) < 0:
     return -1
@@ -337,6 +353,9 @@ proc connectInput(name: cstring): cint =
   proc cConnect(fd: cint, address: pointer, length: SockLen): cint {.
     importc: "connect", header: "<sys/socket.h>".}
   if cConnect(cint(fd), addr address, SockLen(2 + 1 + length)) != 0:
+    discard posix.close(cint(fd))
+    return -1
+  if not peerIsOurs(cint(fd)):
     discard posix.close(cint(fd))
     return -1
   cint(fd)
