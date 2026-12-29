@@ -61,29 +61,14 @@ if(IDF_TARGET STREQUAL "esp32s31")
 endif()
 # ESP-IDF's Wi-Fi libraries reach the link as Espressif built them, and the
 # linker cannot shorten their code: tools/relax_prebuilt.py says why, and
-# writes a copy it can. The link takes the copies. add_prebuilt_library is
-# ESP-IDF's function for a library that comes built
-# (tools/cmake/utilities.cmake); CMake keeps a function that is defined again
-# under its name with an underscore. Xtensa only: the mark is its assembler's.
+# writes a copy it can. The link takes the copies
+# (tools/relax_prebuilt_libs.cmake, which CMake reads at the end of its own
+# project(): the toolchain is loaded by then, and no component added yet).
+# Xtensa only: the mark is its assembler's.
 set(FOS_RELAX_PREBUILT "${CMAKE_CURRENT_LIST_DIR}/tools/relax_prebuilt.py")
 set(FOS_RELAXED_LIBS net80211 pp core coexist)
 if(IDF_TARGET STREQUAL "esp32s3")
-    function(add_prebuilt_library target_name lib_path)
-        if(target_name IN_LIST FOS_RELAXED_LIBS)
-            get_filename_component(lib_path "${lib_path}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_LIST_DIR}")
-            set(fos_copy "${CMAKE_BINARY_DIR}/fos_relaxed/lib${target_name}.a")
-            idf_build_get_property(fos_python PYTHON)
-            execute_process(
-                COMMAND "${fos_python}" "${FOS_RELAX_PREBUILT}" "${lib_path}" "${fos_copy}"
-                RESULT_VARIABLE fos_relaxed)
-            if(NOT fos_relaxed EQUAL 0)
-                message(FATAL_ERROR "tools/relax_prebuilt.py failed on ${lib_path}")
-            endif()
-            set_property(GLOBAL APPEND PROPERTY FOS_RELAXED "${target_name}")
-            set(lib_path "${fos_copy}")
-        endif()
-        _add_prebuilt_library(${target_name} "${lib_path}" ${ARGN})
-    endfunction()
+    set(CMAKE_PROJECT_frameos_esp32_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/tools/relax_prebuilt_libs.cmake")
 endif()
 project(frameos_esp32)
 
@@ -118,7 +103,7 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     set_property(TARGET ${CMAKE_PROJECT_NAME}.elf APPEND PROPERTY LINK_DEPENDS "${FOS_LINK_ORDER_LD}")
 
     # The copies of the Wi-Fi libraries were made as ESP-IDF named them
-    # (above, before project()). An ESP-IDF that names them another way would
+    # (tools/relax_prebuilt_libs.cmake). An ESP-IDF that names them another way would
     # link the originals without a word and give the bytes back.
     get_property(fos_relaxed GLOBAL PROPERTY FOS_RELAXED)
     foreach(fos_lib net80211 pp)
@@ -284,6 +269,20 @@ endif()
 if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 AND IDF_VERSION_MAJOR LESS 6)
     idf_build_set_property(COMPILE_DEFINITIONS
         "MBEDTLS_USER_CONFIG_FILE=\"${CMAKE_CURRENT_LIST_DIR}/fos_mbedtls_config.h\"" APPEND)
+    # No server of the firmware's speaks 1.3, so mbedTLS's half for one stays
+    # out of the image. ESP-IDF wraps its step itself since 5.5.7 (the dynamic
+    # buffers), and a second wrap is a link error: what ESP-IDF's calls as the
+    # real one is the glue's refusal instead (frameos_nim_glue.c "A host that
+    # wants TLS 1.3"). An error where ESP-IDF moved it: the server half would
+    # come back into the image without a word.
+    idf_component_get_property(fos_mbedtls_dir mbedtls COMPONENT_DIR)
+    file(STRINGS "${fos_mbedtls_dir}/port/dynamic/esp_ssl_srv.c" fos_tls13_server_step
+        REGEX "__real_mbedtls_ssl_tls13_handshake_server_step\\(ssl\\)")
+    if(NOT fos_tls13_server_step)
+        message(FATAL_ERROR "esp_ssl_srv.c does not wrap mbedTLS's TLS 1.3 server step (ESP-IDF 5.5.7 does)")
+    endif()
+    target_compile_definitions(mbedtls PRIVATE
+        "__real_mbedtls_ssl_tls13_handshake_server_step=fos_tls13_no_server_step")
 endif()
 
 # A failed assert calls __assert_func with no arguments, in everything

@@ -3789,7 +3789,8 @@ compilers and have no marks.
 **What the build does.** `tools/relax_prebuilt.py` writes a copy of such a
 library in which the marks are gone, and the link takes the copies: the
 Wi-Fi libraries' through ESP-IDF's own `add_prebuilt_library`, defined again
-before `project()` (`fos_relaxed/`), newlib's from the directory libm's
+at the end of CMake's `project()` (`tools/relax_prebuilt_libs.cmake`,
+`fos_relaxed/`), newlib's from the directory libm's
 veneered copy stands in, which the linker searches first. The copy is the
 library with the flag words written over, the same size, member for member.
 An object is changed only where all of this holds, and left as it is

@@ -2885,7 +2885,7 @@ static void tls_resume_end(bool connected)
  * firmware (the cloud link, OTA, the frame's own HTTPS server) to 1.2, but the
  * connect of a task marked for 1.3. No server of the firmware's ever speaks
  * 1.3, so mbedTLS's half for one is kept out of the image
- * (__wrap_mbedtls_ssl_tls13_handshake_server_step). A 1.3 session is not
+ * (fos_tls13_no_server_step). A 1.3 session is not
  * resumed: its ticket comes after the handshake, and the image has no
  * pre-shared key modes.
  *
@@ -2918,7 +2918,8 @@ static void tls_resume_end(bool connected)
  *   refuses would hold the task for good. Nothing here wants one, and its
  *   asking does nothing. mbedTLS 4 always signals; ESP-TLS 6.1 gives up after
  *   ten reads, two a ticket.
- * - The server half left out by a wrap, which on 6.1 is ESP-IDF's own. */
+ * - The server half left out: ESP-IDF's own wrap of its step calls
+ *   fos_tls13_no_server_step for the real one (the project's CMakeLists.txt). */
 #if CONFIG_MBEDTLS_SSL_PROTO_TLS1_3
 #define TLS13_IDF5 (ESP_IDF_VERSION_MAJOR < 6)
 #if TLS13_IDF5
@@ -2944,7 +2945,9 @@ void __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(mbedtls_ssl
     (void)signal;
 }
 
-int __wrap_mbedtls_ssl_tls13_handshake_server_step(mbedtls_ssl_context *ssl)
+int fos_tls13_no_server_step(mbedtls_ssl_context *ssl);
+
+int fos_tls13_no_server_step(mbedtls_ssl_context *ssl)
 {
     (void)ssl;
     return MBEDTLS_ERR_SSL_BAD_CONFIG;

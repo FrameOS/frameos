@@ -1284,6 +1284,27 @@ running: one TLS read error each, the heap whole after it, the Gallery's
 render ended as usual and the next ones after it. Plain HTTP captures nothing
 and reads as before.
 
+## ESP-IDF 5.5.7 opened the DMA pool to malloc() (2026-12-30)
+
+`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL` keeps 64 KB of internal RAM for DMA.
+5.5.7 (and 6.1) gave the pool `MALLOC_CAP_DEFAULT`, so `malloc()` emptied it
+before going to PSRAM. No setting changed; `heapinfo` showed it, its two
+internal lines suddenly the same number. `main/fos_dma_pool.c` puts the old
+caps back. The lowest internal RAM of a boot on the SenseCAP Indicator, two
+runs each in one evening:
+
+| build | still scene, four photos | then Bluetooth on, a photo |
+|---|---|---|
+| 5.5.4 | 35.8, 33.5 KB | 5.6, 1.9 KB |
+| 5.5.7 as it comes | 19.9, 20.2 KB | 7.8, 7.3 KB |
+| 5.5.7, the pool put back | 23.1, 25.5 KB | 7.7, 7.7 KB |
+
+So 5.5.7 still costs about 10 KB at the lowest point without Bluetooth. 5 KB
+of it is static (code in IRAM, and data; 2.4 KB the Bluetooth controller's);
+the rest was not traced. Running the controller from flash
+(`CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY`) frees 13.7 KB of internal RAM for 89 KB of
+flash: not taken.
+
 ## Boot and render costs
 
 Same bench frame, for context when weighing "do less at boot" ideas:
