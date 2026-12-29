@@ -130,7 +130,7 @@ uint32_t fos_lan_access_start(int64_t now_s, fos_lan_access_rng_t rng, fos_lan_a
     fos_lan_access_mint(rng, code); /* outside the lock: rng() may be slow */
     LAN_LOCK();
     uint32_t generation = 0;
-    if (!budget_spent_locked(now_s)) {
+    if (scope == FOS_LAN_ACCESS_SCOPE_ADOPT || !budget_spent_locked(now_s)) {
         memcpy(s_code, code, sizeof(s_code));
         s_pending = true;
         s_expires_at = now_s + FOS_LAN_ACCESS_TTL_SEC;
@@ -154,7 +154,7 @@ fos_lan_access_result_t fos_lan_access_consume(const char *code, int64_t now_s, 
     while (given <= FOS_LAN_ACCESS_CODE_LEN && code[given] != '\0') given++;
     fos_lan_access_result_t result;
     LAN_LOCK();
-    if (budget_spent_locked(now_s)) {
+    if (scope != FOS_LAN_ACCESS_SCOPE_ADOPT && budget_spent_locked(now_s)) {
         result = FOS_LAN_ACCESS_RATE_LIMITED; /* before the challenge is even looked at */
     } else if (!live_locked(now_s) || s_scope != (uint8_t)scope) {
         result = FOS_LAN_ACCESS_CODE_EXPIRED;
@@ -171,7 +171,7 @@ fos_lan_access_result_t fos_lan_access_consume(const char *code, int64_t now_s, 
             wipe_locked();
             result = FOS_LAN_ACCESS_OK;
         } else {
-            budget_note_wrong_locked(now_s);
+            if (scope != FOS_LAN_ACCESS_SCOPE_ADOPT) budget_note_wrong_locked(now_s);
             if (--s_attempts_left == 0) {
                 wipe_locked();
                 result = FOS_LAN_ACCESS_TOO_MANY_ATTEMPTS;

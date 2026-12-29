@@ -57,7 +57,10 @@ const
   ## backend, and `POST /api/adopt` takes it (server/routes/adopt_routes.nim,
   ## docs/scene-settings.md "Connecting the frame"). Only the frame page
   ## starts one and only the page draws it, never a control plane's
-  ## challenge: `isLocalAccessScope` leaves it out.
+  ## challenge: `isLocalAccessScope` leaves it out. It has no part in the
+  ## wrong-code budget: `POST /api/adopt` takes no login, so a budget would be
+  ## the whole network's to spend, for days, for the local network code too.
+  ## What holds guessing is that each five tries take a person at the frame.
   LocalAccessScopeAdopt* = "adopt"
 
   LocalAccessStatePath* = "./state/local_access.json"
@@ -426,13 +429,13 @@ proc consumeLocalAccessCode*(candidate: string,
   ## for: a pending `shellApps` code does not turn local network access on, and asking
   ## for the wrong one costs no life (there is no code for it to guess).
   ##
-  ## Every wrong code also counts against the budget across challenges
+  ## Every wrong code but an adoption's also counts against the budget across challenges
   ## (LocalAccessWrongCodeLimit). While it is spent the answer is
   ## `rate_limited`, before the pending challenge is looked at at all.
   let trimmed = candidate.strip()
   withLock localAccessLock:
     let now = epochTime()
-    if wrongCodeBudgetSpentLocked(now):
+    if scope != LocalAccessScopeAdopt and wrongCodeBudgetSpentLocked(now):
       return LocalAccessVerdict(error: "rate_limited", detail: LocalAccessRateLimitedDetail)
     if trimmed.len == 0:
       return LocalAccessVerdict(error: "code_required",
@@ -445,7 +448,8 @@ proc consumeLocalAccessCode*(candidate: string,
       return LocalAccessVerdict(error: "code_expired",
         detail: "The code shown on the frame has expired; ask for a new one")
     if not constantTimeEquals(trimmed, localAccessChallenge.code):
-      noteWrongCodeLocked(now)
+      if scope != LocalAccessScopeAdopt:
+        noteWrongCodeLocked(now)
       dec localAccessChallenge.attemptsLeft
       if localAccessChallenge.attemptsLeft <= 0:
         localAccessChallenge = LocalAccessChallenge()
