@@ -967,7 +967,7 @@
    },
    {
     "name": "every matching listener runs",
-    "why": "There is no `handled`: two listeners for one event both run (routing is docs/event-system-analysis.md §4.6).",
+    "why": "There is no `handled`: two listeners for one event both run.",
     "scenes": [
      {
       "id": "fixtures/events/everyListener",

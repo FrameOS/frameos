@@ -1229,14 +1229,13 @@ Standing decisions from building them, which the open work must respect:
   is why there is no self-serve path onto one. Cancelling is never gated.
 - **Entitlements take the larger of the plan and the deployment's env
   floor**, so an operator's raised limit is never lowered by a plan row.
-- **`credential_source: "platform"` has no producer yet**, so nothing is
-  billable: the charge half of the `ai_usage` recipe is exercised only by
-  tests.
+- **`credential_source: "platform"` is what makes a turn billable**, and only
+  the paid gate gives it (`src/lib/ai/paid-credit.ts`).
 - Customer names on statements resolve live from `accounts` and degrade to
   "deleted account"; a customer-label table becomes the answer only when
   accounting moves to its own database (Phase 6).
 
-### Owed before the first invoice
+### Owed before AI credit opens
 
 - [ ] Compare `ai_usage_records` against the provider's own invoice over a
       real week — the comparison that settles §8.2. The meter-vs-PostHog
@@ -1266,23 +1265,15 @@ carry a `taxMicros` leg to `liability:sales_tax` when
 transaction, converted from the euro balance at Stripe's own rate; a lost
 dispute posts as a refund plus its fee.
 
-**Metered AI: still open**, and still paused until there are users to
-invoice. A hosted checkout sells a subscription; charging a month of usage
-in arrears needs a stored payment method (§3.2), which Stripe has.
+**Metered AI: built 2026-12-29**, collected with the plan's renewal or drawn
+from a balance paid in advance ([`billing.md`](billing.md) "AI credit", which
+has the four things to do before `AI_CREDIT_OPEN=1`). Still open:
 
-- [x] The Stripe adapter (2026-11-07).
-- [ ] Decide how metered AI is collected, then: `source: "platform"` in
-      `resolveAiCredentials` (the thing that makes a turn billable, still
-      gated by §5.1 and §5.3; the scene converter stays an absorbed
-      surface), the month-close run, and dunning.
-- [x] `psp_fee` per payment, from the charge's balance transaction.
 - [ ] The payout reconciliation: what Stripe paid out against
       `asset:psp:main` (conversion differences, Stripe Billing's and Stripe
       Tax's monthly fees, which come on Stripe's own invoice).
 - [ ] `receivable_writeoff` and `promo_grant` against the receivable
       (§3.4), for the receivables an operator-set plan or metered AI leave.
-- [x] Disputes: recorded, an alert on opening; a lost one is booked as a
-      refund, and the dispute fee as a cost.
 - [ ] A yearly price (§0.1).
 
 ### Phase 6 — later, enabled by the above, not designed in detail here
@@ -1291,7 +1282,7 @@ in arrears needs a stored payment method (§3.2), which Stripe has.
       unmatched-items report. (`asset:psp:main` vs payout lines is the
       first match target; the accrued-OpenAI account vs their invoices the
       second.)
-- [ ] Postpay: credit limits, invoicing, receivables aging.
+- [ ] Receivables aging (credit limits and invoicing came with AI credit).
 - [ ] Storage/other metered products: new event types + recipes only.
 - [ ] Multi-currency: EUR chart siblings, FX gain/loss account.
 - [ ] Refund self-service UI on the §3.6 cash-refund path (the
@@ -1359,8 +1350,8 @@ question that will be asked again.
    leaves the liability with us (Stripe Tax can compute the amounts, but
    computing is not remitting). Flagged now so the recipes are written with
    a third leg in mind.
-7. **Payment provider** — undecided **and deliberately parked
-   (2026-09-03) until there are users to invoice**; Stripe plus a
+7. **Payment provider** — **closed 2026-11-07: Stripe** (§7, Phase 3b). As it
+   was weighed on 2026-09-03: Stripe plus a
    merchant-of-record alternative are the candidates when the time comes.
    The code no longer assumes one.
    `asset:psp:main` names the role, `invoices` carries a `provider` column,

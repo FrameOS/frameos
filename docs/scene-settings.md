@@ -1,6 +1,6 @@
 # The scene settings
 
-*Written 2026-10-29. What is left is in `docs/forms-todo.md`.*
+*Written 2026-10-29. What is left of forms on the frame is in `docs/ui-todo.md`.*
 
 Hold a Home key and the frame shows the settings of the scene showing: its
 public fields as a form, to change on the frame itself and save. Swipe down

@@ -9,9 +9,7 @@ send them and what a host does with one. Three files, one job each:
 | this file | The rules that do not fit in a table. |
 | [`event-fixtures.json`](event-fixtures.json) | The conformance corpus. Add a case there first; a runner that disagrees is the bug. |
 
-The history — what was wrong, and where this is going — is
-[`event-system-analysis.md`](event-system-analysis.md). This file describes the
-tree as it is. Everything under [The model](#the-model) is one dispatcher,
+This file describes the tree as it is. Everything under [The model](#the-model) is one dispatcher,
 `frameos/src/frameos/event_loop.nim` and the C its rules are in
 (`frameos/src/frameos/dispatch/fos_dispatch.c`, [where a rule
 lives](#where-a-rule-lives)), which the Linux runner, the ESP32 runtime

@@ -1,19 +1,15 @@
 # Security — what is still open
 
-> **The High list below is the settings group, still open (2026-11-24).** It
-> waits on the settings refactor; delete this note when that group ships.
-
 Open work only, most severe first, from the full-repo security reviews of
 2026-09-02 and 2026-09-09, the device HTTP-server pass of 2026-09-19 and the
-full-repo audit of 2026-11-24; what has shipped is in git history. **When an
+full-repo audits of 2026-11-24 and 2026-12-26 (the later one's High and Medium
+fixes are in: #1548 to #1584); what has shipped is in git history. **When an
 item ships, delete it** — a residue worth remembering goes to the medium / low
 list, not into a "closed" paragraph here. Prior review of the cloud-link flow:
 `docs/cloud-security-review.md`.
 
-The 2026-11-24 audit's findings outside the settings group shipped the same
-day: #1028–#1036 and #1038–#1041, plus the Dependabot pins (#1037). File and
-line references below are as of the audit (main `2d0ced43c`); the code has
-moved since. Items carry how far they were taken:
+File and line references are as of the 2026-11-24 audit (main `2d0ced43c`);
+the code has moved since. Items carry how far they were taken:
 
 - **[confirmed]** — a second reader re-read the decisive lines.
 - **[proven]** — a small harness ran the real functions.
@@ -22,9 +18,8 @@ moved since. Items carry how far they were taken:
 
 **Where it stands.** What is open is, in order:
 
-1. **The settings group**, deferred to the settings refactor (owner's call,
-   2026-11-24): which stored keys and secrets reach a scene, a preview or a
-   frame. One of its items is High.
+1. **The settings group**: which stored keys and secrets reach a scene, a
+   preview or a frame. One of its items is High.
 2. **Settings only the owner can change**: repository, organization and
    service settings no pull request can reach.
 3. **Design decisions** and small residues the fix-up left, then leads.
@@ -59,7 +54,7 @@ Rules that came out of the reviews and apply to new code:
 
 ---
 
-## High — the settings refactor (deferred)
+## High — the settings group
 
 - **The browser preview gives the previewed scene every saved secret.**
   [confirmed] `frontend/src/sceneWorkspace/SceneLivePreview.tsx:816` fetches
@@ -153,8 +148,6 @@ The rest of the group, Medium unless marked:
 Nothing below was changed by the fix-up; each is a minute with `gh` or a
 settings page.
 
-- **Private vulnerability reporting** (`SECURITY.md` points at it):
-  `gh api -X PUT repos/FrameOS/frameos/private-vulnerability-reporting`
 - **Secret scanning and push protection:** `gh api -X PATCH
   repos/FrameOS/frameos -f
   'security_and_analysis[secret_scanning][status]=enabled' -f
@@ -194,9 +187,8 @@ settings page.
   org-level); a Docker Hub login on `epyc-8`, which still pushes an unsigned
   image from a self-hosted job (`docker-publish-multi.yml`: move the push to
   a GitHub-hosted job, as `buildroot-base-image.yml` does).
-- **Unused secrets:** `gh secret delete DEPOT_TOKEN -R FrameOS/frameos`,
-  `gh secret delete TZ_REPO_TOKEN -R FrameOS/frameos`. In FrameOS/tz, once
-  this repo's 02:17 UTC poll has worked a night: remove the "Trigger FrameOS
+- **Unused secrets:** `gh secret delete TZ_REPO_TOKEN -R FrameOS/frameos` (no
+  workflow reads it). In FrameOS/tz: remove the "Trigger FrameOS
   timezone import" step from `generate-timezones.yml`, then `gh secret
   delete FRAMEOS_REPO_TOKEN -R FrameOS/tz` and revoke the PAT behind it.
 - **The cloud box:** run `install.sh --scripts-only` there so the fixed
@@ -206,13 +198,6 @@ settings page.
   cloud runs with `GOOGLE_REQUIRE_AUTH_TIME=1` (#1032, `cloud/docs/auth.md`).
 - **The OpenAI service-account key and R2 keys** sit in plaintext `.env*`
   files on the dev laptop (rotate / scope).
-- **Watch the next release run.** It is the first run of #1028's signing
-  jobs and of #1037's fourteen major-version action bumps; a pull request
-  cannot run that workflow. Same for the first nightly timezone poll and
-  pixie-fuzz leg, the first Dependabot pull request, the next npm publish and
-  the next image build (the corepack pin).
-- **AI evals** were not run after #1031 changed the scene guide (they need
-  the dev server and an OpenAI key).
 
 ---
 
@@ -330,18 +315,10 @@ settings page.
 
 Worth a second look; none of these is a finding yet.
 
-- **Scenes and the runtime.** Events a scene may emit (`sceneSettings`,
-  pointer, key, `textInput`) are delivered like real input
-  (`event_loop.nim:791` checks the origin for `render` only): a scene that
-  keeps running might drive the frame page without `frame` (#1033 withholds
-  the page from `http:write` input, not from the scene's own `eoScene`
-  events). A scene's apps share one JS realm, so a per-app `settings` or
+- **Scenes and the runtime.** A scene's apps share one JS realm, so a per-app `settings` or
   `permissions` list is a per-scene grant in practice. On a frame with no
   plane a `code` app's save writes a scene with any permissions
-  (`saveHereCode`). `frameos setup` installs apt packages a deployed scene's
-  app names (`setup.nim:23-31,889`, rpios, charset checked).
-  `frameos.draw(canvas, "<svg…>")` hands scene markup to pixie's SVG and XML
-  reader, whose recursion depth is unchecked. `storeAction('layout')` is not
+  (`saveHereCode`). `storeAction('layout')` is not
   behind the `store` permission (it picks a look).
 - **Device.** The root worker reads `./frame.json` by path
   (`privileged_worker.nim:97-100`, `setup.nim:913-924`); a predictable

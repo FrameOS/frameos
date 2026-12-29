@@ -4,14 +4,9 @@ The ESP32 and Pico firmware under `embedded/`. Reference material lives in
 `docs/esp32-memory.md`, `docs/esp32-image-size.md`, `docs/esp32-progressive-jpeg.md`
 and `docs/cloud-frames.md`; the cross-plane settings contract is
 `docs/cloud-frames-contract.json`. This file only carries the work.
-**When an item ships, delete it.** The firmware is careful, defensive C —
-path sanitisation, the netguard, the contract walker, the power and battery
-logic and the verify-before-switch OTA all hold up; what is left is the
-Pico's gaps and its missing test harness.
-
-Building note: ESP-IDF firmware cannot be built locally; it compiles with
-`-Werror`, so every firmware edit costs a CI round-trip on "Build and boot
-ESP32 firmware image".
+**When an item ships, delete it.** What is left is mostly the Pico's; the
+ESP32's speed is in `docs/perf-todo.md`, its size in
+`docs/esp32-image-size.md`.
 
 ## Pico
 
@@ -20,9 +15,7 @@ is on plain SPI and cannot be memory-mapped (`embedded/pico/README.md`) — and
 since 2026-09-19 it is a complete one: `usb_api` provisioning from the deploy
 panel, setup hotspot + captive portal, settings pull, device HTTP API + mDNS,
 log ring + upload, unchanged-frame refresh skip, battery sleep, signed release
-UF2s that the backend lists and serves. The four items that used to be here
-(stale http-only comment, chunked responses, SSIDs with spaces, sub-minute
-sleep) are fixed and host-tested. Still open:
+UF2s that the backend lists and serves. Still open:
 
 - **Hardware: half the checklist.** Steps 1–6 of the README's "First
   power-on checklist" pass on an Inky Frame 7.3" Spectra 6 (2026-10-21:
@@ -74,7 +67,7 @@ sleep) are fixed and host-tested. Still open:
 
 ## Tests
 
-The ESP32's IDF-free security code has host tests (`embedded/esp32/host_tests`,
+The ESP32's IDF-free security code has host tests (`embedded/esp32/main/tests`,
 run in CI). The Pico's portable modules have theirs in `embedded/pico/tests`
 (`make -C embedded/pico/tests`, ASan + UBSan, run by the `pico-firmware` PR
 job); what no test covers on either board is the wiring.

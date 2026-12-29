@@ -551,8 +551,8 @@ kept.
   Update, and Update all where there is more than one. With no plane (or in the
   browser preview) there is no entry, and a spot left on it opens the
   categories.
-- **Keys alone** (a frame with buttons and no glass) cannot drive it yet: the
-  JSX layer has no focus for keys (`docs/ui-todo.md`).
+- **Keys alone** (a frame with buttons and no glass) walk it as they walk any
+  UI (`docs/jsx-ui.md` "Keys").
 
 ## The Files app
 

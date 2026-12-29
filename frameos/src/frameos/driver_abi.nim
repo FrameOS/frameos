@@ -76,7 +76,7 @@ type
 
 ## Input, driver → host, as a C struct instead of JSON text: a pointer sends
 ## hundreds of these a second, and a JSON tree per motion report was four
-## allocations of a tree per event (docs/event-system-analysis.md §2.2). The
+## allocations of a tree per event. The
 ## host builds the scene's payload once, at delivery, and only when a listener
 ## exists (frameos/input_state.nim). Values only, nothing to own on either side.
 ##

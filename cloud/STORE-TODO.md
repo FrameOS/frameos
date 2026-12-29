@@ -131,9 +131,9 @@ front and repository.json, owner management and superadmin moderation,
 
 ## Remaining work
 
-Tracked in `docs/todo.md` at the repo root: apps in the store (pending a
-signing/review story) and the open questions on pre-review, unpublish policy
-and usernames. Object sweeping and the bucket backup shipped in 2026-08.
+None here. Apps in the store and the open questions (review before public for
+risky scenes, unpublish policy, usernames) are in `docs/todo.md` at the repo
+root.
 
 ## Protocol summary (details in docs/cloud-link.md at the repo root)
 
@@ -158,6 +158,3 @@ GET  {provider}/scenes/{slug}                      scene page; carries a frameos
      (owner link tokens may fetch private pages)
 POST {provider}/api/store/scenes/{id}/report       (web session) flag for moderators
 ```
-
-Open questions moved to `docs/todo.md` (review-before-public for risky
-scenes, unpublish policy, usernames).

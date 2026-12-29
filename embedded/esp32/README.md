@@ -664,7 +664,7 @@ for the two Spectra boards most of the bench work runs on:
   in full with a `render:animation` summary of the rest. DVD Logo Bounce
   runs at 19.6 fps there (one frame per 300 s before, ~570 ms a frame when
   forced); `docs/realtime-rendering.md` has the measurements and
-  `docs/realtime-todo.md` what is left. The controller's own
+  `docs/perf-todo.md` what is left. The controller's own
   setup goes over a 9-bit 3-wire SPI bit-banged on GPIO41 (clock) and GPIO48
   (data) with chip-select and reset on a TCA9535 IO expander at 0x20 (SDA39/
   SCL40; later batches carry an HT8574 at 0x39), the sequence Seeed's own

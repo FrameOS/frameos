@@ -2,7 +2,7 @@ import std/[json, tables, sequtils, strutils]
 import ../interpreter
 import ../types
 
-# The "init" event of an interpreted scene (docs/event-system-analysis.md §3.4):
+# The "init" event of an interpreted scene (docs/events.md):
 # - fired by the scene's own init, once per instance, after its apps exist —
 #   so a top-level scene hears it and its first render draws what it set
 # - a child scene still hears it exactly once (the parent used to fire it)
