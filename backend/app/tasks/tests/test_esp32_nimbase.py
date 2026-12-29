@@ -169,9 +169,22 @@ def test_nothing_else_of_nims_module_changed(tmp_path: Path):
         "var nimInErrorMode {.threadvar.}: bool",
         "result = addr(nimInErrorMode)",
         "if nimInErrorMode and currException != nil:",
+        "if localRaiseHook != nil:",
+        "if not localRaiseHook(e): return",
+        "if globalRaiseHook != nil:",
+        "if not globalRaiseHook(e): return",
         "inc nimInErrorMode",
         "inc nimInErrorMode",
     ]
+
+
+def test_nothing_sets_a_raise_hook():
+    # The firmware's `raise` does not ask them (patched_excpt.nim): one set
+    # would be called on a Pi and never on an ESP32.
+    for folder in (REPO_ROOT / "frameos" / "src", REPO_ROOT / "frameos" / "pixie" / "src"):
+        for path in folder.rglob("*.nim"):
+            if path != PATCHED:
+                assert not re.search(r"\b(?:local|global)RaiseHook\b", path.read_text(errors="replace")), path
 
 
 # A failed check's raisers, as Nim declares, defines and calls them, and the

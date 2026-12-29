@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { declaredServices, previewServiceSettings } from "../../../../../frontend/src/utils/sceneServices";
 import { RETIRED_APPS } from "./retired-apps.gen";
 import { keyedRepoAppSources } from "../../../../../frontend/src/generated/keyedRepoApps";
 import {
@@ -268,6 +269,46 @@ describe("the keyword table vs the apps' own config.json files", () => {
   });
 });
 
+// What the runtime is handed: it releases a group to any app that names it, so
+// a group no scene declares must not be there at all.
+describe("previewServiceSettings", () => {
+  const saved = {
+    buildHost: { sshKey: "ssh" },
+    homeAssistant: { accessToken: "ha", mqttPassword: "mqtt", url: "http://ha.local" },
+    openAI: { apiKey: "sk", backendApiKey: "sk-chat" },
+    todoist: { token: "td" },
+    unsplash: { accessKey: "" },
+  };
+  const declaring = (...settings: string[]) => ({
+    apps: { mine: { sources: { "app.ts": "x", "config.json": JSON.stringify({ settings }) } } },
+    nodes: [{ data: { keyword: "mine", sources: {} }, type: "app" }],
+  });
+
+  it("hands over the services the scenes declare, as a frame gets them", () => {
+    const handed = (...scenes: unknown[]) => previewServiceSettings(saved, declaredServices(scenes));
+    expect(handed({ nodes: [] })).toEqual({});
+    expect(handed(declaring("openAI", "unsplash"))).toEqual({ openAI: { apiKey: "sk" } });
+    expect(handed(declaring("homeAssistant"), declaring("todoist"))).toEqual({
+      homeAssistant: { accessToken: "ha", url: "http://ha.local" },
+      todoist: { token: "td" },
+    });
+    // No service, whatever a scene calls it.
+    expect(handed(declaring("buildHost", "__proto__", "constructor"))).toEqual({});
+  });
+
+  it("reads a scene that is one app, and a node whose empty files leave it to the scene's app", () => {
+    expect(declaredServices([{ ...declaring("todoist"), app: "mine", nodes: undefined }])).toEqual(["todoist"]);
+    expect(declaredServices([declaring("todoist")])).toEqual(["todoist"]);
+    expect(gatedServicesForScenes([declaring("todoist")]).map((group) => group.key)).toEqual(["todoist"]);
+  });
+
+  it("takes the catalogue's word for an app a scene does not carry", () => {
+    const scene = { nodes: [{ data: { keyword: "photos" }, type: "app" }] };
+    expect(declaredServices([scene])).toEqual([]);
+    expect(declaredServices([scene], { "data/photos": { settings: ["unsplash"] } })).toEqual(["unsplash"]);
+  });
+});
+
 describe("the preview's gate and FrameOS's own repo apps", () => {
   const immichDir = join(repoRoot, "repo", "apps", "image", "immich");
   const repoFile = (name: string) => readFileSync(join(immichDir, name), "utf8");
@@ -292,6 +333,17 @@ describe("the preview's gate and FrameOS's own repo apps", () => {
     expect(gated(storeSources())).toEqual([]);
     // The settings form still asks for the server and key it needs.
     expect(groupKeys(sceneWith(storeSources()))).toEqual(["immich"]);
+  });
+
+  it("waits when other code runs beside it, which could read what it reads", () => {
+    const keys = (scene: Record<string, unknown>) => gatedServicesForScenes([scene]).map((group) => group.key);
+    const [ours] = sceneWith(storeSources());
+    const other = { sources: { "app.ts": "x", "config.json": "{}" } };
+    expect(keys({ ...ours, apps: { ...ours!.apps, other } })).toEqual(["immich"]);
+    const code = { data: { codeJS: "1 + 1" }, id: "c", type: "code" };
+    expect(keys({ ...ours, nodes: [...ours!.nodes, code] })).toEqual(["immich"]);
+    // Each scene is a realm of its own.
+    expect(gatedServicesForScenes([ours!, { apps: { other }, nodes: [code] }])).toEqual([]);
   });
 
   it("still waits for code that is not ours, or a config that asks for more", () => {

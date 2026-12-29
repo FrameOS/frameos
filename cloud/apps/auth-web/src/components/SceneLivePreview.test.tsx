@@ -1450,6 +1450,32 @@ describe("SceneLivePreviewPanel paid scenes", () => {
     expect(screen.getByRole("button", { name: /Apply & reload preview/ })).toBeTruthy();
   });
 
+  it("asks for the services the scene declares, and hands the runtime those alone", async () => {
+    // A route that answered with more than it was asked for changes nothing.
+    fetchMock.mockImplementationOnce(async () =>
+      Response.json({
+        buildHost: { sshKey: "ssh" },
+        openAI: { apiKey: "sk-stored", backendApiKey: "sk-chat" },
+        unsplash: { accessKey: "u" },
+      }),
+    );
+    render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[openAiScene]} />);
+    await screen.findByText("This scene uses keys saved in your account");
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("/api/settings?reveal=1&services=openAI");
+    fireEvent.click(screen.getByRole("button", { name: /Run preview/ }));
+    await waitFor(() => expect(previews).toHaveLength(1));
+    expect((previews[0]!.options as unknown as { settings: unknown }).settings).toEqual({
+      openAI: { apiKey: "sk-stored" },
+    });
+  });
+
+  it("reads no saved key for a scene that declares no service", async () => {
+    render(<SceneLivePreviewPanel sceneId="scene-1" scenes={[clockScene]} />);
+    await waitFor(() => expect(previews).toHaveLength(1));
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/settings"))).toEqual([]);
+    expect((previews[0]!.options as unknown as { settings: unknown }).settings).toEqual({});
+  });
+
   it("says why saved keys are missing when the session is too old to reveal them", async () => {
     // GET /api/settings?reveal=1 is sudo-mode: an old session gets 403
     // reauth_required. The preview still runs, the form asks for a key, and
