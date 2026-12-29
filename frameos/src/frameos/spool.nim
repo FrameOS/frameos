@@ -44,6 +44,7 @@ type
 
   Spool* = ref SpoolObj
 
+{.push fieldChecks: off.} # each field is read in its own kind's branch
 proc `=destroy`(spool: SpoolObj) =
   ## A spilled body is a single-use temp file. Tying its lifetime to the value
   ## that refers to it means a scene that drops the value mid-render does not
@@ -58,12 +59,13 @@ proc `=destroy`(spool: SpoolObj) =
   of skMemory:
     `=destroy`(spool.data)
   of skFile:
+    # tryRemoveFile raises nothing, and nothing here may: one type whose
+    # destructor can raise keeps the error check after every ref let go on an
+    # ESP32 (embedded/esp32/tools/drop_nim_dead_checks.py).
     if spool.owned and spool.path.len > 0:
-      try:
-        removeFile(spool.path)
-      except CatchableError:
-        discard
+      discard tryRemoveFile(spool.path)
     `=destroy`(spool.path)
+{.pop.}
 
 proc newMemorySpool*(data: sink string): Spool =
   Spool(kind: skMemory, data: data)

@@ -407,3 +407,288 @@ def test_a_proc_with_an_attribute_is_a_definition(tmp_path: Path):
     dropped = tool.drop(tmp_path)
     assert dropped == {"eqdestroy___m_u1": 1, "fill__p_u1": 1}
     assert "NIM_UNLIKELY" not in source.read_text()
+
+
+# What the flag can be is worked out over the function's control flow, a
+# `finally` loses what it does with the flag where that is nothing, a string
+# maker is clean by the size it is given, and a destructor called through a
+# type's RTTI is clean while every type's is.
+FLOW = """\
+#include "nimbase.h"
+#include <stdlib.h>
+#define NIM_ALIGNOF(x) 8
+N_LIB_PRIVATE N_NIMCALL(void, raiseOverflow)(void);
+N_LIB_PRIVATE N_NIMCALL(void, dealloc)(void* p_p0);
+typedef struct { NI len; char* p; } NimStringV2;
+typedef struct { void* destructor; void* traceImpl; } TNimTypeV2;
+typedef void (*tyProc__destroy)(void*);
+typedef struct Obj { TNimTypeV2* type; NI value; } Obj;
+extern NI log__f_u0;
+N_LIB_PRIVATE N_NIMCALL(NI, mayRaise__f_u1)(NI x_p0) {
+\tif (x_p0 > 100) { raiseOverflow(); return 0; }
+\treturn x_p0 + 1;
+}
+N_LIB_PRIVATE N_NIMCALL(void, quiet__f_u2)(NI x_p0) {
+\tlog__f_u0 = log__f_u0 * 10 + x_p0;
+}
+N_LIB_PRIVATE N_NIMCALL(void, reads__f_u3)(NI x_p0) {
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tif (*nimErr_) x_p0 = 9;
+\tlog__f_u0 = log__f_u0 * 10 + x_p0;
+\t}BeforeRet_: ;
+}
+N_LIB_PRIVATE N_NIMCALL(NimStringV2, rawNewString)(NI space_p0) {
+\tNimStringV2 result = {0, 0};
+\tif (space_p0 > 1000) { raiseOverflow(); return result; }
+\tresult.p = malloc(space_p0 + 1);
+\treturn result;
+}
+static const TNimTypeV2 NTI_obj = {.destructor = (void*)rttiDestroy__f_u4, .traceImpl = (void*)NIM_NIL};
+N_LIB_PRIVATE N_NIMCALL(void, nimDestroyAndDispose)(void* p_p0) {
+\tif (!!(((*(*((TNimTypeV2**) (p_p0)))).destructor == NIM_NIL))) goto LA3_;
+\t((tyProc__destroy) ((*(*((TNimTypeV2**) (p_p0)))).destructor))(p_p0);
+LA3_: ;
+\tdealloc(p_p0);
+}
+N_LIB_PRIVATE N_NIMCALL(NI, scope__f_u5)(NI x_p0) {
+\tNI result;
+\tNIM_BOOL oldNimErrFin1_;
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tresult = 0;
+\t{
+\t\tresult = mayRaise__f_u1(x_p0);
+\t\tif (NIM_UNLIKELY(*nimErr_)) goto LA1_;
+\t}
+\t{
+\t\tLA1_:;
+\t}
+\t{
+\t\toldNimErrFin1_ = *nimErr_; *nimErr_ = NIM_FALSE;
+\t\tif (!(x_p0 > 1)) goto LA2_;
+\t\tquiet__f_u2(((NI)1));
+\t\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+LA2_: ;
+\t\tquiet__f_u2(((NI)2));
+\t\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\t\t*nimErr_ = oldNimErrFin1_;
+\t}
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\tresult = result + 1;
+\t}BeforeRet_: ;
+\treturn result;
+}
+N_LIB_PRIVATE N_NIMCALL(NI, keptScope__f_u6)(NI x_p0) {
+\tNI result;
+\tNIM_BOOL oldNimErrFin1_;
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tresult = mayRaise__f_u1(x_p0);
+\t{
+\t\toldNimErrFin1_ = *nimErr_; *nimErr_ = NIM_FALSE;
+\t\treads__f_u3(((NI)1));
+\t\t*nimErr_ = oldNimErrFin1_;
+\t}
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\tresult = result + 1;
+\t}BeforeRet_: ;
+\treturn result;
+}
+N_LIB_PRIVATE N_NIMCALL(NI, sizes__f_u7)(NimStringV2 a_p0, NI n_p1) {
+\tNI result;
+\tNimStringV2 t;
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tresult = 0;
+\tt = rawNewString(a_p0.len + a_p0.len + 3);
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\tresult = 1;
+\tt = rawNewString(n_p1);
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\tresult = 2;
+\t}BeforeRet_: ;
+\treturn result;
+}
+N_LIB_PRIVATE N_NIMCALL(NI, loops__f_u8)(NI n_p0) {
+\tNI result;
+\tNI i;
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tresult = 0;
+\ti = 0;
+\t{
+\t\twhile (1) {
+\t\t\tif (!(i < n_p0)) goto LA1;
+\t\t\tquiet__f_u2(i);
+\t\t\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\t\t\tresult = mayRaise__f_u1(i + 98);
+\t\t\ti = i + 1;
+\t\t} LA1: ;
+\t}
+\tresult = result + 1000;
+\t}BeforeRet_: ;
+\treturn result;
+}
+N_LIB_PRIVATE N_NIMCALL(NI, byType__f_u9)(Obj* o_p0) {
+\tNI result;
+NIM_BOOL* nimErr_;
+{nimErr_ = nimErrorFlag();
+\tresult = 0;
+\tnimDestroyAndDispose(o_p0);
+\tif (NIM_UNLIKELY(*nimErr_)) goto BeforeRet_;
+\tresult = 1;
+\t}BeforeRet_: ;
+\treturn result;
+}
+"""
+QUIET_DESTROY = """\
+N_LIB_PRIVATE N_NIMCALL(void, rttiDestroy__f_u4)(void* p_p0) {
+\t((Obj*) (p_p0))->value = 0;
+}
+"""
+RAISING_DESTROY = QUIET_DESTROY.replace("value = 0;", "value = 0;\n\traiseOverflow();")
+
+
+def write_flow(root: Path, destroy: str = QUIET_DESTROY) -> Path:
+    nimcache = root / "nimcache"
+    nimcache.mkdir()
+    (nimcache / "nimbase.h").write_text(NIMBASE)
+    (nimcache / "system.c").write_text(SYSTEM)
+    head, tail = FLOW.split("static const TNimTypeV2")
+    (nimcache / "f.c").write_text(head + destroy + "static const TNimTypeV2" + tail)
+    return nimcache
+
+
+def body_of(source: str, name: str) -> str:
+    return source.split(name + ")(")[1].split("\nN_LIB_PRIVATE")[0]
+
+
+def test_a_finally_that_does_nothing_with_the_flag_goes(tmp_path: Path):
+    nimcache = write_flow(tmp_path)
+    load_tool().drop(nimcache)
+    source = (nimcache / "f.c").read_text()
+    # Only clean calls that read no flag between: neither the save, the clear,
+    # the restore nor the checks between; the check after sees the raise.
+    scope = body_of(source, "scope__f_u5")
+    assert "= oldNimErrFin1_" not in scope and "NIM_FALSE" not in scope
+    assert scope.count("NIM_UNLIKELY") == 2
+    # What is called between looks at the flag: all three stay.
+    kept = body_of(source, "keptScope__f_u6")
+    assert "oldNimErrFin1_ = *nimErr_; *nimErr_ = NIM_FALSE;" in kept and "*nimErr_ = oldNimErrFin1_;" in kept
+
+
+def test_a_string_maker_is_clean_by_its_size(tmp_path: Path):
+    nimcache = write_flow(tmp_path)
+    load_tool().drop(nimcache)
+    sizes = body_of((nimcache / "f.c").read_text(), "sizes__f_u7")
+    assert checks_after(sizes, "t = rawNewString(a_p0.len + a_p0.len + 3);") == [False]
+    assert checks_after(sizes, "t = rawNewString(n_p1);") == [True]
+
+
+def test_no_name_hides_a_call(tmp_path: Path):
+    # `typedJson` and `typeset` start as Nim's types do (`tyObject_...`). Taken
+    # for a type, a call of one was none, and what calls it could not raise
+    # (test_values.nim crashed once its checks went, 2026-12-29).
+    tool = load_tool()
+    assert tool.calls_in("T1_ = typedJson__v_u1(value_p0);") == ["typedJson__v_u1"]
+    assert tool.calls_in("typeset__f_u2(((tyObject_Font*) (font_p0)), (&T2_));") == ["typeset__f_u2"]
+    assert tool.calls_in("N_LIB_PRIVATE N_NIMCALL(void, x)") == []
+    assert tool.calls_in("if (NIM_UNLIKELY(*nimErr_)) goto LA1_;") == []
+    nimcache = write_flow(tmp_path)
+    module = nimcache / "f.c"
+    module.write_text(module.read_text().replace("mayRaise__f_u1", "typedRaise__f_u1"))
+    files = {path: path.read_text().split("\n") for path in sorted(nimcache.glob("*.c"))}
+    clean = tool.clean_functions(files)
+    assert "typedRaise__f_u1" not in clean and "scope__f_u5" not in clean
+
+
+def test_a_loop_brings_the_flag_round(tmp_path: Path):
+    nimcache = write_flow(tmp_path)
+    load_tool().drop(nimcache)
+    loops = body_of((nimcache / "f.c").read_text(), "loops__f_u8")
+    # Nothing before it in the loop can set the flag; the pass before can.
+    assert checks_after(loops, "quiet__f_u2(i);") == [True]
+
+
+def test_destroying_by_type_is_clean_while_every_type_is(tmp_path: Path):
+    tool = load_tool()
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    quiet, raising = write_flow(tmp_path / "a"), write_flow(tmp_path / "b", RAISING_DESTROY)
+    report: list[str] = []
+    tool.drop(quiet, report)
+    assert report == []
+    assert checks_after((quiet / "f.c").read_text(), "nimDestroyAndDispose(o_p0);") == [False]
+    tool.drop(raising, report)
+    assert len(report) == 1 and "rttiDestroy__f_u4" in report[0]
+    assert checks_after((raising / "f.c").read_text(), "nimDestroyAndDispose(o_p0);") == [True]
+
+
+def test_the_hash_of_a_whole_string_is_clean_and_of_a_part_is_not(tmp_path: Path):
+    # Two overloads of one module, told apart by what they take: a caller's
+    # start and end can be outside the string.
+    tool = load_tool()
+    source = tmp_path / "@mhashes.nim.c"
+    raises = "\traiseIndexError4(((NI)0), ((NI)1), ((NI)2));\n}\n"
+    source.write_text(
+        '#include "nimbase.h"\n'
+        "N_LIB_PRIVATE N_NIMCALL(NI, hash__pureZhashes_u601)(NimStringV2 x_p0) {\n" + raises +
+        "N_LIB_PRIVATE N_NIMCALL(NI, hash__pureZhashes_u650)(NimStringV2 sBuf_p0, NI sPos_p1, NI ePos_p2) {\n" + raises +
+        "N_LIB_PRIVATE N_NIMCALL(NI, hash__mine_u1)(NimStringV2 x_p0) {\n" + raises
+    )
+    clean = tool.clean_functions({source: source.read_text().split("\n")})
+    assert "hash__pureZhashes_u601" in clean
+    assert "hash__pureZhashes_u650" not in clean and "hash__mine_u1" not in clean
+
+
+def test_what_cannot_be_followed_is_left_alone(tmp_path: Path):
+    nimcache = write_flow(tmp_path)
+    source = nimcache / "f.c"
+    source.write_text(source.read_text().replace("\tresult = 0;\n\tnimDestroy", "#if 1\n\tresult = 0;\n#endif\n\tnimDestroy"))
+    before = body_of(source.read_text(), "byType__f_u9")
+    report: list[str] = []
+    load_tool().drop(nimcache, report)
+    assert body_of(source.read_text(), "byType__f_u9") == before
+    assert report == ["1 functions could not be followed and are as Nim wrote them"]
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+@pytest.mark.parametrize("optimization", ["-O0", "-O2"])
+@pytest.mark.parametrize("destroy", [QUIET_DESTROY, RAISING_DESTROY])
+def test_the_flow_program_does_what_it_did(tmp_path: Path, optimization: str, destroy: str):
+    nimcache = write_flow(tmp_path, destroy)
+    (nimcache / "main.c").write_text(
+        '#include <stdio.h>\n#include <stdlib.h>\n#include "nimbase.h"\n'
+        "typedef struct { NI len; char* p; } NimStringV2; NI log__f_u0;\n"
+        "typedef struct { void* destructor; void* traceImpl; } TNimTypeV2;\n"
+        "typedef struct Obj { const TNimTypeV2* type; NI value; } Obj;\n"
+        "void rttiDestroy__f_u4(void*);\n"
+        "NI scope__f_u5(NI); NI keptScope__f_u6(NI); NI sizes__f_u7(NimStringV2, NI); NI loops__f_u8(NI); NI byType__f_u9(Obj*);\n"
+        "static void run(NI value) { printf(\"%ld %d %ld|\", value, nimInErrorMode__system_u1, log__f_u0);"
+        " nimInErrorMode__system_u1 = 0; log__f_u0 = 0; }\n"
+        "int main(void) {\n"
+        "  static const TNimTypeV2 type = {(void*)rttiDestroy__f_u4, 0};\n"
+        "  Obj* o = malloc(sizeof(Obj)); o->type = &type;\n"
+        "  NimStringV2 s = {4, 0};\n"
+        "  for (int i = 0; i < 3; i++) { NI x = i == 0 ? 1 : i == 1 ? 5 : 500; run(scope__f_u5(x)); run(keptScope__f_u6(x)); }\n"
+        "  run(sizes__f_u7(s, 5)); run(sizes__f_u7(s, 5000)); run(loops__f_u8(2)); run(loops__f_u8(6));\n"
+        "  run(byType__f_u9(o));\n"
+        "  return 0;\n}\n"
+    )
+
+    def build_and_run(name: str) -> str:
+        binary = tmp_path / name
+        compiled = subprocess.run(
+            ["cc", "-std=gnu17", "-w", optimization, "-I", str(nimcache), *sorted(map(str, nimcache.glob("*.c"))),
+             "-o", str(binary)],
+            capture_output=True,
+            text=True,
+        )
+        assert compiled.returncode == 0, compiled.stderr
+        return subprocess.run([str(binary)], capture_output=True, text=True).stdout
+
+    before = build_and_run("before")
+    assert before.startswith("3 0 2|3 0 1|7 0 12|7 0 1|0 1 12|0 1 1|2 0 0|1 1 0|")
+    load_tool().drop(nimcache)
+    assert build_and_run("after") == before
