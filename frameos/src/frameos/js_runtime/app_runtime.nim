@@ -1058,7 +1058,7 @@ proc storeChooseLayout(asker, argsJson: string) =
   ## it only once something else drew (the browser preview's Try, 2026-11-25).
   var id = ""
   try:
-    id = parseJson(argsJson).strAt("id")
+    id = parseJsonBounded(argsJson).strAt("id")
   except CatchableError:
     return
   if id == chosenLayout():
@@ -1152,7 +1152,7 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
     elif what == "apply":
       if not frameSettingsApply.isNil:
         try:
-          let changes = parseJson(text)
+          let changes = parseJsonBounded(text)
           if not page and changes.kind == JObject:
             # Where a link goes is the page's too: an app that could set it
             # could send the frame to a server that approves its own code.
