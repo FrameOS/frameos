@@ -17,7 +17,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   determine-matrix:
@@ -34,6 +34,8 @@ jobs:
   publish:
     needs: determine-matrix
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # commits the refreshed digests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0

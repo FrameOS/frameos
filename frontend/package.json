@@ -66,7 +66,7 @@
     "lucide-react": "^1.28.0",
     "messg": "^2.2.2",
     "monaco-editor": "^0.43.0",
-    "node-forge": "^1.4.5",
+    "node-forge": "^1.5.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^9.0.0",

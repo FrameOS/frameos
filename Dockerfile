@@ -362,7 +362,9 @@ RUN apt-get update \
 # the lock does not carry fails the build rather than installing unhashed.
 COPY backend/requirements.txt backend/requirements.docker.in ./
 COPY backend/tools/hashed_subset.py tools/hashed_subset.py
-RUN pip install --no-cache-dir --upgrade uv \
+# uv itself is pinned: it runs in the image that is published. Bump it by hand,
+# with the two CI places (setup-backend-python, gha-image-warm.sh).
+RUN pip install --no-cache-dir uv==0.12.21 \
     && uv venv \
     && uv pip compile --no-cache --quiet --no-header --no-annotate \
          -c requirements.txt -o /tmp/requirements.resolved.txt requirements.docker.in \

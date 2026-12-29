@@ -54,8 +54,11 @@ on:
         default: ""
         type: string
 
+# Read-only: `build` runs hours of Buildroot downloads and build scripts on the
+# self-hosted pool, and a write token left in its checkout could push to main.
+# Only commit-manifest writes.
 permissions:
-  contents: write
+  contents: read
   # commit-manifest reads the per-platform "published" markers back out of the
   # run's artifacts. Naming any scope here zeroes the rest, so this is not
   # redundant.
@@ -437,6 +440,9 @@ jobs:
     # on `publish` succeeding outright either.
     if: ${{ !cancelled() && needs.resolve-matrix.result == 'success' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # pushes the manifest
+      actions: read
     env:
       R2_BUCKET: ${{ inputs.bucket }}
       R2_PREFIX: ${{ inputs.prefix }}
