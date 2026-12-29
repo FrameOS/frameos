@@ -20,6 +20,8 @@ import {
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as mintClaimToken } from "../../../app/api/frames/claim-tokens/route";
 import { POST as enrollFrame } from "../../../app/api/frames/enroll/route";
+import { GET as backendGrants } from "../../../app/api/backends/grants/route";
+import { POST as backendInventory } from "../../../app/api/backends/inventory/route";
 import { buildAccountExport } from "../../lib/account-export";
 import { GET as listFrames } from "../../../app/api/frames/route";
 import { POST as sendCommand } from "../../../app/api/frames/[frameId]/command/route";
@@ -657,6 +659,23 @@ describe("cloud-managed frame enrollment", () => {
 
   // Confirming is NOT a sudo-mode action. It briefly was (the 2 h approval
   // window), and the workspace's "Confirm frame" button then answered
+  it("tells a pending frame nothing of the account it would join", async () => {
+    const { access_token, frame_id } = await enrolledPendingFrame();
+    const bearer = { authorization: `Bearer ${access_token}` };
+    const grants = () => backendGrants(new NextRequest(`${baseUrl}/api/backends/grants`, { headers: bearer }));
+    const inventory = () => backendInventory(postJson("/api/backends/inventory", {}, bearer));
+    for (const refused of [await grants(), await inventory()]) {
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: "frame_not_active" });
+    }
+    await confirmFrame(
+      postJson(`/api/frames/${frame_id}/confirm`, {}, { origin: baseUrl }),
+      routeParams(frame_id),
+    );
+    expect((await grants()).status).toBe(200);
+    expect((await inventory()).status).toBe(200);
+  });
+
   // "Could not confirm the frame (reauth_required) — try again" forever: a
   // new user's very first step, dead until they signed out and back in.
   // Revoke and delete keep their gate; adding a frame is additive.
