@@ -14,17 +14,6 @@ import { stripeSetup } from "../../../../../../src/lib/stripe";
 
 export const runtime = "nodejs";
 
-/** While the refund is made, no new reply is let in on the same money. */
-async function withBalanceHeld<T>(accountId: string, balanceMicros: bigint, run: () => Promise<T>): Promise<T> {
-  const id = `return:${randomUUID()}`;
-  reserveTurnSpend(accountId, id, balanceMicros);
-  try {
-    return await run();
-  } finally {
-    releaseTurnSpend(id);
-  }
-}
-
 // Give the AI balance back to the card it was paid with.
 export async function POST(request: NextRequest) {
   return withAiCredit(
@@ -36,17 +25,25 @@ export async function POST(request: NextRequest) {
         return jsonError("ai_credit_not_available", 503);
       }
       // A reply that is being paid for from the balance ends after the money
-      // has gone, and what it used was then ours.
-      if (inFlightSpendMicros(accountId) > 0n) {
-        return jsonError("ai_in_use", 409, {
-          detail: "An AI reply is still running on this account. Wait for it to finish, then try again.",
-        });
+      // has gone, and what it used was then ours. Held first and asked then,
+      // so that one arriving in between is seen or turned away; the hold is
+      // the whole balance once that is read.
+      const holdId = `return:${randomUUID()}`;
+      reserveTurnSpend(accountId, holdId);
+      let returned: Awaited<ReturnType<typeof returnAiBalance>>;
+      try {
+        const { balanceMicros } = await readAiCredit(db, accountId);
+        reserveTurnSpend(accountId, holdId, balanceMicros);
+        if (inFlightSpendMicros(accountId, holdId) > 0n) {
+          return jsonError("ai_in_use", 409, {
+            detail: "An AI reply is still running on this account. Wait for it to finish, then try again.",
+          });
+        }
+        returned = await returnAiBalance(db, config, accountId);
+      } finally {
+        releaseTurnSpend(holdId);
       }
-      const { pending, refundedMicros } = await withBalanceHeld(
-        accountId,
-        (await readAiCredit(db, accountId)).balanceMicros,
-        () => returnAiBalance(db, config, accountId),
-      );
+      const { pending, refundedMicros } = returned;
       if (refundedMicros === 0n) {
         return jsonError("nothing_to_return", 409, { detail: "There is no balance to return." });
       }
