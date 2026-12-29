@@ -2,9 +2,12 @@
 // either mint the session right away, or — when the account has a second
 // factor — hand back a pending-sign-in token and let /login/verify finish.
 
-import type { createDb } from "@frameos-cloud/db";
+import { accounts, type createDb } from "@frameos-cloud/db";
+import { eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAuditEvent } from "./audit";
+import type { PendingLink } from "./provider-link";
+import { writeProviderLink } from "./provider-link-write";
 import { defaultSignInRedirect } from "./sign-in-redirect";
 import {
   createSession,
@@ -42,6 +45,9 @@ export async function completeFirstFactor(
     // auth_time). Only for the session minted here: with a second factor
     // the session is minted when that factor is shown, which is the proof.
     authenticatedAt?: Date | undefined;
+    // An identity this sign-in attaches to the account, written only when the
+    // account is proven whole: here, or after its second factor.
+    link?: PendingLink | undefined;
     method: PendingSignIn["method"];
     profile: SessionProfile & { accountId: string };
     returnTo?: string | undefined;
@@ -51,11 +57,18 @@ export async function completeFirstFactor(
   if (factors.enabled) {
     const pendingToken = await createPendingSignInToken({
       auditMetadata: input.auditMetadata,
+      ...(input.link ? { link: input.link } : {}),
       method: input.method,
       profile: input.profile,
       returnTo: input.returnTo,
     });
     return { factors, kind: "second_factor", pendingToken };
+  }
+  if (input.link) {
+    await writeProviderLink(db, input.link, {
+      notify: await accountEmail(db, input.link),
+      proof: "password",
+    });
   }
   await recordSignedIn(db, input.profile, {
     ...input.auditMetadata,
@@ -138,6 +151,17 @@ export async function completeSecondFactor(
   if (!claimed) {
     return undefined;
   }
+  if (
+    pending.link &&
+    !(await writeProviderLink(db, pending.link, {
+      notify: await accountEmail(db, pending.link),
+      proof: "second_factor",
+    }))
+  ) {
+    // The identity became another account's since the password was typed:
+    // there is nothing to sign in with.
+    return undefined;
+  }
   await recordSignedIn(db, pending.profile, {
     ...pending.auditMetadata,
     method: pending.method,
@@ -152,6 +176,16 @@ export async function completeSecondFactor(
 // step first. Does not spend the token: a wrong code must leave it usable.
 export async function pendingSignInSpent(pending: PendingSignInToken) {
   return singleUseClaimed(pendingSignInClaimKey(pending.tokenId));
+}
+
+/** Where the owner is told of a new way into the account: its own address. */
+async function accountEmail(db: ReturnType<typeof createDb>, link: PendingLink) {
+  const [account] = await db
+    .select({ primaryEmail: accounts.primaryEmail })
+    .from(accounts)
+    .where(eq(accounts.id, link.accountId))
+    .limit(1);
+  return account?.primaryEmail ?? link.email;
 }
 
 async function recordSignedIn(
