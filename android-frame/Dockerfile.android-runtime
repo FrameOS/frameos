@@ -16,10 +16,12 @@ RUN curl -fsSL --retry 5 -o /tmp/nim.tar.xz \
  && echo "791802138aaf19c8579232c50b4998ce2ae2928b791127ce5b4ef3c7af53fb46  /tmp/nim.tar.xz" | sha256sum -c - \
  && tar xf /tmp/nim.tar.xz -C /opt && rm /tmp/nim.tar.xz
 RUN curl -sSL -o /tmp/node.tar.xz https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz \
+ && echo "22982235e1b71fa8850f82edd09cdae7e3f32df1764a9ec298c72d25ef2c164f  /tmp/node.tar.xz" | sha256sum -c - \
  && tar xf /tmp/node.tar.xz -C /opt && rm /tmp/node.tar.xz \
  && /opt/node-v22.12.0-linux-x64/bin/corepack enable
 RUN curl -sSL -o /tmp/ndk.zip \
       https://dl.google.com/android/repository/android-ndk-r26d-linux.zip \
+ && echo "eefeafe7ccf177de7cc57158da585e7af119bb7504a63604ad719e4b2a328b54  /tmp/ndk.zip" | sha256sum -c - \
  && unzip -q /tmp/ndk.zip -d /opt \
  && rm /tmp/ndk.zip
 ENV PATH=/opt/nim-2.2.4/bin:/opt/node-v22.12.0-linux-x64/bin:$PATH

@@ -12,8 +12,10 @@
 # (an IPv6 host in brackets, percent-encoded user/password). Other query
 # parameters are ignored — add them to the PG* environment yourself.
 #
-# ops/backup/pg-backup.sh runs standalone under /usr/local/bin and carries
-# its own copy of this function; keep the two in step.
+# ops/backup/pg-backup.sh and object-store-backup.sh run standalone, as root,
+# under /usr/local/bin and carry their own copies of these functions (root
+# never sources a file of the release tree, which is the service user's); keep
+# the three in step.
 
 pg_url_decode() {
   local s="$1"

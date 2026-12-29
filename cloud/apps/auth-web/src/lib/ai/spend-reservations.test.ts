@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   INITIAL_TURN_RESERVATION_MICROS,
   inFlightSpendMicros,
+  inFlightTurns,
   releaseTurnSpend,
   reserveTurnSpend,
   resetSpendReservationsForTests,
+  settledSinceMicros,
   updateTurnSpend,
 } from "./spend-reservations";
 
@@ -43,6 +45,33 @@ describe("spend reservations", () => {
     expect(inFlightSpendMicros("acct")).toBe(INITIAL_TURN_RESERVATION_MICROS);
     updateTurnSpend("t1", 900_000n);
     expect(inFlightSpendMicros("acct")).toBe(900_000n);
+  });
+
+  // Three turns let in together: the first to end is in no reservation and
+  // not in what the ledger said when the others were let in.
+  it("tells a running turn what its siblings that ended came to", () => {
+    reserveTurnSpend("acct", "t1");
+    reserveTurnSpend("acct", "t2");
+    updateTurnSpend("t1", 900_000n);
+    releaseTurnSpend("t1");
+    expect(settledSinceMicros("t2")).toBe(900_000n);
+    expect(inFlightSpendMicros("acct", "t2")).toBe(0n);
+    // One let in now has it from the ledger.
+    reserveTurnSpend("acct", "t3");
+    expect(settledSinceMicros("t3")).toBe(0n);
+    releaseTurnSpend("t2");
+    releaseTurnSpend("t3");
+    reserveTurnSpend("acct", "t4");
+    expect(settledSinceMicros("t4")).toBe(0n);
+  });
+
+  it("counts the running turns of one surface", () => {
+    reserveTurnSpend("acct", "t1", undefined, "app_chat");
+    reserveTurnSpend("acct", "t2", undefined, "voice_chat");
+    reserveTurnSpend("other", "t3", undefined, "app_chat");
+    expect(inFlightTurns("acct", "app_chat")).toBe(1);
+    releaseTurnSpend("t1");
+    expect(inFlightTurns("acct", "app_chat")).toBe(0);
   });
 
   it("ignores updates for turns it never reserved", () => {

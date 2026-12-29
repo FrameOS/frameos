@@ -30,7 +30,7 @@ const cookieJar = vi.hoisted(() => new Map<string, string>());
 // What the scripted model does, round by round: text and function calls.
 const script = vi.hoisted(() => ({
   requests: [] as { input: ResponseInputItem[]; instructions: string; tools: ResponsesToolDefinition[] }[],
-  rounds: [] as { text: string; calls: { name: string; arguments: Record<string, unknown>; call_id: string }[] }[],
+  rounds: [] as { text: string; calls: { name: string; arguments: Record<string, unknown>; call_id: string }[]; fails?: string }[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -62,6 +62,9 @@ vi.mock("../../lib/ai/openai", async (importOriginal) => {
       const round = script.rounds[script.requests.length - 1] ?? { calls: [], text: "" };
       if (round.text) {
         onTextDelta(round.text);
+      }
+      if (round.fails) {
+        throw new Error(round.fails);
       }
       const functionCalls = round.calls.map((call) => ({
         arguments: JSON.stringify(call.arguments),
@@ -332,6 +335,22 @@ const TODO_SCREEN = {
 };
 
 describe("POST /api/frames/{id}/voice/{session}", () => {
+  it("meters a turn that broke off, its rounds before included", async () => {
+    const frame = await activeFrame();
+    await saveOpenAiKey();
+    script.rounds.push(
+      { calls: [{ arguments: {}, call_id: "c1", name: "list_scenes" }], text: "" },
+      { calls: [], fails: "socket hang up", text: "" },
+    );
+    const answer = await chunk(frame.frame_id, frame.access_token, "brokeoff1", 0, true, SECOND);
+    expect(await answer.json()).toMatchObject({ error: "chat_failed", ok: false });
+    await waitForPendingAiMetering();
+    const chat = (await db.select().from(aiUsageRecords)).filter((row) => row.model !== "gpt-transcribe");
+    expect(chat).toHaveLength(1);
+    expect(chat[0]).toMatchObject({ rounds: 2, surface: "voice_chat" });
+    expect(chat[0]!.inputTokens).toBeGreaterThan(10);
+  });
+
   it("streams chunks, transcribes the sentence and queues the spoken scene switch", async () => {
     const frame = await activeFrame();
     await saveOpenAiKey();

@@ -15,7 +15,9 @@
 // The provider half of the proof is the pending-link cookie the callback set
 // (src/lib/provider-link.ts): verified claims, ten minutes old at most. Only
 // with both halves does the identity get written: a provider attesting an
-// email address is not the same as holding the account behind it.
+// email address is not the same as holding the account behind it, and on an
+// account with a second factor the password alone is not either
+// (src/lib/provider-link-write.ts).
 //
 // Linking is a credential change on the account, so it gets the same
 // treatment as a password reset: every existing session is revoked (the
@@ -25,15 +27,10 @@ import { eq } from "drizzle-orm";
 import {
   accounts,
   createDb,
-  findIdentity,
-  linkIdentityToAccount,
-  revokeSessionsForAccount,
-  setIdentityProviderToken,
 } from "@frameos-cloud/db";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAuditEvent } from "../../../../src/lib/audit";
 import { csrfResponse } from "../../../../src/lib/csrf";
-import { sendSecurityNotificationEmail } from "../../../../src/lib/email";
 import { assertDatabaseUrlConfigured } from "../../../../src/lib/env";
 import {
   linkConfirmMethods,
@@ -41,7 +38,10 @@ import {
   pendingLinkCookieOptions,
   readPendingLinkToken,
 } from "../../../../src/lib/provider-link";
-import { reportError } from "../../../../src/lib/log";
+import {
+  providerLinkConflicts,
+  writeProviderLink,
+} from "../../../../src/lib/provider-link-write";
 import { verifyPasswordWithDummyFallback } from "../../../../src/lib/passwords";
 import {
   identityRateLimitResponse,
@@ -177,61 +177,10 @@ export async function POST(request: NextRequest) {
   // been linked elsewhere in the meantime (a second tab, another account).
   // The identities table has one row per (issuer, subject); refuse rather
   // than throw on the unique index.
-  const existing = await findIdentity(
-    db,
-    pending.providerIssuer,
-    pending.providerSubject,
-  );
-  if (existing && existing.accountId !== pending.accountId) {
+  if (await providerLinkConflicts(db, pending)) {
     return clearPendingCookie(
       NextResponse.json({ error: "link_conflict" }, { status: 409 }),
     );
-  }
-  if (!existing) {
-    await linkIdentityToAccount(db, {
-      accountId: pending.accountId,
-      email: pending.email,
-      emailVerified: true,
-      providerIssuer: pending.providerIssuer,
-      providerKey: pending.providerKey,
-      providerSubject: pending.providerSubject,
-    });
-  }
-  if (pending.providerToken) {
-    await setIdentityProviderToken(
-      db,
-      pending.providerIssuer,
-      pending.providerSubject,
-      pending.providerToken,
-    );
-  }
-
-  // A new way into the account: every session that predates it goes,
-  // including the one that proved it. The fresh session minted below is the
-  // only one left.
-  await revokeSessionsForAccount(db, pending.accountId);
-
-  await recordAuditEvent(db, {
-    accountId: pending.accountId,
-    actor: { accountId: pending.accountId, providerSubject: pending.providerSubject },
-    eventType: `account.${pending.providerKey}_linked`,
-    metadata: { email: pending.email, proof: provenAt ? "session" : "password" },
-    target: { providerIssuer: pending.providerIssuer },
-  });
-
-  // Same address on both sides, so one mail. Never fails the link: the
-  // identity is already written.
-  try {
-    await sendSecurityNotificationEmail(account?.primaryEmail ?? pending.email, {
-      detail: pending.email,
-      what: `${pending.providerKey}_linked`,
-      when: new Date(),
-    });
-  } catch (error) {
-    reportError("email.security_notification_send_failed", error, {
-      accountId: pending.accountId,
-      what: `${pending.providerKey}_linked`,
-    });
   }
 
   const profile = {
@@ -245,6 +194,11 @@ export async function POST(request: NextRequest) {
   const auditMetadata = { email: pending.email, emailVerified: true, linked: true };
 
   if (provenAt) {
+    if (!(await writeProviderLink(db, pending, { notify: account?.primaryEmail ?? pending.email, proof: "session" }))) {
+      return clearPendingCookie(
+        NextResponse.json({ error: "link_conflict" }, { status: 409 }),
+      );
+    }
     const token = await continueProvenSignIn(db, {
       auditMetadata,
       authenticatedAt: provenAt,
@@ -259,8 +213,11 @@ export async function POST(request: NextRequest) {
     return clearPendingCookie(response);
   }
 
+  // With a second factor on the account nothing is written yet: the link
+  // rides the pending sign-in and is written when that factor is shown.
   const outcome = await completeFirstFactor(db, {
     auditMetadata,
+    link: pending,
     method: pending.providerKey,
     profile,
     returnTo: pending.returnTo,

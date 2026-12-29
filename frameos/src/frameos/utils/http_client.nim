@@ -841,11 +841,14 @@ when defined(frameosEmbedded) or defined(frameosWasm):
 else:
   import std/[httpclient, locks, nativesockets, net, os, posix, strformat,
               tables, times, uri]
-  import zippy
+  import pixie/common as pixieCommon
+  import pixie/inflatestream
+  import zippy/crc
   import frameos/utils/tls_client
 
   const
     RecvChunkBytes = 65536
+    MaxResponseHeaderBytes = 256 * 1024
     DnsSuccessTtlSeconds = 60.0
     DnsFailureTtlSeconds = 10.0
     DnsCacheMaxEntries = 64
@@ -955,8 +958,14 @@ else:
           b[4] == 0 and b[5] == 0 and b[6] == 0 and b[7] == 0 and
           b[8] == 0 and b[9] == 0 and b[10] == 0 and b[11] == 0:
         return isPrivateNetworkAddress($b[12] & "." & $b[13] & "." & $b[14] & "." & $b[15])
+      # 64:ff9b:1::/48 — a network's own NAT64 (RFC 8215), its IPv4 somewhere
+      # in the rest; 2002::/16 — 6to4, an IPv4 network's address behind it.
+      if b[0] == 0 and b[1] == 0x64 and b[2] == 0xff and b[3] == 0x9b and
+          b[4] == 0 and b[5] == 1: return true
+      if b[0] == 0x20 and b[1] == 0x02:
+        return isPrivateNetworkAddress($b[2] & "." & $b[3] & "." & $b[4] & "." & $b[5])
       if (b[0] and 0xfe) == 0xfc: return true                 # fc00::/7 ULA
-      if b[0] == 0xfe and (b[1] and 0xc0) == 0x80: return true # fe80::/10 link-local
+      if b[0] == 0xfe and (b[1] and 0x80) != 0: return true    # fe80::/10 link-local, fec0::/10 site-local
       if b[0] == 0xff: return true                            # ff00::/8 multicast
       false
 
@@ -1196,6 +1205,8 @@ else:
         if sizeLine == "\r\n":
           continue # the CRLF that terminates the previous chunk
         let chunkSize = parseHexInt(sizeLine.split(';')[0].strip())
+        if chunkSize < 0:
+          failIo("Invalid HTTP chunk size")
         if chunkSize == 0:
           # consume optional trailers until the final blank line
           while true:
@@ -1203,7 +1214,10 @@ else:
             if trailer == "\r\n" or trailer.len == 0:
               break
           break
-        if maxBytes > 0 and received + chunkSize > maxBytes:
+        # Never as a sum: the size is the server's to say, and one near int's
+        # highest made it an OverflowDefect, which no CatchableError handler
+        # stops: on a fetch's worker thread the runtime ended.
+        if maxBytes > 0 and chunkSize > maxBytes - received:
           failIo(&"HTTP response exceeded {maxBytes} bytes")
         recvExactToSink(chunkSize)
     elif contentLengthValue.len > 0:
@@ -1291,6 +1305,7 @@ else:
       socket.send(request & body)
 
       # Read the status line and headers, skipping any 1xx interim responses.
+      var headerBytes = 0
       while true:
         let statusLine = socket.recvLine(timeout = ioTimeoutMs(timeoutMs, deadline))
         if statusLine.len == 0:
@@ -1305,6 +1320,10 @@ else:
           let line = socket.recvLine(timeout = ioTimeoutMs(timeoutMs, deadline))
           if line == "\r\n" or line.len == 0:
             break
+          # maxBytes is the body's: header lines without end are kept too.
+          headerBytes += line.len
+          if headerBytes > MaxResponseHeaderBytes:
+            failIo("HTTP response headers exceeded " & $MaxResponseHeaderBytes & " bytes")
           let colon = line.find(':')
           if colon > 0:
             result.headers.add(line[0 ..< colon].strip(), line[colon + 1 .. ^1].strip())
@@ -1453,17 +1472,70 @@ else:
       maxSeconds = maxSeconds
     )
 
-  proc inflatedBody*(body, headerLines: string): string =
+  const InflatedBodyMaxBytes* = 64 * 1024 * 1024
+    ## The most a compressed answer may be once inflated. A request's maxBytes
+    ## holds what crosses the network, and deflate packs a thousand to one.
+
+  proc inflatedWithin(data: string, start, stop: int, zlib: bool, limit: int): string =
+    ## The deflate stream at data[start ..< stop] (with a zlib header or none),
+    ## given up at `limit` bytes of output and not after it filled memory.
+    if stop <= start:
+      failIo("Compressed HTTP response is cut short")
+    var output = newStringOfCap(min(limit, (stop - start) * 4))
+    let outputAt = addr output # a var cannot be captured
+    let onData = proc(piece: openArray[uint8]) {.gcsafe, raises: [PixieError].} =
+      if piece.len > 0:
+        let at = outputAt[].len
+        if piece.len > limit - at:
+          failPixie("Compressed HTTP response inflates to more than # bytes", [limit.int64])
+        outputAt[].setLen(at + piece.len)
+        copyMem(addr outputAt[][at], unsafeAddr piece[0], piece.len)
+    let bytes = cast[ptr UncheckedArray[uint8]](unsafeAddr data[start])
+    if zlib:
+      uncompressStreamZlib(onData, bytes, stop - start)
+    else:
+      var given = false
+      uncompressStreamDeflate(onData, proc(): InflateSegment {.gcsafe, raises: [PixieError].} =
+        if not given:
+          given = true
+          result = InflateSegment(data: bytes, len: stop - start))
+    move output
+
+  proc gunzippedWithin(data: string, limit: int): string =
+    ## One gzip member (RFC 1952), its checksum and length held to.
+    const cut = "Compressed HTTP response is cut short"
+    if data.len < 18 or data[0] != '\x1f' or data[1] != '\x8b' or data[2] != '\x08':
+      failIo("HTTP response is no gzip")
+    let flags = ord(data[3])
+    var pos = 10
+    if (flags and 4) != 0: # FEXTRA
+      pos += 2 + ord(data[10]) + ord(data[11]) * 256
+    for flag in [8, 16]: # FNAME, FCOMMENT: text up to a zero byte
+      if (flags and flag) != 0:
+        pos = data.find('\0', min(pos, data.len)) + 1
+        if pos == 0: failIo(cut)
+    if (flags and 2) != 0: # FHCRC
+      pos += 2
+    if pos + 8 >= data.len:
+      failIo(cut)
+    result = inflatedWithin(data, pos, data.len - 8, zlib = false, limit)
+    proc word(at: int): uint32 =
+      for i in 0 .. 3:
+        result = result or (uint32(ord(data[at + i])) shl (8 * i))
+    if word(data.len - 8) != crc32(result) or word(data.len - 4) != uint32(result.len):
+      failIo("Compressed HTTP response is damaged")
+
+  proc inflatedBody*(body, headerLines: string, limit = InflatedBodyMaxBytes): string =
     ## A body its `Content-Encoding` (among the response's "name: value"
-    ## lines) says is gzip or deflate, inflated; any other as it is. Raises
-    ## when it does not inflate.
+    ## lines) says is gzip or deflate, inflated to at most `limit` bytes; any
+    ## other as it is. Raises when it does not inflate, or to more.
     result = body
     for line in headerLines.splitLines():
       let colon = line.find(':')
       if colon > 0 and body.len > 0 and cmpIgnoreCase(line[0 ..< colon].strip(), "Content-Encoding") == 0:
         case line[colon + 1 .. ^1].strip().toLowerAscii()
-        of "gzip", "x-gzip": result = uncompress(body, dfGzip)
-        of "deflate": result = uncompress(body, dfZlib)
+        of "gzip", "x-gzip": return gunzippedWithin(body, limit)
+        of "deflate": return inflatedWithin(body, 0, body.len, zlib = true, limit)
         else: discard
 
   proc simpleHeaders(headers: seq[SimpleHttpHeader]): HttpHeaders =

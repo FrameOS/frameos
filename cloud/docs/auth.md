@@ -139,7 +139,9 @@ Google and Apple follow the same rules (`src/lib/provider-account.ts`, and
   visitor is sent to `/login/link` to prove the account once. Two proofs
   (`POST /api/auth/link`, `src/lib/provider-link.ts`):
   - **its password** (`{password}`), when it has one; the second factor is
-    asked next, as after a password sign-in. A wrong one is
+    asked next, as after a password sign-in, and nothing is linked before
+    it is shown (the link rides the pending sign-in token,
+    `src/lib/provider-link-write.ts`). A wrong password is
     `403 invalid_password` and `account.google_link_failed`.
   - **a fresh sign-in to it** (`{}` with the session cookie): the page
     sends the visitor to `/login?return_to=/login/link` (Google, a passkey,
@@ -155,7 +157,7 @@ Google and Apple follow the same rules (`src/lib/provider-account.ts`, and
   Either way the route links the identity, revokes every existing session
   (the one that proved it too; a fresh one is minted), emails the owner
   (`google_linked` / `apple_linked`) and writes `account.google_linked`
-  (`proof`: password or session) to the audit log. The iOS app does the same
+  (`proof`: password, session or second_factor) to the audit log. The iOS app does the same
   after a native Apple sign-in: the route answers `409 link_required` with
   the cookie, `methods` and `other_ways` ("Google or a passkey"), and the app
   posts the password to `/api/auth/link`, or signs in to the account through

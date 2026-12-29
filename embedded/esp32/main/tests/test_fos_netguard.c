@@ -163,6 +163,9 @@ static void test_ipv6_private(void)
     /* NAT64: another wrapper around an IPv4 destination. */
     expect_private("64:ff9b::192.168.1.1");
     expect_private("64:ff9b::10.0.0.1");
+    expect_private("64:ff9b:1::8.8.8.8");       /* a network's own NAT64 */
+    expect_private("2002:c0a8:0101::1");        /* 6to4 around 192.168.1.1 */
+    expect_private("fec0::1");                  /* the old site-local */
 }
 
 static void test_ipv6_public(void)
@@ -173,9 +176,9 @@ static void test_ipv6_public(void)
     expect_public("::ffff:8.8.8.8");
     expect_public("::8.8.8.8");
     expect_public("64:ff9b::8.8.8.8");
+    expect_public("2002:0808:0808::1");         /* 6to4 around 8.8.8.8 */
     expect_public("fbff::1");           /* one below fc00::/7 */
     expect_public("fe00::1");           /* below fe80::/10 */
-    expect_public("fec0::1");           /* site-local: deprecated, not in the list */
 }
 
 static void test_ipv6_malformed_is_private(void)

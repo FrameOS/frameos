@@ -369,6 +369,33 @@ def test_a_snapshot_is_refused_on_its_header_when_it_has_too_many_pixels(monkeyp
         scene_images._normalize_scene_image(png)
 
 
+def test_a_frames_bmp_is_a_bmp_and_no_larger_than_a_panel(monkeypatch):
+    """What a frame says it shows goes through the same ceiling as a scene's
+    snapshot, and a PNG under a BMP's name is not decoded as one."""
+    import io
+
+    import pytest
+    from PIL import Image
+
+    from app.api import scene_images
+    from app.api.frames import _coerce_frame_image_to_png
+
+    def picture(kind):
+        buffer = io.BytesIO()
+        Image.new("RGB", (64, 48), "white").save(buffer, format=kind)
+        return buffer.getvalue()
+
+    bmp_type = {"content-type": "image/bmp"}
+    assert _coerce_frame_image_to_png(picture("BMP"), bmp_type).startswith(b"\x89PNG")
+    with pytest.raises(OSError):
+        _coerce_frame_image_to_png(picture("PNG"), bmp_type)
+    monkeypatch.setattr(scene_images, "MAX_SCENE_IMAGE_PIXELS", 64 * 48 - 1)
+    with pytest.raises(ValueError):
+        _coerce_frame_image_to_png(picture("BMP"), bmp_type)
+    with pytest.raises(ValueError):
+        scene_images._generate_thumbnail(picture("PNG"))
+
+
 def test_pillows_ceiling_comes_back_whatever_the_threads_do():
     """Two openers on worker threads used to put back each other's raised
     ceiling, which then held for every later open in the process."""

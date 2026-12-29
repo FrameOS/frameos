@@ -1,6 +1,8 @@
 import clsx from 'clsx'
 import type { ReactElement, ReactNode } from 'react'
 
+import { SceneAccessTags } from '../../../frontend/src/scenes/frame/panels/Scenes/SceneAccessTags'
+import type { SceneAccessFlag } from '../../../frontend/src/utils/sceneAccess'
 import { sceneNeedLabel, type SceneNeed } from '../../../frontend/src/utils/sceneNeeds'
 
 // The list of scenes to tick, by category, each with its picture and its
@@ -16,6 +18,8 @@ export interface SceneChecklistRow {
   description: string
   /** What it needs of a frame (utils/sceneNeeds.ts). */
   needs: readonly SceneNeed[]
+  /** What it may do on the frame, as tags. Absent: FrameOS's own samples. */
+  access?: SceneAccessFlag[]
   picture: string | null
   /** Its store page, opened in a new tab. */
   href: string | null
@@ -127,6 +131,7 @@ export function SceneChecklist({
                     ))}
                   </span>
                   <span className="frameos-muted line-clamp-2 block text-xs leading-5">{row.description}</span>
+                  {row.access ? <SceneAccessTags flags={row.access} className="mt-0.5" /> : null}
                 </span>
                 {row.aside ? (
                   <span className="frameos-muted shrink-0 text-xs tabular-nums">{row.aside}</span>

@@ -498,8 +498,10 @@ access code, and so does **Back**, which goes back to Managed by.
 frame page any way (Back, the scene's settings, another scene, a window beside
 it: the host's `close`) ends a code still waiting to be entered, and a cloud
 link that stopped; a cloud link already approved and enrolling finishes. A
-backend's code is good for 300 s and five tries, out of a wrong-code budget
-that outlives restarts (`fos_lan_access.h`, `local_access.nim`). A cloud
+backend's code is good for 300 s and five tries (`fos_lan_access.h`,
+`local_access.nim`). It is no part of the local network code's wrong-code
+budget: `POST /api/adopt` takes no login, so anybody on the network could
+spend that for days. A cloud
 link shows codes for 15 minutes from the press at most (`PANEL_LINK_SECONDS`
 on a Pi, whose device flow starts a new code when one lapses; one window
 held to it on an ESP32), then stops as `lapsed`. Nothing of a page's link
@@ -526,7 +528,7 @@ which has no page, keeps its marker and its start budget.)
   draws its code and a QR over any other scene, as it did before.
 - **A backend** (`adopt`): six digits, the local network access ceremony with
   the scope `adopt` (`local_access.nim`, `fos_lan_access.c`: five tries, five
-  minutes, the same wrong-code budget). `where` is the address to type
+  minutes). `where` is the address to type
   (`ip:8787` on a Pi, the IP alone on an ESP32's port 80) and `qr` is that
   address and the code, `192.168.1.20:8787 123456`: the frame does not know
   its backend's address, so its QR code cannot open it; a phone shows the

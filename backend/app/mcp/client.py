@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 import httpx
 from httpx import ASGITransport
+
+from app.utils.url_path import path_segment
 
 from .result import ApiError, McpInputError
 
@@ -42,10 +44,10 @@ def segment(value: Any) -> str:
     model reads untrusted text. Quoted whole, a "/" or "?" in it is data, and
     "." / ".." (which httpx folds, so "../../frames/7" would name another
     route) are refused."""
-    text = str(value)
-    if text in ("", ".", ".."):
-        raise McpInputError(f"{text!r} is not an id")
-    return quote(text, safe="")
+    try:
+        return path_segment(value)
+    except ValueError as error:
+        raise McpInputError(str(error)) from error
 
 
 def segments(value: Any) -> str:

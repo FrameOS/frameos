@@ -1,5 +1,6 @@
 import { actions, afterMount, kea, listeners, path, reducers } from 'kea'
 import { forgetFrameAdminLoginParams } from '../../utils/frameAdminLoginParams'
+import { webUrl } from '../../../../../frontend/src/utils/webUrl'
 
 type FrameosTheme = 'light' | 'dark'
 
@@ -93,11 +94,12 @@ export const loginLogic = kea([
           body: JSON.stringify({}),
         })
         const payload = await response.json().catch(() => ({}))
-        if (!response.ok || !payload.authorization_url) {
+        const authorizationUrl = webUrl(payload.authorization_url)
+        if (!response.ok || !authorizationUrl) {
           actions.setError(payload.detail || 'Could not start the FrameOS Cloud login')
           return
         }
-        window.location.href = payload.authorization_url
+        window.location.href = authorizationUrl
       } catch {
         actions.setError('Could not start the FrameOS Cloud login')
       }

@@ -123,8 +123,12 @@ int fos_hid_parse_map(const uint8_t *desc, size_t len, fos_hid_map_t *out)
             if (collection_depth == 0) app_kind = FOS_HID_KIND_NONE;
         } else if (tag == 0x8) { /* input */
             uint32_t start = offsets[g.report_id];
-            uint32_t total = g.report_size * g.report_count;
-            if (total > 0xFFFF || start + total > 0xFFFF) break;
+            /* Each held first: the two are any 32-bit numbers the keyboard
+             * says, their product wraps, and a count of 2^32 - 1 fields of
+             * no bits is a loop below that stops the board. */
+            if (g.report_size > 0xFFFF || g.report_count > 0xFFFF) break;
+            uint64_t total = (uint64_t)g.report_size * g.report_count;
+            if (start + total > 0xFFFF) break;
             offsets[g.report_id] = (uint16_t)(start + total);
             bool constant = value & 0x01;
             bool variable = value & 0x02;

@@ -866,7 +866,10 @@ public class MainActivity extends Activity {
                 LocalServerSocket listening = null;
                 try {
                     listening = listen();
-                    return listening.accept();
+                    LocalSocket peer = listening.accept();
+                    if (ours(peer)) return peer;
+                    Log.w(TAG, "@" + name + ": another app connected, turned away");
+                    try { peer.close(); } catch (Exception ignored) { }
                 } catch (Exception e) {
                     if (!running) break;
                     // The name is taken: the screen before this one is on its
@@ -880,6 +883,20 @@ public class MainActivity extends Activity {
             }
             close();
             return null;
+        }
+
+        /**
+         * Whether the other end is this app's own process, its runtime. An
+         * abstract name has no permissions, and before Android 9 any app on
+         * the device may connect to it: one that did was handed the frame's
+         * picture, or its touches in the runtime's place.
+         */
+        private boolean ours(LocalSocket peer) {
+            try {
+                return peer.getPeerCredentials().getUid() == android.os.Process.myUid();
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         /** Not LocalServerSocket's own constructor for a name: it leaks its socket when the name is taken. */

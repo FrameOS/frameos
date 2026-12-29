@@ -384,11 +384,13 @@ proc run(s: var HtmlSlim, p: openArray[char], last: bool, o: var string) =
       else:
         if s.nest and starts(p, j + 1, s.until):
           # Another of its kind inside it, unless that one ends itself ("<svg/>").
+          # Looked for MaxTag bytes far, as a tag is read: a page whose tag never
+          # ends was held whole, and read again from its `<` at every piece.
           let e = find(p, j, '>')
-          if e >= n and not last:
+          if e >= n and not last and n - j < MaxTag:
             s.hold(p, j)
             return
-          if e >= n or p[e - 1] != '/': inc s.depth
+          if e >= n or e - j >= MaxTag or p[e - 1] != '/': inc s.depth
         if s.pass: o.add '<'
         i = j + 1
     of smMarkup:

@@ -27,6 +27,7 @@ from app.api.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     _should_use_secure_cookie,
     get_current_user,
+    lock_user_table_for_first_signup,
     request_carries_api_token,
     require_session_credential,
 )
@@ -824,9 +825,25 @@ async def setup_cloud_disconnect(request: Request, db: Session = Depends(get_db)
 # ---- cloud login -------------------------------------------------------------
 
 
+def _is_first_user(db: Session) -> bool:
+    """Whether the account about to be made is this install's first. The check
+    and the insert after it are separate statements, so an empty table is
+    looked at again under the lock a password signup takes: of two first
+    sign-ins at once, the second sees the first one's user."""
+    if db.query(User).first() is not None:
+        return False
+    lock_user_table_for_first_signup(db)
+    return db.query(User).first() is None
+
+
 def _safe_next_path(value: str | None) -> str | None:
-    """Only same-origin absolute paths may be used as a post-login target."""
+    """Only same-origin absolute paths may be used as a post-login target. A
+    browser reads a backslash as a slash (`/\\evil.example` is
+    `//evil.example`) and drops tabs and line breaks out of a URL before it
+    parses it, so neither is a path of ours."""
     if not value or not value.startswith("/") or value.startswith("//"):
+        return None
+    if "\\" in value or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
         return None
     return value
 
@@ -1152,7 +1169,7 @@ async def cloud_login_callback(
         )
     if identity is not None:
         user = identity.user
-    elif db.query(User).first() is None:
+    elif _is_first_user(db):
         # First-run setup: the cloud principal who approved this install's link
         # becomes the first local user. There is no password; they log in
         # through the cloud (and can add a local password later if needed).

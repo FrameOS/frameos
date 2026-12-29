@@ -1,5 +1,5 @@
 import type { TemplateType } from '../../../frontend/src/types'
-import { keyFlagNamespace } from '../../../frontend/src/utils/sceneAccess'
+import { keyFlagNamespace, templateAccessFlags, type SceneAccessFlag } from '../../../frontend/src/utils/sceneAccess'
 import { knownSceneNeeds, type SceneNeed } from '../../../frontend/src/utils/sceneNeeds'
 import { publisherBadgeKind } from '../../../frontend/src/utils/publisherBadge'
 import { groupByStoreShelf, storeKindOf } from '../../../frontend/src/utils/storeCategories'
@@ -20,6 +20,9 @@ export interface StarterScene {
   description: string
   category?: string
   needs: SceneNeed[]
+  /** What its apps may do on the frame (utils/sceneAccess.ts): anybody's
+   * scene is on this list, so the row says it before a tick. */
+  access: SceneAccessFlag[]
   picture: string | null
   href: string | null
   /** Published by somebody FrameOS vouches for (publisherBadge.ts). */
@@ -50,6 +53,7 @@ export function starterScenesOf(templates: readonly TemplateType[]): StarterScen
       description: template.description ?? '',
       ...(template.category ? { category: template.category } : {}),
       needs,
+      access: templateAccessFlags(template),
       picture: typeof template.image === 'string' ? template.image : null,
       href: template.url ?? null,
       trusted: publisherBadgeKind(template.authorBadge) !== null,

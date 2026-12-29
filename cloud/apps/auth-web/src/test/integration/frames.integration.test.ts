@@ -20,6 +20,9 @@ import {
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as mintClaimToken } from "../../../app/api/frames/claim-tokens/route";
 import { POST as enrollFrame } from "../../../app/api/frames/enroll/route";
+import { GET as backendGrants } from "../../../app/api/backends/grants/route";
+import { POST as backendInventory } from "../../../app/api/backends/inventory/route";
+import { buildAccountExport } from "../../lib/account-export";
 import { GET as listFrames } from "../../../app/api/frames/route";
 import { POST as sendCommand } from "../../../app/api/frames/[frameId]/command/route";
 import { GET as listPendingCommands } from "../../../app/api/frames/[frameId]/commands/route";
@@ -656,6 +659,23 @@ describe("cloud-managed frame enrollment", () => {
 
   // Confirming is NOT a sudo-mode action. It briefly was (the 2 h approval
   // window), and the workspace's "Confirm frame" button then answered
+  it("tells a pending frame nothing of the account it would join", async () => {
+    const { access_token, frame_id } = await enrolledPendingFrame();
+    const bearer = { authorization: `Bearer ${access_token}` };
+    const grants = () => backendGrants(new NextRequest(`${baseUrl}/api/backends/grants`, { headers: bearer }));
+    const inventory = () => backendInventory(postJson("/api/backends/inventory", {}, bearer));
+    for (const refused of [await grants(), await inventory()]) {
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: "frame_not_active" });
+    }
+    await confirmFrame(
+      postJson(`/api/frames/${frame_id}/confirm`, {}, { origin: baseUrl }),
+      routeParams(frame_id),
+    );
+    expect((await grants()).status).toBe(200);
+    expect((await inventory()).status).toBe(200);
+  });
+
   // "Could not confirm the frame (reauth_required) — try again" forever: a
   // new user's very first step, dead until they signed out and back in.
   // Revoke and delete keep their gate; adding a frame is additive.
@@ -3282,6 +3302,47 @@ describe("frame management API", () => {
       .from(frames)
       .where(eq(frames.id, frame_id));
     expect(merged?.settings).toEqual({ rotate: 270, scaling_mode: "contain" });
+  });
+
+  it("never hands back a display's PIN, and takes its mask for no change", async () => {
+    const { accountId, frame_id } = await enrolledFrame();
+    await db
+      .update(frames)
+      .set({ frameosVersion: "2026.12.10", hardware: { height: 480, platform: "esp32-s3", width: 800 } })
+      .where(eq(frames.id, frame_id));
+    const push = async (settings: Record<string, unknown>) => {
+      const response = await pushFrameSettings(
+        postJson(`/api/frames/${frame_id}/settings`, { settings }, { origin: baseUrl }),
+        routeParams(frame_id),
+      );
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { command_id: string | null }).command_id;
+    };
+    const first = await push({ emdx_host: "192.168.1.50", emdx_pin: "654321" });
+    // The device's own copy goes out whole.
+    const command = async (id: string | null) =>
+      (await db.select().from(frameCommands).where(eq(frameCommands.id, id!)))[0];
+    expect((await command(first))?.payload).toMatchObject({ settings: { emdx_pin: "654321" } });
+
+    const detail = await (
+      await getFrameDetail(new NextRequest(`${baseUrl}/api/frames/${frame_id}`), routeParams(frame_id))
+    ).text();
+    const list = await (await listFrames(getRequest("/api/frames"))).text();
+    const exported = JSON.stringify(await buildAccountExport(db, accountId));
+    for (const said of [detail, list, exported]) {
+      expect(said).toContain("192.168.1.50");
+      expect(said).not.toContain("654321");
+    }
+    const mask = (JSON.parse(detail) as { frame: { emdx_pin: string } }).frame.emdx_pin;
+
+    // A form that sends back what it was given changes the rest alone.
+    const second = await push({ emdx_pin: mask, emdx_host: "192.168.1.51" });
+    expect((await command(second))?.payload).toEqual({ settings: { emdx_host: "192.168.1.51" } });
+    expect(await push({ emdx_pin: mask })).toBeNull();
+    const [frame] = await db.select().from(frames).where(eq(frames.id, frame_id));
+    expect(frame?.settings).toMatchObject({ emdx_host: "192.168.1.51", emdx_pin: "654321" });
+    // The first push is superseded: its row keeps no PIN.
+    expect((await command(first))?.payload).toEqual({ settings: { emdx_host: "192.168.1.50" } });
   });
 
   it("refuses the settings an esp32 has no consumer for", async () => {

@@ -5,6 +5,14 @@ import ../src/frameos_remote
 ## non-blocking pipe reads, terminate-then-kill stop) with a deadline, and
 ## the wait yields to the async loop instead of blocking it.
 
+block test_a_command_is_logged_without_what_it_carries:
+  # The journal reaches the boot partition (postboot_log.py): no key, no file.
+  doAssert commandLogLine("shell", %*{"cmd": "printf %s 'c2VjcmV0' >> /srv/f"}) == "shell cmd=30 bytes"
+  doAssert commandLogLine("http", %*{"method": "POST", "path": "/state?k=secret", "body": "secret",
+    "headers": {"Authorization": "Bearer secret"}}) == "http path=/state method=POST body=6 bytes"
+  doAssert commandLogLine("file_rename", %*{"src": "/a", "dst": "/b"}) == "file_rename src=/a dst=/b"
+  doAssert commandLogLine("version", nil) == "version"
+
 proc collect(lines: ref seq[string]): proc(line: string): Future[void] {.closure, gcsafe.} =
   result = proc(line: string): Future[void] {.closure, gcsafe.} =
     {.gcsafe.}:

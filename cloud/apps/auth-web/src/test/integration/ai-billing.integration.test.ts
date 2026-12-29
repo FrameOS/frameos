@@ -32,6 +32,7 @@ import { GET as getCheckoutReturn } from "../../../app/api/account/plan/checkout
 import { GET as getInvoices } from "../../../app/api/account/plan/invoices/route";
 import { POST as postWebhook } from "../../../app/api/webhooks/stripe/route";
 import { resolveAiAccess } from "../../lib/ai/api-key";
+import { inFlightSpendMicros, releaseTurnSpend, reserveTurnSpend } from "../../lib/ai/spend-reservations";
 import { reconcileAiBilling } from "../../lib/ai-billing";
 import { cancelForErasure, syncPlans } from "../../lib/billing-provider";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
@@ -497,6 +498,20 @@ describe("a balance paid in advance", () => {
     expect((await readAiCredit(db, accountId)).balanceMicros).toBeLessThan(10_000n);
     expect((await postReturn(request("POST", "/api/account/ai/credit/refund"))).status).toBe(409);
     await consistent();
+  });
+
+  it("stays while a reply that is paid for from it is running", async () => {
+    const { accountId } = await customer({ credit: false });
+    await pay(10);
+    reserveTurnSpend(accountId, "running");
+    const refused = await postReturn(request("POST", "/api/account/ai/credit/refund"));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: "ai_in_use" });
+    expect(fake.refunds.size).toBe(0);
+    releaseTurnSpend("running");
+    expect((await postReturn(request("POST", "/api/account/ai/credit/refund"))).status).toBe(200);
+    // Nothing is held once it has gone.
+    expect(inFlightSpendMicros(accountId)).toBe(0n);
   });
 
   it("goes back before an account is deleted", async () => {

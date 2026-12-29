@@ -17,6 +17,23 @@ type LinkedClient = NonNullable<
 >;
 
 /**
+ * Whether this link is a frame's that its owner has not confirmed yet. Such a
+ * token only proves that somebody redeemed a claim token (an SD image can be
+ * copied), so it reads nothing of the account and writes nothing to it. A
+ * link with no frame row (a frame linked for cloud login) is not one.
+ */
+export async function linkedFrameIsPending(
+  db: ReturnType<typeof createDb>,
+  linkedClient: LinkedClient,
+): Promise<boolean> {
+  if (linkedClient.clientKind !== "frame") {
+    return false;
+  }
+  const frame = await frameForLinkedClient(db, linkedClient.id);
+  return frame !== undefined && frame.status !== "active";
+}
+
+/**
  * Resolve a device's `Authorization: Bearer …` header to its enrolled frame.
  * Failure returns the HTTP response to send: 401 when the token proves
  * nothing (missing, unknown, revoked, or no frame behind it), 403 when the

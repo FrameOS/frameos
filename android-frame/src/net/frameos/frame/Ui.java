@@ -15,6 +15,7 @@ final class Ui {
     static final int CARD = 0xFF17171A;
     static final int TEXT = 0xFFECECEC;
     static final int MUTED = 0xFF9A9A9A;
+    static final int WARN = 0xFFF87171;
 
     private Ui() { }
 

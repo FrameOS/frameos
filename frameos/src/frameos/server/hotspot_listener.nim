@@ -45,16 +45,20 @@ const
 
 proc isHotspotPeer*(remoteAddress: string): bool =
   ## Whether a request came from the setup hotspot (the 10.42.0.0/24 both
-  ## network backends hand out) or from the frame itself. The setup routes
+  ## network backends hand out). The setup routes
   ## are open, with no login, for whoever joined the hotspot; they are served
   ## by the frame's ordinary listeners too, on every interface, so on a frame
   ## that is also on a network (Ethernet beside the hotspot, or the fallback
   ## below) the routes ask this of the peer instead of trusting where a
   ## listener happens to be bound.
+  ##
+  ## The frame itself is not on its hotspot: what asks from here is a scene's
+  ## code, and on a frame with no local network block it could fill the form
+  ## in with a backend of its own.
   var address = remoteAddress
   if address.startsWith("::ffff:"):
     address = address[7 .. ^1]
-  address.startsWith("10.42.0.") or address.startsWith("127.") or address == "::1"
+  address.startsWith("10.42.0.") and address != hotspotAddress
 
 var hotspotListenerLock: Lock
 initLock(hotspotListenerLock)

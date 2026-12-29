@@ -240,8 +240,13 @@ static bool ipv6_is_private(const uint8_t b[16])
     }
     if (nat64) return ipv4_is_private(b + 12);
 
+    /* As the Pi's isPrivateNetworkAddress: 64:ff9b:1::/48 is a network's own
+     * NAT64, 2002::/16 (6to4) an IPv4 network's address behind it. */
+    if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4] == 0 && b[5] == 1) return true;
+    if (b[0] == 0x20 && b[1] == 0x02) return ipv4_is_private(b + 2);
+
     if ((b[0] & 0xfeu) == 0xfc) return true;                   /* fc00::/7 ULA */
-    if (b[0] == 0xfe && (b[1] & 0xc0u) == 0x80) return true;   /* fe80::/10 link-local */
+    if (b[0] == 0xfe && (b[1] & 0x80u) != 0) return true;      /* fe80::/10 link-local, fec0::/10 site-local */
     if (b[0] == 0xff) return true;                             /* ff00::/8 multicast */
     return false;
 }

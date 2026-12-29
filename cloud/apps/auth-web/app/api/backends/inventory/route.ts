@@ -14,6 +14,7 @@ import {
   readBoundedJsonObject,
   requireDatabase,
 } from "../../../../src/lib/device-flow";
+import { linkedFrameIsPending } from "../../../../src/lib/frame-device-auth";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 
 // Capabilities + a health snapshot; never the frame list itself.
@@ -50,6 +51,9 @@ export async function POST(request: NextRequest) {
     !isLinkOfKind(linkedClient, "frame")
   ) {
     return jsonError("insufficient_scope", 403);
+  }
+  if (await linkedFrameIsPending(db, linkedClient)) {
+    return jsonError("frame_not_active", 409);
   }
 
   const parsed = await readBoundedJsonObject(request, maxInventoryBodyBytes);

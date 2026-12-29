@@ -72,8 +72,22 @@ final class SceneStore {
     // This frame has no ffmpeg, no Chromium and no shell.
     private static final Set<String> CANNOT = new HashSet<>(Arrays.asList("linux", "video"));
 
+    // What a scene's apps may do on the frame past showing something, as the
+    // store lists it (`flags`), in the words every other list of scenes has
+    // for it: frontend/src/utils/sceneAccess.ts, its red tags and its order
+    // (shared-spa/starter-scenes.test.ts holds the two together).
+    private static final String[][] ASKS = {
+            {"files", "reads all files"},
+            {"assets-write", "writes files"},
+            {"frame", "changes frame settings"},
+            {"code", "reads and changes this frame's scenes"},
+            {"store", "installs and removes scenes"},
+            {"microphone", "records sound"},
+    };
+
     static final class Scene {
         String id, name, about, category, thumb;
+        String asks = "";    // what its apps may do on the frame ("writes files, records sound")
         boolean trusted;     // its publisher has a badge
         boolean installed;   // on this frame already
     }
@@ -270,6 +284,7 @@ final class SceneStore {
             scene.name = entry.optString("name", "");
             scene.about = entry.isNull("description") ? "" : entry.optString("description", "");
             scene.category = entry.optString("category", "");
+            scene.asks = asks(entry);
             scene.trusted = !entry.isNull("authorBadge") && !entry.optString("authorBadge", "").isEmpty();
             scene.installed = frame.fromStore.contains(scene.id);
             if (!scene.id.matches("[0-9a-f-]{36}") || scene.name.isEmpty()
@@ -311,6 +326,17 @@ final class SceneStore {
             (LAYOUTS.contains(shelf.getKey()) ? result.layouts : result.scenes).add(shelf.getValue());
         }
         return result;
+    }
+
+    private static String asks(JSONObject entry) {
+        JSONArray flags = entry.optJSONArray("flags");
+        Set<String> has = new HashSet<>();
+        for (int i = 0; flags != null && i < flags.length(); i++) has.add(flags.optString(i));
+        StringBuilder asks = new StringBuilder();
+        for (String[] ask : ASKS) {
+            if (has.contains(ask[0])) asks.append(asks.length() == 0 ? "" : ", ").append(ask[1]);
+        }
+        return asks.toString();
     }
 
     private static boolean cannotRun(JSONObject entry) {

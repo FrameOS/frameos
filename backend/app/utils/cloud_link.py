@@ -18,6 +18,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.config import config
+from app.utils.url_path import path_segment
 
 DEFAULT_CLOUD_PROVIDER_URL = "https://cloud.frameos.net"
 
@@ -269,7 +270,7 @@ async def backup_get(
     provider_url: str, access_token: str, backup_id: str
 ) -> tuple[int, dict[str, Any]]:
     return await cloud_request(
-        "GET", provider_url, f"/api/backends/backups/{backup_id}", access_token=access_token
+        "GET", provider_url, f"/api/backends/backups/{path_segment(backup_id)}", access_token=access_token
     )
 
 
@@ -277,7 +278,7 @@ async def backup_delete(
     provider_url: str, access_token: str, backup_id: str
 ) -> tuple[int, dict[str, Any]]:
     return await cloud_request(
-        "DELETE", provider_url, f"/api/backends/backups/{backup_id}", access_token=access_token
+        "DELETE", provider_url, f"/api/backends/backups/{path_segment(backup_id)}", access_token=access_token
     )
 
 
