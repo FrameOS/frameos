@@ -846,6 +846,7 @@ else:
 
   const
     RecvChunkBytes = 65536
+    MaxResponseHeaderBytes = 256 * 1024
     DnsSuccessTtlSeconds = 60.0
     DnsFailureTtlSeconds = 10.0
     DnsCacheMaxEntries = 64
@@ -1196,6 +1197,8 @@ else:
         if sizeLine == "\r\n":
           continue # the CRLF that terminates the previous chunk
         let chunkSize = parseHexInt(sizeLine.split(';')[0].strip())
+        if chunkSize < 0:
+          failIo("Invalid HTTP chunk size")
         if chunkSize == 0:
           # consume optional trailers until the final blank line
           while true:
@@ -1203,7 +1206,10 @@ else:
             if trailer == "\r\n" or trailer.len == 0:
               break
           break
-        if maxBytes > 0 and received + chunkSize > maxBytes:
+        # Never as a sum: the size is the server's to say, and one near int's
+        # highest made it an OverflowDefect, which no CatchableError handler
+        # stops: on a fetch's worker thread the runtime ended.
+        if maxBytes > 0 and chunkSize > maxBytes - received:
           failIo(&"HTTP response exceeded {maxBytes} bytes")
         recvExactToSink(chunkSize)
     elif contentLengthValue.len > 0:
@@ -1291,6 +1297,7 @@ else:
       socket.send(request & body)
 
       # Read the status line and headers, skipping any 1xx interim responses.
+      var headerBytes = 0
       while true:
         let statusLine = socket.recvLine(timeout = ioTimeoutMs(timeoutMs, deadline))
         if statusLine.len == 0:
@@ -1305,6 +1312,10 @@ else:
           let line = socket.recvLine(timeout = ioTimeoutMs(timeoutMs, deadline))
           if line == "\r\n" or line.len == 0:
             break
+          # maxBytes is the body's: header lines without end are kept too.
+          headerBytes += line.len
+          if headerBytes > MaxResponseHeaderBytes:
+            failIo("HTTP response headers exceeded " & $MaxResponseHeaderBytes & " bytes")
           let colon = line.find(':')
           if colon > 0:
             result.headers.add(line[0 ..< colon].strip(), line[colon + 1 .. ^1].strip())

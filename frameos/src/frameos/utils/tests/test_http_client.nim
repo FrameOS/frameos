@@ -62,6 +62,18 @@ proc serverLoop() {.thread.} =
     of "/chunked":
       respond(client, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" &
         "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n")
+    of "/chunk-size-overflow":
+      # The first chunk is fine; the second says it is int64's highest long.
+      respond(client, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" &
+        "1\r\nx\r\n7fffffffffffffff\r\nabc")
+    of "/chunk-size-negative":
+      respond(client, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" &
+        "ffffffffffffffff\r\nabc")
+    of "/endless-headers":
+      var raw = "HTTP/1.1 200 OK\r\n"
+      for i in 0 ..< 400:
+        raw.add("X-Pad-" & $i & ": " & "y".repeat(1000) & "\r\n")
+      respond(client, raw & "Content-Length: 2\r\n\r\nok")
     of "/eof-body":
       respond(client, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nstreamed until close")
     of "/redirect":
@@ -131,6 +143,17 @@ suite "bounded http client":
 
   test "reads chunked bodies":
     check boundedGetContent(baseUrl() & "/chunked") == "hello world"
+
+  test "a chunk size no body can have is an IOError, never a Defect":
+    # A Defect passes every `except CatchableError`: on a worker thread
+    # (js_runtime/js_io.nim, the logger, the hub client) it ends the runtime.
+    for path in ["/chunk-size-overflow", "/chunk-size-negative"]:
+      expect IOError:
+        discard boundedGetContent(baseUrl() & path)
+
+  test "response headers have a bound of their own":
+    expect IOError:
+      discard boundedGetContent(baseUrl() & "/endless-headers")
 
   test "reads connection-close bodies to EOF":
     check boundedGetContent(baseUrl() & "/eof-body") == "streamed until close"
