@@ -991,6 +991,37 @@ export function settingsWithReported(
   return changed ? next : undefined;
 }
 
+// The settings that open something other than the frame: the PIN of the
+// Samsung display a USB disk board drives (the contract: "nothing a plane
+// reads back"). The owner may set one; whoever reads the frame (an API token,
+// a read-only one included, the MCP tools, the scene AI, an export) gets the
+// mask in its place, and a push that brings the mask back means "as it was"
+// (withoutMaskedFrameSettings).
+export const secretFrameSettingKeys: readonly string[] = ["emdx_pin"];
+export const maskedFrameSetting = "••••••";
+
+export function maskedFrameSettings(settings: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...settings };
+  for (const key of secretFrameSettingKeys) {
+    if (typeof out[key] === "string" && out[key]) {
+      out[key] = maskedFrameSetting;
+    }
+  }
+  return out;
+}
+
+/** A settings push as sent, without the secrets that came back masked. */
+export function withoutMaskedFrameSettings(settings: unknown): unknown {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    return settings;
+  }
+  return Object.fromEntries(
+    Object.entries(settings).filter(
+      ([key, value]) => !(secretFrameSettingKeys.includes(key) && value === maskedFrameSetting),
+    ),
+  );
+}
+
 // Read the stored jsonb back through the allowlist. It is written through
 // validateFrameSettings, but it is still jsonb from a previous release's
 // (or a future release's) allowlist — screening it here keeps a retired key
@@ -1243,7 +1274,7 @@ export function frameSummary(
     // frontend/src/utils/cloudFrameSettings.ts. Without this the Settings
     // panel rendered blanks after every reload. Spread first so the
     // provider-owned fields below always win, `name` above all.
-    ...readFrameSettings(frame.settings),
+    ...maskedFrameSettings(readFrameSettings(frame.settings)),
     assigned_checksum: frame.assignedChecksum,
     // Per-scene deploy ledger ({storeSceneId: {version, checksum}}): what
     // the last assignment push contained vs what the device has acked. NULL
@@ -1521,10 +1552,11 @@ function deployProgressVersionForCommand(payload: unknown): string | null {
 
 // The payload a command keeps once it is finished (acked, failed or expired).
 // The row outlives the command by the retention window for the queue view,
-// but three things in it were only ever meant for the device: an asset
+// but four things in it were only ever meant for the device: an asset
 // write's base64 body (up to the WS frame cap per row, every chunk of every
 // upload), the code a lan_access_set carries off the panel, which is spent
-// once the device has answered, and a set_scenes push's scene bundle (an
+// once the device has answered, the display's PIN in a set_settings push
+// (secretFrameSettingKeys), and a set_scenes push's scene bundle (an
 // assignment, the editor's preview, the voice chat's show_image — tens of
 // KB each, and a frame spoken to all day would stack hundreds; the checksum
 // and scene_id stay for the queue view and the deploy record; `part`, how far
@@ -1536,6 +1568,7 @@ export const spentCommandPayload = sql`case
   when ${frameCommands.type} = 'lan_access_set' then ${frameCommands.payload} - 'code'
   when ${frameCommands.type} in ('asset_put', 'asset_put_chunk') then ${frameCommands.payload} - 'data'
   when ${frameCommands.type} = 'set_scenes' then ${frameCommands.payload} - 'scenes' - 'part'
+  when ${frameCommands.type} = 'set_settings' then ${frameCommands.payload} #- '{settings,emdx_pin}'
   else ${frameCommands.payload} end`;
 
 // Supersede undelivered commands of the same type: a newer set_scenes or

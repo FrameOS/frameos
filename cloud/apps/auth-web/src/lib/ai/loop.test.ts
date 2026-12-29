@@ -228,6 +228,39 @@ describe("runAgentLoop and rendered images", () => {
   });
 });
 
+describe("an aborted round", () => {
+  // Pressing stop while a scene is being written: the 70 KB written so far
+  // are tool arguments, not reply text, and the provider bills for them.
+  it("is metered for the tool arguments it had written, over all its calls", async () => {
+    streamResponse.mockReset();
+    streamResponse.mockImplementation(
+      async (options: { onFunctionCallProgress: (progress: { bytes: number; name: string }) => void }) => {
+        for (const bytes of [0, 4_000, 8_000]) {
+          options.onFunctionCallProgress({ bytes, name: "search_apps" });
+        }
+        for (const bytes of [0, 30_000, 72_000]) {
+          options.onFunctionCallProgress({ bytes, name: "create_scenes" });
+        }
+        throw new Error("stopped");
+      },
+    );
+    const reports: { usage?: { outputTokens: number } }[] = [];
+    await expect(
+      runAgentLoop({
+        apiKey: "sk-test",
+        emit: () => undefined,
+        input: [],
+        model: "gpt-test",
+        onRound: (report) => reports.push(report),
+        reasoningEffort: "low",
+        toolContext: {} as never,
+      }),
+    ).rejects.toThrow("stopped");
+    expect(reports).toHaveLength(1);
+    expect(reports[0]!.usage!.outputTokens).toBe(20_000);
+  });
+});
+
 describe("runAgentLoop out of rounds", () => {
   beforeEach(() => {
     streamResponse.mockReset();

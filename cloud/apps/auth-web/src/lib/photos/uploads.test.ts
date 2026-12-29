@@ -12,6 +12,7 @@ import {
   photoUploadDirectory,
   readPhotoUpload,
   setPhotoUploadAccountShareForTests,
+  setPhotoUploadCeilingForTests,
   sweepStalePhotoUploads,
   writePhotoUploadChunk,
 } from "./uploads";
@@ -142,6 +143,28 @@ describe("photo upload chunks", () => {
     // Another account is not held to this one's share.
     expect((await writePhotoUploadChunk(other, "theirs-0002", 0, chunk)).ok).toBe(true);
     setPhotoUploadAccountShareForTests(undefined);
+  });
+
+  // Uploads that all began under the global cap could each grow to their
+  // account's share: enough accounts filled the host's disk.
+  it("stops every upload at the ceiling, whoever sends the chunk", async () => {
+    setPhotoUploadCeilingForTests(24 * 1024);
+    try {
+      const chunk = Buffer.alloc(8 * 1024);
+      const accounts = [1, 2, 3].map((n) => `1c7e5d2f-9e2a-4b68-8d1f-4a7b3c2d5e6${n}`);
+      for (const each of accounts) {
+        expect((await writePhotoUploadChunk(each, "grows-0001", 0, chunk)).ok).toBe(true);
+      }
+      for (const each of accounts) {
+        expect(await writePhotoUploadChunk(each, "grows-0001", chunk.length, chunk)).toEqual({
+          error: "too_many_uploads",
+          ok: false,
+        });
+      }
+      expect(await pendingPhotoUploadBytes()).toBe(24 * 1024);
+    } finally {
+      setPhotoUploadCeilingForTests(undefined);
+    }
   });
 
   it("counts the bytes parked across accounts, within the hour", async () => {

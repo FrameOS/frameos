@@ -26,6 +26,11 @@ export const photoUploadTtlMs = 60 * 60 * 1000;
 export const maxPendingPhotoUploadsPerAccount = 16;
 // And across all accounts, in bytes: the parked chunks share one disk.
 export const maxPendingPhotoUploadBytes = 2 * 1024 * 1024 * 1024;
+// What the parked chunks may reach whoever sends them, asked on every chunk:
+// the cap above is only asked when an upload starts, so uploads that began
+// under it could each grow to their account's share. The room between the two
+// is for the ones under way to finish in.
+export const maxParkedPhotoUploadBytes = 2 * maxPendingPhotoUploadBytes;
 // One account's share of that disk, checked on every chunk: without it one
 // account's 16 uploads grew past the global cap (it was only asked when an
 // upload started) and every other account's upload was refused. Two of the
@@ -33,6 +38,13 @@ export const maxPendingPhotoUploadBytes = 2 * 1024 * 1024 * 1024;
 // quarter of the disk does not go to anyone.
 export const maxPendingPhotoUploadBytesPerAccount = 512 * 1024 * 1024;
 let accountShareBytes = maxPendingPhotoUploadBytesPerAccount;
+
+let parkedCeilingBytes = maxParkedPhotoUploadBytes;
+
+/** Tests park kilobytes, not gigabytes. */
+export function setPhotoUploadCeilingForTests(bytes: number | undefined) {
+  parkedCeilingBytes = bytes ?? maxParkedPhotoUploadBytes;
+}
 
 /** Tests park kilobytes, not half a gigabyte. */
 export function setPhotoUploadAccountShareForTests(bytes: number | undefined) {
@@ -113,6 +125,9 @@ export async function writePhotoUploadChunk(
         return { error: "too_many_uploads", ok: false };
       }
     }
+  }
+  if ((await pendingPhotoUploadBytes(now)) + bytes.length > parkedCeilingBytes) {
+    return { error: "too_many_uploads", ok: false };
   }
   // What this account would park with this chunk (a restart replaces what
   // the upload held), against its share of the disk.
