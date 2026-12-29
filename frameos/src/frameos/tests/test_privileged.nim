@@ -332,6 +332,13 @@ block test_ownership_script_covers_what_the_root_worker_writes:
   doAssert "chown -R root:root \"$r/$sub\"; chmod -R u=rwX,go=rX \"$r/$sub\"" in ownership,
     "code roots must be made world-readable after the root chown"
   doAssert "chmod 0644 \"$r/frameos.service\"" in ownership
+  # Every check, chown and chmod inside a release root happens while the
+  # runtime can add or swap no name there; it is sticky-writable again last.
+  let locked = ownership.find("chown root:root \"$r\"; chmod 0755 \"$r\"")
+  let opened = ownership.find("chmod 1775 \"$r\"")
+  doAssert locked >= 0 and locked < ownership.find("$r/frameos\"")
+  doAssert opened > ownership.find("chmod -R u=rwX,go=rX \"$r/$sub\"")
+  doAssert ownership.count("chmod 1775") == 1
   doAssert "chmod -R u=rwX,go=rX '/srv/frameos'/vendor" in ownership
 
 block test_runtime_chown_is_pinned_and_refuses_hard_links:
