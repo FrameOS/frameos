@@ -2,8 +2,9 @@
  * The POSIX TZ rule of a time zone, from the changes chrono holds for it
  * (lib/tz.nim `posixTzRule`, which is this file's Nim side): what an ESP32
  * hands newlib, so that QuickJS's Date and the schedule agree with the
- * zone's data. One file for every host. No allocation: the changes are
- * values, the rule is written into the caller's buffer.
+ * zone's data. Compiled where a rule is asked for: the firmware (its CMake)
+ * and the tests (lib/tz.nim). No allocation: the changes are values, the
+ * rule is written into the caller's buffer.
  */
 #pragma once
 

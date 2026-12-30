@@ -8,23 +8,27 @@ import tables
 import pixie/inflatestream
 import assets/tz_aliases
 
-# The POSIX rule an ESP32 hands newlib is C (fos_tz_rule.c, one file every
-# host compiles): `posixTzRule` below finds the changes it is made from.
-const libDir = currentSourcePath().rsplit({'/', '\\'}, 1)[0]
-{.passC: "-I" & libDir.}
-{.compile: "fos_tz_rule.c".} # the firmware's CMake has it of its own (components/frameos_nim)
+# The POSIX rule an ESP32 hands newlib is C (fos_tz_rule.c): `posixTzRule`
+# below finds the changes it is made from. Only an ESP32 asks for one, so
+# only its build and the tests have the proc, and only they link the C.
+const hasPosixRule = defined(frameosEmbedded) or defined(testing)
 
-const RuleMax = 64 # FOS_TZ_RULE_MAX
-{.emit: "/*INCLUDESECTION*/\n#include \"fos_tz_rule.h\"\n_Static_assert(FOS_TZ_RULE_MAX == 64, \"lib/tz.nim and lib/fos_tz_rule.h say different things\");\n".}
+when hasPosixRule:
+  const libDir = currentSourcePath().rsplit({'/', '\\'}, 1)[0]
+  {.passC: "-I" & libDir.}
+  {.compile: "fos_tz_rule.c".} # the firmware's CMake has it of its own (components/frameos_nim)
 
-type TzChange {.importc: "fos_tz_change_t", header: "fos_tz_rule.h", bycopy.} = object
-  start: cdouble
-  name: cstring
-  nameLen {.importc: "name_len".}: int
-  offset: int32
+  const RuleMax = 64 # FOS_TZ_RULE_MAX
+  {.emit: "/*INCLUDESECTION*/\n#include \"fos_tz_rule.h\"\n_Static_assert(FOS_TZ_RULE_MAX == 64, \"lib/tz.nim and lib/fos_tz_rule.h say different things\");\n".}
 
-proc fos_tz_posix_rule(changes: ptr TzChange, count: cint, rule: ptr char) {.
-  importc, header: "fos_tz_rule.h", cdecl, gcsafe, raises: [].}
+  type TzChange {.importc: "fos_tz_change_t", header: "fos_tz_rule.h", bycopy.} = object
+    start: cdouble
+    name: cstring
+    nameLen {.importc: "name_len".}: int
+    offset: int32
+
+  proc fos_tz_posix_rule(changes: ptr TzChange, count: cint, rule: ptr char) {.
+    importc, header: "fos_tz_rule.h", cdecl, gcsafe, raises: [].}
 
 var timeZoneDataLoaded = false
 var timeZoneAliasDataLoaded = false
@@ -219,34 +223,35 @@ proc utcOffsetSeconds*(timeZone: string, epoch: float): int =
       break
     result = change.offset.int
 
-proc posixTzRule*(timeZone: string, nowEpoch: float): string =
-  ## The POSIX TZ rule matching the loaded chrono data at `nowEpoch`:
-  ## "STD-1DST,Mm.w.d,Mm.w.d" when the zone alternates over the coming year,
-  ## plain "STD-1" otherwise. Empty when the zone is not loaded or its
-  ## changes give no rule. Valid until the rule itself changes — the next
-  ## slice refresh replaces it.
-  ##
-  ## The rule itself is C (fos_tz_rule.c): what is found here is the change
-  ## in force, the last one that is not after `nowEpoch` before the first
-  ## that is, and the two after it.
-  let tz = findTimeZone(timeZone)
-  if tz.valid:
-    var kept: array[3, DstChange]
-    var count = 0
-    var inForce = false
-    for change in findDstChanges(tz):
-      if not inForce:
-        if change.start > nowEpoch:
-          inForce = true # the one kept, or this one where none was before it
-        else:
-          count = 0
-      if count < kept.len:
-        kept[count] = change
-        inc count
-    var changes {.noinit.}: array[3, TzChange]
-    for i in 0 ..< count:
-      changes[i] = TzChange(start: kept[i].start, name: kept[i].name.cstring, nameLen: kept[i].name.len,
-        offset: kept[i].offset)
-    var rule {.noinit.}: array[RuleMax, char]
-    fos_tz_posix_rule(addr changes[0], count.cint, addr rule[0])
-    result = $cast[cstring](addr rule[0])
+when hasPosixRule:
+  proc posixTzRule*(timeZone: string, nowEpoch: float): string =
+    ## The POSIX TZ rule matching the loaded chrono data at `nowEpoch`:
+    ## "STD-1DST,Mm.w.d,Mm.w.d" when the zone alternates over the coming year,
+    ## plain "STD-1" otherwise. Empty when the zone is not loaded or its
+    ## changes give no rule. Valid until the rule itself changes — the next
+    ## slice refresh replaces it.
+    ##
+    ## The rule itself is C (fos_tz_rule.c): what is found here is the change
+    ## in force, the last one that is not after `nowEpoch` before the first
+    ## that is, and the two after it.
+    let tz = findTimeZone(timeZone)
+    if tz.valid:
+      var kept: array[3, DstChange]
+      var count = 0
+      var inForce = false
+      for change in findDstChanges(tz):
+        if not inForce:
+          if change.start > nowEpoch:
+            inForce = true # the one kept, or this one where none was before it
+          else:
+            count = 0
+        if count < kept.len:
+          kept[count] = change
+          inc count
+      var changes {.noinit.}: array[3, TzChange]
+      for i in 0 ..< count:
+        changes[i] = TzChange(start: kept[i].start, name: kept[i].name.cstring, nameLen: kept[i].name.len,
+          offset: kept[i].offset)
+      var rule {.noinit.}: array[RuleMax, char]
+      fos_tz_posix_rule(addr changes[0], count.cint, addr rule[0])
+      result = $cast[cstring](addr rule[0])

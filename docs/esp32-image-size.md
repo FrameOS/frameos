@@ -3885,11 +3885,13 @@ hands newlib the POSIX rule they give ("CET-1CEST,M3.5.0,M10.5.0/3"), so
 that QuickJS's `Date` and the schedule agree with them. Making that rule was
 2,817 bytes of Nim strings joined with `&`, `$` and `align`, and it was the
 only caller of chrono's `calendar`, `weekday` and `daysInMonth` in the
-image, 1,267 more. The rule is C now, `lib/fos_tz_rule.c`, one file for
-every host: the names, the offsets, the two dates and which of the changes
-is standard time, written into a buffer of 64 bytes. `posixTzRule` keeps its
-name and its tests and is the Nim side: it finds the change in force and the
-two after it and hands them over as values.
+image, 1,267 more. The rule is C now, `lib/fos_tz_rule.c`: the names, the
+offsets, the two dates and which of the changes is standard time, written
+into a buffer of 64 bytes. `posixTzRule` keeps its name and its tests and is
+the Nim side: it finds the change in force and the two after it and hands
+them over as values. Only an ESP32 asks for a rule, so the proc and the C
+are in its build and the tests' (`hasPosixRule`): a Pi's binary, which had
+none of the Nim, links none of the C.
 
 Local builds of the 8 MB S3 image, against main 3bd850bf4:
 
