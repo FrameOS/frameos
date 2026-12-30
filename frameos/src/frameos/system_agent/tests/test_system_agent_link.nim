@@ -187,8 +187,11 @@ suite "the system agent's link":
     let pid = systemAgentStatus().pid
     sendSystemAgent(svTimezone, timeoutMs = 120_000, onReply = hear)
     check eventually(proc(): bool = sawLog("settings:timezone"))
-    setFlags()
+    # Killed while its step is still held, and the hold let go after: let go
+    # first, the step ends within 10 ms and a busy machine answers it before
+    # the kill.
     check posix.kill(Pid(pid), SIGKILL) == 0
+    setFlags()
     check eventually(proc(): bool = heardCount() == 1)
     let answer = takeHeard()[0]
     check answer.verb == svTimezone

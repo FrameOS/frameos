@@ -109,8 +109,10 @@ suite "settings steps in the system agent":
     # The step is under way in the agent: its first line is here.
     check eventually(proc(): bool = settingsLines() == @["settings:mounts"])
     let pid = systemAgentStatus().pid
-    setFlags()
+    # Killed before the flag is taken back: the step logs its line and then
+    # reads the flag, so a flag gone in between is a step that does not hang.
     check posix.kill(Pid(pid), SIGKILL) == 0
+    setFlags()
     check eventually(proc(): bool = settingsLines() == @["settings:mounts", "settings:mounts:error"])
     check "stopped before it answered" in logField("settings:mounts:error", "error").getStr()
     logged = @[]
