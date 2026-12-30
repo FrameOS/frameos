@@ -13,7 +13,7 @@ import ../link_state
 
 # The C's own answer, without what link_rules.transportOk asks of std/uri on
 # top of it: the fuzz below holds the rule itself to this runtime's reader.
-proc fos_url_transport_ok(url: cstring, ws: bool, reason: ptr cstring): bool {.
+proc fos_url_transport_ok(url: cstring, ws: bool, reason: pointer): bool {.
   importc, header: "fos_url_guard.h".}
 
 suite "the redial window and the rejections that demote":

@@ -62,7 +62,10 @@ proc fos_cloud_poll_interval_s(asked: cint): uint32
 
 {.push importc, header: "fos_url_guard.h".}
 proc fos_url_host_is_local(host: cstring): bool
-proc fos_url_transport_ok(url: cstring, ws: bool, reason: ptr cstring): bool
+# `reason` is a `const char **`, which Nim has no name for (a `ptr cstring` is
+# a `char **`, and GCC 14 refuses the one for the other): a plain pointer, and
+# nil from here, where the words are the runtime's own.
+proc fos_url_transport_ok(url: cstring, ws: bool, reason: pointer): bool
 proc fos_url_host_port(url: cstring, ws: bool, host: cstring, hostLen: csize_t, port: ptr cint): bool
 {.pop.}
 
