@@ -8,6 +8,7 @@
 import std/[json, locks, os, posix, strutils, unittest]
 
 import ../../channels
+import ../../device_setup
 import ../../privileged
 import ../../types
 import ../../upgrade
@@ -54,6 +55,10 @@ if paramCount() >= 1 and paramStr(1) == SystemAgentCommand:
   # runtime's own user, and nothing here asks sudo or systemd for anything.
   setPrivilegedRequestHookForTest(proc(request: PrivilegedRequest): PrivilegedResult {.gcsafe.} =
     privilegedOk())
+  # The upgrade this agent starts is the test's own script
+  # (`releases/one/frameos`), and what is tested is the real start of it: a
+  # test binary runs no setup command unless it says so.
+  runSetupCommandsForRealInTest(true)
   quit(runSystemAgentCommand(commandLineParams()[1 .. ^1]))
 
 # ----------------------------------------------------------- the engine's side
