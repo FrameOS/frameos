@@ -965,7 +965,11 @@
   own (the image links none of chrono's calendar now: nothing in the
   firmware's Nim should start to). A rule ends at 63 characters, and what
   has none (an offset or a time out of range) is the empty rule, never a
-  raise.
+  raise. The names and numbers are what a plane sent, so it has a fuzzer,
+  `lib/tests/fuzz_fos_tz_rule.c` (the rule and every name in an allocation
+  of exactly its size, every rule held to POSIX's form), which the backend
+  suite builds under AddressSanitizer and UBSan and runs for seconds
+  (`test_fos_tz_rule_fuzz.py`): run it for longer by hand after a change.
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,

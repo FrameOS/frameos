@@ -4,7 +4,8 @@
  * hands newlib, so that QuickJS's Date and the schedule agree with the
  * zone's data. Compiled where a rule is asked for: the firmware (its CMake)
  * and the tests (lib/tz.nim). No allocation: the changes are values, the
- * rule is written into the caller's buffer.
+ * rule is written into the caller's buffer. tests/fuzz_fos_tz_rule.c holds
+ * it inside that buffer and the names.
  */
 #pragma once
 

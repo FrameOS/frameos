@@ -3935,6 +3935,32 @@ its oddities: its first steps are on doubles (a time 1e-9 s under a midnight
 is the next day's 23:59 there), a time before 1970 is counted from the year
 0 as if that were 1970, and one before the year 0 is the month 0.
 
+**A fuzzer that stays.** That test went with its oracle, and the names and
+numbers of a zone are what a plane sent, so `lib/tests/fuzz_fos_tz_rule.c`
+holds the C from here on, with no second rule beside it: changes of any
+names, offsets and times, the rule and every name each in an allocation of
+exactly its size under AddressSanitizer and UBSan (with the check of a
+float's cast, which a day number past 32 bits would be). What is held: the
+rule ends inside its 64 bytes, is made of the characters a POSIX rule has
+and, where it was not cut at 63, has POSIX's form (the names, the offsets,
+a month, a week of 1 to 5, a weekday of 0 to 6, a time of day); no change
+gives no rule; and the same changes among other bytes give the same rule.
+The backend suite builds and runs it on every pull request
+(`test_fos_tz_rule_fuzz.py`: a million sets of changes plain and a million
+under the sanitizers, 6 s), and where CI has no sanitizer it fails, it does
+not skip. By hand before this went up: 30,000,000 sets under the sanitizers
+and 200,000,000 plain, none failing (124 million rules of one name, 48
+million with daylight time, 19 million cut at 63, 39 million none).
+
+Eleven faults were put into the C one at a time to see what it finds. The
+sanitizer build caught ten: a write with no end, the NUL at the 65th byte,
+a name read one byte past, changes read that are not there, a refused rule
+left half written, a weekday past 6, minutes past 59, a name with a mark in
+it or of two letters, and the days with no end (the float's cast). The
+plain build caught nine of those, all but the last. Neither catches the
+smallest offset given a magnitude: its rule has POSIX's form, and what it
+should be is `test_tz_slice.nim`'s to say, which it does.
+
 **What it caps that the Nim let grow.** Four things, each where the two
 were not held to be the same:
 
