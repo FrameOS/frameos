@@ -38,7 +38,8 @@ main/                     boot orchestration + platform modules
     fos_cloud_link.h      the redial window, the rejections that demote, the nonce's bounds,
                           the id of a message that does not parse, what a status of the
                           enroll and poll routes means: a header (host-tested, with a fuzz
-                          of the reader)
+                          of the reader). fos_cloud_link.c beside it is the Linux
+                          runtime's alone and is not listed here
     fos_url_guard.c       provider URL rules: local-host exception for plain http/ws, the
                           endpoint the network deny exempts, ws_url override guard, origin
                           comparison for the OTA bearer, and "is this request's Origin its own

@@ -54,6 +54,31 @@ def test_both_hosts_compile_the_same_files():
     # The link's rules are a header: each host includes the one file.
     assert '#include "fos_cloud_link.h"' in (ESP32_MAIN / "fos_cloud.c").read_text()
     assert 'header: "fos_cloud_link.h"' in nim
+    # fos_cloud_link.c is the runtime's way to the header and nothing the
+    # firmware needs: listed there, it would be an object of its own again
+    # (docs/esp32-image-size.md, +64 bytes).
+    assert "fos_cloud_link.c" not in cmake
+
+
+def test_a_cross_build_finds_every_header_the_nim_side_names():
+    # A release of the runtime is cross-built from Nim's generated C, the C
+    # files `{.compile.}` names and the headers THOSE include
+    # (FrameDeployer._copy_external_compile_sources): a header only the Nim
+    # side names is not copied, and the build fails far from here ("Deploy
+    # E2E SSH": fos_cloud_link.h: No such file or directory).
+    nim = LINK_RULES_NIM.read_text()
+    compiled = re.findall(r'\{\.compile: "([^"]+)"\.\}', nim)
+    assert compiled, "link_rules.nim compiles nothing"
+    reached: set[str] = set()
+    pending = list(compiled)
+    while pending:
+        name = pending.pop()
+        if name in reached:
+            continue
+        reached.add(name)
+        pending += re.findall(r'#\s*include\s+"([^"]+)"', (CLOUD_DIR / name).read_text())
+    for header in set(re.findall(r'header: "([^"]+)"', nim)):
+        assert header in reached, f"{header} is named by link_rules.nim and included by no file it compiles"
     # The firmware's own copies are gone, so there is nothing to drift from.
     assert not (ESP32_MAIN / "fos_url_guard.c").exists()
     assert not (ESP32_MAIN / "fos_url_guard.h").exists()

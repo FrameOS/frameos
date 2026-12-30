@@ -3,9 +3,10 @@
  * (docs/cloud-frames.md): one file for the ESP32's client
  * (embedded/esp32/main/fos_cloud.c) and the Linux runtime's
  * (frameos/cloud/hub_client.nim and its neighbours, through
- * cloud/link_rules.nim). A header and nothing else, as
- * schedule/fos_schedule_due.h is: each rule is small, and what is compiled
- * stands with its one caller on either host.
+ * cloud/link_rules.nim). A header, as schedule/fos_schedule_due.h is: each
+ * rule is small, and what is compiled stands with its one caller on either
+ * host. (fos_cloud_link.c beside it is the runtime's alone, so that a cross
+ * build finds this file.)
  *
  * Values in, a decision out. No socket, no JSON tree, no allocation, no
  * clock, no log line and no global: a host has the transport, the storage,

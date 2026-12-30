@@ -271,7 +271,10 @@ file that both compile, `frameos/src/frameos/cloud/fos_cloud_link.h` (a
 header and nothing else, like `schedule/fos_schedule_due.h`), beside the
 provider URL rules in `fos_url_guard.c` (the firmware has the folder on its
 include path and lists the `.c` in `main/CMakeLists.txt`; the runtime
-reaches both through `cloud/link_rules.nim`). Values go in and a decision
+reaches both through `cloud/link_rules.nim`, which also compiles
+`fos_cloud_link.c`, a file that only includes the header: a release is
+cross-built from the C files a Nim module names and the headers those
+include, so a header no C file includes is not found there). Values go in and a decision
 comes out: no socket, no JSON tree, no allocation, no log line, so a host
 keeps its transport, its JSON, its storage and its words.
 

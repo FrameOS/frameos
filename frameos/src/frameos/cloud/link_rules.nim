@@ -18,6 +18,10 @@ import std/[os, strutils, uri]
 const cloudDir = currentSourcePath().parentDir
 {.passC: "-I" & cloudDir.}
 {.compile: "fos_url_guard.c".} # the firmware lists it in main/CMakeLists.txt
+# The link's rules are a header. A release is cross-built from the C that
+# `{.compile.}` names and the headers those files include, so one file here
+# includes it (the firmware needs none: it includes the header).
+{.compile: "fos_cloud_link.c".}
 # `nim c -r` looks for changes in Nim files alone: after one in the C, compile
 # without `-r` (testament does) or it runs the binary it had.
 
