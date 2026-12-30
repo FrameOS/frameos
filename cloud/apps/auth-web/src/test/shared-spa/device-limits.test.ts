@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { esp32DeviceLimits } from "frameos-wasm";
@@ -7,18 +7,9 @@ import type { FrameType } from "../../../../../../frontend/src/types";
 
 // The AI chat's render check runs an ESP32 frame's scene in that frame's
 // memory, so a scene that would abort on the device goes back to the
-// assistant first. The ceiling is the frameos-wasm package's; the
-// self-hosted frontend keeps its own copy of that file
-// (frontend/src/utils/deviceLimits.ts) because it does not depend on the
-// package.
-
-const repoFile = (path: string) =>
-  readFileSync(fileURLToPath(new URL(`../../../../../../${path}`, import.meta.url)), "utf8");
-
-// Everything from the first declaration on: the two headers say who they are.
-function body(source: string): string {
-  return source.slice(source.indexOf("export interface DeviceLimits"));
-}
+// assistant first. The ceiling is the frameos-wasm package's, which the
+// self-hosted frontend takes from its source as the cloud's does: it kept a
+// copy of that file (frontend/src/utils/deviceLimits.ts) until 2026-12-30.
 
 const MB = 1024 * 1024;
 const testWindow = globalThis as { window?: { FRAMEOS_APP_CONFIG?: { cloudMode: boolean } } };
@@ -28,8 +19,12 @@ afterEach(() => {
 });
 
 describe("device limits, package and frontend", () => {
-  it("is one file kept twice", () => {
-    expect(body(repoFile("frontend/src/utils/deviceLimits.ts"))).toBe(body(repoFile("frameos/wasm/src/devices.ts")));
+  it("is the package's file and no copy of it", () => {
+    // The canvas rule is one C file (docs/esp32-memory.md "The canvas rule");
+    // the package's devices.ts is the one copy that stands, until the cloud's
+    // runtime exports the rule.
+    const copy = fileURLToPath(new URL("../../../../../../frontend/src/utils/deviceLimits.ts", import.meta.url));
+    expect(existsSync(copy)).toBe(false);
   });
 });
 

@@ -7,9 +7,14 @@
 // refused the way they are on a full frame, and the render comes back as
 // `outOfMemory` instead of a picture.
 //
-// frontend/src/utils/deviceLimits.ts is this file for the self-hosted
-// frontend, which does not depend on this package; the cloud's shared-spa
-// test `device-limits.test.ts` holds the two together.
+// What an ESP32's canvas is and what its panel leaves (everything from
+// esp32CanvasBytesPerPixel to esp32PreviewMemoryBytes) is a copy of the canvas
+// rule, frameos/src/frameos/canvas/fos_canvas_rule.c, which the runtime this
+// package drives has compiled in and exports (frameos_wasm_set_board). The
+// copy stays because the cloud runs the last release's runtime, which has no
+// such export before the release after 2026.12.10: it goes then, with the
+// preview and the cloud's renders telling the runtime the board. Until then
+// docs/device-limits-fixtures.json holds it to the C, and nothing new reads it.
 //
 // Every number below is either a firmware constant or a measurement off a
 // real frame — keep them in step with

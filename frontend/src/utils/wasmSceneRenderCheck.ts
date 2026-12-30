@@ -2,7 +2,7 @@ import { collectScenePreviewPayloadScenes } from '../scenes/frame/panels/Scenes/
 import { fetchPreviewSettings, previewProxy } from '../models/wasmPreviewModel'
 import { assetUrl } from './assetUrl'
 import { wasmPreviewDimensions } from './wasmScenePreview'
-import { describeOutOfMemory } from './deviceLimits'
+import { describeOutOfMemory } from 'frameos-wasm'
 import type { FrameRenderDevice } from './frameRenderDevice'
 import type { FrameId, FrameScene } from '../types'
 import { scenesJsonForPreviewRuntime } from './sceneApp'
