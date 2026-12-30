@@ -1,6 +1,8 @@
 /*
- * What mbedTLS is built with beyond sdkconfig: its PSA crypto held to what a
- * TLS 1.3 client asks of it (sdkconfig.defaults, "TLS 1.3").
+ * What mbedTLS is built with beyond sdkconfig: what ESP-IDF turns on with no
+ * option for it and nothing in the firmware reads (the end of this file), and
+ * its PSA crypto held to what a TLS 1.3 client asks of it (sdkconfig.defaults,
+ * "TLS 1.3").
  *
  * mbedTLS 3.6 does the key schedule and the key exchange of TLS 1.3 through
  * PSA, and left alone PSA offers everything the rest of the library can do:
@@ -45,3 +47,22 @@
 #define PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_IMPORT 1
 #define PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_EXPORT 1
 #define PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_GENERATE 1
+
+/* What ESP-IDF's esp_config.h turns on with no option for it, and nothing in
+ * the firmware can reach (docs/esp32-image-size.md "What mbedTLS kept and
+ * nothing read"). */
+
+/* The name and the description of every OID, for the functions that print a
+ * certificate as text: ESP-IDF calls one at a debug log level alone. */
+#define MBEDTLS_X509_REMOVE_INFO
+
+/* A private key locked with a password in PKCS#12's way: no caller has a
+ * password to give. (PKCS#5 stays: WPA makes its key with it.) */
+#undef MBEDTLS_PKCS12_C
+
+/* Cipher modes and paddings TLS, WPA and Bluetooth have no use for. */
+#undef MBEDTLS_CIPHER_MODE_CFB
+#undef MBEDTLS_CIPHER_MODE_OFB
+#undef MBEDTLS_CIPHER_PADDING_ONE_AND_ZEROS
+#undef MBEDTLS_CIPHER_PADDING_ZEROS_AND_LEN
+#undef MBEDTLS_CIPHER_PADDING_ZEROS
