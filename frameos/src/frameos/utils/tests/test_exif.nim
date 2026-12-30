@@ -1,4 +1,4 @@
-import std/[json, math, unittest]
+import std/[json, math, strutils, unittest]
 
 import ../exif
 
@@ -218,6 +218,82 @@ suite "exif parser":
     let b = ExifBuilder(bigEndian: false)
     var tiff = "II" & b.u16(42) & b.u32(8) & b.u16(0xFFFF)
     check parseExif(jpegWithApp1(tiff)).len == 0
+
+  test "the fields come in the order they were found":
+    var keys: seq[string]
+    for key, _ in parseExif(fullExifJpeg(bigEndian = false)):
+      keys.add key
+    check keys == @["make", "model", "orientation", "artist", "copyright", "exposureTime", "fNumber", "iso",
+      "dateTimeOriginal", "focalLength", "lensModel", "gpsLatitude", "gpsLongitude"]
+
+  test "a field found twice stands where it was first found and says what was found last":
+    let b = ExifBuilder(bigEndian: false)
+    let tiff = b.buildTiff(@[
+      b.asciiEntry(0x010F, "First"),
+      b.asciiEntry(0x0110, "Model"),
+      b.asciiEntry(0x010F, "Second"),
+    ])
+    check $parseExif(jpegWithApp1(tiff)) == """{"make":"Second","model":"Model"}"""
+
+  test "a text is read to its NUL, 1024 bytes at most, without the white space around it":
+    let b = ExifBuilder(bigEndian: true)
+    proc made(text: string): JsonNode =
+      parseExif(jpegWithApp1(b.buildTiff(@[b.asciiEntry(0x010F, text)])))
+    check made(" \t Canon \r\n")["make"].getStr() == "Canon"
+    check made("Ca\0non")["make"].getStr() == "Ca"
+    check made("x")["make"].getStr() == "x" # in the entry's own four bytes
+    check made(repeat('x', 3000))["make"].getStr().len == 1024
+    check made(repeat(' ', 1024) & "x").len == 0
+    check made("   ").len == 0
+
+  test "an orientation is 1 to 8, and an ISO fits 31 bits":
+    let b = ExifBuilder(bigEndian: false)
+    proc read(ifd0: seq[IfdEntry], exif: seq[IfdEntry] = @[]): JsonNode =
+      parseExif(jpegWithApp1(b.buildTiff(ifd0, exif)))
+    check read(@[b.shortEntry(0x0112, 0)]).len == 0
+    check read(@[b.shortEntry(0x0112, 9)]).len == 0
+    check read(@[b.shortEntry(0x0112, 8)])["orientation"].getInt() == 8
+    check read(@[], @[b.longEntry(0x8827, 0x7fffffff)])["iso"].getBiggestInt() == 0x7fffffff
+    check read(@[], @[b.longEntry(0x8827, 0x80000000'i64)]).len == 0
+
+  test "a reference is the one letter S or W, and the last of each counts":
+    let b = ExifBuilder(bigEndian: false)
+    let tiff = b.buildTiff(@[], gpsEntries = @[
+      b.asciiEntry(0x0001, "S"),
+      b.asciiEntry(0x0001, " N "),
+      b.rational3Entry(0x0002, [(12'i64, 1'i64), (30'i64, 1'i64), (0'i64, 1'i64)]),
+      b.asciiEntry(0x0003, "E"),
+      b.asciiEntry(0x0003, " W"),
+      b.rational3Entry(0x0004, [(45'i64, 1'i64), (0'i64, 1'i64), (0'i64, 1'i64)]),
+    ])
+    let exif = parseExif(jpegWithApp1(tiff))
+    check almostEqual(exif["gpsLatitude"].getFloat(), 12.5)
+    check almostEqual(exif["gpsLongitude"].getFloat(), -45.0)
+
+  test "a blob cut inside a value keeps the fields that are whole":
+    let blob = fullExifJpeg(bigEndian = false)
+    # Without its end mark and the last byte of the longitude.
+    let exif = parseExif(blob[0 ..< blob.len - 3])
+    check exif.len == 12
+    check not exif.hasKey("gpsLongitude")
+    check exif["lensModel"].getStr() == "RF35mm F1.8 MACRO IS STM"
+
+  test "a value whose count says more than the block holds is not read":
+    let b = ExifBuilder(bigEndian: false)
+    for count in [0x10000'i64, 0x20000000'i64, 0x7fffffff'i64, 0xffffffff'i64]:
+      let tiff = b.buildTiff(@[
+        IfdEntry(tag: 0x010F, typ: 2, count: 6, data: "Canon\0"),
+        IfdEntry(tag: 0x0110, typ: 2, count: 1, data: b.u32(count)), # overwritten below
+      ])
+      # The model's entry: its count is `count`, its value where the make's is.
+      var bytes = tiff
+      let entry = 8 + 2 + 12
+      let said = b.u32(count)
+      for i in 0 .. 3:
+        bytes[entry + 4 + i] = said[i]
+      let exif = parseExif(jpegWithApp1(bytes))
+      check exif.len == 1
+      check exif["make"].getStr() == "Canon"
 
 suite "exif summary":
   test "full summary joins camera, lens and shot settings":

@@ -16,6 +16,7 @@ if(NIM_GENERATED_SRCS)
              # The runtime's own C, one file for every host (the Pi and the
              # preview compile it through the Nim module beside it).
              "${runtime_dir}/input/fos_input_state.c"
+             "${runtime_dir}/utils/fos_exif.c"
              "${runtime_dir}/ui/fos_style.c"
              "${runtime_dir}/dispatch/fos_dispatch.c"
              "${runtime_dir}/ui/fos_ui_events.c"
