@@ -7,7 +7,7 @@ import httpcore
 import locks
 import frameos/channels
 import frameos/local_access
-import frameos/upgrade
+import frameos/upgrade_requests
 import frameos/utils/qr
 import frameos/cloud/link_state
 from frameos/cloud/hub_client import refreshLocalNetworkPolicy
@@ -24,6 +24,27 @@ const
   # a place to grind guesses either; the challenge itself only allows five.
   LOCAL_ACCESS_LIMIT = 10
   LOCAL_ACCESS_WINDOW = 300.0
+
+proc respondUpgradeAnswer(request: Request, scheduled: httpcore.HttpCode, answer: UpgradeAnswer) {.gcsafe.} =
+  ## What the system agent said of the update, as this route's response
+  ## (frameos/upgrade_requests.nim). The status is the body as it came.
+  case answer.kind
+  of uaStatus:
+    jsonTextResponse(request, scheduled, answer.text)
+  of uaInFlight:
+    jsonResponse(request, Http409, %*{"detail": "An upgrade is already under way"})
+  of uaRefused:
+    jsonResponse(request, Http400, %*{"detail": answer.text})
+  of uaFailed:
+    # A fixed, caller-safe `detail`, as respondInternalError gives: the
+    # error's text (paths, errno strings) goes to the log only.
+    {.gcsafe.}:
+      log(%*{"event": "upgrade:error", "error": answer.text})
+    jsonResponse(request, Http500, %*{"detail": "Failed to start the upgrade"})
+  of uaUnasked:
+    {.gcsafe.}:
+      log(%*{"event": "upgrade:error", "error": answer.text})
+    jsonResponse(request, Http503, %*{"detail": "The frame's system agent did not answer. Try again in a moment."})
 
 proc addAdminApiRoutes*(router: var Router) =
   router.get("/api/admin/session", proc(request: Request) {.gcsafe.} =
@@ -213,7 +234,7 @@ proc addAdminApiRoutes*(router: var Router) =
       when defined(android):
         # The APK carries this runtime; there is no release tarball to fetch.
         checkLatest = false
-      jsonResponse(request, Http200, frameOSUpgradeStatusPayload(checkLatest))
+      respondUpgradeAnswer(request, Http200, upgradeStatus(checkLatest))
   )
 
   router.post("/api/upgrade", proc(request: Request) {.gcsafe.} =
@@ -233,15 +254,10 @@ proc addAdminApiRoutes*(router: var Router) =
         jsonResponse(request, Http400, %*{"detail": "Invalid JSON"})
         return
 
-      try:
-        if payload{"dry_run"}.getBool(false):
-          jsonResponse(request, Http200, performFrameOSUpgrade(FrameOSUpgradeOptions(dryRun: true)))
-        else:
-          jsonResponse(request, Http202, scheduleFrameOSUpgrade())
-      except ValueError as error:
-        jsonResponse(request, Http400, %*{"detail": error.msg})
-      except CatchableError as error:
-        respondInternalError(request, "upgrade:error", error, "Failed to start the upgrade")
+      if payload{"dry_run"}.getBool(false):
+        respondUpgradeAnswer(request, Http200, upgradeDryRun())
+      else:
+        respondUpgradeAnswer(request, Http202, scheduleUpgrade())
   )
 
   addAdminApiAssetRoutes(router)

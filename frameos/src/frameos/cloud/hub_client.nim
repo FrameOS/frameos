@@ -75,6 +75,7 @@ import frameos/server/routes/admin_api_assets_routes
 import frameos/server/state
 import frameos/types
 import frameos/upgrade
+import frameos/upgrade_requests
 import frameos/utils/http_client
 import ./device_flow
 import ./enrollment
@@ -490,16 +491,19 @@ proc defaultRequestUpgrade() {.gcsafe.} =
   ##
   ## Everything after "scheduled" happens in another process; the session loop
   ## watches upgrade-status.json and logs what that process reports.
+  ##
+  ## The check for one in flight and the start are the system agent's, one
+  ## step of one lane (frameos/upgrade_requests.nim).
   {.gcsafe.}:
-    if frameOSUpgradeInFlight():
+    let answer = scheduleUpgrade(unlessInFlight = true)
+    case answer.kind
+    of uaInFlight:
       log(%*{"event": "cloud:upgrade", "status": "skipped", "detail": "already_in_flight"})
-      return
-    try:
-      discard scheduleFrameOSUpgrade()
+    of uaStatus:
       log(%*{"event": "cloud:upgrade", "status": "scheduled",
              "current_version": installedFrameOSVersion()})
-    except CatchableError as error:
-      log(%*{"event": "cloud:upgrade", "status": "error", "detail": error.msg})
+    of uaRefused, uaFailed, uaUnasked:
+      log(%*{"event": "cloud:upgrade", "status": "error", "detail": answer.text})
 
 proc hiddenAssetPath(relPath: string): bool =
   ## Dotfiles and dot-directories (".thumbs" above all) are local plumbing the

@@ -22,6 +22,7 @@ import frameos/channels
 import frameos/types
 import ./protocol
 import ./settings_jobs
+import ./upgrade_jobs
 import ./wire
 
 const
@@ -96,6 +97,14 @@ proc answer(verb: SystemVerb, fields: seq[string]): SystemAnswer =
     SystemAnswer(ok: true, fields: @[runSettingsStep(ssDriverSetup)])
   of svSystemTimeZone:
     SystemAnswer(ok: true, fields: @[applySystemTimeZone(if fields.len > 0: fields[0] else: "")])
+  of svUpgradeStatus:
+    SystemAnswer(ok: true, fields: @[upgradeStatusText(checkLatest = false)])
+  of svUpgradeCheck:
+    SystemAnswer(ok: true, fields: @[upgradeStatusText(checkLatest = true)])
+  of svUpgradeDryRun:
+    SystemAnswer(ok: true, fields: @[upgradeDryRunText()])
+  of svUpgradeSchedule:
+    SystemAnswer(ok: true, fields: scheduleUpgrade(unlessInFlight = fields.len > 0 and fields[0] == "1"))
 
 proc reply(request: SystemRequest, answer: SystemAnswer) {.gcsafe.} =
   var frame = Frame(kind: fkReply, ok: answer.ok, verb: uint16(ord(request.verb)),

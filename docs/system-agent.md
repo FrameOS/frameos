@@ -19,7 +19,7 @@ this one is always "the system agent", `frameos system-agent`, `system_agent/`.
 | --- | --- | --- | --- |
 | the engine (`frameos`) | `frameos.service` | the service's | scenes, drawing, the HTTP server, the cloud link |
 | the system agent (`frameos system-agent --fd=N`) | the engine, as its child | the engine's | what the frame applies to its operating system |
-| the upgrade (`frameos upgrade --yes`) | whoever schedules it: a transient unit on a root frame, a child on a door frame | the service's | download, check, install (`docs/upgrade-stops.md`) |
+| the upgrade (`frameos upgrade --yes`) | the system agent, when asked: a transient unit on a root frame, a detached child on a door frame | the service's | download, check, install (`docs/upgrade-stops.md`) |
 | the privileged worker (`frameos privileged-worker`) | `frameos-privileged.path` | root | the door's verbs (`docs/buildroot-privileges.md` §4) |
 
 One binary, four roles. `ps` and `top` show the agent as `frameos-system`.
@@ -45,7 +45,7 @@ there is no negotiation and no old peer to speak to.
 event), an outcome, a verb number, a request id, and fields that are byte
 strings. 1 MiB and 256 fields at most. No JSON is built or parsed for the
 channel. A field may be text that is JSON where that text is what travels
-anyway (a log line).
+anyway (a log line, the body of an HTTP answer).
 
 **Verbs.** `protocol.nim`. The engine asks with a verb and fields, the agent
 answers with fields:
@@ -57,6 +57,10 @@ answers with fields:
 | `svMounts` | none | none | settings |
 | `svDriverSetup` | none | `[0]` what a failed setup said, or "" | settings |
 | `svSystemTimeZone` | `[0]` an IANA zone | `[0]` why it was not set, or "" | settings |
+| `svUpgradeStatus` | none | `[0]` the update's status, as JSON text | upgrade |
+| `svUpgradeCheck` | none | `[0]` the same, with the release an update installs | release |
+| `svUpgradeDryRun` | none | `[0]` the status a dry run wrote, as JSON text | release |
+| `svUpgradeSchedule` | `[0]` "1": not while one is under way | `[0]` `scheduled`, `in_flight`, `refused` or `failed`; `[1]` the status as JSON text, or why not | upgrade |
 
 **Asking.** From any thread of the engine:
 
@@ -223,30 +227,55 @@ Differences from before, all in what fails:
   logged `settings:timezone:done` without having done anything, and driver
   setup logged an error and restarted.
 
+## What moved: the update's check and start
+
+The upgrade was a process of its own already (`frameos upgrade --yes`). What
+threads of the engine did around it: a web worker read how it stands and,
+asked to, fetched and parsed GitHub's releases to say which one an update
+installs (`GET /api/upgrade/status`), ran the dry run and started the upgrade
+(`POST /api/upgrade`); the cloud link's thread checked for one in flight and
+started it (`notify_update_available`).
+
+Now those ask the agent (`frameos/upgrade_requests.nim`), which runs
+`frameos/upgrade.nim`'s code (`system_agent/upgrade_jobs.nim`) and answers
+with the JSON text the route sends as its body. Two lanes: one for the status
+file and the start, one for what asks GitHub, so a slow network holds up
+neither a status read nor a start. The route's answers are what they were
+(200, 202, 400 for nothing to start, 500 for a start that failed).
+
+Differences from before:
+
+- The cloud's check for an upgrade in flight and the start that follows are
+  one step, in the lane the admin page's start runs in: nothing starts
+  between the two.
+- An agent that could not be asked is a 503 from the routes, with the reason
+  in the log (`upgrade:error`), and `cloud:upgrade` `error` for a nudge.
+- A start that was not answered in 60 s is reported as not answered, and may
+  still happen: the status file says.
+- An Android frame reads its status in the engine, as it did, and starts
+  nothing, as before.
+
+What did not change: where the upgrade runs. The agent starts it the way the
+engine did, so on a door frame it is still a child in the service's cgroup
+(see "Or the OS's").
+
 ## What is left, in order
 
 Each is its own change. Sizes are the lines that move or change, read off
 main at `f3035eb00`.
 
-1. **The upgrade's check and schedule** (about 150 lines). The upgrade is
-   already a process of its own. What the engine still does is ask GitHub
-   which release comes next, on a web worker thread, for the admin page
-   (`frameOSUpgradeStatusPayload(checkLatest = true)`), and start the
-   upgrade (`scheduleFrameOSUpgrade`, from the admin route and the cloud's
-   update verb). Two verbs, whose answer is the JSON text the route returns
-   as its body.
-2. **The time zone data updater** (`timezone_updater.nim`, 269 lines). A
+1. **The time zone data updater** (`timezone_updater.nim`, 269 lines). A
    thread that is handed the `FrameOS` object and reads its config every
    minute. The download and the unpack are the agent's; the engine has to be
    told to load the new data. It must keep working on an Android frame,
    which has no agent, so it is a move for Linux and a fix for both.
-3. **The link watchdog** (`portal.nim` `linkWatchdogLoop`, `observeLink`,
+2. **The link watchdog** (`portal.nim` `linkWatchdogLoop`, `observeLink`,
    `nmReconnect`, the supplicant's repair; about 300 lines of 2,843). A
    thread for the life of the runtime that reads one enum through a raw
    pointer to the `FrameOS` object. It needs a network state the agent owns
    and the engine is told (an event), and it is the first tenant that would
    rather outlive an engine restart.
-4. **The boot's network check, the hotspot and the join** (the rest of
+3. **The boot's network check, the hotspot and the join** (the rest of
    `portal.nim`'s network half, about 1,500 lines, `boot_network.nim`,
    `frame_settings_linux.nim`'s Wi-Fi jobs, 871 lines). Four threads today
    (the boot check behind the scene, the hotspot's timeout, the portal
@@ -262,7 +291,7 @@ main at `f3035eb00`.
    in AP mode) and takes it over with a fresh timeout, so an engine restart
    never leaves a hotspot up with nobody to take it down. Main does not do
    that today: see "Found on the way".
-5. **The frame page's other system calls** (hostname, clock sync, CPU
+4. **The frame page's other system calls** (hostname, clock sync, CPU
    governor, reboot: door verbs called from `portal.nim` and
    `cpu_mode_linux.nim`). Small, one verb each.
 
@@ -319,6 +348,19 @@ not.
 | A ping's round trip, 2000 calls a run, 12 runs | | median 17 to 56 µs, p99 33 µs to 1.4 ms |
 | The same with both processes on one core, 6 runs | | median 18 to 39 µs, p99 31 µs to 4.8 ms |
 
+With the update's check and start moved as well (the admin route asked over
+HTTP, GitHub answering for real):
+
+| | Before | After |
+| --- | --- | --- |
+| Runtime binary | 55,247,496 B | 55,356,944 B (+109,448; +6,088 for this tenant) |
+| Engine anonymous memory, idle | 12,168 kB | 12,328 kB |
+| The same after three update checks | 15,208 kB (+3,040) | 12,348 kB (+20) |
+| Agent anonymous memory, idle | | 1,636 kB |
+| The same after three update checks | | 4,360 kB (+2,724) |
+| `GET /api/upgrade/status`, 40 calls, median | 5.5 ms | 5.6 ms |
+| `GET /api/upgrade/status?check=1` | 0.36 to 1.1 s | 0.38 to 0.44 s |
+
 Read with care:
 
 - Twelve of each process's threads are Nim's `threadpool` workers, made at
@@ -333,6 +375,12 @@ Read with care:
   takes the place of the settings worker, which was only started at the first
   save. The link is the last thread a tenant adds. The network tenants take
   four away.
+- An update check costs a process about 3 MB that it keeps (the TLS client,
+  GitHub's answer parsed). It was the engine's and is now the agent's. The
+  frame as a whole holds as much as before: what is gained is that the
+  engine's heap is not grown and cut up by it. An agent that left when it had
+  nothing to do would give it back, and cannot once the link watchdog lives
+  there.
 
 ## What a frame has to show
 
@@ -345,13 +393,18 @@ Nothing here ran on a Pi. By image:
   restarts. `systemctl restart frameos` leaves no `frameos-system` behind.
   `kill -9` of the agent brings another within two seconds, and the next save
   is applied. RSS and PSS of both on a Pi Zero W (428 MB, one core) and the
-  time from the service's start to `systemAgent:start`.
+  time from the service's start to `systemAgent:start`. The admin page's
+  update card shows the release that is next, and its button and a cloud's
+  "Update" both end in a `frameos-upgrade` unit that outlives the restart.
 - **Buildroot with the door** (`frameos` user, `NoNewPrivileges`,
   `ProtectSystem=strict`): the agent starts as `frameos` (the exec of
   `/proc/self/exe` and the socket pair under the unit's restrictions are the
   two things only this image tests). A time zone save goes through
   `set-timezone`, a device change through `apply-driver-setup`, both asked
   by the agent. The exit status file is still written when the engine stops.
+  An update started from the admin page or the cloud runs as a detached
+  child the agent started, asks `install-release`, and the service comes back
+  on the new release: the whole path, once.
 - **Buildroot as root** (`raspberry-pi-32`, a personalized image): as
   Raspberry Pi OS, without apt and mounts.
 - **An Android frame**: no second process, a settings save still answers,
@@ -367,10 +420,10 @@ Nothing here ran on a Pi. By image:
   its timeout. So the boot logs `portal:startAp:startupFailed`, shows the
   frame's own scene, and the hotspot stays up with no setup page behind it
   and nothing to take it down. Read off `portal.nim`, not reproduced on a Pi.
-  It is the case tenant 4 has to get right.
+  It is the case the hotspot's move has to get right.
 - **The time zone updater's thread holds the `FrameOS` object** and reads
   its live config every minute, against "Refs do not cross threads" in
-  AGENTS.md. Tenant 2.
+  AGENTS.md. The updater's move ends it.
 - **Nim's own allocator does not survive a thread that ended.** Built
   without `-d:useMalloc`, the link's test crashed in `listRemove` when its
   second link thread freed the log channel's buffer, which the first had

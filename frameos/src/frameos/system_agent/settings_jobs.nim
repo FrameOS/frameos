@@ -55,8 +55,7 @@ proc runDriverSetup(): tuple[ok: bool, output: string] =
 
 proc applySettingsStep(step: SettingsStep): string =
   # The setup steps run shell commands through device_setup's injectable
-  # runner (a global, for the tests); the settings lane is the only thread
-  # of the agent that calls it.
+  # runner (a global a test sets before any lane runs, and never after).
   var frameConfig: FrameConfig
   try:
     frameConfig = readConfig()
