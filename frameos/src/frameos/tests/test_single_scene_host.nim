@@ -1245,6 +1245,19 @@ block a_scene_that_fails_to_start_keeps_the_frame_map:
     picked.setLen(0)
     discard brokenHost.send(eoHttpWrite, "setCurrentScene", %*{"direction": direction})
     doAssert picked == @[want.string], direction & ": " & $picked
+  # On a desktop too. There the dispatcher is handed the scene in front as
+  # soon as it asks (`sceneFor`), and that start was not guarded: the held
+  # key ended as an `event:error` and opened nothing.
+  brokenHost.setWindowed(true)
+  var errors: seq[string]
+  brokenHost.logEntry = proc (entry: JsonNode) =
+    if entry{"event"}.getStr() == "event:error": errors.add $entry
+  brokenHost.makeCurrent(brokenId)
+  picked.setLen(0)
+  doAssert brokenHost.send(eoHttpWrite, "button", %*{"label": "OK", "role": "primary", "action": "longPress"})
+  doAssert picked == @[SceneSwitcherId] and errors.len == 0, $picked & " " & $errors
+  doAssert brokenHost.ensureScene() and brokenHost.scene.id.string == SceneSwitcherId
+  brokenHost.setWindowed(false)
   replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
   echo "a scene that fails to start keeps the frame's keys ok"
 
