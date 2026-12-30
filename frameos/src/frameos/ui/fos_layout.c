@@ -512,15 +512,28 @@ static void layout_absolute(N *n, V size)
     }
 }
 
+/* An answer's stamp: its fixed sides in the two low bits, then whether it was
+ * worked out in the pass it is stamped with (MADE; not: asked again in it and
+ * answered as kept), and the pass above. */
+#define MADE 4u
+#define PASS_SHIFT 3
+
 /* An answer's fixed sides; -1 for none kept. */
 static int fix_of(const A *a)
 {
     return a->stamp == 0 ? -1 : (int)(a->stamp & 3);
 }
 
+/* Asked again in `pass` and answered as kept: no longer worked out in the
+ * pass it is stamped with. */
 static void stamp(A *a, uint32_t pass)
 {
-    a->stamp = pass << 2 | (a->stamp & 3);
+    a->stamp = pass << PASS_SHIFT | (a->stamp & 3);
+}
+
+static uint32_t pass_of(const A *a)
+{
+    return a->stamp >> PASS_SHIFT;
 }
 
 /* Where the answer to that question is among those `n` keeps, or -1. */
@@ -559,6 +572,7 @@ static void takes_last_answers(N *n, const N *was)
 {
     const uint32_t pass = was->last_gen;
     const fos_int len = n->children.len;
+    const bool row = n->box.display == FOS_DISPLAY_GRID || (n->box.display == FOS_DISPLAY_FLEX && !n->box.col);
     if (n->kind != FOS_UK_BOX || len != was->children.len || n->holds || pass == 0)
         return;
     for (fos_int i = 0; i < len; i++) {
@@ -569,12 +583,17 @@ static void takes_last_answers(N *n, const N *was)
         if (c->kind != o->kind || c->key != o->key || o->ask_n <= 0 || o->ask_gen != pass || c->holds ||
             !fos_layout_host_box_same(&c->box, &o->box))
             return;
+        /* The narrowest it gets is no answer, and a row shrinks it that far:
+         * what it holds may say another (a box in it that clips now, or no
+         * longer; a text of the same width with a longer word). */
+        if (row && min_content_w(c) != min_content_w((N *)o))
+            return;
         /* Asked in the order the old one worked them out, oldest first: the
          * last is the one it was placed for, and a focused field notes where
          * its caret is as it is laid out. */
         for (int k = FOS_LAYOUT_KEPT - 1; k >= 0; k--) {
             const A a = o->answers[k];
-            if (a.stamp >> 2 == pass) {
+            if (pass_of(&a) == pass) {
                 const V size = answer(c, a.w, a.h, (int)(a.stamp & 3));
                 if (size.x != a.size[0] || size.y != a.size[1])
                     return;
@@ -593,17 +612,22 @@ static void takes_last_answers(N *n, const N *was)
         } else if (c->ask_gen == pass) {
             /* Kept: what it was asked in that pass it would be asked in this one. */
             for (int k = 0; k < FOS_LAYOUT_KEPT; k++)
-                if (c->answers[k].stamp >> 2 == pass)
+                if (pass_of(&c->answers[k]) == pass)
                     stamp(&c->answers[k], layout_pass);
             c->ask_gen = layout_pass;
         }
     }
-    /* The answers of that pass, now this one's: its children are checked for them. */
+    /* The answers worked out in that pass, now this one's: its children are
+     * checked for them. One it only kept in that pass (asked again, the
+     * answer of an earlier pass) asked its children nothing in it, so nothing
+     * above checked them for it: a box measured before its row lost what it
+     * held, placed again since, kept the width it measured then. */
     int count = 0;
     for (int k = 0; k < FOS_LAYOUT_KEPT; k++)
-        if (was->answers[k].stamp >> 2 == pass) {
+        if (pass_of(&was->answers[k]) == pass && was->answers[k].stamp & MADE) {
             n->answers[k] = was->answers[k];
             stamp(&n->answers[k], layout_pass);
+            n->answers[k].stamp |= MADE;
             count++;
         }
     n->ask_gen = layout_pass;
@@ -631,7 +655,7 @@ static V answer(N *n, float w, float h, int flags)
         /* Its children are placed for the first; for the others, before it
          * is drawn (fos_layout_placed). */
         A *a = &n->answers[at];
-        if (a->stamp >> 2 != layout_pass) {
+        if (pass_of(a) != layout_pass) {
             stamp(a, layout_pass);
             note_ask(n);
         }
@@ -705,16 +729,18 @@ static V answer(N *n, float w, float h, int flags)
      * (takes_last_answers). It replaces the answer to the same question, else
      * the oldest asked in an earlier pass, else the last (this pass asked
      * more than it keeps: note_ask has said so). */
-    const A a = {w, h, {result.x, result.y}, layout_pass << 2 | (uint32_t)key};
+    A a = {w, h, {result.x, result.y}, layout_pass << PASS_SHIFT | (uint32_t)key};
     at = kept(n, key, w, h);
-    if (at < 0 || n->answers[at].stamp >> 2 != layout_pass)
+    if (at < 0 || pass_of(&n->answers[at]) != layout_pass)
         note_ask(n);
     if (a.stamp == 0) /* before any pass, no side fixed: it reads as no answer, and is the answer to none */
         at = -1;
+    else
+        a.stamp |= MADE;
     if (at < 0) {
         at = FOS_LAYOUT_KEPT - 1;
         for (int i = FOS_LAYOUT_KEPT - 1; i >= 0; i--)
-            if (n->answers[i].stamp >> 2 != layout_pass) {
+            if (pass_of(&n->answers[i]) != layout_pass) {
                 at = i;
                 break;
             }

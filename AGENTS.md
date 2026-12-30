@@ -1688,7 +1688,14 @@
   (`setPicture`, `layerVersion`). An absolute box that only moved is
   emitted where it was, in a group that moves it (`mover`), and its pixels
   move (`groupMove`): a new reader of where an item is reads it through its
-  groups (`place`, `slots`), never the item's own x and y. pixie's SVG input
+  groups (`place`, `slots`), never the item's own x and y. **A frame is
+  the whole render of its list, pixel for pixel**, and
+  `frameos/tools/damage_fuzz.sh` holds that over random sequences of trees
+  in every canvas format (docs/jsx-ui.md "A repaint is held to the whole
+  render"; a few seconds of it are `test_damage_repaint.nim`): run it for
+  long after a change to the compare, the moves, the layers or what the
+  layout takes back of its last pass, and give a rule it finds wrong a
+  sequence in that test. pixie's SVG input
   is the `SvgNode` tree, markup included (`parseSvgNodes`), for an `<svg>` an
   app draws.
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`

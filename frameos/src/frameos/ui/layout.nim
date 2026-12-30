@@ -198,8 +198,8 @@ type
   LayoutAnswer = object
     ## A layout call's question (width, height, and its fixed sides, a bit
     ## each, the two low bits of `stamp`) and its answer, and the last layout
-    ## pass that asked it (`stamp` above them). 20 bytes; a stamp of 0 is
-    ## none.
+    ## pass that asked it (`stamp` above them, over a bit of fos_layout.c's).
+    ## 20 bytes; a stamp of 0 is none.
     w, h: float32
     size: Vec2
     stamp: uint32
@@ -1354,16 +1354,29 @@ proc fos_layout_host_least_text(n: UiNode): float32 {.exportc, cdecl.} =
   let a = if n.arrangement.isNil: n.arrange(Unbounded, LeftAlign) else: n.arrangement
   if n.text.nowrap:
     return a.layoutBounds().x
-  var start, line = -1'f32
+  # A word set narrower than itself is in pieces, a line each (the text as a
+  # row with less room last set it): its width is all of them, or the text
+  # counted narrower than a layout that had set nothing counts it, and a row
+  # shrank it that far.
+  var
+    start, line = -1'f32
+    before = 0'f32 # the word's pieces on the lines above
+    right = 0'f32  # where its last letter ended
   for i in 0 ..< a.runes.len:
     let r = a.selectionRects[i]
     if a.runes[i].isWhiteSpace:
       start = -1
+      before = 0
     else:
-      if start < 0 or r.y != line:
+      if start < 0:
         start = r.x
         line = r.y
-      result = max(result, r.x + r.w - start)
+      elif r.y != line:
+        before += right - start
+        start = r.x
+        line = r.y
+      right = r.x + r.w
+      result = max(result, before + right - start)
 
 proc fos_layout_host_set_width(n: UiNode, width: ptr float32): bool {.exportc, cdecl.} =
   ## How wide a text's lines are as it was last set; false when it was not.
@@ -1692,6 +1705,12 @@ proc boxShape(w, h: float32, r: array[4, float32], bw: array[4, float32], ring: 
   result.share() # never changed again: bounds, flattened shapes, coverage kept
   boxShapes[key] = result
 
+when defined(testing):
+  proc forgetBoxShapesForTest*() =
+    ## No shape shared with the layouts before: a test that runs a sequence
+    ## of layouts twice gets the same paths made both times.
+    boxShapes.clear()
+
 proc bezier(t, x1, y1, x2, y2: float32): float32 =
   ## CSS's cubic-bezier(x1, y1, x2, y2) at `t`: the curve's y where its x is t.
   if t <= 0: return 0
@@ -1959,6 +1978,15 @@ proc emitSvg(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[DlItem], ow
 proc quarter(v: float32): float32 {.inline.} =
   round(v * 4) / 4
 
+proc snap(v: float32): float32 {.inline.} =
+  ## The whole pixel a place is drawn at: a half goes up on both sides of
+  ## zero. With `round`, which takes a half away from zero, a box on a half
+  ## pixel (a row's text centred in it) left of the canvas or above it
+  ## snapped the other way from the same box inside: a window dragged over
+  ## the canvas's top edge, emitted where it was and moved (a mover), had its
+  ## text a pixel from where the next layout of it put it.
+  floor(v + 0.5'f32)
+
 proc glyphPath(font: Font, rune: Rune): Path =
   ## The rune's glyph at the font's size, at the origin; nil for a glyph that
   ## draws nothing.
@@ -1978,7 +2006,7 @@ proc colorGlyph(font: Font, rune: Rune, at: Vec2, x, y: float32): DlGlyph =
     except PixieError: nil
   if image.isNil:
     return
-  DlGlyph(image: image, x: q4(round(at.x + x + off.x)), y: q4(round(at.y + y + off.y)))
+  DlGlyph(image: image, x: q4(snap(at.x + x + off.x)), y: q4(snap(at.y + y + off.y)))
 
 proc outlined(n: UiNode): bool {.inline.} =
   ## `stroke-2 stroke-black`: the element's letters have an outline.
@@ -2135,9 +2163,9 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
   template b: untyped = n.box
   let t = n.children[0] # the field's one run of text
   let
-    tx = round(x + t.x)
-    ty = round(y + t.y)
-    arrangement = t.arrange(round(x + t.x + t.size.x) - tx, t.text.align)
+    tx = snap(x + t.x)
+    ty = snap(y + t.y)
+    arrangement = t.arrange(snap(x + t.x + t.size.x) - tx, t.text.align)
   if arrangement.runes.len == 0:
     return
   if ui.anchor:
@@ -2283,16 +2311,23 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
   if mv.bg != b.bg or mv.line != b.borderColor:
     n.box.bg = mv.bg
     n.box.borderColor = mv.line
+  # Under a transform of its own or of a box around it (translate-*,
+  # scale-*, rotate-*) a box that scrolls is no layer: a layer is drawn where
+  # the layout put the box, not where the transform takes it.
+  let layersWere = layersOn
+  if mv.moves:
+    layersOn = false
   defer:
     n.box.bg = painted[0]
     n.box.borderColor = painted[1]
+    layersOn = layersWere
   var
     # Whole pixels: boxes that touch share an edge, and fills stay crisp.
-    x = round(ox + n.x)
-    y = round(oy + n.y)
+    x = snap(ox + n.x)
+    y = snap(oy + n.y)
   let
-    w = round(ox + n.x + n.size.x) - x
-    h = round(oy + n.y + n.size.y) - y
+    w = snap(ox + n.x + n.size.x) - x
+    h = snap(oy + n.y + n.size.y) - y
   # An absolute box that only moved (a window dragged): emitted where it was
   # (`emittedAt`, its anchor), so what it holds is taken back as the same
   # items, and moved there by a group of its own (`mover`), which a frame kept
@@ -2682,9 +2717,9 @@ proc turnStops(n: UiNode, oy, shift, lo, hi: float32, into: var seq[(int, float3
       if c.box.absolute != pass or c.box.display == diNone or c.box.opacity <= 0:
         continue
       let
-        y = round(oy + c.y)
+        y = snap(oy + c.y)
         top = y - shift
-        bottom = round(oy + c.y + c.size.y) - shift
+        bottom = snap(oy + c.y + c.size.y) - shift
         shows = bottom > lo and top < hi
       if shows and (c.field > 0 or c.handlers[ueClick] > 0 and c.handlers[ueClick] - 1 <= LinkOpen):
         into.add (c.key, top, bottom)
@@ -3410,10 +3445,10 @@ proc seekHoles(n: UiNode, ox, oy, opacity: float32, scrolled, yieldReady: bool, 
   if b.display == diNone or op <= 0:
     return
   let
-    x = round(ox + n.x)
-    y = round(oy + n.y)
-    w = round(ox + n.x + n.size.x) - x
-    h = round(oy + n.y + n.size.y) - y
+    x = snap(ox + n.x)
+    y = snap(oy + n.y)
+    w = snap(ox + n.x + n.size.x) - x
+    h = snap(oy + n.y + n.size.y) - y
   if n.kind != ukBox or b.bg.a > 0 or b.gradient > 0 or b.border[0] + b.border[1] + b.border[2] + b.border[3] > 0:
     for i in 0 ..< holes.count:
       template hole: untyped = holes.items[i]
@@ -3475,10 +3510,10 @@ proc seekImageHoles(n: UiNode, ox, oy, opacity: float32, scrolled: bool, images:
   if b.display == diNone or op <= 0:
     return
   let
-    x = round(ox + n.x)
-    y = round(oy + n.y)
-    w = round(ox + n.x + n.size.x) - x
-    h = round(oy + n.y + n.size.y) - y
+    x = snap(ox + n.x)
+    y = snap(oy + n.y)
+    w = snap(ox + n.x + n.size.x) - x
+    h = snap(oy + n.y + n.size.y) - y
   if n.kind != ukBox or b.bg.a > 0 or b.gradient > 0 or b.border[0] + b.border[1] + b.border[2] + b.border[3] > 0:
     for hole in found.mitems:
       if x < hole.x + hole.w and x + w > hole.x and y < hole.y + hole.h and y + h > hole.y:
