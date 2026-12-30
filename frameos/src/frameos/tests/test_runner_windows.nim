@@ -53,8 +53,8 @@ suite "windows on the Pi's runner":
       logger.log = proc(payload: JsonNode) = discard
       logger.enable = proc() = discard
       logger.disable = proc() = discard
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: logger)
       runnerThread.installWindowHooks()
       let renderLoop = runnerThread.startRenderLoop(maxCycles = 40)
@@ -97,8 +97,8 @@ suite "windows on the Pi's runner":
       logger.log = proc(payload: JsonNode) = discard
       logger.enable = proc() = discard
       logger.disable = proc() = discard
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: logger)
       runnerThread.installWindowHooks()
       let renderLoop = runnerThread.startRenderLoop(maxCycles = 300)
@@ -205,8 +205,8 @@ suite "windows on the Pi's runner":
       logger.log = proc(payload: JsonNode) = discard
       logger.enable = proc() = discard
       logger.disable = proc() = discard
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: logger)
       runnerThread.installWindowHooks()
       let renderLoop = runnerThread.startRenderLoop(maxCycles = 300)
@@ -271,8 +271,8 @@ proc desktopRunner(layoutFile, layoutId: string, ids: seq[SceneId], layoutState:
   logger.log = proc(payload: JsonNode) = discard
   logger.enable = proc() = discard
   logger.disable = proc() = discard
-  result = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-    currentSceneId: ids[0], lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+  result = RunnerThread(frameConfig: config,
+    firstSceneId: ids[0], lastRenderAt: 0.0, sleepFuture: none(Future[void]),
     isRendering: false, triggerRenderNext: false, logger: logger)
   result.installWindowHooks()
   # The scene list as the runner lists it, so it knows the scene it opened from.
@@ -642,4 +642,56 @@ suite "closing a window on a desktop opens nothing else":
       windowsKeptEverySeconds = 2.0
       setCurrentDir(home)
       removeDir(sandbox)
+      updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
+suite "the scene host under the Pi's runner":
+  test "the arrows walk on from a scene that failed to start":
+    # The frame's own scene cannot be built (a boot onto a scene whose panel
+    # scene is gone): the runner draws why, and `setCurrentScene {direction}`
+    # goes to the scene after it in the frame's order, as on an ESP32 and in
+    # the preview (test_single_scene_host.nim). The runner told the dispatcher
+    # no scene was showing, so the walk began nowhere and `next` went to the
+    # list's first scene.
+    let first = "tests/host/first".SceneId
+    let broken = "tests/host/broken".SceneId
+    let last = "tests/host/last".SceneId
+    proc plain(id, hex: string): JsonNode =
+      result = panel(id, hex)
+      result.delete("layout")
+    updateUploadedScenes(parseInterpretedScenes($(%*[plain(first.string, "#ff0000"),
+      {"id": broken.string, "name": "Broken", "settings": {"execution": "interpreted", "refreshInterval": 300},
+        "nodes": [{"id": "e1", "type": "event", "data": {"keyword": "render"}},
+          {"id": "a1", "type": "scene", "data": {"keyword": "tests/host/noSuchScene", "config": {}}}],
+        "edges": [{"id": "x1", "source": "e1", "sourceHandle": "next", "target": "a1", "targetHandle": "prev"}],
+        "fields": []},
+      plain(last.string, "#00ff00")])))
+    setUploadedSceneOrder(@[first, broken, last])
+    try:
+      var config = loadConfig()
+      config.device = "framebuffer"
+      config.controlCode = ControlCode(enabled: false, position: "center",
+        qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))
+      var errors: seq[string]
+      var logger = Logger(frameConfig: config, enabled: true)
+      logger.log = proc(payload: JsonNode) =
+        if payload{"event"}.getStr() == "render:error:scene:init":
+          errors.add payload{"error"}.getStr()
+      logger.enable = proc() = discard
+      logger.disable = proc() = discard
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: broken, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+        isRendering: false, triggerRenderNext: false, logger: logger)
+      runnerThread.installWindowHooks()
+      let renderLoop = runnerThread.startRenderLoop()
+      let messageLoop = runnerThread.startMessageLoop()
+      check waitUntil(proc(): bool = errors.len > 0)
+      check runnerThread.currentSceneId == broken and not runnerThread.scenes.hasKey(broken)
+      sendEvent("setCurrentScene", %*{"direction": "next"}, eoHttpAdmin)
+      check waitUntil(proc(): bool = runnerThread.currentSceneId == last and runnerThread.scenes.hasKey(last))
+      runnerThread.stopMessageLoop = true
+      runnerThread.stopRenderLoop = true
+      waitFor renderLoop
+      waitFor messageLoop
+    finally:
+      setUploadedSceneOrder(@[])
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())

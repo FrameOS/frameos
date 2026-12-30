@@ -1116,8 +1116,10 @@ list). `sceneStateChanged` — the frame's state is worth re-reading.
 
 ## Known host differences
 
-The dispatcher is shared, so these are about what a host *is*, not about what
-an event means:
+The dispatcher is shared, and so is what holds the scenes
+(`frameos/single_scene_host.nim`, which a Pi's runner, the ESP32 and the
+preview each hold one of: [scene-layouts.md](scene-layouts.md#one-host)), so
+these are about what a host *is*, not about what an event means:
 
 | Behaviour | Linux | ESP32 | wasm preview |
 |---|---|---|---|
@@ -1129,6 +1131,7 @@ an event means:
 | Input devices | pointers and keyboards (evdev: USB, and Bluetooth paired on the frame page through BlueZ), GPIO buttons | GPIO buttons, a touch panel (`fos_touch.c`) and, on an S3 with Bluetooth on, LE keyboards and mice (`fos_bt.c`): `keyDown` / `keyUp` with `linuxCode`, the mouse as pointer 0 with `movementX` / `movementY`, its buttons and `wheel`; US keys, or the frame's `keyboard.json` | the browser's pointer and keyboard |
 | The old pointer names (`mouseMove`, `mouseDown`, `mouseUp`) | delivered to a scene that listens for them | delivered to a scene that listens for them (since 2026-10-25: store scenes are immutable, and the Touch test listens for the old names) | delivered |
 | `close` on `reload` / `uploadScenes` | not sent | not sent | — |
+| A switch to a scene that cannot start | the frame stays on the scene it showed, which is still in memory and hears `open` again; the error is an `event:error` line | the frame is on the new scene, and the render draws the error | as the ESP32 |
 | The scene switcher (`sceneSwitcher`) | each tile the scene's last snapshot (`scene_images/`) | names only; selected without a slot (`fos_scenes.c`), the frame kept awake its idle time, never `last_scene` | names only |
 | The scene settings (`sceneSettings`) | the scene stays in memory under it | selected without a slot, like the switcher; the scene is let go while it shows, and loads again on the way back (Save's state applied then) | as the ESP32 |
 

@@ -170,8 +170,7 @@ suite "runner reload safety":
       let logger = testLogger(config, store)
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: "".SceneId,
+        firstSceneId: "".SceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -221,15 +220,14 @@ suite "runner reload safety":
 
         var runnerThread = RunnerThread(
           frameConfig: config,
-          scenes: initTable[SceneId, FrameScene](),
-          currentSceneId: sceneId,
+          firstSceneId: sceneId,
           lastRenderAt: 0.0,
           sleepFuture: none(Future[void]),
           isRendering: false,
           triggerRenderNext: false,
           logger: logger
         )
-        runnerThread.scenes[sceneId] = scene
+        runnerThread.sceneHost.scene = scene
 
         let messageLoop = runnerThread.startMessageLoop(maxIterations = 3)
         sendEvent("reload", %*{}, eoHttpAdmin)

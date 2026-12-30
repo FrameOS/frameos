@@ -213,8 +213,7 @@ suite "runner loop safety":
     let store = LogStore(entries: @[])
     var runnerThread = RunnerThread(
       frameConfig: config,
-      scenes: initTable[SceneId, FrameScene](),
-      currentSceneId: getFirstSceneId(),
+      firstSceneId: getFirstSceneId(),
       lastRenderAt: 0.0,
       sleepFuture: none(Future[void]),
       isRendering: false,
@@ -277,8 +276,7 @@ suite "runner loop safety":
     let store = LogStore(entries: @[])
     var runnerThread = RunnerThread(
       frameConfig: config,
-      scenes: initTable[SceneId, FrameScene](),
-      currentSceneId: sceneId,
+      firstSceneId: sceneId,
       lastRenderAt: 0.0,
       sleepFuture: none(Future[void]),
       isRendering: false,
@@ -364,8 +362,7 @@ suite "runner loop safety":
     let store = LogStore(entries: @[])
     var runnerThread = RunnerThread(
       frameConfig: config,
-      scenes: initTable[SceneId, FrameScene](),
-      currentSceneId: fastSceneId,
+      firstSceneId: fastSceneId,
       lastRenderAt: 0.0,
       sleepFuture: none(Future[void]),
       isRendering: false,
@@ -415,8 +412,7 @@ suite "runner loop safety":
       let store = LogStore(entries: @[])
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId,
+        firstSceneId: sceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -468,8 +464,7 @@ suite "runner loop safety":
       let logger = testLogger(config, store)
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId,
+        firstSceneId: sceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -513,8 +508,7 @@ suite "runner loop safety":
       let logger = testLogger(config, store)
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: fastId,
+        firstSceneId: fastId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -574,8 +568,7 @@ suite "runner loop safety":
       let logger = testLogger(config, store)
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId,
+        firstSceneId: sceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -606,8 +599,7 @@ suite "runner loop safety":
     logger.disable()
     var runnerThread = RunnerThread(
       frameConfig: config,
-      scenes: initTable[SceneId, FrameScene](),
-      currentSceneId: getFirstSceneId(),
+      firstSceneId: getFirstSceneId(),
       lastRenderAt: 0.0,
       sleepFuture: none(Future[void]),
       isRendering: false,
@@ -652,9 +644,8 @@ suite "runner loop safety":
       let store = LogStore(entries: @[])
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
         # Somewhere else, so the selection below is a switch.
-        currentSceneId: "default".SceneId,
+        firstSceneId: "default".SceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -702,9 +693,8 @@ suite "runner loop safety":
       let store = LogStore(entries: @[])
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
         # Somewhere else, so the selection below is a switch.
-        currentSceneId: "default".SceneId,
+        firstSceneId: "default".SceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -744,8 +734,7 @@ suite "runner loop safety":
       let store = LogStore(entries: @[])
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: getFirstSceneId(),
+        firstSceneId: getFirstSceneId(),
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -797,8 +786,7 @@ suite "runner loop safety":
       let store = LogStore(entries: @[])
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneA,
+        firstSceneId: sceneA,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -836,6 +824,81 @@ suite "runner loop safety":
     finally:
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
 
+  test "a scene the frame went to and left before it was drawn was open, and a switch that fails goes back":
+    # docs/events.md "Lifecycle": `open` every time a scene becomes the current
+    # one. The scene host says it at the switch (single_scene_host.nim), as on
+    # an ESP32's desktop and in the preview. The runner used to say it from
+    # its next render pass, so a scene the frame left again before that pass
+    # heard "close" and never "open", and the scene it went back to none
+    # either. A scene that cannot start is not gone to: a Pi still holds the
+    # scene it showed, which is told it is open again (it heard "close").
+    clearEventChannel()
+    let sceneA = "tests/runner/host-a".SceneId
+    let sceneB = "tests/runner/host-b".SceneId
+    let broken = "tests/runner/host-broken".SceneId
+    var heard: seq[(string, string)] = @[]
+    let record = proc (self: FrameScene, context: ExecutionContext): void =
+      if context.event in ["open", "close", "setCurrentScene"]:
+        heard.add((self.id.string, context.event))
+    try:
+      var uploaded = initTable[SceneId, ExportedInterpretedScene]()
+      for sceneId in [sceneA, sceneB]:
+        uploaded[sceneId] = ExportedInterpretedScene(name: sceneId.string, publicStateFields: @[],
+          persistedStateKeys: @[], init: sixtySecondInit, render: fastRender, runEvent: record)
+      uploaded[broken] = ExportedInterpretedScene(name: broken.string, publicStateFields: @[],
+        persistedStateKeys: @[], init: failingInit, render: unusedRender, runEvent: record)
+      updateUploadedScenes(uploaded)
+
+      var config = loadConfig()
+      config.controlCode = ControlCode(enabled: false, position: "center",
+        qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))
+      let store = LogStore(entries: @[])
+      var runnerThread = RunnerThread(
+        frameConfig: config,
+        firstSceneId: sceneA,
+        lastRenderAt: 0.0,
+        sleepFuture: none(Future[void]),
+        isRendering: false,
+        triggerRenderNext: false,
+        logger: testLogger(config, store)
+      )
+      let renderLoop = runnerThread.startRenderLoop()
+      let messageLoop = runnerThread.startMessageLoop()
+      let opens = proc (sceneId: SceneId): int =
+        heard.countIt(it[0] == sceneId.string and it[1] == "open")
+
+      check waitUntil(proc(): bool = opens(sceneA) == 1)
+      # Two switches with no render pass between them.
+      sendEvent("setCurrentScene", %*{"sceneId": sceneB.string}, eoHttpAdmin)
+      sendEvent("setCurrentScene", %*{"sceneId": sceneA.string}, eoHttpAdmin)
+      check waitUntil(proc(): bool = opens(sceneA) == 2)
+      check heard == @[
+        (sceneA.string, "open"),
+        (sceneA.string, "close"),
+        (sceneB.string, "setCurrentScene"),
+        (sceneB.string, "open"),
+        (sceneB.string, "close"),
+        (sceneA.string, "setCurrentScene"),
+        (sceneA.string, "open"),
+      ]
+      check runnerThread.scenes.hasKey(sceneB) # still here, in its window
+
+      heard.setLen(0)
+      sendEvent("setCurrentScene", %*{"sceneId": broken.string}, eoHttpAdmin)
+      check waitUntil(proc(): bool = opens(sceneA) == 1)
+      check heard == @[(sceneA.string, "close"), (sceneA.string, "open")]
+      check runnerThread.currentSceneId == sceneA
+      check not runnerThread.scenes.hasKey(broken)
+      check store.entries.anyIt(it{"event"}.getStr() == "event:error" and
+        it{"error"}.getStr() == "network path unavailable")
+
+      runnerThread.stopRenderLoop = true
+      runnerThread.stopMessageLoop = true
+      waitFor renderLoop
+      waitFor messageLoop
+    finally:
+      updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
   test "a slow scene switch on a framebuffer shows the loading mark until its frame is pushed":
     clearEventChannel()
     let sceneA = "tests/runner/mark-a".SceneId
@@ -860,8 +923,8 @@ suite "runner loop safety":
       config.controlCode = ControlCode(enabled: false, position: "center",
         qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))
       let store = LogStore(entries: @[])
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: sceneA, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: testLogger(config, store))
       let renderLoop = runnerThread.startRenderLoop(maxCycles = 30)
       let messageLoop = runnerThread.startMessageLoop(maxIterations = 400)
@@ -919,8 +982,8 @@ suite "runner loop safety":
       config.controlCode = ControlCode(enabled: false, position: "center",
         qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))
       result = LogStore(entries: @[])
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: scene, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: scene, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: testLogger(config, result))
       let renderLoop = runnerThread.startRenderLoop(maxCycles = cycles)
       let messageLoop = runnerThread.startMessageLoop(maxIterations = 400)
@@ -970,8 +1033,8 @@ suite "runner loop safety":
       config.controlCode = ControlCode(enabled: false, position: "center",
         qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))
       let store = LogStore(entries: @[])
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: sceneId, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: testLogger(config, store))
       let renderLoop = runnerThread.startRenderLoop(maxCycles = 2)
       let messageLoop = runnerThread.startMessageLoop(maxIterations = 4000)
@@ -1005,8 +1068,7 @@ suite "runner loop safety":
     let store = LogStore(entries: @[])
     var runnerThread = RunnerThread(
       frameConfig: config,
-      scenes: initTable[SceneId, FrameScene](),
-      currentSceneId: getFirstSceneId(),
+      firstSceneId: getFirstSceneId(),
       lastRenderAt: 0.0,
       sleepFuture: none(Future[void]),
       isRendering: false,
@@ -1061,8 +1123,7 @@ suite "runner loop safety":
       logger.disable()
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId,
+        firstSceneId: sceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -1111,8 +1172,7 @@ suite "runner loop safety":
       logger.disable()
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId,
+        firstSceneId: sceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -1151,8 +1211,7 @@ suite "runner loop safety":
       let store = LogStore(entries: @[])
       var runnerThread = RunnerThread(
         frameConfig: config,
-        scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: "tests/runner/render-network-error".SceneId,
+        firstSceneId: "tests/runner/render-network-error".SceneId,
         lastRenderAt: 0.0,
         sleepFuture: none(Future[void]),
         isRendering: false,
@@ -1202,8 +1261,7 @@ proc lanAccessRunner(device: string, store: LogStore, sceneId: SceneId): RunnerT
   )
   RunnerThread(
     frameConfig: config,
-    scenes: initTable[SceneId, FrameScene](),
-    currentSceneId: sceneId,
+    firstSceneId: sceneId,
     lastRenderAt: 0.0,
     sleepFuture: none(Future[void]),
     isRendering: false,

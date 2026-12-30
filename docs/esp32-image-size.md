@@ -1514,6 +1514,19 @@ through std). The XML to JSON app is the same tokenizer in TypeScript
 their positions included); its error text says `line 1, column 6:` where
 std said `unknown_xml_doc(1, 6) Error:`.
 
+## One scene host, a Pi's too: 0 (2026-12-30)
+
+Greenfield step 5.1. A Pi's runner holds the `SingleSceneHost` an ESP32 and
+the preview hold (docs/scene-layouts.md "One host"), and the module took what
+a Pi asks of it: four callbacks and five procs. The ESP32-S3 image is
+3,261,232 bytes before and after (main 3bd850bf4). A Pi's fields and branches
+are under `when not defined(frameosEmbedded)`, and no ESP32 code calls its
+procs, so Nim writes no C for them. The one lookup the hosts share (how a
+scene id runs, `definition`) is a template that is the ESP32's two calls and
+nothing else when compiled for it. Written first as an inline proc with a
+branch for the Pi's registry, it was 12 bytes in three functions
+(`ensureScene`, `windowScene`, `takeWindow`), 16 in the image.
+
 ## The scene switcher as a system app: −3,120 (2026-12-04)
 
 The switcher left Nim for a JSX app in the system runtime (docs/system-apps.md),

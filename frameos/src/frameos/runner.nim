@@ -1,7 +1,6 @@
-import json, pixie, times, options, asyncdispatch, strformat, strutils, tables
+import json, pixie, times, options, asyncdispatch, strformat, strutils
 import std/monotimes
 import std/atomics
-import std/sets
 import apps/render/image/app as render_imageApp
 import apps/render/text/app as render_textApp
 import apps/data/qr/app as data_qrApp
@@ -13,11 +12,12 @@ from frameos/cpu_mode_linux import applyCpuMode
 import frameos/device_setup
 import frameos/event_log
 import frameos/event_loop
+import frameos/single_scene_host
 from frameos/input_state import initInputState
 import frameos/interpreter
 from frameos/layout_choice import takeAskedLayout
 from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped,
-  pauseSceneSounds, stopSceneSoundsUnless
+  stopSceneSoundsUnless
 import frameos/sound
 import frameos/display_detect
 import frameos/panel_canvas
@@ -44,7 +44,7 @@ import frameos/utils/time
 import frameos/scenes
 import frameos/scene_switcher_linux
 from frameos/scene_listing import isBuiltInScene, listingItem
-from frameos/scene_rhythm import rhythmCanvasGeneration, rhythmAwaited, rhythmMarkDue
+from frameos/scene_rhythm import rhythmCanvasGeneration, rhythmAwaited
 from frameos/js_runtime/app_runtime import windowSceneListing
 import frameos/boot_guard
 import frameos/runtime_diagnostics
@@ -56,8 +56,80 @@ import frameos/screen_lock
 
 import drivers/drivers as drivers
 
-proc sceneEvents*(self: RunnerThread): EventLoop
+type
+  RunnerThread* = ref object
+    frameConfig*: FrameConfig
+    logger*: Logger
+    ## The scene the frame starts on. From then on the frame's scene is the
+    ## host's (`currentSceneId`).
+    firstSceneId*: SceneId
+    ## The owner of this frame's scenes, their windows and their lifetime
+    ## (frameos/single_scene_host.nim), and with it the scene event
+    ## dispatcher. Made on first use (`sceneHost`) and the runner thread's
+    ## alone.
+    host: SingleSceneHost
+    lastRenderAt*: float
+    ## The `colors` block as last parsed (runner.refreshFrameColorSettings).
+    frameColorSettingsText*: string
+    sleepFuture*: Option[Future[void]]
+    isRendering*: bool = false
+    triggerRenderNext*: bool = false
+    forceSceneReload*: bool = false
+    ## The next render:done is logged even while fast-render logging is
+    ## paused: the first render after a boot or a reload is the line the
+    ## control planes end a deploy's progress bar on
+    ## (docs/deploy-progress-contract.json). Set at start and by `reload`.
+    announceNextRender*: bool = false
+    ## Ends startMessageLoop at its next pass. The runtime never sets it; a
+    ## test that is done with the loop does, instead of letting a generous
+    ## `maxIterations` run out at the loop's idle pace (200 ms a pass).
+    stopMessageLoop*: bool = false
+    ## Ends startRenderLoop after the pass at hand, its sleep cut short, the
+    ## same way: a test done with the loop sets it, rather than waiting out
+    ## `maxCycles` at the scenes' own pace.
+    stopRenderLoop*: bool = false
+    controlCodeRender*: AppRoot
+    controlCodeData*: AppRoot
+    localAccessRender*: AppRoot
+    ## The local network access code text (local_access.localAccessPanelText) the last
+    ## render was made for, "" for none; the sleep loop repaints when what
+    ## should be on the panel stops matching it. Runner thread only.
+    localAccessShownFor*: string
+    ## Whether that render actually carries the code (drawing it can fail).
+    localAccessDrawn*: bool
+    # The control QR (where it holds the frame access key) or a cloud link
+    # code went onto the panel's copy of the last render, after it was stored:
+    # the image sinks answer from the stored render while it is up.
+    panelOverlayDrawn*: bool
+    # The recording mark went onto the panel's copy of the last render
+    # (docs/audio.md "Privacy"): the next pass after nothing hears takes it
+    # away. Runner thread only.
+    recordingMarkDrawn*: bool
+    linkCodeRender*: AppRoot
+    linkCodeQrRender*: AppRoot
+    linkCodeQrData*: AppRoot
+    # data/qr regenerates on every get(); cache the rendered image keyed on
+    # the payload so a pending link code costs one QR render, not one per frame.
+    linkCodeQrImage*: Image
+    linkCodeQrKey*: string
+
+proc sceneHost*(self: RunnerThread): SingleSceneHost
 proc presentCursor(self: RunnerThread)
+
+proc sceneEvents*(self: RunnerThread): EventLoop =
+  ## This runner's dispatcher, the host's: every other thread reaches it
+  ## through `eventChannel`.
+  self.sceneHost.events
+
+proc currentSceneId*(self: RunnerThread): SceneId =
+  ## The frame's scene: the one in front, running or about to.
+  self.sceneHost.sceneId.get(SceneId(""))
+
+proc `currentSceneId=`*(self: RunnerThread, sceneId: SceneId) =
+  ## The frame's scene named with no switch made (the scene it had is gone
+  ## from the frame, a reload): nothing is said to the one left, which stays
+  ## in its window (single_scene_host.leaveQuietly).
+  self.sceneHost.leaveQuietly(sceneId)
 
 # How fast must a scene render to be condidered fast. Two in a row pauses logging for 10s.
 const FAST_SCENE_CUTOFF_SECONDS = 0.5
@@ -450,8 +522,6 @@ proc drawLinkCode(self: RunnerThread, context: ExecutionContext, linkCode: LinkC
   if context.image.isPanelCanvas:
     notePanelCanvasWritten()
 
-proc windowScene(self: RunnerThread, sceneId: SceneId): FrameScene
-
 var lockScreen {.threadvar.}: LockScreen
   ## The picture a locked frame shows, while the panel's canvas holds it
   ## (screen_lock.nim): the runner thread's.
@@ -465,7 +535,7 @@ proc drawLockScene(self: RunnerThread, sceneId: SceneId, context: ExecutionConte
   ## when it cannot be drawn: the lock shows the scene underneath.
   result = -1
   let exported = findExportedScene(sceneId)
-  let own = if exported.isNone or isBuiltInScene(sceneId.string): nil else: self.windowScene(sceneId)
+  let own = if exported.isNone or isBuiltInScene(sceneId.string): nil else: self.sceneHost.windowScene(sceneId)
   if own.isNil:
     return
   let ownContext = ExecutionContext(scene: own, event: "render", payload: %*{}, image: context.image,
@@ -487,6 +557,7 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
   let requiredHeight = self.frameConfig.renderHeight()
   refreshDecodeBudget()
   self.refreshFrameColorSettings()
+  self.sceneHost.newPass()
   markRuntimeStart("render", scene.id.string, "render", requiredWidth, requiredHeight)
   self.logger.log(%*{"event": "render:scene", "width": requiredWidth, "height": requiredHeight,
       "sceneId": scene.id.string})
@@ -649,23 +720,6 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
   else:
     self.logger.log(doneLine)
 
-proc noteSceneInit(self: RunnerThread, exportedScene: ExportedScene, sceneId: SceneId) =
-  ## A native scene (system/*) is left to its own init; an interpreted
-  ## scene's init fires "init" only, and "open" is the runner's.
-  if not (exportedScene of ExportedInterpretedScene) and sceneId notin self.openedByInit:
-    self.openedByInit.add(sceneId)
-
-proc dispatchOpen(self: RunnerThread, exportedScene: ExportedScene, scene: FrameScene) =
-  ## "open": the scene became the frame's current scene — at boot, on a switch
-  ## (back to a scene that is still in memory included) and after a reload. It
-  ## runs before the scene's next render, so what a listener sets is drawn.
-  let alreadyOpened = self.openedByInit.find(scene.id)
-  if alreadyOpened >= 0:
-    self.openedByInit.del(alreadyOpened)
-    return
-  pauseSceneSounds(scene.id.string, false)
-  self.sceneEvents.deliverLifecycle(scene, "open", %*{"sceneId": scene.id.string})
-
 proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.} =
   # pixie's coverage cache for this thread's fills (paths.nim): a Pi has the
   # memory for a UI's every label and box.
@@ -682,6 +736,7 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
   var currentScene: FrameScene
   var successfulSceneRenders = 0
   var cycles = 0
+  let host = self.sceneHost
   let serverRenderDelay = initDuration(milliseconds = int(SERVER_RENDER_DELAY_SECONDS * 1000))
 
   while true:
@@ -738,26 +793,23 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
         # after a few successful renders to reduce SD card writes.
         if shouldPersistBootGuardContextForScene(sceneId.string, successfulSceneRenders):
           updateBootGuardFailureDetails(some(sceneId.string), getSceneDisplayName(sceneId), none(string))
-        if self.scenes.hasKey(sceneId):
-          currentScene = self.scenes[sceneId]
-        else:
-          try:
-            self.sceneEvents.hostRun:
-              currentScene = exportedScene.get().init(sceneId, self.frameConfig, self.logger, loadPersistedState(sceneId))
-            self.scenes[sceneId] = currentScene
-            self.noteSceneInit(exportedScene.get(), sceneId)
-            currentScene.updateLastPublicState()
-          except Exception as e:
-            sceneInitialized = false
-            currentScene = initSceneInitErrorScene(sceneId, self.frameConfig, self.logger, $e.msg)
-            exportedScene = some(sceneInitErrorExport())
-            self.logSignal(%*{"event": "render:error:scene:init", "error": $e.msg, "stacktrace": e.getStackTrace()})
+        try:
+          # The host's instance of it (single_scene_host.ensureScene): the
+          # one a switch started, or one built now (a boot, a reload, new
+          # scenes), its layout on and "open" said before its first render.
+          if not host.ensureScene() or host.scene.isNil:
+            raise newException(ValueError, "Scene not found: " & sceneId.string)
+          currentScene = host.scene
+          currentScene.updateLastPublicState()
+        except Exception as e:
+          # It is not the host's: the error's own picture stands in for it,
+          # and the next pass tries the scene again.
+          sceneInitialized = false
+          currentScene = initSceneInitErrorScene(sceneId, self.frameConfig, self.logger, $e.msg)
+          exportedScene = some(sceneInitErrorExport())
+          self.logSignal(%*{"event": "render:error:scene:init", "error": $e.msg, "stacktrace": e.getStackTrace()})
 
-        if sceneInitialized:
-          lastSceneId = sceneId
-          self.dispatchOpen(exportedScene.get(), currentScene)
-        else:
-          lastSceneId = "".SceneId
+        lastSceneId = if sceneInitialized: sceneId else: "".SceneId
         setLastPublicSceneId(sceneId)
 
       currentScene.isRendering = true
@@ -1059,7 +1111,7 @@ proc presentCursor(self: RunnerThread) =
   let state = addr self.sceneEvents.inputState
   let (sceneWidth, sceneHeight) = state[].cursorSpace
   try:
-    let scene = self.scenes.getOrDefault(self.currentSceneId)
+    let scene = self.sceneHost.scene
     let shape = if state[].cursorVisible and not scene.isNil:
         cursorShapeAt(scene, state[].cursorX, state[].cursorY)
       else: csArrow
@@ -1098,64 +1150,37 @@ proc runSceneEvent(self: RunnerThread, scene: FrameScene, event: string, payload
     markRuntimeDone()
 
 # ---------------------------------------------------------------------------
-# What this host does for the shared dispatcher (frameos/event_loop): the four
-# callbacks of docs/events.md — render, select a scene, display power, a
-# runtime command — and how an event reaches one of its scenes.
+# What this runner is to its scene host (frameos/single_scene_host.nim) and,
+# through it, to the shared dispatcher (frameos/event_loop). The host owns the
+# scenes: the one in front, the others in their windows, the layout that goes
+# along from scene to scene, "open" and "close", a window's start
+# (docs/scene-layouts.md "Windows"). An ESP32 and the browser preview hold
+# the same host, so those rules are written once. What is here is a Pi's own:
+# where its scenes are held (the registry, scenes.nim), the state it keeps on
+# disk, its log lines, the loading mark, the device commands.
 
-# ---------------------------------------------------------------------------
-# Windows (docs/scene-layouts.md "Windows"): a layout here can show the frame's
-# other scenes beside the one it wraps. Each is this runner's own instance of
-# that scene, the one it shows when that scene comes forward, and the layout
-# itself goes along from scene to scene, so what it keeps (which windows are
-# open, where) outlives a switch, as a parked layout does on an ESP32.
-
-var
-  parkedLayout {.threadvar.}: FrameScene
-    ## The layout the scene left last wore, for the next one that wears it.
-  failedWindows {.threadvar.}: HashSet[SceneId]
-    ## Scenes that could not start in a window, until the scenes change.
-
-proc dropParkedLayout() =
-  if not parkedLayout.isNil:
-    let layout = parkedLayout
-    parkedLayout = nil
-    cleanupSceneRuntime(layout)
-
-proc takeParked(layoutId: string): FrameScene {.nimcall.} =
-  if not parkedLayout.isNil and parkedLayout.id.string == layoutId:
-    result = parkedLayout
-    parkedLayout = nil
-
-proc releaseOtherParked(layoutId: string, before: proc(layout: FrameScene) {.nimcall.}) {.nimcall.} =
-  if not parkedLayout.isNil and parkedLayout.id.string != layoutId:
-    before(parkedLayout)
-    dropParkedLayout()
-
-proc carryLayout(self: RunnerThread, fromId, toId: SceneId) =
-  ## The frame goes from one scene to another: the layout the first wore is
-  ## parked for the next, and an older copy of it that the next one holds
-  ## goes, so the next takes this one.
-  let old = self.scenes.getOrDefault(fromId, nil)
-  if not old.isNil and not old.wornLayout.isNil:
-    let layout = old.wornLayout
-    old.wornLayout = nil
-    if layout != parkedLayout:
-      dropParkedLayout()
-      parkedLayout = layout
-  let next = self.scenes.getOrDefault(toId, nil)
-  if not next.isNil and not next.wornLayout.isNil and not parkedLayout.isNil and
-      next.wornLayout != parkedLayout and next.wornLayout.id == parkedLayout.id:
-    cleanupSceneRuntime(next.wornLayout)
-    next.wornLayout = nil
-
-proc frameLayout(self: RunnerThread): FrameScene =
-  ## The layout the frame's scene wears, or the one parked for it.
-  let shown = self.scenes.getOrDefault(self.currentSceneId, nil)
-  if not shown.isNil and not shown.wornLayout.isNil: shown.wornLayout else: parkedLayout
+proc definitionOf(sceneId: SceneId): ExportedInterpretedScene =
+  ## How a scene of this frame runs, for the host: as the registry holds it
+  ## (an uploaded scene over the deployed one of its id, a built-in scene, a
+  ## scene's own settings), nil for none. The three native screens
+  ## (system/index and the two beside it) are not interpreted scenes: they
+  ## are handed over in the shape of one, their three procs as they are.
+  let found = findExportedScene(sceneId)
+  if found.isNone:
+    return nil
+  let exported = found.get()
+  if exported of ExportedInterpretedScene:
+    return ExportedInterpretedScene(exported)
+  ExportedInterpretedScene(name: sceneId.string, publicStateFields: exported.publicStateFields,
+    persistedStateKeys: exported.persistedStateKeys, init: exported.init, runEvent: exported.runEvent,
+    render: exported.render)
 
 proc carryDesktop(self: RunnerThread) =
-  ## What the layout worn or parked keeps, for its next instance.
-  carryLayoutState(self.frameLayout(), builtInsGo = true)
+  ## What the layout worn or parked keeps, for its next instance. The
+  ## built-in scenes go with the scenes here and none starts again by itself,
+  ## so another layout is not handed them to open
+  ## (interpreter.carryLayoutState).
+  carryLayoutState(self.sceneHost.frameLayout(), builtInsGo = true)
 
 proc restoreDesktop*(safeMode = false) =
   ## As the runtime starts: the windows it had when it stopped, handed to the
@@ -1167,38 +1192,11 @@ proc restoreDesktop*(safeMode = false) =
 proc keepWindows(self: RunnerThread, now = false) =
   ## What a restart comes back to beside the scene in front: the desktop, and
   ## the disk fields of the scenes that run in its windows.
-  keepDesktop(self.frameLayout(), now)
-  for id, scene in self.scenes.pairs:
-    if id != self.currentSceneId and not isBuiltInScene(id.string):
+  let host = self.sceneHost
+  keepDesktop(host.frameLayout(), now)
+  for scene in host.windows.values:
+    if not isBuiltInScene(scene.id.string):
       scene.updateLastPersistedState(shown = false)
-
-proc windowScene(self: RunnerThread, sceneId: SceneId): FrameScene =
-  ## `hostSceneFor`: the scene this runner holds, started if it has not run.
-  ## A built-in scene only while it is open in a window (`away`, the scene
-  ## modules' "close"): one that went back is done, and none starts here.
-  result = self.scenes.getOrDefault(sceneId, nil)
-  if isBuiltInScene(sceneId.string):
-    if not result.isNil and not result.state{"away"}.getBool():
-      result = nil
-    return
-  if not result.isNil or sceneId in failedWindows:
-    return
-  let exportedScene = findExportedScene(sceneId)
-  if exportedScene.isNone:
-    return nil
-  let exported = exportedScene.get()
-  if exported of ExportedInterpretedScene and ExportedInterpretedScene(exported).isLayout:
-    return nil # a layout is no window
-  try:
-    self.sceneEvents.hostRun:
-      result = exported.init(sceneId, self.frameConfig, self.logger, loadPersistedState(sceneId))
-    self.scenes[sceneId] = result
-    self.noteSceneInit(exported, sceneId)
-  except Exception as e:
-    # Once: a window does not try again on every pass until the scenes change.
-    failedWindows.incl sceneId
-    self.logSignal(%*{"event": "render:error:scene:init", "sceneId": sceneId.string, "error": $e.msg})
-    return nil
 
 proc windowListing(): JsonNode =
   ## `app.frame.scenes`: the frame's scenes a layout can open, in its order.
@@ -1207,64 +1205,65 @@ proc windowListing(): JsonNode =
     result.add listingItem(entry)
 
 proc installWindowHooks*(self: RunnerThread) =
-  takeParkedLayout = takeParked
-  releaseParkedLayout = releaseOtherParked
-  builtInScenesStay = true
-  hostSceneFor = proc(sceneId: SceneId): FrameScene {.closure, gcsafe.} =
-    {.cast(gcsafe).}:
-      self.windowScene(sceneId)
+  ## A layout's `<Scene id>` is the host's own instance of that scene and the
+  ## built-in scenes stay open as windows (single_scene_host.setWindowed);
+  ## `app.frame.scenes` is the registry's listing.
+  self.sceneHost.setWindowed(true)
   windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
     {.cast(gcsafe).}:
       windowListing()
 
+proc backTo(self: RunnerThread, sceneId: Option[SceneId]) =
+  ## The scene switched to could not start: the frame stays on the one it
+  ## showed, which is still here, and that scene is told it is open again
+  ## (it heard "close"). An ESP32 let the scene it left go for the room and
+  ## draws the error; with no scene to go back to, so does the next pass here.
+  if sceneId.isNone or not hasExportedScene(sceneId.get()):
+    return
+  let host = self.sceneHost
+  host.makeCurrent(sceneId.get())
+  try:
+    discard host.ensureScene()
+  except Exception:
+    discard # the next pass draws why
+
 proc selectScene(self: RunnerThread, payload: JsonNode): bool =
   ## `setCurrentScene`. True when the frame has something new to draw: it
-  ## switched, or `state` was applied to the scene already showing.
+  ## switched, or `state` was applied to the scene already showing. The switch
+  ## is the host's (single_scene_host.selectFromEvent: "close" to the scene
+  ## left, which stays in its window, the layout along to the next one, that
+  ## one started or brought forward, told the switch, then "open").
   # An uploaded scene and a deployed one with the same id are one scene here:
   # the uploaded copy, while its set is resident (scenes.nim). A client
   # written for a runtime before 2026.10.18 may still name it "uploaded/<id>".
   let sceneId = withoutLegacyUploadedPrefix(SceneId(payload{"sceneId"}.getStr()))
   if sceneId.string != payload{"sceneId"}.getStr():
     payload["sceneId"] = %sceneId.string
-  let exportedScene = findExportedScene(sceneId)
-  if exportedScene.isNone:
+  if not hasExportedScene(sceneId):
     self.logSignal(withEventPayload(%*{"event": "dispatchEvent:error", "error": "Scene not found",
         "sceneId": sceneId.string, "contextEvent": "setCurrentScene"}, "setCurrentScene", payload,
         secretStateFieldNames(), unknownScene = true))
     return false
-  if sceneId != self.currentSceneId:
-    self.beginSceneLoading()
-    # "close" carries nothing: it used to be handed this payload,
-    # which names the NEXT scene and holds that scene's state. The
-    # new scene's "open" follows from the render loop, once it is
-    # the one being drawn.
-    if self.scenes.hasKey(self.currentSceneId):
-      self.sceneEvents.deliverLifecycle(self.scenes[self.currentSceneId], "close", %*{})
-      # Its sounds of `background: false` and its videos' stop with it, and
-      # go on when it opens again; the others play on (docs/audio.md "A
-      # scene's API").
-      pauseSceneSounds(self.currentSceneId.string, true)
-    self.carryLayout(self.currentSceneId, sceneId)
-    if not self.scenes.hasKey(sceneId):
-      var scene: FrameScene
-      self.sceneEvents.hostRun:
-        scene = exportedScene.get().init(sceneId, self.frameConfig, self.logger, loadPersistedState(sceneId))
-      self.scenes[sceneId] = scene
-      self.noteSceneInit(exportedScene.get(), sceneId)
-      scene.updateLastPublicState()
-    self.currentSceneId = sceneId
-    self.runSceneEvent(self.scenes[sceneId], "setCurrentScene", payload)
-    wearLayout(self.scenes[sceneId])
-    return true
-  if hasStatePayload(payload):
-    if not self.scenes.hasKey(sceneId):
+  let host = self.sceneHost
+  let leaving = host.sceneId
+  if leaving == some(sceneId):
+    if hasStatePayload(payload) and host.scene.isNil:
       # Before its first render: there is no instance to hand the state to.
       self.logSignal(%*{"event": "dispatchEvent:error", "error": "Scene not initialized",
           "sceneId": sceneId.string, "contextEvent": "setCurrentScene"})
       return false
-    self.runSceneEvent(self.scenes[sceneId], "setCurrentScene", payload)
-    return true
-  false
+    return host.selectFromEvent(payload)
+  if not host.selectFromEvent(payload):
+    return false
+  # Started at the switch, not at the next render pass: a Pi holds every scene
+  # it showed, so there is nothing to wait for, and what is queued behind the
+  # switch finds the scene there.
+  try:
+    discard host.ensureScene()
+  except Exception:
+    self.backTo(leaving)
+    raise
+  true
 
 proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNode) =
   ## The device commands. None of them reaches a scene.
@@ -1283,11 +1282,10 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       # size (and rotation) changed, and `input_state` copies the geometry when
       # the loop is made, so a touch would be read against the old panel. The
       # browser preview re-makes its input state for the same reason.
-      if not self.eventLoop.isNil:
-        let loop = EventLoop(self.eventLoop)
-        let keyboardAt = loop.inputState.keyboardAt
-        loop.inputState = initInputState(self.frameConfig)
-        loop.inputState.keyboardAt = keyboardAt
+      let loop = self.sceneEvents
+      let keyboardAt = loop.inputState.keyboardAt
+      loop.inputState = initInputState(self.frameConfig)
+      loop.inputState.keyboardAt = keyboardAt
       # A new processor speed (`cpu_mode`) takes effect here, no restart.
       applyCpuMode(self.frameConfig.deviceConfig.cpuMode)
       # So does the sound: its volume, mute and route (docs/audio.md).
@@ -1303,10 +1301,10 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
     # Every scene is read again, the layouts too: what a desktop kept (its
     # windows) goes to the next one (interpreter.carryLayoutState).
     self.carryDesktop()
-    cleanupSceneTableRuntime(self.scenes)
+    let host = self.sceneHost
+    host.dropScene()
+    host.dropWindows()
     dropParkedLayout()
-    failedWindows.clear()
-    self.scenes = initTable[SceneId, FrameScene]()
     self.currentSceneId = getFirstSceneId()
     self.configureControlCode()
     self.configureLocalAccessOverlay()
@@ -1348,58 +1346,100 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       setPersistedStateFromPayload(mainSceneId.get(), payload["state"])
     # The layout goes along to the main scene, as on any switch: the same one
     # when it is not among the scenes replaced, else what it kept (its
-    # windows) to the next one. Its windows are drawn anew either way.
+    # windows) to the next one. Its windows are drawn anew either way, and
+    # the instances of the scenes replaced go
+    # (single_scene_host.scenesReplaced).
     self.carryDesktop()
-    self.carryLayout(self.currentSceneId, mainSceneId.get())
-    if not parkedLayout.isNil:
-      if parkedLayout.id in sceneIds:
-        dropParkedLayout()
-      else:
-        parkedLayout.slots.setLen(0)
-        rhythmMarkDue(parkedLayout)
-    failedWindows.clear()
-    for sceneId in sceneIds:
-      if self.scenes.hasKey(sceneId):
-        cleanupSceneRuntime(self.scenes[sceneId])
-        self.scenes.del(sceneId)
+    self.sceneHost.scenesReplaced(sceneIds, mainSceneId.get())
     stopSceneSoundsUnless(proc (sceneId: string): bool = hasExportedScene(sceneId.SceneId))
-    self.currentSceneId = mainSceneId.get()
     self.forceSceneReload = true
     self.triggerRenderNext = true
     wakeRenderLoop()
 
-proc sceneEvents*(self: RunnerThread): EventLoop =
-  ## This runner's dispatcher, made on first use. Owned by the runner thread:
-  ## every other thread reaches it through `eventChannel`.
-  if self.eventLoop.isNil:
-    self.eventLoop = newEventLoop(EventHost(
-      requestRender: proc () = (self.triggerRenderNext = true; wakeRenderLoop()),
-      selectScene: proc (payload: JsonNode): bool = self.selectScene(payload),
-      displayPower: proc (on: bool) =
-        if on: drivers.turnOn() else: drivers.turnOff(),
-      runtimeCommand: proc (command: RuntimeCommand, payload: JsonNode) = self.runtimeCommand(command, payload),
-      sceneFor: proc (target: Option[SceneId]): FrameScene =
-        let sceneId = if target.isSome: target.get() else: self.currentSceneId
-        if self.scenes.hasKey(sceneId):
-          return self.scenes[sceneId]
-        self.logSignal(%*{"event": "dispatchEvent:error", "error": "Scene not initialized",
-            "sceneId": sceneId.string}),
+proc sceneHost*(self: RunnerThread): SingleSceneHost =
+  ## This runner's scene host and, with it, its dispatcher, made on first use.
+  ## Owned by the runner thread: every other thread reaches it through
+  ## `eventChannel`.
+  if self.host.isNil:
+    let host = SingleSceneHost(
+      frameConfig: self.frameConfig,
+      logger: self.logger,
+      sceneId: some(self.firstSceneId),
+      # Every scene the frame showed stays, in the host's `windows`, and none
+      # is let go for room: a Pi has no limit (app_runtime.windowLimit).
+      windowed: true,
+      # The scene switched to always heard the `setCurrentScene` here.
+      tellsEverySwitch: true,
+      definitionOf: definitionOf,
       runScene: proc (scene: FrameScene, event: string, payload: JsonNode) =
         self.runSceneEvent(scene, event, payload),
-      sceneListens: proc (scene: FrameScene, event: string): bool = sceneListensTo(scene, event),
+      initialState: proc (sceneId: SceneId): JsonNode = loadPersistedState(sceneId),
+      requestSelect: proc (sceneId: string): bool =
+        # A switch is made at once. The new scene's init is part of the wait
+        # the loading mark is for.
+        self.beginSceneLoading()
+        self.host.makeCurrent(SceneId(sceneId))
+        true,
       sceneOrder: proc (): seq[SceneId] = sceneOrderSnapshot(),
       sceneCategory: proc (sceneId: SceneId, at: int): string = getSceneListing(sceneId).category,
-      keyboardAt: proc (x, y: int): bool = sceneKeyboardAt(self.currentSceneId, x, y),
-      log: proc (entry: JsonNode) = self.logSignal(entry),
-      secretFields: proc (): seq[string] = secretStateFieldNames(),
-      holdsScene: proc (sceneId: string): bool = knowsSceneFields(sceneId),
-    ), self.frameConfig)
+      runtimeCommand: proc (command: RuntimeCommand, payload: JsonNode) = self.runtimeCommand(command, payload),
+      displayPower: proc (on: bool) =
+        if on: drivers.turnOn() else: drivers.turnOff(),
+      logEntry: proc (entry: JsonNode) = self.logSignal(entry),
+      failed: proc (what: string, sceneId: SceneId, error: ref Exception) =
+        if what == "window":
+          self.logSignal(%*{"event": "render:error:scene:init", "sceneId": sceneId.string, "error": $error.msg})
+        else:
+          self.logSignal(%*{"event": "event:error", "name": what, "sceneId": sceneId.string, "error": $error.msg,
+            "stacktrace": error.getStackTrace()}),
+    )
+    self.host = host
+    host.start()
+    # The dispatcher's host is the scene host's, but for what a Pi answers
+    # its own way.
+    let loop = host.events
+    loop.host.requestRender = proc () = (self.triggerRenderNext = true; wakeRenderLoop())
+    loop.host.selectScene = proc (payload: JsonNode): bool = self.selectScene(payload)
+    loop.host.sceneFor = proc (target: Option[SceneId]): FrameScene =
+      # Every scene the frame showed is in memory, so an event aimed at one
+      # reaches it; none is built for an event (docs/events.md "Known host
+      # differences").
+      let sceneId = if target.isSome: target.get() else: self.currentSceneId
+      result = host.held(sceneId)
+      if result.isNil:
+        self.logSignal(%*{"event": "dispatchEvent:error", "error": "Scene not initialized",
+            "sceneId": sceneId.string})
+    # The registry's fields, which other threads read too (scenes.nim).
+    loop.host.secretFields = proc (): seq[string] = secretStateFieldNames()
+    loop.host.holdsScene = proc (sceneId: string): bool = knowsSceneFields(sceneId)
     # On this thread an event goes straight into the queue (channels.nim).
-    let loop = EventLoop(self.eventLoop)
     localEventSink = proc (scene: Option[SceneId], event: string, payload: JsonNode, origin: EventOrigin) {.gcsafe.} =
       {.cast(gcsafe).}:
         loop.enqueue(origin, event, payload, scene)
-  EventLoop(self.eventLoop)
+  self.host
+
+when defined(testing):
+  type HeldScenes* = distinct SingleSceneHost
+    ## The scenes a runner holds, by id, for a test to look at.
+
+  proc scenes*(self: RunnerThread): HeldScenes =
+    HeldScenes(self.sceneHost)
+
+  proc getOrDefault*(held: HeldScenes, sceneId: SceneId, default: FrameScene = nil): FrameScene =
+    result = SingleSceneHost(held).held(sceneId)
+    if result.isNil:
+      result = default
+
+  proc hasKey*(held: HeldScenes, sceneId: SceneId): bool =
+    not held.getOrDefault(sceneId).isNil
+
+  proc `[]`*(held: HeldScenes, sceneId: SceneId): FrameScene =
+    result = held.getOrDefault(sceneId)
+    if result.isNil:
+      raise newException(KeyError, "the runner holds no scene " & sceneId.string)
+
+  proc len*(held: HeldScenes): int =
+    SingleSceneHost(held).windows.len + ord(not SingleSceneHost(held).scene.isNil)
 
 const MessageLoopYieldEvery = DefaultDrainBudget
 
@@ -1533,8 +1573,7 @@ proc createRunnerThread*(args: (FrameConfig, Logger, Option[SceneId])) =
   {.cast(gcsafe).}:
     var runnerThread = RunnerThread(
       frameConfig: args[0],
-      scenes: initTable[SceneId, FrameScene](),
-      currentSceneId: if args[2].isSome: args[2].get() else: getFirstSceneId(),
+      firstSceneId: if args[2].isSome: args[2].get() else: getFirstSceneId(),
       lastRenderAt: 0,
       sleepFuture: none(Future[void]),
       isRendering: false,
