@@ -775,6 +775,8 @@ proc selectFromEvent(host: SingleSceneHost, payload: JsonNode): bool =
     host.pendingSwitchPayload = copy(payload)
   true
 
+proc buildForInput(host: SingleSceneHost)
+
 proc start*(host: SingleSceneHost) =
   ## Builds the dispatcher around this host. Call once `frameConfig` and the
   ## platform's callbacks are set, and again after either changes.
@@ -804,8 +806,10 @@ proc start*(host: SingleSceneHost) =
       # front) finds it, as on a Pi. Not without a desktop where only a few
       # run (an ESP32): a switch queued for the wake would build the scene it
       # leaves.
+      # Through `buildForInput`: a scene that cannot start is left unbuilt
+      # and the frame's own keys go on, as without a desktop.
       if host.windowed and host.scene.isNil and builtInScenesStay:
-        discard host.ensureScene()
+        host.buildForInput()
       host.scene,
     runScene: proc (scene: FrameScene, event: string, payload: JsonNode) =
       host.runOn(scene, event, payload),
