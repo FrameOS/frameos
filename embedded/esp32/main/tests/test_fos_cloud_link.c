@@ -13,9 +13,9 @@
  *      -Iframeos/src/frameos/cloud embedded/esp32/main/tests/test_fos_cloud_link.c \
  *      -o /tmp/test_fos_cloud_link && /tmp/test_fos_cloud_link
  *
- * (.github/workflows/e2e-docker.yml and the backend suite's
- * test_esp32_cloud_link.py run exactly that.) An argument is the number of
- * fuzzed messages; a second one the seed.
+ * (The backend suite's test_esp32_cloud_link.py runs exactly that; the
+ * firmware job of .github/workflows/e2e-docker.yml builds it plain, with
+ * -O2.) An argument is the number of fuzzed messages; a second one the seed.
  */
 #include <stdio.h>
 #include <stdlib.h>

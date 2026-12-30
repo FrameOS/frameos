@@ -549,20 +549,21 @@ jobs:
           # The provider URL rules and the cloud link's rules are one file
           # each for the firmware and the Linux runtime
           # (frameos/src/frameos/cloud, fos_url_guard.c and the header
-          # fos_cloud_link.h): under the sanitizers, because the second one
-          # reads bytes the frame did not make and its test ends in a fuzz
-          # against the reader the firmware had. No leak check: it needs
-          # ptrace, which a container may not give, and nothing here
-          # allocates but the test.
-          cc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
-            -Iframeos/src/frameos/cloud \
+          # fos_cloud_link.h). The second one reads bytes the frame did not
+          # make, and its test ends in a fuzz against the reader the firmware
+          # had. Plain builds here, like their neighbours: the sanitizers
+          # run the same two programs in the backend suite
+          # (test_esp32_cloud_link.py). Built with -fsanitize=address in
+          # this image, they did not finish on the runners (this step ran
+          # for half an hour, twice, where it takes a minute).
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iframeos/src/frameos/cloud \
             frameos/src/frameos/cloud/fos_url_guard.c embedded/esp32/main/tests/test_fos_url_guard.c \
             -o /tmp/test_fos_url_guard
-          ASAN_OPTIONS=detect_leaks=0 /tmp/test_fos_url_guard
-          cc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
-            -Iframeos/src/frameos/cloud embedded/esp32/main/tests/test_fos_cloud_link.c \
+          /tmp/test_fos_url_guard
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iframeos/src/frameos/cloud \
+            embedded/esp32/main/tests/test_fos_cloud_link.c \
             -o /tmp/test_fos_cloud_link
-          ASAN_OPTIONS=detect_leaks=0 /tmp/test_fos_cloud_link
+          /tmp/test_fos_cloud_link
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
             -Iembedded/esp32/components/monocypher \
             embedded/esp32/main/fos_minisig.c embedded/esp32/main/tests/test_fos_minisig.c \
