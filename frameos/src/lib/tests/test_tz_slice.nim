@@ -123,6 +123,9 @@ suite "per-zone tz slices":
     # An offset with no magnitude in 32 bits, and a change after the last day there is a date for.
     check loadTimeZoneSlice(sliceOf([("x", 0.0, -2147483648)]))
     check posixTzRule("Test/Zone", 1.0) == ""
+    # With a name of letters, the one a board's Nim freed a stray pointer for.
+    check loadTimeZoneSlice(sliceOf([("GMT", 0.0, -2147483648)]))
+    check posixTzRule("Test/Zone", 1.0) == ""
     check loadTimeZoneSlice(sliceOf([("STD", 0.0, 0), ("DST", 1e7, 3600), ("STD", 1e15, 0)]))
     check posixTzRule("Test/Zone", 1.0) == ""
     check posixTzRule("Test/Zone", 1e16) == "STD0"
