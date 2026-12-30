@@ -537,3 +537,17 @@ async def test_process_log_bootup_without_a_version_only_closes_a_verified_updat
     # No version in the line: the done row keeps the one the update named.
     assert db.get(Frame, frame.id).firmware_update["status"] == "done"
     assert db.get(Frame, frame.id).firmware_update["version"] == "2026.10.6"
+
+
+def test_the_boot_version_is_read_in_linear_time():
+    from time import perf_counter
+
+    from app.models.log import _frameos_version_from_boot
+
+    assert _frameos_version_from_boot("v2026.12.10+abc") == "2026.12.10"
+    assert _frameos_version_from_boot("FrameOS 2026.9.1-dev") == "2026.9.1"
+    assert _frameos_version_from_boot("unknown") is None
+    # An open-ended \d+ took about 50 s on this one, holding the event loop.
+    started = perf_counter()
+    assert _frameos_version_from_boot("0" * 200_000) is None
+    assert perf_counter() - started < 5
