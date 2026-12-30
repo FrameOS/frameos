@@ -199,3 +199,45 @@ async def test_scp_upload_carries_the_mode_on_the_local_temp_file(monkeypatch: p
     await rx.upload_file(None, None, _ssh_frame(), "/srv/frameos/frame.json", b"{}", transport="ssh", mode=0o600)
 
     assert modes == [0o600]
+
+
+class _SilentRedis(_AnsweringRedis):
+    async def blpop(self, key, timeout=None):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_an_upload_that_times_out_says_nothing_of_the_file(monkeypatch: pytest.MonkeyPatch):
+    """The chunks of frame.json ride in the command (its keys, the Wi-Fi),
+    and a timeout's text ends up in the frame's log."""
+    import base64
+
+    lines: list[str] = []
+
+    async def fake_log(_db, _redis, _frame_id, _kind, line, *_args, **_kwargs):
+        lines.append(line)
+
+    monkeypatch.setattr(remote_exec, "log", fake_log)
+    frame = SimpleNamespace(id=43)
+    data = b'{"serverApiKey": "the-frames-key"}'
+    with pytest.raises(TimeoutError, match="timed-out") as failed:
+        await rx._shell_upload_via_remote(None, _SilentRedis(), frame, "/srv/frameos/frame.json", data, 30)
+    with pytest.raises(TimeoutError, match="timed-out") as chunk:
+        await rx._exec_via_remote(_SilentRedis(), frame, "printf %s " + base64.b64encode(data).decode(), 30)
+    for text in (str(failed.value), str(chunk.value), *lines):
+        assert base64.b64encode(data).decode()[:16] not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("log_command, shown", [(True, "cat secret"), ("read a file", "read a file"), (False, None)])
+async def test_a_command_kept_out_of_the_log_is_not_in_its_timeout(monkeypatch: pytest.MonkeyPatch, log_command, shown):
+    async def fake_log(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(remote_exec, "log", fake_log)
+    with pytest.raises(TimeoutError, match="timed-out") as failed:
+        await rx._run_command_remote(
+            None, _SilentRedis(), SimpleNamespace(id=44), "cat secret", 30, log_command=log_command
+        )
+    assert ("cat secret" in str(failed.value)) is (log_command is True)
+    assert shown is None or shown in str(failed.value)

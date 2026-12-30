@@ -379,12 +379,26 @@ proc execShellSimple(rawCmd: string;
 # ----------------------------------------------------------------------------
 # All command handlers
 # ----------------------------------------------------------------------------
+proc commandLogLine*(name: string; args: JsonNode): string =
+  ## A command as the journal may hold it: what was asked and of what, never
+  ## what was handed over. An upload over the shell is `printf` with a piece
+  ## of the file in it (frame.json and every key there), an http command has
+  ## the frame's key in its headers and its query, and the journal is copied
+  ## to the boot partition for whoever is asked for help (postboot_log.py).
+  result = name
+  for key in ["path", "src", "dst", "method"]:
+    if args{key}.getStr("").len > 0:
+      result.add(" " & key & "=" & args{key}.getStr().split('?', 1)[0])
+  for key in ["cmd", "body", "data"]:
+    if args{key}.getStr("").len > 0:
+      result.add(" " & key & "=" & $args{key}.getStr().len & " bytes")
+
 proc handleCmd(cmd: JsonNode; ws: WebSocket; cfg: FrameConfig): Future[void] {.async.} =
   let id = cmd{"id"}.getStr()
   let name = cmd{"name"}.getStr()
   let args = cmd{"args"}
 
-  echo &"📥 cmd: {name}({args})"
+  echo "📥 cmd: ", commandLogLine(name, args)
 
   # No remote execution available
   if not cfg.agent.agentRunCommands:

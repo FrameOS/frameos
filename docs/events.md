@@ -9,9 +9,7 @@ send them and what a host does with one. Three files, one job each:
 | this file | The rules that do not fit in a table. |
 | [`event-fixtures.json`](event-fixtures.json) | The conformance corpus. Add a case there first; a runner that disagrees is the bug. |
 
-The history — what was wrong, and where this is going — is
-[`event-system-analysis.md`](event-system-analysis.md). This file describes the
-tree as it is. Everything under [The model](#the-model) is one dispatcher,
+This file describes the tree as it is. Everything under [The model](#the-model) is one dispatcher,
 `frameos/src/frameos/event_loop.nim` and the C its rules are in
 (`frameos/src/frameos/dispatch/fos_dispatch.c`, [where a rule
 lives](#where-a-rule-lives)), which the Linux runner, the ESP32 runtime
@@ -1046,7 +1044,10 @@ came. A rule does one of two things:
   section says so before a longer one is saved, which the cloud's frame
   refuses and a backend's ignores. The emitted event is a normal
   envelope: the allow-list is asked of `eventMap` like any origin, and what the
-  map emits is never mapped again, so a rule cannot feed itself.
+  map emits is never mapped again, so a rule cannot feed itself. A `button`
+  or key a scene's own code dispatched meets the maps too, but a rule it sets
+  off emits what a scene may send and no more: `volumeUp` is refused as the
+  scene's.
 
 **`voiceChat`** (`docs/voice-chat.md`) is the one emit that is not the
 dispatcher's to carry out: a `button` rule emitting it on a key's `longPress`

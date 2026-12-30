@@ -15,7 +15,7 @@
 
 import { PhotoLinkRedactor } from "../photos/share-links-in-scenes";
 import { AiRequestError } from "./errors";
-import { estimatedUsage } from "./loop";
+import { argumentBytesCounter, estimatedUsage } from "./loop";
 import type { ResponsesToolDefinition, ResponseUsage } from "./openai";
 import { streamModel } from "./provider";
 import { SCENE_GUIDE_SECTIONS } from "./scene-guide.gen";
@@ -244,6 +244,7 @@ export async function runAppChat(input: {
     },
   ]);
   let written = "";
+  const argumentBytes = argumentBytesCounter();
   let result;
   try {
     result = await streamModel({
@@ -253,6 +254,9 @@ export async function runAppChat(input: {
       model: input.model,
       // The panel's contract is a single JSON body, not a stream (it fakes
       // typing client-side): kept only to say what a broken call cost.
+      onFunctionCallProgress: ({ bytes }) => {
+        argumentBytes.add(bytes);
+      },
       onTextDelta: (delta) => {
         written += delta;
       },
@@ -262,7 +266,7 @@ export async function runAppChat(input: {
     });
   } catch (error) {
     const refused = error instanceof AiRequestError;
-    const usage = refused ? undefined : estimatedUsage(instructions, messages, 0, written);
+    const usage = refused ? undefined : estimatedUsage(instructions, messages, 0, written, argumentBytes.total());
     if (usage) {
       input.onFailedUsage?.(usage);
     }

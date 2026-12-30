@@ -1,8 +1,7 @@
 # FrameOS convergence — the work that reduces the count of parallel systems
 
-*Written 2026-08-30, from the re-run of `docs/convergence-brutal-analysis.md`
-(the diagnosis; read it first). This file carries only open work — history
-lives in git. Read cold: each item says what exists before what to do.
+*Written 2026-08-30. This file carries only open work — history lives in
+git. Read cold: each item says what exists before what to do.
 When an item ships, delete it. Content, cloud services, manual test
 sweeps and repo-wide odds and ends live in `docs/todo.md`,
 `docs/scenes-todo.md` and `docs/manual-testing-todo.md`; this file is only
@@ -106,7 +105,7 @@ direction only — preview = last release, frame = whatever it runs:
 ## 5. Grow the loadable catalog toward the built-in one
 
 The firmware's built-in catalog (`frameos/src/apps`) is still bigger than
-the loadable one (19 JS apps under `repo/apps`). The converter's misses are
+the loadable one (`repo/apps`). The converter's misses are
 the roadmap, not a porting program. A built-in that
 gets a JS replacement is retired through `docs/retired-apps.json`
 (docs/retired-apps.md): stored scenes move to the JS app, older firmware is
@@ -115,8 +114,7 @@ still sent the Nim keyword, and the Nim app goes in the same change.
 - [ ] Each primitive that clears a real cluster (the `scene_convert`
   event's `manual_port_primitives` counts them) gets a bridge call or a
   JS port of the built-ins it unblocks — demand-ordered, one at a time,
-  never a bulk port. Sixteen built-ins have gone that way so far
-  (`docs/retired-apps.json`). What stays Nim on purpose:
+  never a bulk port. `docs/retired-apps.json` lists what has gone that way. What stays Nim on purpose:
   `downloadImage` (the planner tests' decoder producer, no flash to save),
   `downloadUrl` (spooled bodies for `icalJson`), `localImage` (folders and
   color sidecars), the render/logic primitives and the big date apps.
@@ -217,5 +215,4 @@ Roughly in the order they would come back:
   stage 4 retires them from the backend (opt-in, never a default verb).
 - **Porting the Nim built-ins wholesale** — item 5 is the demand-driven
   version; wholesale stays parked.
-- **The cloud's scope** (is this a canvas or a company) — restated by the
-  analysis, unanswered; no new cloud surface until it is.
+- **The cloud's scope** (is this a canvas or a company) — unanswered; no new cloud surface until it is.

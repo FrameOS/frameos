@@ -59,6 +59,7 @@ int frameos_tree_marked(FosFiber *f);
 void frameos_tree_mark(FosFiber *f);
 int frameos_tree_begin(JSContext *ctx, JSValueConst tree);
 void frameos_tree_end(JSValueConst tree);
+void frameos_tree_adopt(FosTree *t);
 int frameos_tree_effects(JSContext *ctx, JSValueConst tree, int *ran);
 int32_t frameos_tree_block(JSContext *ctx, JSValueConst tree, FosFiber *f, int32_t nth);
 void frameos_tree_set_handlers(JSContext *ctx, JSValueConst tree, FosFiber *f, JSValue fns, int32_t count);
@@ -990,6 +991,25 @@ static JSValue frameos_tree_value(JSContext *ctx, JSValueConst holder) {
   return tree;
 }
 
+/* The places its components' outputs had in a reader's list, forgotten. */
+static void fos_slots_gone(FosFiber *f) {
+  for (; f; f = f->sibling) {
+    f->slot = -1;
+    fos_slots_gone(f->child);
+    fos_slots_gone(f->pending);
+  }
+}
+
+/* A reader that has not read this tree last takes it (jsx.nim treeRead). The
+   tree is an object of the app's entry, which scene code can take out, put
+   back or put in another app's: the places its fibers name are in the list
+   of the reader before. A new number, so that one starts over too. */
+void frameos_tree_adopt(FosTree *t) {
+  t->serial = ++frameos_tree_serial;
+  t->ndead = 0;
+  fos_slots_gone(t->root);
+}
+
 /* get() is about to run: it is the tree's root component, so its hooks and
    its signal reads are the root's. What ran before, for frameos_tree_leave. */
 static FosFiber *frameos_tree_enter(JSContext *ctx, JSValueConst tree) {
@@ -1343,6 +1363,8 @@ proc frameosTreeElement(ctx: ptr JSContext, v: JSValueConst): cint {.importc: "f
 proc treeBegin*(ctx: ptr JSContext, tree: JSValueConst): bool {.importc: "frameos_tree_begin", nodecl.}
   ## A reading of `tree` begins; false, with an exception, inside another.
 proc treeEnd*(tree: JSValueConst) {.importc: "frameos_tree_end", nodecl.}
+proc treeAdopt*(t: ptr FosTree) {.importc: "frameos_tree_adopt", nodecl.}
+  ## Another reader takes `t`: its components' places are in no list yet.
 proc treeChildrenBegin*(f: ptr FosFiber) {.importc: "frameos_tree_children_begin", nodecl.}
   ## `f`'s output is about to be read: what it had are its components not found yet.
 proc treeChildrenEnd*(ctx: ptr JSContext, tree: JSValueConst, f: ptr FosFiber) {.importc: "frameos_tree_children_end", nodecl.}

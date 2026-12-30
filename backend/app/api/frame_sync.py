@@ -1022,7 +1022,7 @@ async def _frame_admin_session_headers(
     if status != 200:
         raise HTTPException(
             status_code=HTTPStatus.BAD_GATEWAY,
-            detail=f"Frame admin login failed: {status} {_decode_bytes(body)}",
+            detail=f"Frame admin login failed: {status} {_frame_error_detail(body)}".rstrip(),
         )
     set_cookie = headers.get("set-cookie") or headers.get("Set-Cookie")
     if not set_cookie:
@@ -1477,7 +1477,7 @@ async def _push_frame_sync_payload(
     if status != 200:
         raise HTTPException(
             status_code=HTTPStatus.BAD_GATEWAY,
-            detail=f"Frame sync write failed: {status} {_decode_bytes(response_body)}",
+            detail=f"Frame sync write failed: {status} {_frame_error_detail(response_body)}".rstrip(),
         )
     try:
         answer = json.loads(response_body) if response_body else {}
@@ -1617,7 +1617,7 @@ async def push_service_settings_to_device(
     if status != 200:
         raise HTTPException(
             status_code=HTTPStatus.BAD_GATEWAY,
-            detail=f"Frame settings write failed: {status} {_decode_bytes(response_body)}",
+            detail=f"Frame settings write failed: {status} {_frame_error_detail(response_body)}".rstrip(),
         )
     return payload
 
@@ -1654,7 +1654,10 @@ def backend_state_push_payload(frame: Frame) -> dict[str, Any]:
             payload[key] = value
     scenes = copy.deepcopy(frame.scenes) if isinstance(frame.scenes, list) else []
     retire_compiled_scenes(scenes)
-    payload["scenes"] = scenes
+    # As every other path sends them: a store scene with the list of service
+    # keys it was granted (without one the runtime holds it to none, and it
+    # reads what another scene was given), in the form its runtime reads.
+    payload["scenes"] = scenes_for_frame(with_setting_grants(frame, scenes), frame_runtime_version(frame))
     auth = normalize_frame_admin_auth(frame.frame_admin_auth)
     if auth["enabled"] and auth["user"] and auth["pass"]:
         payload["frame_admin_auth"] = auth
@@ -1717,7 +1720,7 @@ async def activate_scene_over_admin_api(
     if status != 200:
         raise HTTPException(
             status_code=HTTPStatus.BAD_GATEWAY,
-            detail=f"Frame refused the scene activation: {status} {_decode_bytes(response_body)}",
+            detail=f"Frame refused the scene activation: {status} {_frame_error_detail(response_body)}".rstrip(),
         )
 
 
@@ -1948,7 +1951,7 @@ async def _adoption_claim(
     token = str(answer.get("error") or "")
     if token in ADOPT_REFUSALS:
         _bad_request(ADOPT_REFUSALS[token])
-    detail = str(answer.get("detail") or answer.get("error") or _decode_bytes(raw)).strip()
+    detail = str(answer.get("detail") or answer.get("error") or "").strip()[:200]
     _bad_request(f"The frame refused the adoption (HTTP {status}){': ' + detail if detail else ''}")
     return {}  # unreachable: _bad_request raises
 

@@ -160,7 +160,7 @@ Requires [ESP-IDF](https://docs.espressif.com/projects/esp-idf/) v5.5.x:
 
 ```bash
 mkdir -p ~/esp && cd ~/esp
-git clone --depth 1 --branch v5.5.4 --recursive --shallow-submodules \
+git clone --depth 1 --branch v5.5.7 --recursive --shallow-submodules \
   https://github.com/espressif/esp-idf.git
 cd esp-idf && ./install.sh esp32s3,esp32c3
 ```
@@ -177,7 +177,7 @@ the S31.
 The registry components (`main/idf_component.yml`, and
 `components/frameos_display/idf_component.yml`'s TinyUSB for the S3's USB
 disk) are pinned by two locks: `dependencies.lock` (what the S3 solves on
-5.5.4, `espressif/tinyusb` its own) and `dependencies.lock.esp32s31` (what
+5.5.7, `espressif/tinyusb` its own) and `dependencies.lock.esp32s31` (what
 the S31 solves on 6.1.1, its extras `espressif/esp_tinyusb` and
 `espressif/cjson` included; `CMakeLists.txt` names it). A change to the manifest refreshes both, each from a configure of
 its own target in its own toolchain image: a lock whose manifest hash is
@@ -664,7 +664,7 @@ for the two Spectra boards most of the bench work runs on:
   in full with a `render:animation` summary of the rest. DVD Logo Bounce
   runs at 19.6 fps there (one frame per 300 s before, ~570 ms a frame when
   forced); `docs/realtime-rendering.md` has the measurements and
-  `docs/realtime-todo.md` what is left. The controller's own
+  `docs/perf-todo.md` what is left. The controller's own
   setup goes over a 9-bit 3-wire SPI bit-banged on GPIO41 (clock) and GPIO48
   (data) with chip-select and reset on a TCA9535 IO expander at 0x20 (SDA39/
   SCL40; later batches carry an HT8574 at 0x39), the sequence Seeed's own
@@ -2670,7 +2670,8 @@ carrying the INTERNAL cap. That includes the
 `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL` pool (64 KB in sdkconfig.defaults):
 ESP-IDF carves it out at boot as a DMA|INTERNAL region *without*
 `MALLOC_CAP_DEFAULT` (`esp_psram_extram_reserve_dma_pool`), a last resort
-for DMA-capable allocations once the main heap is full. `malloc()`, lwIP's
+for DMA-capable allocations once the main heap is full. ESP-IDF 5.5.7 gave it
+that cap, and `malloc()` with it; `main/fos_dma_pool.c` keeps it as it was. `malloc()`, lwIP's
 pbufs and the socket side of a TLS dial never see it, so the familiar number
 overstates what a dial can get by up to 64 KB. `fos_mem_internal_malloc_free()`
 / `_largest()` (`fos_mem.h`) report the `INTERNAL | DEFAULT` subset; the

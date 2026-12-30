@@ -15,12 +15,13 @@ from app.api.auth import get_current_user
 from app.api import api_open, api_project, api_user, api_public
 from app.api.project_auth import get_current_project
 from fastapi.middleware.gzip import GZipMiddleware
-from app.middleware import BodyCeilingMiddleware, GzipRequestMiddleware
+from app.middleware import BodyCeilingMiddleware, GzipRequestMiddleware, RequestCeilingMiddleware
 from app.ws.frame_hub import router as frame_hub_router
 from app.ws.remote_ws import router as remote_ws_router
 from app.ws.terminal_ws import router as terminal_ws_router
 from app.websockets import register_ws_routes, redis_listener
 from app.config import config, normalize_ingress_path
+from app.utils.upload_limits import MAX_ASSET_UPLOAD_BYTES, MULTIPART_OVERHEAD_BYTES
 from app.utils.posthog import initialize_posthog, capture_exception as posthog_capture_exception
 
 @asynccontextmanager
@@ -48,6 +49,9 @@ app.add_middleware(GZipMiddleware)
 # the body as the route would read it, decompressed.
 app.add_middleware(BodyCeilingMiddleware, limits=UNAUTHENTICATED_BODY_LIMITS)
 app.add_middleware(GzipRequestMiddleware)
+# Outside the gzip one, which reads a compressed body whole. The largest body
+# any route takes is an asset upload.
+app.add_middleware(RequestCeilingMiddleware, limit=MAX_ASSET_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES)
 if config.HASSIO_RUN_MODE != "ingress":
     # A mutation that rides the session cookie must come from one of our own
     # pages (app/utils/same_origin.py). Under ingress the credential is Home

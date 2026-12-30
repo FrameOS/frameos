@@ -24,8 +24,9 @@ public final class APIClient: @unchecked Sendable {
     public var onUnauthorized: (@Sendable () -> Void)?
 
     /// `keepsCredentials: false`: nothing it is handed goes to the Keychain.
-    /// For a sign-in that may turn out to be another account's (and what
-    /// `retire` makes of a client the app has let go).
+    /// For a sign-in, which may fail halfway or turn out to be another
+    /// account's, until `keep()` (and what `retire` makes of a client the app
+    /// has let go).
     public init(account: Account, credentials: AccountCredentials, keepsCredentials: Bool = true) {
         self.account = account
         self.credentials = credentials
@@ -76,6 +77,17 @@ public final class APIClient: @unchecked Sendable {
         keepsCredentials = false
         lock.unlock()
         onUnauthorized = nil
+    }
+
+    /// The sign-in this client began is done and its account the app's: what
+    /// it holds goes to the Keychain, and so does what it is handed from here on.
+    func keep() {
+        persistCookiesIfChanged()
+        lock.lock()
+        keepsCredentials = true
+        let snapshot = credentials
+        lock.unlock()
+        snapshot.save(accountId: account.id)
     }
 
     // MARK: paths
@@ -179,6 +191,7 @@ public final class APIClient: @unchecked Sendable {
     /// Sends a request, raising `APIError` on a non-2xx answer.
     @discardableResult
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try ApiPaths.refuseDotSegments(request)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw APIError(status: 0, message: "No answer from \(account.planeLabel).")
@@ -223,6 +236,7 @@ public final class APIClient: @unchecked Sendable {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    try ApiPaths.refuseDotSegments(request)
                     let (bytes, response) = try await session.bytes(for: request)
                     guard let http = response as? HTTPURLResponse else {
                         throw APIError(status: 0, message: "No answer from \(account.planeLabel).")
@@ -275,7 +289,7 @@ public final class APIClient: @unchecked Sendable {
     func persistCookiesIfChanged() {
         let current = cookies().filter { cookie in
             // Short-lived sign-in helpers stay in memory.
-            cookie.name != "frameos_signin_pending" && cookie.name != "frameos_webauthn_challenge"
+            !["frameos_signin_pending", "frameos_link_pending", "frameos_webauthn_challenge"].contains(cookie.name)
         }.map(StoredCookie.init).sorted { $0.name < $1.name }
         lock.lock()
         let changed = current != lastSavedCookies
@@ -340,6 +354,23 @@ public enum ApiPaths {
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
+    /// Whether a wire path has a `.` or `..` segment, encoded or not. The HTTP
+    /// client or a proxy in front of the plane may resolve it, so an id
+    /// holding one (a scene's, which its author wrote) would name another route.
+    static func hasDotSegment(_ wirePath: String) -> Bool {
+        wirePath.components(separatedBy: "/").contains { part in
+            let plain = part.replacingOccurrences(of: "%2e", with: ".", options: .caseInsensitive)
+            return plain == "." || plain == ".."
+        }
+    }
+
+    static func refuseDotSegments(_ request: URLRequest) throws {
+        guard let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        if hasDotSegment(parts.percentEncodedPath) {
+            throw APIError(status: 0, message: "That name cannot be used in an address.")
+        }
+    }
+
     static func formEncode(_ fields: [String: String]) -> String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
@@ -348,13 +379,19 @@ public enum ApiPaths {
         }.joined(separator: "&")
     }
 
+    /// A name inside a part's header: a file's own name may hold a quote or a
+    /// line break, which would end the value, or the header, there.
+    private static func quoted(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { "\"\r\n".unicodeScalars.contains($0) ? "_" : $0 }))
+    }
+
     static func multipartBody(_ parts: [APIClient.MultipartPart], boundary: String) -> Data {
         var body = Data()
         for part in parts {
             body.append(Data("--\(boundary)\r\n".utf8))
-            var disposition = "Content-Disposition: form-data; name=\"\(part.name)\""
+            var disposition = "Content-Disposition: form-data; name=\"\(quoted(part.name))\""
             if let filename = part.filename {
-                disposition += "; filename=\"\(filename.replacingOccurrences(of: "\"", with: "_"))\""
+                disposition += "; filename=\"\(quoted(filename))\""
             }
             body.append(Data("\(disposition)\r\n".utf8))
             if let contentType = part.contentType {

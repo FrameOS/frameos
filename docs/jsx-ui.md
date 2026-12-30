@@ -2317,6 +2317,6 @@ order is the tree's, absolute children last), group opacity (an element's opacit
 its paints instead of compositing the group once), letter spacing, inline
 boxes with their own background or padding inside a line of text, `min-content`
 / `max-content` sizes as classes (`w-min`, `w-max`), handlers on inline text (a `<span onClick>` in a block's line; one in a
-flex row is an element and works), a selection in a field (copy, paste,
-select all), momentum when a scroll is flung, and focus for frames with
-buttons and no glass: `docs/ui-todo.md` has the plan for those.
+flex row is an element and works), `<input type="checkbox">` as an element,
+and a field without a `value` (kept by the runtime, as a browser keeps one):
+`docs/ui-todo.md` has what is planned.

@@ -38,6 +38,14 @@ def test_a_refused_request_returns_from_the_handler():
     assert re.search(r"if \(!protected_access_allowed\(req\)\) return ", macro)
 
 
+def test_the_setup_portal_is_open_to_the_hotspot_alone():
+    # The portal's server answers on the station's side too for a moment, when
+    # the stored network comes back. A frame with no login was open there: to
+    # anyone on that network, every route of the admin API.
+    gate = _function(HTTP_SOURCE.read_text(), "static bool protected_access_allowed(httpd_req_t *req)")
+    assert re.findall(r"if \((.*)\) return true;", gate) == ["s_portal_mode && request_from_hotspot(req)"]
+
+
 def test_the_gate_is_used():
     # 26 handlers on 2026-10-26; a drop to none means the gate moved.
     source = HTTP_SOURCE.read_text()

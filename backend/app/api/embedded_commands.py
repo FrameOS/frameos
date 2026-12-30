@@ -49,6 +49,7 @@ from app.utils.embedded_commands import command_label
 from app.utils.embedded_scene_import import start_scene_import
 from app.utils.embedded_report import follow_device_address, reported_address
 from app.utils.request_ip import client_ip_for_request
+from app.utils.upload_limits import read_body_limited
 from app.utils.frame_commands import (
     ack_frame_command,
     ack_pull_backed_commands,
@@ -73,9 +74,7 @@ MAX_STATE_BYTES = 16 * 1024
 
 
 async def _json_body(request: Request) -> dict[str, Any]:
-    raw = await request.body()
-    if len(raw) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=HTTPStatus.REQUEST_ENTITY_TOO_LARGE, detail="Body too large")
+    raw = await read_body_limited(request, MAX_BODY_BYTES, "Body too large")
     if not raw.strip():
         return {}
     try:

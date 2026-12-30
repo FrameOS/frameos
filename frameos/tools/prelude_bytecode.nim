@@ -28,6 +28,8 @@ const
   FrameosDir = currentSourcePath().parentDir.parentDir
   OutPath = FrameosDir / "src" / "assets" / "prelude_bytecode.nim"
 
+proc withoutUnread(bytes, name: string): string
+
 proc compileGlobal(js: QuickJS, code, filename: string): string =
   ## `code` as a global script, compiled only, serialized with no debug info
   ## (JS_SetStripInfo JS_STRIP_DEBUG: 7.1 KB for the app prelude against
@@ -48,10 +50,34 @@ proc compileGlobal(js: QuickJS, code, filename: string): string =
   if size > 0:
     copyMem(addr result[0], buf, size)
   {.emit: """js_free(`js`->context, `buf`);""".}
+  result = withoutUnread(result, filename)
+
+{.emit: """/*INCLUDESECTION*/
+/* quickjs.c's own list of the atoms every runtime has: the first one after
+   them is a script's own first (JS_WriteObject2's first_atom). */
+enum {
+  FOS_JS_ATOM_NULL,
+#define DEF(name, str) FOS_JS_ATOM_ ## name,
+#include "quickjs/quickjs-atom.h"
+#undef DEF
+  FOS_JS_ATOM_END
+};
+""".}
+let firstScriptAtom {.importc: "FOS_JS_ATOM_END", nodecl.}: cint
 
 type BytecodeWalk = object
   data, name: string
   pos: int
+  copied: int       ## what of `data` is in `output`
+  output: string    ## `data` with the fields nothing reads written as none
+  atoms: seq[int]   ## the atoms the fields kept name, as the script numbers them
+  codes: seq[string] ## each function's code, which names atoms too
+
+proc blank(w: var BytecodeWalk, start: int) =
+  ## The field from `start` to here written as 0: no atom, no scope.
+  w.output.add w.data[w.copied ..< start]
+  w.output.add '\0'
+  w.copied = w.pos
 
 proc fail(w: BytecodeWalk, msg: string) =
   raise newException(ValueError, w.name & ": " & msg & " at byte " & $w.pos)
@@ -77,6 +103,11 @@ proc str(w: var BytecodeWalk) =
   let v = w.leb()
   w.skip((v shr 1) shl (v and 1))
 
+proc atom(w: var BytecodeWalk) =
+  ## An atom the frame reads: its number doubled, or an integer (odd).
+  let v = w.leb()
+  if (v and 1) == 0: w.atoms.add v shr 1
+
 proc value(w: var BytecodeWalk) =
   ## One value of JS_WriteObjectRec (quickjs.c, BC_VERSION 5).
   let tag = w.u8()
@@ -90,36 +121,87 @@ proc value(w: var BytecodeWalk) =
     if tag == 11: w.value()
   of 10: w.skip(w.leb())             # BigInt, its two's complement bytes
   of 13:                             # a module: a system app's (docs/system-apps.md)
-    discard w.leb()                  # its name
+    w.atom()                         # its name
     if w.leb() != 0:
       w.fail("a module that imports: a system app is one file")
     for i in 0 ..< w.leb():          # exports: a local's, or one of an import's
       if w.u8() == 0: discard w.leb()
-      else: discard w.leb(); discard w.leb()
-      discard w.leb()
+      else: discard w.leb(); w.atom()
+      w.atom()
     for i in 0 ..< w.leb(): discard w.leb() # star exports
     for i in 0 ..< w.leb():          # imports
-      discard w.leb(); w.skip(1); discard w.leb(); discard w.leb()
+      discard w.leb(); w.skip(1); w.atom(); discard w.leb()
     w.skip(1)                        # top-level await
     w.value()
   of 12:                             # function bytecode
     let flags = w.u8() or (w.u8() shl 8)
     discard w.u8()                   # js_mode
-    discard w.leb()                  # name
+    w.atom()                         # name
     var counts: array[8, int]
     for c in counts.mitems: c = w.leb()
     let (closureVars, cpool, codeLen) = (counts[5], counts[6], counts[7])
     for i in 0 ..< w.leb():          # locals: name, scope_next, var_ref_idx, flags
-      discard w.leb(); discard w.leb(); discard w.leb(); w.skip(1)
+      if w.leb() != 0:               # kept only for a direct eval
+        w.fail("a function with a direct eval, which reads the scopes left out here")
+      # The next variable of its scope: the compiler's and a direct eval's.
+      let start = w.pos
+      if w.leb() != 0: w.blank(start)
+      discard w.leb(); w.skip(1)
     for i in 0 ..< closureVars:      # name, var_idx, flags (u16)
-      discard w.leb(); discard w.leb(); w.skip(2)
+      let start = w.pos
+      let name = w.leb()
+      let stop = w.pos
+      discard w.leb()
+      # A variable of the module's own (JS_CLOSURE_MODULE_DECL) is found by
+      # its index: its name is for the words of an error alone.
+      if name != 0 and (ord(w.data[w.pos]) and 7) == 6:
+        let after = w.pos
+        w.pos = stop
+        w.blank(start)
+        w.pos = after
+      elif (name and 1) == 0: w.atoms.add name shr 1
+      w.skip(2)
+    if w.pos + codeLen <= w.data.len: w.codes.add w.data[w.pos ..< w.pos + codeLen]
     w.skip(codeLen)
     if (flags and (1 shl 10)) != 0:  # has_debug: filename, pc2line, source
-      discard w.leb(); w.skip(w.leb()); w.skip(w.leb())
+      w.atom(); w.skip(w.leb()); w.skip(w.leb())
     for i in 0 ..< cpool: w.value()
   else:
     w.fail("tag " & $tag & ", which the firmware's JS_ReadObject refuses " &
       "(embedded/esp32/components/frameos_quickjs/CMakeLists.txt reads what a compiled script holds)")
+
+proc withoutUnread(bytes, name: string): string =
+  ## `bytes` without what a script compiled with no debug info still says and
+  ## nothing on a frame reads: the scope each local stood in, which only the
+  ## compiler and a direct eval follow (a script with one is refused), and the
+  ## names of a module's own variables. A name no field or instruction names
+  ## any more is written empty: the names after it keep their numbers. An
+  ## error about such a variable says "lexical variable is not initialized".
+  var w = BytecodeWalk(data: bytes, name: name)
+  discard w.u8()
+  let count = w.leb()
+  var names: seq[string]
+  let table = w.pos
+  for i in 0 ..< count:
+    let start = w.pos
+    w.str()
+    names.add bytes[start ..< w.pos]
+  w.copied = w.pos
+  w.value()
+  w.output.add bytes[w.copied ..< bytes.len]
+  result = bytes[0 ..< table]
+  for i, text in names:
+    let number = firstScriptAtom.int + i
+    # In the code an atom is its number in four bytes, wherever it stands:
+    # bytes that happen to look like one keep a name for nothing.
+    let inCode = block:
+      var found = false
+      let wanted = "" & char(number and 255) & char((number shr 8) and 255) & char((number shr 16) and 255) & '\0'
+      for code in w.codes:
+        if wanted in code: found = true
+      found
+    result.add if number in w.atoms or inCode: text else: "\0"
+  result.add w.output
 
 proc checkFirmwareReads(bytes, name: string) =
   ## The ESP32's QuickJS reads only what a compiled script holds: a
@@ -152,6 +234,7 @@ proc compileModule(js: QuickJS, code, filename: string): string =
   if size > 0:
     copyMem(addr result[0], buf, size)
   {.emit: """js_free(`js`->context, `buf`);""".}
+  result = withoutUnread(result, filename)
 
 proc zlibDeflated(bytes: string): string =
   ## `bytes` as a raw deflate stream from the host's own zlib at its best

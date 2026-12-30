@@ -1,6 +1,6 @@
 # Real-time rendering
 
-*Written 2026-10-25. The open work is `docs/realtime-todo.md`; this file is
+*Written 2026-10-25. The open work is in `docs/perf-todo.md`; this file is
 the model and the measurements behind it.*
 
 Most FrameOS frames are e-paper: a render every few minutes, a refresh that
@@ -240,7 +240,7 @@ logo's ~130x85 box ~20, the interpreter around them ~7, the rest the
 allocator (~560 allocations and frees a frame at 6 and 3.4 µs each on the
 PSRAM heap) and the LCD's refill interrupt, which copies 19.2 KB of the
 front buffer out of PSRAM every 0.9 ms on the render core: halving the pixel
-clock took a frame from 62 to 55 ms. `docs/realtime-todo.md` has what is
+clock took a frame from 62 to 55 ms. `docs/perf-todo.md` has what is
 left.
 
 ## Why loop tuning alone cannot get there: PSRAM is the wall
@@ -746,7 +746,7 @@ stays at that limit or more with it held. The bar was 2 MB at first, and
 the Indicator's 1 MB photo left 2.03 MB: for the first minute after a boot a
 few KB of TLS buffers put it under, and the slideshow decoded its photo
 every frame at 0.2 fps until they went. What is left, the decode at each
-photo change, is in `docs/realtime-todo.md`.
+photo change, is in `docs/perf-todo.md`.
 
 ### The Pi
 
@@ -828,7 +828,7 @@ turned 90 degrees; 30 touch moves, 32 frames each, 2026-10-28):
 | Driver | 12.8 ms | **3.3 ms** |
 | **Together** | **~25 ms** | **~8 ms** |
 
-What is left (`docs/realtime-todo.md`): the push on its own thread, and
+What is left (`docs/perf-todo.md`): the push on its own thread, and
 waking on input instead of polling.
 
 ### A press shows at once

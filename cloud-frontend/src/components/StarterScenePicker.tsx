@@ -133,6 +133,7 @@ export function StarterScenePicker({
                 title: scene.title,
                 description: scene.description,
                 needs: scene.needs,
+                access: scene.access,
                 picture: scene.picture,
                 href: scene.href,
                 picked: picked.includes(scene.id),

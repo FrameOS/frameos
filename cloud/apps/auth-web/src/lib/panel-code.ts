@@ -5,15 +5,13 @@ import { sceneAppConfigProblem } from "../../../../../frontend/src/utils/sceneAc
 import { isBrokenLayout, sceneLayoutProblem } from "../../../../../frontend/src/utils/sceneLayoutRule";
 import { createAccountScene } from "./account-scene-create";
 import { keepAppTestFiles } from "./retired-apps";
-import { resolveAiAccess } from "./ai/api-key";
 import { frameContextBlock } from "./ai/frame-context";
 import { aiErrorForPerson } from "./ai/errors";
 import { reportAiError } from "./ai/report-error";
 import type { JsonObject } from "./ai/scene-utils";
-import { inFlightSpendMicros } from "./ai/spend-reservations";
+import { admitAiTurn, maxRunningAiTurnsPerSurface, type AiTurn } from "./ai/turn-spend";
 import { buildSceneByVoice } from "./ai/voice-scene-builder";
 import { recordAuditEvent } from "./audit";
-import { meterAiUsageInBackground } from "./billing";
 import { readBlob } from "./blobs";
 import { reportedActiveSceneId } from "./frame-events";
 import {
@@ -159,14 +157,28 @@ async function askPanelCode(
   const accountId = frame.accountId;
   // The voice chat's door: the account's AI switch, its key or ours, the
   // allowance (api-key.ts).
-  const access = await resolveAiAccess(db, accountId, {
-    inFlightMicros: inFlightSpendMicros(accountId),
+  const admitted = await admitAiTurn(db, accountId, {
+    maxRunning: maxRunningAiTurnsPerSurface,
     surface: panelCodeAiSurface,
   });
-  if (!access.ok) {
-    return refused("ai_unavailable", 503, { detail: access.refusal.detail });
+  if (!admitted.ok) {
+    return refused("ai_unavailable", 503, { detail: admitted.refusal.detail });
   }
-  const { credentials } = access;
+  const { turn } = admitted;
+  try {
+    return await draftPanelCode(db, frame, { base, build, prompt, turn });
+  } finally {
+    turn.finish();
+  }
+}
+
+async function draftPanelCode(
+  db: Database,
+  frame: FrameRow,
+  { base, build, prompt, turn }: { base: JsonObject | null; build: PanelCodeBuild; prompt: string; turn: AiTurn },
+): Promise<PanelSceneOutcome> {
+  const accountId = frame.accountId;
+  const { credentials } = turn;
   const context = await frameContextBlock(db, accountId, frame.id);
   logInfo("frames.panel_code_ask", { base: base ? String(base.name ?? base.id) : null, frameId: frame.id });
   let built: Awaited<ReturnType<PanelCodeBuild>>;
@@ -181,14 +193,13 @@ async function askPanelCode(
       frameId: frame.id,
       model: credentials.model,
       name: null,
+      onRoundUsage: turn.add,
       onUsage: (result) => {
-        meterAiUsageInBackground({
-          accountId,
+        void turn.meter({
           chatId: null,
           credentialSource: credentials.source,
           model: credentials.model,
           rounds: result.rounds,
-          surface: panelCodeAiSurface,
           // A uuid (the column is one), and one a run: a build whose render
           // check failed runs again, and each run is tokens of its own.
           turnId: randomUUID(),
@@ -200,6 +211,7 @@ async function askPanelCode(
       renderScale: context.renderScale ?? null,
       renderSize: context.resolution ?? null,
       request: prompt,
+      signal: turn.signal,
     });
   } catch (error) {
     reportAiError("frames.panel_code_ask_failed", error, {

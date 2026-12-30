@@ -276,11 +276,17 @@ def test_a_copy_another_step_worked_on_is_changed_in_place(tmp_path: Path):
 
 def test_the_s3_build_links_the_copies():
     project = PROJECT.read_text()
-    # The Wi-Fi libraries by the function ESP-IDF adds them with, defined
-    # before project() so that the components see it; newlib's by -L.
-    override = project.index("function(add_prebuilt_library target_name lib_path)")
-    assert override < project.index("\nproject(frameos_esp32)")
-    assert "_add_prebuilt_library(${target_name}" in project
+    # The Wi-Fi libraries by the function ESP-IDF adds them with; newlib's by
+    # -L. Ours is defined at the end of CMake's own project(): the toolchain
+    # file that loads defines ESP-IDF's again (5.5.7), and the components are
+    # added after it. For this project alone, or it would call itself.
+    libs = PROJECT.parent / "tools" / "relax_prebuilt_libs.cmake"
+    hook = project.index('set(CMAKE_PROJECT_frameos_esp32_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/tools/relax_prebuilt_libs.cmake")')
+    assert hook < project.index("\nproject(frameos_esp32)")
+    assert "function(add_prebuilt_library" not in project
+    override = libs.read_text()
+    assert "function(add_prebuilt_library target_name lib_path)" in override
+    assert "_add_prebuilt_library(${target_name}" in override
     assert "set(FOS_RELAXED_LIBS net80211 pp core coexist)" in project
     assert "foreach(fos_newlib libc.a libm.a)" in project
     # An ESP-IDF that adds its libraries another way fails the build: the

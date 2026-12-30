@@ -6,14 +6,15 @@
  * the first picture replaces it, with a line under it saying what the boot
  * is waiting for when that takes a while. Pure: it draws into a buffer, and
  * lcd_st7701s_rgb.c says which and when; main/tests/test_fos_lcd_splash.c
- * runs it on a laptop.
+ * runs it on a laptop. The mark and the lines are deflated in the image: who
+ * draws opens the splash first (it inflates into PSRAM) and closes it after.
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
-/* What the frame is waiting for, the line under the mark (lcd_splash_text.h,
+/* What the frame is waiting for, the line under the mark (lcd_splash_runs.h,
  * in this order): what the boot waits for, and the one word the mark shows
  * after the boot, while a scene store writes flash (lcd_st7701s_rgb.c
  * fos_lcd_st7701s_updating_begin). That word is the first of the firmware
@@ -39,6 +40,13 @@ typedef enum {
  * as 8-bit RGB: the brand colors at 0 and at every whole cycle. */
 void fos_lcd_splash_square_colors(uint32_t t_ms, uint8_t colors[3][3]);
 
+/* The mark and the lines as they are drawn, inflated into 6.3 KB of PSRAM:
+ * opened by what is about to draw them and closed when that is done. NULL
+ * where there was no room, and then every draw is of nothing. */
+typedef struct fos_lcd_splash fos_lcd_splash_t;
+fos_lcd_splash_t *fos_lcd_splash_open(void);
+void fos_lcd_splash_close(fos_lcd_splash_t *splash);
+
 /* Draws the mark centered on `fb`, a `width` x `height` frame of
  * little-endian RGB565 words, over black: the frame and the squares, or
  * with `squares_only` the squares alone (a frame of the animation, every
@@ -46,10 +54,12 @@ void fos_lcd_splash_square_colors(uint32_t t_ms, uint8_t colors[3][3]);
 /* The frame's rotation (0/90/180/270), before the first draw: the mark and
  * its line are drawn the way up the frame's pictures are. */
 void fos_lcd_splash_set_rotation(int degrees);
-void fos_lcd_splash_draw(uint16_t *fb, int width, int height, uint32_t t_ms, bool squares_only);
+void fos_lcd_splash_draw(const fos_lcd_splash_t *splash, uint16_t *fb, int width, int height, uint32_t t_ms,
+                         bool squares_only);
 
 /* Draws `status`'s line (FOS_LCD_SPLASH_UPDATING: the firmware line's first
  * word) centered under the mark, in gray on black, over whatever line was
  * there; FOS_LCD_SPLASH_NO_STATUS clears it. Nothing on a panel too small
  * for the mark and the line. */
-void fos_lcd_splash_draw_status(uint16_t *fb, int width, int height, fos_lcd_splash_status_t status);
+void fos_lcd_splash_draw_status(const fos_lcd_splash_t *splash, uint16_t *fb, int width, int height,
+                                fos_lcd_splash_status_t status);

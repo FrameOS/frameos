@@ -139,7 +139,9 @@ Google and Apple follow the same rules (`src/lib/provider-account.ts`, and
   visitor is sent to `/login/link` to prove the account once. Two proofs
   (`POST /api/auth/link`, `src/lib/provider-link.ts`):
   - **its password** (`{password}`), when it has one; the second factor is
-    asked next, as after a password sign-in. A wrong one is
+    asked next, as after a password sign-in, and nothing is linked before
+    it is shown (the link rides the pending sign-in token,
+    `src/lib/provider-link-write.ts`). A wrong password is
     `403 invalid_password` and `account.google_link_failed`.
   - **a fresh sign-in to it** (`{}` with the session cookie): the page
     sends the visitor to `/login?return_to=/login/link` (Google, a passkey,
@@ -155,7 +157,7 @@ Google and Apple follow the same rules (`src/lib/provider-account.ts`, and
   Either way the route links the identity, revokes every existing session
   (the one that proved it too; a fresh one is minted), emails the owner
   (`google_linked` / `apple_linked`) and writes `account.google_linked`
-  (`proof`: password or session) to the audit log. The iOS app does the same
+  (`proof`: password, session or second_factor) to the audit log. The iOS app does the same
   after a native Apple sign-in: the route answers `409 link_required` with
   the cookie, `methods` and `other_ways` ("Google or a passkey"), and the app
   posts the password to `/api/auth/link`, or signs in to the account through
@@ -340,9 +342,9 @@ standard sign-in holds the account to: sudo mode is "prove it again", not
   cookie into a durable token, but a login fresh that afternoon is proof
   enough. The `/device` page sends a stale session through `/login/reauth`
   *before* showing the approve button; the route check is the backstop.
-  The same window guards `GET /api/settings?reveal=1` — every stored
-  third-party key in one response, which the in-browser scene preview needs
-  all through an editing session (fifteen minutes would mean re-proving
+  The same window guards `GET /api/settings?reveal=1` — the stored
+  service keys (with `services=`, those named), which the in-browser scene
+  preview needs all through an editing session (fifteen minutes would mean re-proving
   while building a scene). The masked `GET /api/settings` is not gated; the
   preview surfaces degrade to "no saved keys" with a link to `/login/reauth`
   rather than failing, and a second link to the Security page's "Saved keys

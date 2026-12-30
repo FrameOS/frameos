@@ -129,10 +129,9 @@ async def _exec_via_remote(
         resp_key = f"remote:resp:{cmd_id}"
         res = await redis.blpop(resp_key, timeout=timeout)
         if res is None:  # ⬅︎ handle timeout
-            raise TimeoutError(
-                f"_exec_via_remote via remote timed-out after {timeout}s "
-                f"(frame {frame.id}, command: {cmd})"
-            )
+            # Never the command: an upload's is a piece of the file (frame.json
+            # and every key in it), and the error goes into the frame's log.
+            raise TimeoutError(f"_exec_via_remote via remote timed-out after {timeout}s (frame {frame.id})")
 
         _key, raw = res
         reply = json.loads(raw)
@@ -575,6 +574,14 @@ async def make_dir(
         await remove_ssh_connection(db, redis, ssh, frame)
 
 
+def _command_label(cmd: str, log_command: str | bool) -> str:
+    """What a log line or an error may call `cmd`: its text, the name the
+    caller gave it, or that it is one the caller keeps out of the log."""
+    if isinstance(log_command, str) and log_command:
+        return log_command
+    return cmd if log_command else "a command that is not logged"
+
+
 async def _run_command_remote(
     db: Session,
     redis: Redis,
@@ -595,7 +602,7 @@ async def _run_command_remote(
         payload = shell_command_payload(cmd, timeout)
 
         if log_command:
-            await log(db, redis, frame.id, "stdout", f"> {log_command if isinstance(log_command, str) else cmd}")
+            await log(db, redis, frame.id, "stdout", f"> {_command_label(cmd, log_command)}")
 
         from app.ws.remote_bridge import CMD_KEY, STREAM_KEY, RESP_KEY
 
@@ -619,7 +626,7 @@ async def _run_command_remote(
         while True:
             res = await redis.blpop([stream_key, resp_key], timeout=timeout)
             if res is None:
-                raise TimeoutError(f"remote timed-out after {timeout}s (cmd: {cmd})")
+                raise TimeoutError(f"remote timed-out after {timeout}s (cmd: {_command_label(cmd, log_command)})")
 
             key_bytes, raw = res
             key = key_bytes.decode()
@@ -670,7 +677,7 @@ async def _run_command_ssh(
     ssh = await get_ssh_connection(db, redis, frame)
     try:
         if log_command:
-            await log(db, redis, frame.id, "stdout", f"> {log_command if isinstance(log_command, str) else cmd}")
+            await log(db, redis, frame.id, "stdout", f"> {_command_label(cmd, log_command)}")
 
         proc = await ssh.create_process(cmd)
 
@@ -709,7 +716,7 @@ async def _run_command_ssh(
             await asyncio.wait_for(proc.wait(), timeout=timeout)
         except asyncio.TimeoutError:
             proc.kill()
-            raise TimeoutError(f"SSH command timed-out after {timeout}s: {cmd}")
+            raise TimeoutError(f"SSH command timed-out after {timeout}s: {_command_label(cmd, log_command)}")
 
         await asyncio.gather(stdout_task, stderr_task)
 

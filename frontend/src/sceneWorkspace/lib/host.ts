@@ -17,7 +17,8 @@ export interface SceneWorkspaceHost {
   /** Whether a reply of the AI can be reported (utils/aiReplyReport.ts): the
    * cloud's alone. */
   aiReplyReports: boolean
-  /** GET: the service keys ({group: {field: value}}); `?reveal=1` unmasks. */
+  /** GET: the service keys ({group: {field: value}}); `?reveal=1&services=a,b` answers
+   * those services alone, unmasked (utils/sceneServices.ts). */
   settingsUrl: string
   /** Where the browser preview sends the requests a scene makes that the
    * browser itself may not (CORS); null: none, they go direct. */

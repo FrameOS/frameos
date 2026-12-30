@@ -59,6 +59,16 @@ granted and no others, and the runtime gives each scene its own (`settingAt` in
 `js_runtime/app_runtime.nim`). A frame keeps no list of services: it takes the
 groups its plane sends.
 
+**A browser preview gets the keys of the services its scenes declare** and
+nothing else of the settings: `declaredServices` and `previewServiceSettings`
+(`frontend/src/utils/sceneServices.ts`), the one reading the forms, an
+install's grants, the question before a preview and the preview itself go by. It
+asks for them by name, `GET /api/settings?reveal=1&services=openAI,todoist`,
+which answers a browser session those services' `fields` unmasked, never a
+`planeFields` entry or a group that is no service. A new preview goes through
+the same two functions. A scene previewed from the scene store inside a preview
+gets none.
+
 A key can also be typed on the frame, on its page's **Service keys**
 (docs/scene-settings.md), and in the phone apps' settings.
 

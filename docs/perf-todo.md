@@ -547,12 +547,6 @@ totals; base 15e15db98):
 
 ## Still open
 
-- **A render that is already running is stopped for a tap** (done, greenfield
-  4.4, 2026-12-20): a UI's render is a transaction, dropped for a press before
-  it draws or given up mid-draw into a buffer nobody sees (`DrawDropped`, the
-  record's `dirty`), and the host's next pass answers the press. A node's own
-  work (a JPEG decode, a whole `get()`) still runs to its end: what is dropped
-  is the drawing.
 - **Closing the scene switcher on the E1003 renders the covered scene again**
   (Analog clock face 2.9 s and a GC16). Keeping its picture in the IT8951's
   memory (a second image buffer: `LISAR` on load, `DPY_BUF_AREA` to show it)
@@ -569,15 +563,6 @@ totals; base 15e15db98):
 - **Build** (4 ms of a toggle): what is left after the class caches.
 - **The wasm preview has no kept canvas**: the editor never runs the damage
   path (`src/wasm/wasm_main.nim` renders a fresh image every call).
-- **`JS_NewContextRaw` without Proxy / normalize / WeakRef** (−25 KB on the
-  ESP32): the app prelude's Proxy views of `app.config` / `state` /
-  `frame` / `context` are plain objects since greenfield step 2.1; the
-  programs' kit (`__S`, `__C`) still uses Proxy, and the owner keeps the
-  built-ins (docs/esp32-image-size.md "Kept: QuickJS's built-ins").
-- **Dirty flags and relayout boundaries** (done, greenfield 4.3, #1413): a box
-  built again only because something in it changed takes the answers of the
-  node it replaced (`takesLastAnswers`): a keypad press lays out 17 nodes
-  where it made 55.
 - **The first two renders after a scene's first picture copy a whole frame**
   on an LCD: the other two buffers hold no record of the new scene, so each
   takes the newest frame in whole (`copy` 22 to 25 ms on the SenseCAP, the
@@ -604,23 +589,23 @@ totals; base 15e15db98):
   move on the Advance 7.0", against 55), and a drag the runtime followed
   without JavaScript would take the desktops' snap outline and clamp with it:
   a public API for what is left of a frame's time there.
-- **A cheaper look at a scroll** (done with the display list, 2026-12-20; an
-  item's bounds under a moved transform are its bounds moved, 2026-12-21:
-  `scrollMove` compares the box's items by identity, and a kept subtree's
-  are the same objects): `scrollDamage` tested every element
-  of the box that scrolled (~11 ms of the switcher's ~460 on an
-  ESP-Mosaico, 21 ms of the Browser's thousand glyphs). Elements parsed
-  from the same nodes as last time (the layout's kept subtrees, a nested
-  `<svg>` whose children came back) need no match, only the move's own
-  tests on `next`; a scene that builds its rows afresh each render (the
-  switcher's tiles) could keep them instead. With the look near nothing,
-  the move from the newer buffer (above, "Moving from the newer buffer")
-  is worth measuring again.
+- **The move from the newer buffer** (above, of that name) is worth measuring
+  again: the look at a scroll costs next to nothing since the display list
+  (`scrollMove`).
 - **A box with rounded corners that scrolls** is drawn whole: moving all but
   its corner rows and drawing those would take it (above, "Rounded
   corners"); measure it on the Scene store first.
-- **The LCD refill off the CPU** (GDMA from the bounce callback,
-  `docs/realtime-todo.md` item 1): IDF internals, high risk.
+- **The LCD refill off the CPU.** The RGB driver's bounce-buffer interrupt
+  copies 19.2 KB of the front buffer out of PSRAM every 0.9 ms on the render
+  core (`memcpy` was ~12% of core 1 in a PC sample, and halving the pixel
+  clock took a frame from 62 to 55 ms). A GDMA memory-to-memory transfer would
+  do the copy: `esp_async_memcpy` cannot (it allocates descriptors on every
+  call, so not from the interrupt), so it means `no_fb` mode with the driver's
+  `on_bounce_empty` callback, our own three frame buffers, and a descriptor
+  chain built once and restarted from the callback, with the frame buffer
+  written back from the cache before it is handed over. IDF internals, high
+  risk. Moving the interrupt to core 0 was measured: no faster, and 60 late
+  refills.
 - The 460 KB image push after a render on a backend-managed frame
   (`push_image_to_backend`, at most every 10 s) still runs on the render task.
 - An e-paper board (Gray8 surface, the reTerminal E1003's touch) and a Pi
@@ -651,6 +636,37 @@ totals; base 15e15db98):
   second upload overlapped the first waveform every time, and a tap's
   upload is 3-16 ms anyway. Worth it only for a scene whose taps change
   places far apart and nothing shared.
+
+From the animation work of 2026-10-25 (`docs/realtime-rendering.md`; this was
+`realtime-todo.md`):
+
+- **Photos waive the background too.** A JPEG decoded straight into the canvas
+  with cover or stretch covers every pixel opaquely; the decode path could
+  settle the owed background as the SVG path does (`takeDecodeTarget` with
+  `deferBackground`).
+- **A slideshow's photo change.** Ken Burns freezes for the decode every time
+  its photo changes: 3.7 s for a 640x640 baseline JPEG and 6.3 s for a
+  progressive one on the Indicator at 240 MHz, next to ~130 ms frames. The
+  file read is a small part and `-O2` for pixie's JPEG module bought ~10% for
+  9 KB: profile the decode (coefficient and channel planes in PSRAM; a
+  progressive photo also decodes in strips), then consider decoding straight
+  to 565 or across several frames.
+- **Full-frame motion is memory-bound.** zoomPan's draw is ~90 ms on the
+  Indicator on both cores: every frame reads the photo and writes the 460 KB
+  back buffer through the PSRAM cache while the LCD scans the front one. 24 fps
+  for a frame that changes every pixel needs a draw that touches less memory
+  (120 MHz octal PSRAM is experimental in ESP-IDF and temperature-sensitive:
+  not for the fleet image).
+- **QuickJS frees an arena of a size class** the moment its last block goes and
+  builds a new 4 KB one on the next allocation (`js_malloc_new_arena`): keeping
+  one empty arena a class is a patch to quickts. A free list in front of
+  `heap_caps_malloc` was measured and bought nothing; fewer allocations a frame
+  are the lever.
+- **The Pi**: push to the driver on its own thread, and wake on input instead
+  of polling at 200/100 ms.
+- **The loading mark** (`docs/realtime-rendering.md` "A switch that takes a
+  while"): a snapshot taken mid-switch on an ESP32 should not carry it, and the
+  SSD1306 OLED has none.
 
 ## What it costs in flash
 

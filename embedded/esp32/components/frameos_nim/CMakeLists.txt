@@ -11,7 +11,7 @@ set(runtime_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../frameos/src/frameos")
 if(NIM_GENERATED_SRCS)
     idf_component_register(
         SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_dma_copy.c" "fos_js_io.c"
-             "fos_heap_walk.c" "fos_log_ring.c" "fos_nim_free.c"
+             "fos_heap_walk.c" "fos_log_ring.c" "fos_nim_free.c" "fos_inflate_image.c"
              "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c" "fos_veneer_island_d.c"
              # The runtime's own C, one file for every host (the Pi and the
              # preview compile it through the Nim module beside it).
@@ -122,13 +122,14 @@ if(NIM_GENERATED_SRCS)
     if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)
         target_link_libraries(${COMPONENT_LIB} INTERFACE
             "-Wl,--wrap=mbedtls_ssl_config_defaults" "-u __wrap_mbedtls_ssl_config_defaults")
-        # What ESP-IDF 5.5 needs besides (TLS13_IDF5 in the glue). On 6.1
-        # ESP-IDF wraps the server half itself, so it stays in the image (the
-        # ESP32-S31's 4032 KB slot has the room); mbedTLS 4 has no such
-        # signal, and locks of its own around PSA.
+        # What ESP-IDF 5.5 needs besides (TLS13_IDF5 in the glue). ESP-IDF
+        # wraps the server half itself: on 5.5 the project's CMakeLists.txt
+        # hands that wrap the glue's refusal for the real step, on 6.1 it stays
+        # in the image (the ESP32-S31's 4032 KB slot has the room). mbedTLS 4
+        # has no such signal, and locks of its own around PSA.
         if(IDF_VERSION_MAJOR LESS 6)
             target_link_libraries(${COMPONENT_LIB} INTERFACE
-                "-Wl,--wrap=mbedtls_ssl_tls13_handshake_server_step" "-u __wrap_mbedtls_ssl_tls13_handshake_server_step"
+                "-u fos_tls13_no_server_step"
                 "-Wl,--wrap=mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets"
                 "-u __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets"
                 "-Wl,--wrap=psa_crypto_init" "-u __wrap_psa_crypto_init")
@@ -161,7 +162,7 @@ else()
     # private-network policy unconditionally, so a thin-client image that
     # dropped this file would fail to link.
     idf_component_register(
-        SRCS "frameos_nim_stub.c" "fos_stub_log.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
+        SRCS "frameos_nim_stub.c" "fos_stub_log.c" "fos_inflate_image.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
         INCLUDE_DIRS "include"
         PRIV_REQUIRES lwip esp_timer esp_http_client esp-tls mbedtls
     )

@@ -23,6 +23,7 @@ import {
   storeScenes,
 } from "@frameos-cloud/db";
 import { isSealedSettingValue, openSettingValue } from "./account-settings";
+import { maskedFrameSettings, readFrameSettings } from "./frames";
 import { secondFactorStatus } from "./two-factor";
 
 // GDPR art. 20 (portability) and art. 15 (access) in one file the user can
@@ -383,7 +384,11 @@ export async function buildAccountExport(
         sizeBytes: backup.sizeBytes,
       }),
     })),
-    frames: accountFrames,
+    // A display's PIN is masked here as everywhere a frame is read.
+    frames: accountFrames.map((frame) => ({
+      ...frame,
+      settings: maskedFrameSettings(readFrameSettings(frame.settings)),
+    })),
     photos: {
       entries: photoRows.map(({ colors, ...row }) =>
         row.kind === "file"

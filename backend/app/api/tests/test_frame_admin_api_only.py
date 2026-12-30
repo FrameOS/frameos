@@ -481,6 +481,25 @@ async def test_scene_snapshot_is_pulled_from_the_frame_once(async_client, db, re
         assert [path for _m, path in card.calls if "scene-9" in path] == ["/api/frames/1/scene_images/scene-9"]
 
 
+@pytest.mark.asyncio
+async def test_a_scene_id_names_no_other_route_of_the_frame(db, redis, async_client):
+    """The pull carries the frame's admin session: a scene id is parts of the
+    one path, never a way out of it."""
+    from app.api.scene_images import _pull_scene_image_from_device
+
+    card = FakeCard(_card_payload())
+    frame = await _adopt(async_client, db, card)
+    card.calls.clear()
+    with _device(card):
+        assert await _pull_scene_image_from_device(db, redis, frame, "../assets") is None
+        assert await _pull_scene_image_from_device(db, redis, frame, "a?thumb=1") is None
+        assert await _pull_scene_image_from_device(db, redis, frame, "system/index") is None
+    assert [path for _m, path in card.calls if path != "/api/admin/login"] == [
+        "/api/frames/1/scene_images/a%3Fthumb%3D1",
+        "/api/frames/1/scene_images/system/index",
+    ]
+
+
 # ---------------------------------------------------------------------------
 # The Android frame (docs/android-frame.md): an app, so never a shell
 # ---------------------------------------------------------------------------
@@ -591,3 +610,25 @@ async def test_an_android_frame_refuses_a_reboot_and_the_shell_verbs(async_clien
     assert db.get(Frame, frame.id).status == "ready"
     restart = await async_client.post(f"/api/frames/{frame.id}/restart")
     assert restart.status_code == 200, restart.text
+
+
+def test_the_admin_api_deploy_sends_a_store_scene_its_grants():
+    """The keys reach a frame as one set, and a scene with no list of its own
+    is held to none: a store scene pushed without `origin.settings` could read
+    a key only the owner's own scene was given."""
+    from app.api import frame_sync
+
+    scenes = [
+        {"id": "mine", "nodes": [], "edges": []},
+        {"id": "stores", "nodes": [], "edges": [], "origin": {"storeSceneId": "abc"},
+         "apps": {"a": {"sources": {"app.ts": "", "app.test.ts": ""}}}},
+    ]
+    frame = Frame(name="card", frame_host="10.0.0.7", frame_port=8787, device="framebuffer", mode="buildroot",
+                  scenes=scenes, service_setting_groups=["unsplash"])
+    sent = {scene["id"]: scene for scene in frame_sync.backend_state_push_payload(frame)["scenes"]}
+    assert "origin" not in sent["mine"]
+    assert sent["stores"]["origin"] == {"storeSceneId": "abc", "settings": ["unsplash"]}
+    # The apps' tests run in the editor, on no frame.
+    assert list(sent["stores"]["apps"]["a"]["sources"]) == ["app.ts"]
+    # The stored list is as it was.
+    assert frame.scenes[1]["origin"] == {"storeSceneId": "abc"}

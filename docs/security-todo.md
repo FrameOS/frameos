@@ -1,19 +1,15 @@
 # Security — what is still open
 
-> **The High list below is the settings group, still open (2026-11-24).** It
-> waits on the settings refactor; delete this note when that group ships.
-
 Open work only, most severe first, from the full-repo security reviews of
 2026-09-02 and 2026-09-09, the device HTTP-server pass of 2026-09-19 and the
-full-repo audit of 2026-11-24; what has shipped is in git history. **When an
+full-repo audits of 2026-11-24 and 2026-12-26 (the later one's High and Medium
+fixes are in: #1548 to #1584); what has shipped is in git history. **When an
 item ships, delete it** — a residue worth remembering goes to the medium / low
 list, not into a "closed" paragraph here. Prior review of the cloud-link flow:
 `docs/cloud-security-review.md`.
 
-The 2026-11-24 audit's findings outside the settings group shipped the same
-day: #1028–#1036 and #1038–#1041, plus the Dependabot pins (#1037). File and
-line references below are as of the audit (main `2d0ced43c`); the code has
-moved since. Items carry how far they were taken:
+File and line references are as of the 2026-11-24 audit (main `2d0ced43c`);
+the code has moved since. Items carry how far they were taken:
 
 - **[confirmed]** — a second reader re-read the decisive lines.
 - **[proven]** — a small harness ran the real functions.
@@ -22,9 +18,8 @@ moved since. Items carry how far they were taken:
 
 **Where it stands.** What is open is, in order:
 
-1. **The settings group**, deferred to the settings refactor (owner's call,
-   2026-11-24): which stored keys and secrets reach a scene, a preview or a
-   frame. One of its items is High.
+1. **The settings group**: which stored keys and secrets reach a scene, a
+   preview or a frame.
 2. **Settings only the owner can change**: repository, organization and
    service settings no pull request can reach.
 3. **Design decisions** and small residues the fix-up left, then leads.
@@ -59,29 +54,9 @@ Rules that came out of the reviews and apply to new code:
 
 ---
 
-## High — the settings refactor (deferred)
+## The settings group
 
-- **The browser preview gives the previewed scene every saved secret.**
-  [confirmed] `frontend/src/sceneWorkspace/SceneLivePreview.tsx:816` fetches
-  `settings?reveal=1`, keeps every group with string fields (`:826-842`) and
-  hands them all to the wasm runtime (`:954`), which releases a group to any
-  app that names it. On the cloud that is the six service groups plus
-  `openAI.backendApiKey`, inside the reveal window (two hours by default); a
-  public store page `/s/<slug>` is enough and the Preview panel is on by
-  default. On a backend a browser session gets them (API tokens no longer
-  do, since #1028) and the groups include `buildHost.sshKey`,
-  `defaults.wifiPassword`, `modalSandbox` and `homeAssistant.mqttPassword`.
-  The "Run preview" gate (`sceneWorkspace/lib/preview-settings.ts`,
-  `gatedServicesForScenes`) knows only the six service groups, stops at
-  `node.data.sources = {}` where the runtime falls back to `scene.apps`
-  (`interpreter.nim:324-331`), and exempts an unchanged repo app that
-  shares its JS realm with the scene's other apps. The frames workspace's
-  older consent (`previewKeyConsent.ts`, `secretSettings.ts`,
-  `sceneApps.ts:157`) has the same holes. Fix: the preview gets only the
-  service groups this scene was granted, `?reveal=1` narrows to those
-  fields, and "declared" is computed in one place.
-
-The rest of the group, Medium unless marked:
+Medium unless marked:
 
 - **A kept secret follows a changed URL.** [traced] `POST /api/settings`
   (`app/api/settings/route.ts:149-205`) asks no recent auth and refuses no
@@ -153,8 +128,6 @@ The rest of the group, Medium unless marked:
 Nothing below was changed by the fix-up; each is a minute with `gh` or a
 settings page.
 
-- **Private vulnerability reporting** (`SECURITY.md` points at it):
-  `gh api -X PUT repos/FrameOS/frameos/private-vulnerability-reporting`
 - **Secret scanning and push protection:** `gh api -X PATCH
   repos/FrameOS/frameos -f
   'security_and_analysis[secret_scanning][status]=enabled' -f
@@ -194,9 +167,8 @@ settings page.
   org-level); a Docker Hub login on `epyc-8`, which still pushes an unsigned
   image from a self-hosted job (`docker-publish-multi.yml`: move the push to
   a GitHub-hosted job, as `buildroot-base-image.yml` does).
-- **Unused secrets:** `gh secret delete DEPOT_TOKEN -R FrameOS/frameos`,
-  `gh secret delete TZ_REPO_TOKEN -R FrameOS/frameos`. In FrameOS/tz, once
-  this repo's 02:17 UTC poll has worked a night: remove the "Trigger FrameOS
+- **Unused secrets:** `gh secret delete TZ_REPO_TOKEN -R FrameOS/frameos` (no
+  workflow reads it). In FrameOS/tz: remove the "Trigger FrameOS
   timezone import" step from `generate-timezones.yml`, then `gh secret
   delete FRAMEOS_REPO_TOKEN -R FrameOS/tz` and revoke the PAT behind it.
 - **The cloud box:** run `install.sh --scripts-only` there so the fixed
@@ -206,13 +178,6 @@ settings page.
   cloud runs with `GOOGLE_REQUIRE_AUTH_TIME=1` (#1032, `cloud/docs/auth.md`).
 - **The OpenAI service-account key and R2 keys** sit in plaintext `.env*`
   files on the dev laptop (rotate / scope).
-- **Watch the next release run.** It is the first run of #1028's signing
-  jobs and of #1037's fourteen major-version action bumps; a pull request
-  cannot run that workflow. Same for the first nightly timezone poll and
-  pixie-fuzz leg, the first Dependabot pull request, the next npm publish and
-  the next image build (the corepack pin).
-- **AI evals** were not run after #1031 changed the scene guide (they need
-  the dev server and an OpenAI key).
 
 ---
 
@@ -230,10 +195,6 @@ settings page.
   turn holds nearly every MCP tool under the user's cookie. Since #1032 a
   scene the user does not own is wrapped as untrusted, which narrows who can
   steer it. Fix: a `confirm` tool returns a proposal the user clicks.
-- **Two parses of app text on a board have no depth bound.** [traced,
-  #1034's residue] `storeChooseLayout` (the store's layout action) and
-  `jsFrame` read with std/json; the rest of the runtime's own parses are
-  bounded at 32 on a board. Fix: `parseJsonBounded` at both.
 
 ## Low
 
@@ -300,6 +261,17 @@ settings page.
   frames when the claimed IP matches the request peer or
   `embedded.followBootIp` is set (deliberate: ESP32 DHCP follow).
 
+### Android frame
+
+- The app signs in to its own runtime at `127.0.0.1:8787` with the admin
+  password and knows nothing of who listens there (`MainActivity.java`, the
+  `/api/admin/login` post). [read] Another app on the device that holds the
+  port while the runtime is down is handed the password, and the runtime
+  cannot bind. Prove the password instead of sending it, or hand the app a
+  session over the input socket, whose far end is known (`SO_PEERCRED`).
+- "Select all" in the app's scene list takes every scene of a shelf, whatever
+  it asks for and whoever published it; each tile says what its scene asks.
+
 ### ESP32 and Pico
 
 - No stack protector, no heap poisoning, no end-of-stack watchpoint (flash
@@ -330,25 +302,14 @@ settings page.
 
 Worth a second look; none of these is a finding yet.
 
-- **Scenes and the runtime.** Events a scene may emit (`sceneSettings`,
-  pointer, key, `textInput`) are delivered like real input
-  (`event_loop.nim:791` checks the origin for `render` only): a scene that
-  keeps running might drive the frame page without `frame` (#1033 withholds
-  the page from `http:write` input, not from the scene's own `eoScene`
-  events). A scene's apps share one JS realm, so a per-app `settings` or
+- **Scenes and the runtime.** A scene's apps share one JS realm, so a per-app `settings` or
   `permissions` list is a per-scene grant in practice. On a frame with no
   plane a `code` app's save writes a scene with any permissions
-  (`saveHereCode`). `frameos setup` installs apt packages a deployed scene's
-  app names (`setup.nim:23-31,889`, rpios, charset checked).
-  `frameos.draw(canvas, "<svg…>")` hands scene markup to pixie's SVG and XML
-  reader, whose recursion depth is unchecked. `storeAction('layout')` is not
+  (`saveHereCode`). `storeAction('layout')` is not
   behind the `store` permission (it picks a look).
 - **Device.** The root worker reads `./frame.json` by path
-  (`privileged_worker.nim:97-100`, `setup.nim:913-924`); a predictable
-  `/tmp/frameos-setup-<epoch>-<name>` precedes a `sudo install`
-  (`device_setup.nim:385-392`); two worker routes read live config strings
-  without `liveConfigValue` (`server/api.nim:1164-1175,1259`,
-  `web_routes.nim:92,112`); `scenes.json.gz` is written world-readable
+  (`privileged_worker.nim:97-100`, `setup.nim:913-924`); the setup
+  pages read live config strings on a worker (`web_routes.nim`, `setupHtml`); `scenes.json.gz` is written world-readable
   (`setup.nim:1039`). ESP32: the microphone pins, `gpio_buttons` and
   `event_map` are cloud-settable (`fos_cloud.c:2724-2843`), so check a pin
   held low cannot open the microphone with nobody there.

@@ -18,7 +18,7 @@
 //
 // The backend's twin is backend/app/utils/voice_scene_builder.py.
 import { buildInitialInput, runAgentLoop } from "./loop";
-import type { ResponseInputItem } from "./openai";
+import { addUsage, emptyUsage, type ResponseInputItem, type ResponseUsage } from "./openai";
 import { buildSystemPrompt } from "./prompts";
 import type { RenderDevice } from "./render-device";
 import { renderDeviceLimits } from "./render-device";
@@ -200,7 +200,9 @@ export async function buildSceneByVoice({
   timeZone = "UTC",
   render,
   timeoutMs = SCENE_BUILDER_TIMEOUT_MS,
+  onRoundUsage,
   onUsage,
+  signal,
 }: {
   db: ToolContext["db"];
   accountId: string;
@@ -223,7 +225,13 @@ export async function buildSceneByVoice({
   /** The render check; undefined = this server's (serverRenderer), null = none. */
   render?: SceneRenderer | null;
   timeoutMs?: number;
-  onUsage?: ((result: Awaited<ReturnType<typeof runAgentLoop>>) => void) | undefined;
+  /** What each round used, as it ends: the caller's budget. */
+  onRoundUsage?: ((usage: ResponseUsage) => void) | undefined;
+  /** What each run of the loop came to, one that failed or ran out of time
+   * included: the provider bills for those as well. */
+  onUsage?: ((run: { rounds: number; usage: ResponseUsage }) => void) | undefined;
+  /** Ends the build from outside (the account's allowance), with its reason. */
+  signal?: AbortSignal | undefined;
 }): Promise<VoiceSceneBuild & { rounds?: number; renderChecked?: boolean }> {
   const size = renderSize ?? defaultRenderSize;
   const renderer = render === undefined ? serverRenderer(accountId, renderDevice, timeZone, renderScale) : render;
@@ -261,20 +269,34 @@ export async function buildSceneByVoice({
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const running = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
   const runOnce = async () => {
-    const result = await runAgentLoop({
-      apiKey,
-      emit: () => undefined,
-      input,
-      instructions: buildSystemPrompt(),
-      maxRounds: MAX_BUILDER_ROUNDS,
-      model,
-      reasoningEffort,
-      signal: controller.signal,
-      toolContext,
-    });
-    onUsage?.(result);
-    return result;
+    let rounds = 0;
+    let usage = emptyUsage();
+    try {
+      return await runAgentLoop({
+        apiKey,
+        emit: () => undefined,
+        input,
+        instructions: buildSystemPrompt(),
+        maxRounds: MAX_BUILDER_ROUNDS,
+        model,
+        onRound: (report) => {
+          rounds = report.round;
+          if (report.usage) {
+            usage = addUsage(usage, report.usage);
+            onRoundUsage?.(report.usage);
+          }
+        },
+        reasoningEffort,
+        signal: running,
+        toolContext,
+      });
+    } finally {
+      if (usage.inputTokens > 0 || usage.outputTokens > 0) {
+        onUsage?.({ rounds, usage });
+      }
+    }
   };
   try {
     let result = await runOnce();
@@ -316,6 +338,10 @@ export async function buildSceneByVoice({
       result = await runOnce();
     }
   } catch (error) {
+    if (signal?.aborted) {
+      const reason = signal.reason instanceof Error ? signal.reason.message : "";
+      return { detail: reason.slice(0, 500), error: "ai_unavailable", ok: false };
+    }
     if (controller.signal.aborted) {
       return { detail: `the scene AI did not finish within ${Math.round(timeoutMs / 1000)} seconds`, error: "timeout", ok: false };
     }

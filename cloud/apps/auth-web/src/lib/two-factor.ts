@@ -18,6 +18,7 @@ import {
   type createDb,
 } from "@frameos-cloud/db";
 import { derivedSigningKey } from "./keys";
+import type { PendingLink } from "./provider-link";
 import { decryptSecret, encryptSecret } from "./secrets";
 import type { SessionProfile } from "./session";
 
@@ -482,6 +483,9 @@ export async function verifySecondFactorCode(
 // Pending sign-in token (first factor passed, second outstanding)
 
 export type PendingSignIn = {
+  // A Google or Apple identity to attach to the account once the second
+  // factor is shown (POST /api/auth/link with the password).
+  link?: PendingLink | undefined;
   // Extra facts for the account.signed_in audit row (e.g. the Google email).
   auditMetadata?: Record<string, unknown> | undefined;
   method: "apple" | "google" | "password";

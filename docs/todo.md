@@ -9,71 +9,27 @@ models, wire protocols, measurements — lives in the linked docs; the todo
 files only carry the work. **When an item ships, delete it** (and update its
 line in the map).
 
-## The map (2026-10-25)
+## The map (2026-12-29)
 
-1. **`docs/convergence-todo.md`** — the architecture getting smaller: one
-   provider protocol on two hosts. **Next up: item 7 stage 1**, the backend
-   hosts the frames' management WebSocket. Item 3 (the hub renders for thin
-   clients) waits on a reason to ship, since its plans cannot be bought until
-   billing resumes; item 2 (a hardware bench that runs on every release) has
-   not started; item 1 is what is left of the compiler's deletion (2026.12.0):
-   closing the converter's public window.
-2. **`docs/security-todo.md`** — nothing critical open on any plane. The
-   highs left are device and isolation work: ESP32 Secure Boot and flash/NVS
-   encryption, the preview worker on its own origin (blocked on a per-preview
-   proxy token on both planes), interpreter budgets per scene. Owner tasks:
-   rotate the laptop's plaintext OpenAI and R2 keys, and move the CDN to its
-   own registrable domain.
-3. **`docs/manual-testing-todo.md`** — what needs a bench: the HyperPixels on
-   Pi 0–4 and the Round on a Pi 5, input and GPIO buttons on a Pi, four ESP32
-   flash/OTA checks and the dispatcher's cloud/schedule paths, the setup
-   hotspot's captive sheet on a phone, scene import from a standalone frame.
-   The E1004's buttons and sounds passed (2026-10-18). It only shrinks for
-   good with convergence item 2.
-4. **`cloud/docs/accounting-todo.md`** — billing. AI metering is live and
-   nothing is invoiced: Phase 3b (entity, provider, invoices, dunning) is
-   paused until there are users to invoice. Owed before the first invoice: an
-   OpenAI organisation admin key and a week of `ai-metering-compare.mjs`
-   (§7). Mostly a design record; §8/§9 stay because the code cites them.
-5. **`docs/embedded-todo.md`** — the Pico's four small bugs and its missing
-   host tests, all fixed on draft PR #499, which rewrites the file when it
-   merges. The ESP32's open work lives in the other files.
-6. **`docs/ui-todo.md`** — JSX widgets that render and react on the frame.
-   Designed, not started. Lower priority for now, not parked.
-   **`docs/forms-todo.md`** — fields, the keyboard on the screen, scrolling
-   and the scene settings panel (a swipe down from the top on a touch frame)
-   shipped; **next up:** the frame's own settings from that panel.
-7. **`docs/realtime-todo.md`** — LCD frames that animate (ESP32 animation
-   mode, the in-place canvas with three buffers, kept JS interpreters, damage
-   repaints and QIO flash shipped: DVD Logo Bounce on the SenseCAP Indicator
-   went from one frame per 300 s to 19.6 fps). **Next up:** the LCD refill
-   off the CPU (GDMA), then the SVG parse and a retained compositor. The
-   model is `docs/realtime-rendering.md`.
-   **`docs/perf-todo.md`** — interactive UI speed (2026-11-07): a JSX tap on
-   the SenseCAP Indicator went from ~330 to ~85 ms (the console off the
-   render task, a coverage cache and glyph runs in pixie, the layout's memos,
-   prelude bytecode); pixie is in the tree as `frameos/pixie`. **Next up:**
-   the DVD bounce's last frame a second, the interpreter's ~7 ms, a kept
-   canvas in the wasm preview.
-8. **`docs/scenes-todo.md`** — 49 store scene ideas, which
-   `build-todo-scenes.ts` builds from. Lower priority for now, not parked.
-9. **`cloud/STORE-TODO.md`** — the store's design record (decisions, threat
-   model, protocol), no open work; its open questions are below. The name
-   stays because code comments cite its decision numbers.
-10. **Open PRs with their own todo file**, joining this map when they merge:
-   #555 (`docs/local-assets-todo.md`: serve-stale caches, bounded image
-   libraries, paid-source budgets). Draft #496 and its
-   `docs/scene-rhythm-todo.md` are superseded by #582, whose open work is the
-   "Scenes inside scenes" section below.
+| File | What it holds | Next up |
+|---|---|---|
+| `docs/security-todo.md` | Security findings still open, on every plane | The settings group: the browser preview hands a scene every saved key |
+| `cloud/docs/billing.md` "AI credit" | Four things before `AI_CREDIT_OPEN=1` | The accountant's answer on VAT, the webhook's events, a run in Stripe's test mode |
+| `cloud/docs/accounting-todo.md` §7 | The ledger: what is left of collecting | The OpenAI admin key and a week of `ai-metering-compare.mjs` |
+| `docs/convergence-todo.md` | Fewer parallel systems: one provider protocol on two hosts | Item 7 stage 1, the backend hosts the frames' WebSocket |
+| `docs/greenfield.md` | The runtime's way from here (steps, the owner's decisions) | `/state` from SPIFFS to LittleFS in place; its status table has the rest |
+| `docs/perf-todo.md` | Speed: taps, animation, the LCD, the Pi | The LCD refill off the CPU, a slideshow's photo change |
+| `docs/ui-todo.md` | JSX UIs and forms on the frame | Clipping to round corners, a checkbox, keyboard layouts |
+| `docs/embedded-todo.md` | The Pico, and a C3's buttons | The rest of the Pico's hardware checklist |
+| `docs/manual-testing-todo.md` | What needs a board in the hand | The boards nobody has run: EE02 to EE05, ESP32-133C02 |
+| `docs/scenes-todo.md` | Scenes the store does not have, which `build-todo-scenes.ts` builds from | Lower priority, not parked |
+
+`docs/esp32-image-size.md` is the record of the image's size and
+`cloud/STORE-TODO.md` the store's design record (the name stays: code cites
+its decision numbers); neither holds open work. Work under way is in the open
+pull requests, not here.
 
 ---
-
-**Compiled scenes are gone (FrameOS 2026.12.0).** Every scene runs in the
-interpreter and every deploy installs a release binary. A scene that still
-carries Nim renders what the interpreter can, and every surface that shows one
-offers the converter (the editor's **Convert all** / **Convert scene**,
-scenes.frameos.net/nim-converter, MCP `scene_convert`, the CLI). The "Both
-control planes" rule below stands.
 
 Two rules that shape most entries:
 
@@ -168,11 +124,11 @@ due puts back the picture it drew last time, from a copy capped by memory
 (`docs/scene-rhythm.md`). Where no copy fits (big ESP32 panels, every
 deep-sleep wake), the panel runs again: a *repaint*. Open:
 
-- **Exact repaints through the node store (#555).** While a repaint runs,
-  `FrameScene.repainting` is true. A node cache should then serve what it
-  stored last time whatever its age, so an album does not move on and a random
-  photo app does not fetch a new photo between its due runs. Until then a
-  repaint is an ordinary run.
+- **Exact repaints.** While a repaint runs, `FrameScene.repainting` is true. The
+  graph interpreter should then give what a node made last time whatever its
+  age, so an album does not move on and a random photo app does not fetch a
+  new photo between its due runs. Until then a repaint is an ordinary run
+  (#555 did this for the node cache that is gone; closed).
 - **Bench it.** A Pi on HDMI with a 24 fps clock beside an Unsplash panel:
   one fetch per photo interval, the clock smooth, whatever the split's own
   interval says. An E1002 split of a 60 s clock and a 15 min weather panel (the
@@ -206,8 +162,19 @@ Android 7, armeabi-v7a) running the app as its home screen. Left:
 - **No test runs the app**: CI builds the APK (the `android-frame` job), and
   `test_devices.py` and `test_panel_motion.nim` cover the driver's side; the
   app and the JNI shim are tested on the bench frame alone.
-- **The Google Play listing**: every release builds the bundle
-  (`docs/android-frame.md` "Google Play"); uploading it is the owner's.
+
+---
+
+## Small things owed
+
+- **AI evals** (`cloud/apps/auth-web/evals`) since the last changes to
+  `docs/scene-guide.md`, `cornerRadius` (#1442) among them; and the layouts
+  do not read `cornerRadius` yet.
+- **Bluetooth on a Buildroot Pi** needs a new base image with BlueZ in it
+  (#1437), and a run on a real Pi: it was tested against a stand-in.
+- **A scheduled custom event** goes to the scene showing at that minute, not
+  to the scene it was declared in: that needs a target on the schedule entry.
+- **Issue #392** waits for its reporter: the fixes are in (#1535, #1537).
 
 ---
 
@@ -229,7 +196,7 @@ Android 7, armeabi-v7a) running the app as its home screen. Left:
 **New cloud services are not being built.** The scope names below are reserved
 in the device-flow allowlist and the designs are sketched, but none of them is
 planned work — as with organizations, projects, memberships, hosted backend
-lifecycle and metered billing (`cloud/SCOPE.md`). Disposable-email blocking
+lifecycle (`cloud/SCOPE.md`). Disposable-email blocking
 belongs on the same list: Turnstile plus the rate limiter covers the automated
 case, so it is skipped until abuse is actually observed.
 

@@ -50,4 +50,35 @@ block:
   let path = parseGlyphPath(simpleGlyph([2, 2, 5], 6), 0, 3)
   doAssert $path != ""
 
+type GlyphBomb = ref object
+  ## A font whose every glyph is made of `each` more of itself.
+  each: int
+  read: int
+
+proc parseGlyfGlyph(font: GlyphBomb, glyphId: uint16, recursionDepth: int): Path {.
+    raises: [PixieError], gcsafe.} =
+  inc font.read
+  if recursionDepth > maxCompositeGlyphRecursion:
+    return newPath()
+  var record = ""
+  for i in 0 ..< font.each:
+    record.add be16(if i + 1 < font.each: 0x22 else: 0x02) # offsets, more to come
+    record.add be16(glyphId.int)
+    record.add "\0\0"
+  font.parseCompositeGlyph(record, 0, recursionDepth)
+
+block:
+  # Composites that name composites: ten levels of ten are ten billion glyphs
+  # to read for one letter. The count is one glyph's, so the next one starts
+  # over.
+  for _ in 0 .. 1:
+    let bomb = GlyphBomb(each: 10)
+    doAssertRaises(PixieError):
+      discard bomb.parseGlyfGlyph(1, 0)
+    doAssert bomb.read < 1000, $bomb.read
+  let chain = GlyphBomb(each: 1)
+  for _ in 0 ..< 100:
+    discard chain.parseGlyfGlyph(1, 0)
+  doAssert chain.read == 100 * (maxCompositeGlyphRecursion + 2)
+
 echo "broken font records: ok"

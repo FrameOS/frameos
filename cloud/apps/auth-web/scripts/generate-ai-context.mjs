@@ -200,7 +200,6 @@ const aiDocsAllowlist = new Set([
   'docs/esp32-memory.md',
   'docs/esp32-progressive-jpeg.md',
   'docs/js-apps-and-code-nodes.md',
-  'docs/legacy-source-builds.md',
   'docs/nim-to-js-conversion.md',
   'docs/quickts.md',
   'docs/value-pipeline.md',

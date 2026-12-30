@@ -47,24 +47,75 @@ ping_healthcheck() {
   curl -fsS -m 10 --retry 3 -o /dev/null "${healthchecks_url}${1:-}" || true
 }
 
-# One row per run in the cloud's backup_runs table (see pg-backup.sh). The
-# URL stays off argv, and libpq does NOT read one from PGDATABASE (it takes
-# the whole URL as a database name and connects over the socket as root), so
-# the live release's pg-env.sh splits it into PG* variables, in a subshell.
-# pg-backup.sh carries its own copy; this one is best effort and borrows it.
-pg_env_lib="${FRAMEOS_CLOUD_RELEASE_DIR:-/opt/frameos-cloud}/cloud/scripts/lib/pg-env.sh"
+# The URL never goes on psql's command line, and libpq does NOT read one from
+# PGDATABASE (it takes the whole URL as a database name and connects over the
+# socket as root), so it is split into the PG* environment. Inline copy of
+# cloud/scripts/lib/pg-env.sh, as in pg-backup.sh; keep the three in step
+# (apps/auth-web/src/test/ops-scripts.test.ts holds them together).
+#
+# Never read it from the live release: this job runs as root, and the release
+# tree belongs to the service user, who may be whoever holds the CI deploy key
+# or got into the app. Until 2026-12 this sourced the release's copy, which
+# made both of them root at the next backup.
+pg_url_decode() {
+  local s="$1"
+  # %XX → the byte. `+` is NOT a space outside a query string, so it stays.
+  printf '%b' "${s//%/\\x}"
+}
+
+pg_env_from_url() {
+  local url="$1"
+  case "$url" in
+    postgres://* | postgresql://*) ;;
+    *)
+      echo "pg_env_from_url: DATABASE_URL must be a postgres:// URL" >&2
+      return 1
+      ;;
+  esac
+  local rest="${url#*://}" query="" db="" userinfo="" hostport="" user="" pass="" has_pass=0 host="" port=""
+  case "$rest" in *\?*) query="${rest#*\?}"; rest="${rest%%\?*}" ;; esac
+  case "$rest" in */*) db="${rest#*/}"; rest="${rest%%/*}" ;; esac
+  hostport="$rest"
+  case "$rest" in *@*) userinfo="${rest%@*}"; hostport="${rest##*@}" ;; esac
+  if [ -n "$userinfo" ]; then
+    case "$userinfo" in
+      *:*) user="${userinfo%%:*}"; pass="${userinfo#*:}"; has_pass=1 ;;
+      *) user="$userinfo" ;;
+    esac
+  fi
+  case "$hostport" in
+    \[*\]*) host="${hostport%%]*}"; host="${host#[}"; port="${hostport##*]}"; port="${port#:}" ;;
+    *:*) host="${hostport%%:*}"; port="${hostport#*:}" ;;
+    *) host="$hostport" ;;
+  esac
+  export PGHOST PGDATABASE
+  PGHOST="$(pg_url_decode "${host:-localhost}")"
+  PGDATABASE="$(pg_url_decode "$db")"
+  if [ -n "$port" ]; then export PGPORT="$port"; else unset PGPORT; fi
+  if [ -n "$user" ]; then export PGUSER; PGUSER="$(pg_url_decode "$user")"; else unset PGUSER; fi
+  if [ "$has_pass" = 1 ]; then export PGPASSWORD; PGPASSWORD="$(pg_url_decode "$pass")"; else unset PGPASSWORD; fi
+  unset PGSSLMODE
+  local pair
+  local IFS='&'
+  for pair in $query; do
+    case "$pair" in
+      sslmode=*) export PGSSLMODE="${pair#sslmode=}" ;;
+    esac
+  done
+}
+
+# One row per run in the cloud's backup_runs table (see pg-backup.sh).
 started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 record_run() {
   # $1: ok (true|false), $2: summary
   [ -n "${DATABASE_URL:-}" ] || return 0
   (
-    # shellcheck source=/dev/null
-    . "$pg_env_lib" && pg_env_from_url "$DATABASE_URL" &&
+    pg_env_from_url "$DATABASE_URL" &&
       psql -q -v ON_ERROR_STOP=1 -v kind=objects -v ok="$1" -v summary="$2" -v started="$started_at" <<'SQL'
 INSERT INTO backup_runs (kind, ok, summary, started_at)
 VALUES (:'kind', :'ok'::boolean, :'summary', :'started'::timestamptz);
 SQL
-  ) 2>/dev/null || echo "note: could not record the run in backup_runs ($pg_env_lib missing, or migration 0056 not applied?)" >&2
+  ) 2>/dev/null || echo "note: could not record the run in backup_runs (migration 0056 applied?)" >&2
 }
 fail() {
   echo "object-store backup failed: $1" >&2

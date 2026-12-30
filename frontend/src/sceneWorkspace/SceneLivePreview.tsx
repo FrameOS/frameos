@@ -74,6 +74,7 @@ import {
   requiredSettingsForScenes,
   type PreviewSettingsGroup,
 } from "./lib/preview-settings";
+import { previewServiceSettings, revealServicesQuery, type ServiceSettings } from "../utils/sceneServices";
 import type { PreviewLogLine } from "./lib/preview-log";
 import {
   previewDeviceFor,
@@ -590,13 +591,28 @@ export function SceneLivePreviewPanel({
   // as the base layer so scenes render without retyping them; anything typed
   // above wins per field. null until the (best-effort) fetch settles — the
   // runtime start waits for it so it doesn't boot keyless and restart.
-  const [storedSettings, setStoredSettings] = useState<Record<
-    string,
-    Record<string, string>
-  > | null>(null);
+  // Only the services these scenes declare are ever read (declaredServices):
+  // null until those have been, and again when an edit changes which they are.
+  const [readSettings, setReadSettings] = useState<{
+    query: string;
+    settings: ServiceSettings;
+  } | null>(null);
   const requiredSettings = useMemo<PreviewSettingsGroup[]>(
     () => (scenes ? requiredSettingsForScenes(scenes) : []),
     [scenes],
+  );
+  const settingsQuery =
+    scenes && requiredSettings.length > 0
+      ? revealServicesQuery(requiredSettings.map((group) => group.key))
+      : "";
+  const storedSettings = useMemo<ServiceSettings | null>(
+    () =>
+      settingsQuery === ""
+        ? {}
+        : readSettings?.query === settingsQuery
+          ? readSettings.settings
+          : null,
+    [settingsQuery, readSettings],
   );
 
   // A scene that calls a pay-per-request service (OpenAI) never renders on
@@ -846,68 +862,54 @@ export function SceneLivePreviewPanel({
   const editorSceneIdRef = useRef(editorSceneId);
   editorSceneIdRef.current = editorSceneId;
   useEffect(() => {
-    if (storedSettings !== null) {
+    if (settingsQuery === "") {
       return;
     }
     let cancelled = false;
     (async () => {
-      const groups: Record<string, Record<string, string>> = {};
+      let settings: ServiceSettings = {};
+      let stale = false;
       try {
         // reveal=1: the preview runs the scene in THIS browser, so it needs the
         // bytes, not the masked hint GET answers by default. Only a signed-in
-        // browser session gets them (app/api/settings/route.ts).
-        const response = await sceneWorkspaceHost().fetch(`${sceneWorkspaceHost().settingsUrl}?reveal=1`);
+        // browser session gets them, and only of the services named
+        // (app/api/settings/route.ts).
+        const response = await sceneWorkspaceHost().fetch(`${sceneWorkspaceHost().settingsUrl}?${settingsQuery}`);
         if (response.status === 403) {
           const payload = (await response.json().catch(() => undefined)) as
             | { error?: string }
             | undefined;
-          if (isReauthRequired(response, payload) && !cancelled) {
-            setStoredKeysStale(true);
-          }
+          stale = isReauthRequired(response, payload);
         }
         if (response.ok) {
-          // {group: {field: value}} — keep the non-empty string fields; the
-          // wasm runtime consumes exactly that shape.
-          const data = (await response.json()) as Record<string, unknown>;
-          for (const [group, value] of Object.entries(data)) {
-            if (!value || typeof value !== "object" || Array.isArray(value)) {
-              continue;
-            }
-            const fields: Record<string, string> = {};
-            for (const [field, fieldValue] of Object.entries(value)) {
-              if (typeof fieldValue === "string" && fieldValue) {
-                fields[field] = fieldValue;
-              }
-            }
-            if (Object.keys(fields).length > 0) {
-              groups[group] = fields;
-            }
-          }
+          settings = (await response.json()) as ServiceSettings;
         }
       } catch {
         // Not signed in / no stored keys: the preview still runs, and the
         // form above lets the visitor type keys for this tab.
       }
       if (!cancelled) {
-        setStoredSettings(groups);
+        setStoredKeysStale(stale);
+        setReadSettings({ query: settingsQuery, settings });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [storedSettings]);
+  }, [settingsQuery]);
 
-  // Stored account keys under, per-field overrides typed in this tab over.
+  // Stored account keys under, per-field overrides typed in this tab over;
+  // the runtime gets those of the services the scenes declare, whatever the
+  // route answered.
   const previewSettings = useMemo(() => {
-    const merged: Record<string, Record<string, string>> = {};
-    for (const [group, fields] of Object.entries(storedSettings ?? {})) {
-      merged[group] = { ...fields };
-    }
+    const merged: ServiceSettings = { ...storedSettings };
     for (const [group, fields] of Object.entries(appliedSettings)) {
-      merged[group] = { ...(merged[group] ?? {}), ...fields };
+      merged[group] = { ...merged[group], ...fields };
     }
-    return merged;
-  }, [storedSettings, appliedSettings]);
+    return previewServiceSettings(merged, requiredSettings.map((group) => group.key));
+    // By which services they are: the groups are new objects at every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedSettings, appliedSettings, settingsQuery]);
 
   // Boots the runtime (a worker) against the canvas; torn down and recreated
   // whenever the scenes, viewport or settings change, or on Restart.

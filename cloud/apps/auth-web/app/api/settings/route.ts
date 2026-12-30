@@ -33,6 +33,10 @@ import {
 } from "../../../src/lib/recent-auth";
 import { readSession } from "../../../src/lib/session";
 import { reportError } from "../../../src/lib/log";
+import {
+  previewServiceSettings,
+  servicesOfQuery,
+} from "../../../../../../frontend/src/utils/sceneServices";
 import { isOwnService } from "../../../../../../frontend/src/utils/services";
 
 export const runtime = "nodejs";
@@ -52,7 +56,9 @@ export const runtime = "nodejs";
 // browser session — it exists for the wasm preview, which runs the scene in
 // the browser and needs the bytes. An API token never gets them: a leaked
 // token can rotate the keys but cannot read them, and a read-only token can
-// do neither.
+// do neither. It answers service keys as a frame gets them and nothing else
+// (never the chat's own backendApiKey), and with `services=openAI,unsplash`
+// those services alone: a preview asks for what its scenes declare.
 //
 // The browser session does not get them for free either: `?reveal=1` is a
 // sudo-mode route (recent-auth.ts), on the two-hour approval window rather
@@ -143,8 +149,17 @@ export async function GET(request: NextRequest) {
       return stale;
     }
   }
+  const stored = await storedAccountSettings(db, session.accountId, { reveal });
+  const services = request.nextUrl.searchParams.get("services");
   return NextResponse.json(
-    await storedAccountSettings(db, session.accountId, { reveal }),
+    // Revealed, the settings are what a preview may be handed: services, the
+    // fields a frame gets, those asked for.
+    reveal
+      ? previewServiceSettings(
+          stored,
+          services === null ? Object.keys(stored) : servicesOfQuery(services),
+        )
+      : stored,
   );
 }
 

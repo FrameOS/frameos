@@ -960,7 +960,12 @@ data.update({
     "settings": data.get("settings") if isinstance(data.get("settings"), dict) else {},
 })
 
-Path(env("FRAMEOS_CONFIG_DESTINATION")).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+# The frame's keys, passwords and Wi-Fi: 0600 before a byte is written, and
+# for a file that was there before too.
+fd = os.open(env("FRAMEOS_CONFIG_DESTINATION"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.fchmod(fd, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
 PY
 }
 
@@ -1300,7 +1305,7 @@ if [ -d "$artifact_root/vendor" ]; then
 fi
 
 write_frame_config "$existing_config" "$frameos_release_dir/frame.json"
-cp "$frameos_release_dir/frame.json" "$remote_release_dir/frame.json"
+install -m 0600 "$frameos_release_dir/frame.json" "$remote_release_dir/frame.json"
 copy_scene_payloads "$frameos_release_dir" "$existing_release_dir"
 if [ -n "$FRAMEOS_CLAIM_TOKEN" ]; then
   write_cloud_enrollment "$frameos_release_dir"

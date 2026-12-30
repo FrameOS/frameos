@@ -138,10 +138,6 @@ frontend suite and the opt-in real-SSH deploy test — are described in
 
 # TODO
 
-Open work lives in `docs/todo.md`, which links the per-track files
-(`docs/convergence-todo.md`, `docs/security-todo.md`,
-`docs/embedded-todo.md`, `docs/scenes-todo.md`, `docs/ui-todo.md`,
-`docs/manual-testing-todo.md`, `cloud/docs/accounting-todo.md` and
-`cloud/STORE-TODO.md`). Two files hold principles rather than
+Open work lives in `docs/todo.md`, whose map links the file of each track. Two files hold principles rather than
 todos: `docs/cloud-principles.md` and `cloud/SCOPE.md`. The
 historical task list is https://github.com/FrameOS/frameos/issues/1.

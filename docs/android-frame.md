@@ -50,6 +50,13 @@ the first layout: a rotation swaps width and height, so a slot still fits and
 the size never has to change (a mapping that shrinks under a reader is a
 `SIGBUS`).
 
+**Both sockets are the app's and its runtime's alone.** An abstract name has no
+permissions: whoever binds it first has it, and before Android 9 (SELinux keeps
+apps apart from there on) any app on the device may connect. So each end asks
+the kernel whose process the other is (`SO_PEERCRED`: `MainActivity.Door`,
+the driver's `connectInput`) and lets go of one that is not the same user. A
+new socket between the two does the same.
+
 **The fd travels, not a path.** A process Android spawns inherits no fd but
 0/1/2 — `java.lang.Process` closes the rest — so the app hands the region over
 on an abstract socket of its own (`@frameos-shm`): the driver connects, writes
@@ -346,6 +353,11 @@ scenes then shows the built-in `system/index` ("No scenes installed yet", its
 address to open) — that is the first-run state, not a failure. Everything lives
 under the app's storage, so `pm uninstall` leaves nothing behind.
 
+None of it is backed up (`allowBackup`, and the extraction rules for Android 12
+and later): not to the owner's Google account, not to a new device over the
+cable. A copy restored elsewhere would be the same frame twice, with its keys.
+A device set up again is a new frame.
+
 ### The first start: scenes, or the cloud
 
 A frame with no scenes is a normal first state, and the runtime shows its
@@ -360,7 +372,10 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   of them. "A few to start with" is first and ticked on a frame that has none
   (the flasher's starters of a touch board, `cloud-frontend`
   `starterScenes.ts`). Left out: what needs `linux` or `video`, shell scenes,
-  and scenes that wait for a service key.
+  and scenes that wait for a service key. Anybody can publish to the store, so
+  a tile says what the scene may do past showing something ("changes frame
+  settings", "writes files"): the red tags of every other list of scenes, in
+  their words (`SceneStore.ASKS`).
 - **A layout comes with them** (one tile, ticked): `Pocket apps`
   (`SceneStore.DEFAULT_LAYOUT`), a thin bar with the time over every scene; a
   tap on it is the list of them, as a home screen. Without one a scene has the

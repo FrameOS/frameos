@@ -967,7 +967,7 @@
    },
    {
     "name": "every matching listener runs",
-    "why": "There is no `handled`: two listeners for one event both run (routing is docs/event-system-analysis.md §4.6).",
+    "why": "There is no `handled`: two listeners for one event both run.",
     "scenes": [
      {
       "id": "fixtures/events/everyListener",
@@ -8540,6 +8540,103 @@
        "command setVolume"
       ],
       "handled": 1
+     }
+    ]
+   },
+   {
+    "name": "a press a scene made up sets off a rule, but not one that does what no scene may",
+    "why": "No scene may move the frame's volume or open its microphone (docs/audio.md). A scene that dispatched the `button` an owner had bound to `volumeUp` moved it all the same: the rule's emit came from `eventMap`. What a scene may send itself still works through the owner's rule.",
+    "frameEventMap": [
+     {
+      "event": "button",
+      "match": {
+       "label": "A"
+      },
+      "emit": "volumeUp"
+     },
+     {
+      "event": "button",
+      "match": {
+       "label": "B"
+      },
+      "emit": "setSceneState",
+      "as": {
+       "state": {
+        "page": 2
+       }
+      }
+     }
+    ],
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/ownPress",
+      "name": "own press",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": [
+       {
+        "name": "page",
+        "type": "integer",
+        "value": "1",
+        "access": "public"
+       }
+      ]
+     }
+    ],
+    "scene": "fixtures/dispatcher/ownPress",
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "button",
+        "payload": {
+         "label": "A",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> volumeUp",
+       "refused volumeUp scene origin"
+      ]
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "button",
+        "payload": {
+         "label": "B",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> setSceneState",
+       "run ownPress setSceneState",
+       "render"
+      ]
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "A",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> volumeUp",
+       "command volumeUp"
+      ]
      }
     ]
    }

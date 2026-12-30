@@ -1,7 +1,7 @@
 // The shared SPA's and the frameos-wasm package's reading of the scene event
 // contract (docs/events-contract.json, docs/events.md). Every list this file
-// looks at used to be kept by hand, two or three times, and had drifted
-// (docs/event-system-analysis.md §3.1); they are generated now, and what is
+// looks at used to be kept by hand, two or three times, and had drifted;
+// they are generated now, and what is
 // tested here is that the readers agree with the contract and each other.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -177,8 +177,7 @@ describe("the JavaScript `context`", () => {
   });
 
   it("is spelled with at least the code-node keys wherever prose repeats it", () => {
-    // Prose cannot import a table; these are the places that repeat the shape
-    // (docs/event-system-analysis.md §3.1 #11).
+    // Prose cannot import a table; these are the places that repeat the shape.
     for (const path of [
       "docs/js-apps-and-code-nodes.md",
       "cloud/packages/scene-convert/src/prompt.ts",

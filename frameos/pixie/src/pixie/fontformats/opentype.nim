@@ -461,7 +461,14 @@ type
 when defined(release):
   {.push checks: off.}
 
-const maxCompositeGlyphRecursion = 64
+const
+  maxCompositeGlyphRecursion* = 8
+    ## Composites inside composites. Each level is stack, and a board draws
+    ## text with a few KB of it left; the fonts we ship and offer go 4 deep.
+  maxCompositeGlyphComponents = 256
+    ## The components one glyph is made of, those of its components included:
+    ## levels that each name the next one a few times over are a glyph that
+    ## never ends. 21 is the most in those fonts.
 
 template eofCheck(buf: string, readTo: int) =
   if readTo > buf.len:
@@ -2816,6 +2823,8 @@ type GlyfComponentReader = proc (
   ## How parseCompositeGlyphWith reads a component: the font kind's
   ## `parseGlyfGlyph`, `source` its font.
 
+var glyphComponents {.threadvar.}: int ## read so far for the glyph asked for
+
 proc parseCompositeGlyphWith(
   source: pointer, read: GlyfComponentReader, buf: string, offset, recursionDepth: int
 ): Path {.raises: [PixieError].} =
@@ -2824,12 +2833,17 @@ proc parseCompositeGlyphWith(
   ## holds the composite's record, its components' list from `offset` on.
   ## Not generic: one copy for every font kind.
   result = newPath()
+  if recursionDepth == 0:
+    glyphComponents = 0
 
   var
     i = offset
     moreComponents = true
   while moreComponents:
     buf.eofCheck(i + 4)
+    inc glyphComponents
+    if glyphComponents > maxCompositeGlyphComponents:
+      failPixie("Invalid composite glyph, too many components")
 
     let flags = buf.readUint16(i + 0).swap()
 

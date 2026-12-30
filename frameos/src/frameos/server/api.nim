@@ -1204,9 +1204,10 @@ proc cachedFrameImagePng(generation: int): tuple[hit: bool, source: string, png:
   if generation <= 0 or generation mod 2 == 1:
     return (hit: false, source: "", png: "")
   {.gcsafe.}:
+    let (rotate, flip) = (liveConfigValue(rotate), liveConfigValue(flip))
     withLock frameImageCacheLock:
-      if frameImageCache.generation == generation and frameImageCache.rotate == globalFrameConfig.rotate and
-          frameImageCache.flip == globalFrameConfig.flip and frameImageCache.png.len > 0:
+      if frameImageCache.generation == generation and frameImageCache.rotate == rotate and
+          frameImageCache.flip == flip and frameImageCache.png.len > 0:
         return (hit: true, source: frameImageCache.source, png: frameImageCache.png)
   (hit: false, source: "", png: "")
 
@@ -1214,9 +1215,10 @@ proc rememberFrameImagePng(generation: int, source: string, png: string) {.gcsaf
   if generation <= 0 or generation mod 2 == 1 or png.len == 0:
     return
   {.gcsafe.}:
+    let (rotate, flip) = (liveConfigValue(rotate), liveConfigValue(flip))
     withLock frameImageCacheLock:
-      frameImageCache = CachedFrameImage(generation: generation, rotate: globalFrameConfig.rotate,
-        flip: globalFrameConfig.flip, source: source, png: png)
+      frameImageCache = CachedFrameImage(generation: generation, rotate: rotate, flip: flip,
+        source: source, png: png)
 
 when defined(testing):
   var frameDriverPngHook*: proc(rotate: int, flip: string): string {.nimcall, gcsafe.} = nil
@@ -1300,7 +1302,7 @@ proc buildFrameImageResponse*(request: Request): tuple[status: httpcore.HttpCode
   try:
     let image =
       if panelBefore.shown: ""
-      else: frameDriverPng(360 - globalFrameConfig.rotate, globalFrameConfig.flip)
+      else: frameDriverPng(360 - liveConfigValue(rotate), liveConfigValue(flip))
     if panelBefore.shown or
         (image != "" and localAccessCodeMayBeOnPanel(panelBefore, localAccessPanelMark())):
       # Also when a code went out while the driver was encoding: what it

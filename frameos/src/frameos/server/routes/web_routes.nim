@@ -97,12 +97,14 @@ when defined(testing):
 
 proc fromSetupHotspot(request: Request): bool {.gcsafe.} =
   ## The setup routes take no login. They are for whoever joined the frame's
-  ## own hotspot (or sits on the frame): never for the rest of a network the
-  ## frame is on as well while the hotspot is up (hotspot_listener.nim).
+  ## own hotspot: never for the rest of a network the frame is on as well
+  ## while the hotspot is up, nor for the frame's own scenes (hotspot_listener.nim).
   when defined(testing):
     {.gcsafe.}:
       if setupPeerOutsideHotspotForTest.load:
         return false
+    if request.remoteAddress.startsWith("127."):
+      return true
   isHotspotPeer(request.remoteAddress)
 
 proc hotspotSetupUrl(): string {.gcsafe.} =

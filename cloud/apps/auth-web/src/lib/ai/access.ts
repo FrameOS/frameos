@@ -27,5 +27,8 @@ export function aiRefusalResponse(refusal: AiRefusal) {
       spent_micros: refusal.spentMicros,
     });
   }
+  if (refusal.reason === "too_many_turns") {
+    return jsonError("too_many_turns", 429, { detail: refusal.detail });
+  }
   return jsonError("missing_api_key", 400, { detail: refusal.detail });
 }

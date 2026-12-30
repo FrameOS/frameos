@@ -15,7 +15,8 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 ESP32_DIR = REPO_ROOT / "embedded" / "esp32"
 DISPLAY_DIR = ESP32_DIR / "components" / "frameos_display"
 SOURCE = DISPLAY_DIR / "lcd_splash.c"
-MARK = DISPLAY_DIR / "include" / "lcd_splash_mark.h"
+MARK = DISPLAY_DIR / "include" / "lcd_splash_runs.h"
+TINFL_DIR = REPO_ROOT / "frameos" / "pixie" / "tests" / "tinfl"
 TEST_SOURCE = ESP32_DIR / "main" / "tests" / "test_fos_lcd_splash.c"
 
 
@@ -39,9 +40,11 @@ def test_fos_lcd_splash_host_tests_pass(tmp_path: Path):
     binary = tmp_path / "test_fos_lcd_splash"
     subprocess.run(
         [
-            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-misleading-indentation", "-O2",
             f"-I{DISPLAY_DIR / 'include'}",
-            str(SOURCE), str(TEST_SOURCE),
+            f"-I{ESP32_DIR / 'components' / 'frameos_nim' / 'include'}",
+            f"-I{TINFL_DIR}",
+            str(SOURCE), str(TEST_SOURCE), str(TINFL_DIR / "tinfl.c"),
             "-o", str(binary),
         ],
         check=True,

@@ -278,3 +278,51 @@ def test_standalone_installer_binds_the_signature_to_the_asset(tmp_path: Path):
     _assert_binding_is_enforced(_run_standalone, tmp_path)
     script = STANDALONE_INSTALLER.read_text()
     assert '"$work_dir/frameos.tar.gz.minisig" "${archive_url##*/}"' in script
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+def test_the_bootstrap_writes_frame_json_for_its_owner_alone(tmp_path: Path):
+    """frame.json holds the frame's keys, the admin password and the Wi-Fi:
+    root's umask left it readable by every account of the host."""
+    import inspect
+
+    from app.api import frame_bootstrap
+
+    source = inspect.getsource(frame_bootstrap._frame_bootstrap_script)
+    start = source.index('install -m 0600 /dev/null "$frameos_release_dir/frame.json"')
+    end = source.index('"$remote_release_dir/frame.json"\n', start) + len('"$remote_release_dir/frame.json"\n')
+    script = source[start:end].replace("{config_json}", '{"serverApiKey": "k"}\n')
+    release, remote = tmp_path / "release", tmp_path / "remote"
+    release.mkdir()
+    remote.mkdir()
+    # One left by an install from before, open to all.
+    (release / "frame.json").write_text("{}")
+    (release / "frame.json").chmod(0o644)
+    subprocess.run(
+        ["sh", "-c", "set -eu; umask 022\n" + script],
+        env={"PATH": os.environ["PATH"], "frameos_release_dir": str(release), "remote_release_dir": str(remote)},
+        check=True,
+    )
+    for written in (release / "frame.json", remote / "frame.json"):
+        assert written.read_text() == '{"serverApiKey": "k"}\n'
+        assert _mode(written) == 0o600
+
+
+def test_the_standalone_installer_writes_frame_json_for_its_owner_alone(tmp_path: Path):
+    script = STANDALONE_INSTALLER.read_text()
+    start = script.index("write_frame_config() {")
+    function = script[start : script.index("\nPY\n}\n", start) + len("\nPY\n}\n")]
+    destination = tmp_path / "frame.json"
+    destination.write_text("{}")
+    destination.chmod(0o644)
+    subprocess.run(
+        ["sh", "-c", f'set -eu; umask 022\n{function}\nwrite_frame_config "" "$1"', "sh", str(destination)],
+        env={"PATH": os.environ["PATH"]},
+        check=True,
+    )
+    assert destination.read_text().startswith("{")
+    assert _mode(destination) == 0o600
+    assert 'install -m 0600 "$frameos_release_dir/frame.json" "$remote_release_dir/frame.json"' in script

@@ -5,15 +5,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAccountScene } from "../../../../../../src/lib/account-scene-create";
 import { storedAccountSettings } from "../../../../../../src/lib/account-settings";
 import { recordAuditEvent } from "../../../../../../src/lib/audit";
-import { resolveAiAccess } from "../../../../../../src/lib/ai/api-key";
 import { appendChatMessage, chatMessages, ensureChat } from "../../../../../../src/lib/ai/chat-store";
 import { assignedScenes, frameContextBlock } from "../../../../../../src/lib/ai/frame-context";
 import { buildInitialInput, runAgentLoop } from "../../../../../../src/lib/ai/loop";
 import { aiErrorForPerson } from "../../../../../../src/lib/ai/errors";
 import { reportAiError } from "../../../../../../src/lib/ai/report-error";
 import type { JsonObject } from "../../../../../../src/lib/ai/scene-utils";
-import { inFlightSpendMicros } from "../../../../../../src/lib/ai/spend-reservations";
+import { addUsage, emptyUsage } from "../../../../../../src/lib/ai/openai";
 import type { ToolContext } from "../../../../../../src/lib/ai/tools";
+import { admitAiTurn, maxRunningAiTurnsPerSurface, type AiTurn } from "../../../../../../src/lib/ai/turn-spend";
 import { buildSceneByVoice } from "../../../../../../src/lib/ai/voice-scene-builder";
 import {
   askDecision,
@@ -61,7 +61,6 @@ import {
   type VoiceScreenScenes,
   type VoiceSettingsUpdate,
 } from "../../../../../../src/lib/ai/voice";
-import { meterAiUsageInBackground } from "../../../../../../src/lib/billing";
 import { jsonError, requireDatabase } from "../../../../../../src/lib/device-flow";
 import { getPublicOrigin } from "../../../../../../src/lib/env";
 import { authenticateFrameDevice } from "../../../../../../src/lib/frame-device-auth";
@@ -277,16 +276,24 @@ export async function POST(
   // docs/voice-chat.md "Progress on the panel").
   const answer = async (progress: VoiceProgress): Promise<Record<string, unknown>> => {
     const accountId = frame.accountId;
-    const access = await resolveAiAccess(db, accountId, {
-      inFlightMicros: inFlightSpendMicros(accountId),
+    const admitted = await admitAiTurn(db, accountId, {
+      maxRunning: maxRunningAiTurnsPerSurface,
       needsSpeech: true,
       surface: "voice_chat",
     });
-    if (!access.ok) {
-      logWarn("frames.voice_refused", { frameId: frame.id, reason: access.refusal.reason });
-      return failure("ai_unavailable", access.refusal.detail);
+    if (!admitted.ok) {
+      logWarn("frames.voice_refused", { frameId: frame.id, reason: admitted.refusal.reason });
+      return failure("ai_unavailable", admitted.refusal.detail);
     }
-    const { credentials } = access;
+    try {
+      return await answerTurn(progress, admitted.turn);
+    } finally {
+      admitted.turn.finish();
+    }
+  };
+  const answerTurn = async (progress: VoiceProgress, turn: AiTurn): Promise<Record<string, unknown>> => {
+    const accountId = frame.accountId;
+    const { credentials } = turn;
     // Hearing and the closed questions are OpenAI's, on a key and a payer of
     // their own when the chat runs on Claude.
     const speech = credentials.openai;
@@ -325,11 +332,9 @@ export async function POST(
       });
       transcript = heard.text;
       if (heard.usage) {
-        meterAiUsageInBackground({
-          accountId,
+        void turn.meter({
           credentialSource: speech.source,
           model: TRANSCRIPTION_MODEL,
-          surface: "voice_chat",
           turnId: randomUUID(),
           usage: heard.usage,
         });
@@ -372,11 +377,9 @@ export async function POST(
           askDecision(request, {
             apiKey: speech.apiKey,
             onUsage: (usage) =>
-              meterAiUsageInBackground({
-                accountId,
+              void turn.meter({
                 credentialSource: speech.source,
                 model: DECISION_MODEL,
-                surface: "voice_chat",
                 turnId: randomUUID(),
                 usage,
               }),
@@ -712,14 +715,13 @@ export async function POST(
         frameId: frame.id,
         model: credentials.model,
         name,
+        onRoundUsage: turn.add,
         onUsage: (result) => {
-          meterAiUsageInBackground({
-            accountId,
+          void turn.meter({
             chatId: chat?.id ?? null,
             credentialSource: credentials.source,
             model: credentials.model,
             rounds: result.rounds,
-            surface: "voice_chat",
             turnId: randomUUID(),
             usage: result.usage,
           });
@@ -729,6 +731,7 @@ export async function POST(
         renderScale: context.renderScale ?? null,
         renderSize: context.resolution ?? null,
         request,
+        signal: turn.signal,
       });
     };
 
@@ -758,6 +761,8 @@ export async function POST(
       prompt: transcript,
     };
     let result;
+    let rounds = 0;
+    let usage = emptyUsage();
     try {
       result = await runAgentLoop({
         apiKey: credentials.apiKey,
@@ -787,7 +792,15 @@ export async function POST(
         instructions: buildVoiceSystemPrompt(),
         maxRounds: MAX_VOICE_ROUNDS,
         model: credentials.model,
+        onRound: (report) => {
+          rounds = report.round;
+          if (report.usage) {
+            usage = addUsage(usage, report.usage);
+            turn.add(report.usage);
+          }
+        },
         reasoningEffort: credentials.reasoningEffort,
+        signal: turn.signal,
         toolContext,
       });
     } catch (error) {
@@ -798,17 +811,19 @@ export async function POST(
       });
       const detail = `AI chat failed: ${aiErrorForPerson(error, credentials.source)}`;
       return failure("chat_failed", detail);
+    } finally {
+      // Whatever came of it: a turn that broke off is billed for its rounds.
+      if (usage.inputTokens > 0 || usage.outputTokens > 0) {
+        void turn.meter({
+          chatId: chat?.id ?? null,
+          credentialSource: credentials.source,
+          model: credentials.model,
+          rounds,
+          turnId: randomUUID(),
+          usage,
+        });
+      }
     }
-    meterAiUsageInBackground({
-      accountId,
-      chatId: chat?.id ?? null,
-      credentialSource: credentials.source,
-      model: credentials.model,
-      rounds: result.rounds,
-      surface: "voice_chat",
-      turnId: randomUUID(),
-      usage: result.usage,
-    });
     const reply = result.reply.trim() || "Done.";
     const seconds = (Date.now() - startedAt) / 1000;
     if (chat) {

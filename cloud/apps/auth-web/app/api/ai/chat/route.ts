@@ -11,27 +11,14 @@ import {
   ensureChat,
   historyForModel,
 } from "../../../../src/lib/ai/chat-store";
-import {
-  priceUsage,
-  readBillingSettings,
-  resolveModelPrice,
-  splitProviderUsage,
-} from "@frameos-cloud/ledger";
 import { aiRefusalResponse } from "../../../../src/lib/ai/access";
-import { resolveAiAccess } from "../../../../src/lib/ai/api-key";
+import { admitAiTurn, type AiTurn } from "../../../../src/lib/ai/turn-spend";
 import { aiErrorForPerson } from "../../../../src/lib/ai/errors";
-import { meterAiUsageInBackground } from "../../../../src/lib/billing";
 import { buildInitialInput, runAgentLoop } from "../../../../src/lib/ai/loop";
 import { addUsage, emptyUsage } from "../../../../src/lib/ai/openai";
 import { reportAiError } from "../../../../src/lib/ai/report-error";
 import { formatAiException, type JsonObject } from "../../../../src/lib/ai/scene-utils";
 import { captureAiGeneration, captureAiTurn } from "../../../../src/lib/ai/telemetry";
-import {
-  inFlightSpendMicros,
-  releaseTurnSpend,
-  reserveTurnSpend,
-  updateTurnSpend,
-} from "../../../../src/lib/ai/spend-reservations";
 import type {
   InstallProposalEvent,
   ListingEvent,
@@ -341,27 +328,49 @@ export async function POST(request: NextRequest) {
   // "does the cap apply here?" a question with one answer. The cap counts
   // what this account's unfinished turns have reserved, so a burst of turns
   // cannot each be admitted under a cap the first one will spend.
-  const access = await resolveAiAccess(db, accountId, {
-    inFlightMicros: inFlightSpendMicros(accountId),
-    surface: "scene_chat",
-  });
-  if (!access.ok) {
-    return aiRefusalResponse(access.refusal);
+  // "scene_chat" is also the metered surface, and never the client's word:
+  // `surface` decides whether a turn is absorbed (free and uncapped), so a
+  // client-chosen value was free AI for anyone who sent "scene_convert"
+  // (§9.2 item 1).
+  const admitted = await admitAiTurn(db, accountId, { surface: "scene_chat" });
+  if (!admitted.ok) {
+    return aiRefusalResponse(admitted.refusal);
   }
-  const { apiKey, model, reasoningEffort, source: credentialSource } =
-    access.credentials;
-  // The in-turn budget (§5.3): the gate let the turn start under the cap,
-  // and this is what stops it once its own rounds have carried the day or
-  // the month past cap + overdraft. Priced the way metering will price it, from the same
-  // price row and the same margin, so the number the runner stops on is the
-  // number the record will say.
-  const budget = access.budget
-    ? {
-        ...access.budget,
-        marginBasisPoints: (await readBillingSettings(db)).marginBasisPoints,
-        price: await resolveModelPrice(db, model),
-      }
-    : undefined;
+  const { turn: spend } = admitted;
+  // Everything refused past here gives the reservation back; a turn that
+  // started does when it ends (onFinish).
+  let started = false;
+  try {
+    return await startChatTurn(request, { accountId, body, db, prompt, session, spend }, () => {
+      started = true;
+    });
+  } finally {
+    if (!started) {
+      spend.finish();
+    }
+  }
+}
+
+async function startChatTurn(
+  request: NextRequest,
+  {
+    accountId,
+    body,
+    db,
+    prompt,
+    session,
+    spend,
+  }: {
+    accountId: string;
+    body: JsonObject;
+    db: ReturnType<typeof createDb>;
+    prompt: string;
+    session: NonNullable<Awaited<ReturnType<typeof readSession>>>;
+    spend: AiTurn;
+  },
+  onStarted: () => void,
+): Promise<Response> {
+  const { apiKey, model, reasoningEffort, source: credentialSource } = spend.credentials;
 
   const requestedChatId = stringOrNull(body.chatId) ?? crypto.randomUUID();
   const scenePayload = objectOrNull(body.scene);
@@ -518,11 +527,8 @@ export async function POST(request: NextRequest) {
 
   await appendChatMessage(db, chat.id, { content: prompt, role: "user" });
 
-  // The metered surface is the gate's, never the client's. `surface` decides
-  // whether a turn is absorbed — free and uncapped — so a client-chosen value
-  // was free AI for anyone who sent "scene_convert" (§9.2 item 1). What the
-  // client says about where it is ("editor", "frame", "store") is kept as
-  // context for the usage page, and nothing prices on it.
+  // What the client says about where it is ("editor", "frame", "store") is
+  // kept as context for the usage page, and nothing prices on it.
   const surface = "scene_chat";
   const context =
     typeof body.surface === "string" && /^[a-z0-9_-]{1,32}$/i.test(body.surface)
@@ -538,7 +544,7 @@ export async function POST(request: NextRequest) {
   const roundToolCalls: string[] = [];
   const toolArgErrors: string[] = [];
 
-  const turnId = crypto.randomUUID();
+  const turnId = spend.id;
   let roundsSeen = 0;
   let usageSeen = emptyUsage();
   // The turn's emit, once it is running; emitScenes forwards through it.
@@ -582,9 +588,6 @@ export async function POST(request: NextRequest) {
   };
   const mcpCredential = chatMcpCredential(request);
 
-  // Reserved from here until onFinish: the next turn's admission gate counts
-  // it, and the ledger takes over once the metering below has run.
-  reserveTurnSpend(accountId, turnId);
   let turn: ReturnType<typeof startTurn>;
   try {
     // `self` is this turn, handed in by the runner: the budget check in
@@ -598,22 +601,20 @@ export async function POST(request: NextRequest) {
     // registering the turn (see startTurn).
     maxActivePerAccount: maxActiveTurnsPerAccount,
     onFinish: (finished, outcome, failure) => {
-      releaseTurnSpend(finished.id);
       const durationMs = Date.now() - finished.startedAt;
       // Metered whatever the outcome: a turn that errored or was stopped
       // still burned the tokens it burned, and the provider bills for them.
       // Not awaited — onFinish runs while the turn tears down.
-      meterAiUsageInBackground({
-        accountId,
+      void spend.meter({
         chatId: chat.id,
         context,
         credentialSource,
         model,
         rounds: roundsSeen,
-        surface,
         turnId: finished.id,
         usage: usageSeen,
       });
+      spend.finish();
       captureAiTurn({
         accountId,
         chatId: chat.id,
@@ -681,38 +682,11 @@ export async function POST(request: NextRequest) {
             roundToolCalls.push(...report.toolCalls);
             if (report.usage) {
               usageSeen = addUsage(usageSeen, report.usage);
-              if (budget && !signal.aborted) {
-                const soFar = priceUsage({
-                  billable: true,
-                  marginBasisPoints: budget.marginBasisPoints,
-                  price: budget.price,
-                  usage: splitProviderUsage(usageSeen),
-                }).priceMicros;
-                // What this turn has cost so far replaces its reservation,
-                // and the account's OTHER running turns count against the
-                // line too — they will be metered as surely as this one.
-                updateTurnSpend(turnId, soFar);
-                const othersInFlight = inFlightSpendMicros(accountId, turnId);
-                if (
-                  budget.spentMicros + othersInFlight + soFar >=
-                  budget.capMicros + budget.overdraftMicros
-                ) {
-                  // The turn crossed the line mid-flight: stop it here
-                  // rather than let a long tool loop run the overshoot up.
-                  // The tokens already burned are metered in onFinish.
-                  logWarn("ai.chat.turn_over_budget", {
-                    accountId,
-                    chatId: chat.id,
-                    inFlightMicros: othersInFlight.toString(),
-                    round: report.round,
-                    soFarMicros: soFar.toString(),
-                    spentMicros: budget.spentMicros.toString(),
-                    turnId,
-                  });
-                  self.controller.abort(
-                    new Error(`This reply was stopped: ${budget.detail}`),
-                  );
-                }
+              // The turn crossed the line mid-flight: stop it here rather
+              // than let a long tool loop run the overshoot up. The tokens
+              // already burned are metered in onFinish.
+              if (spend.add(report.usage) && !signal.aborted) {
+                self.controller.abort(spend.signal.reason);
               }
             }
             captureAiGeneration({
@@ -809,8 +783,8 @@ export async function POST(request: NextRequest) {
       }
     },
   });
+    onStarted();
   } catch (error) {
-    releaseTurnSpend(turnId);
     if (error instanceof TurnLimitError) {
       return jsonError("too_many_turns", 429, { detail: error.message });
     }

@@ -1872,10 +1872,10 @@ it reaches sets the flag (`raiseExceptionAux` is the one place that does),
 makes an indirect call (closure, proc variable or field, RTTI), or calls C
 outside a short allowlist (memory, string and math functions, quickjs.h's
 value inlines). Four ORC primitives whose `raiseOverflow` branch cannot be
-taken count as clean. A check goes when the statement before it calls only
-clean functions and the flag cannot be pending: walking back to the previous
-check crosses no unchecked call that is not clean and no label, loop head or
-`case`. 5,621 checks in the build; every bounds, overflow and range check
+taken count as clean. A check goes when the flag cannot be set
+where it stands (since 2026-12-29 followed through the whole function, "The
+error flag, followed through each proc" below; before that by walking back
+to the previous check). 5,621 checks in the build of that day; every bounds, overflow and range check
 still runs and raises where it did. Pinned by
 `test_esp32_drop_nim_dead_checks.py` (what is clean, what goes, a program
 that prints the same at -O0 and -O2); 24 Nim suites built through the pass
@@ -2095,8 +2095,8 @@ bytecode), not built:
 - What the fold leaves: 123 groups, 7.9 KB (GCC's local `$isra`/`$constprop`
   clones, which a rename cannot reach; the registry's `initScene` ×52, whose
   addresses the app table takes; IDF's own).
-- The LCD splash's tables deflated and inflated by the ROM's tinfl: −3.2 KB
-  net, ~6 KB of PSRAM and the decoder while it shows.
+- (Built 2026-12-30, −3,520: "The boot splash, deflated" below.) The LCD
+  splash's tables deflated and inflated by the ROM's tinfl: −3.2 KB net, ~6 KB of PSRAM and the decoder while it shows.
 - `fos_config.c`'s load and save as a field table: −1.5 to −2 KB.
 - FreeRTOS's `port_IntStack`: 3 KB of stored zeros in `.data` (IDF puts
   `DRAM_ATTR` on an uninitialised array); an IDF patch.
@@ -2404,7 +2404,7 @@ Nothing that keeps every behaviour is near that size. What closes the gap is a d
 | TLS: P-521, non-AES GCM, CCM, deterministic ECDSA, RSA key exchange | −8,192 | Servers that offer only those |
 | `blends.nim` at -Os | −6,976 | Hue, saturation, color, luminosity, soft light, burn and dodge blending about half as fast; normal blending is in images/paints and stays -O2 |
 | `paths.nim`'s per-path setup at -Os (estimate) | ≈ −5,000 | Needs a bench of an animated SVG |
-| The LCD splash's tables deflated | ≈ −3,200 | 18 KB of RAM during the splash |
+| ~~The LCD splash's tables deflated~~ (built 2026-12-30, −3,520) | ≈ −3,200 | 17 KB of PSRAM as it opens, 6.3 KB while it shows |
 | `-d:danger` (every Nim check and assertion) | −108,624 | All of the above at once (−162,464 in September, before the check pass and the folds) |
 
 Each Nim flag was a whole build with it added to `FRAMEOS_EXTRA_NIM_FLAGS`.
@@ -3298,6 +3298,33 @@ The S3 generic image, against main cb606cfcc:
 
 ---
 
+## What the bytecode said and nothing read: −2,288 (2026-12-30)
+
+QuickJS compiled with no debug info leaves out a local's name. Two things it
+still writes are read by nothing on a frame: for each local, the next one of
+its scope, which the compiler and a direct `eval` follow, and the names of a
+module's own variables, which are found by their index. `prelude_bytecode.nim`
+walks every script's bytecode already (the check of what the firmware reads),
+and writes the two as none (`withoutUnread`). A name nothing else in the
+script names is written empty in its table, so the names after it keep their
+numbers and the code is not touched.
+
+| | Deflated before | After |
+|---|---:|---:|
+| scene settings | 26,745 | 25,681 |
+| scene switcher | 13,067 | 12,651 |
+| the graph interpreter's six files | 28,113 | 27,507 |
+| status screen | 5,742 | 5,590 |
+| the two preludes (not deflated) | 18,362 | 18,318 |
+| **the image**, against main 6c96ac5d4 | 3,272,576 | 3,270,288 |
+
+- What it costs: a system app that read one of its module's variables before
+  it was set would say "lexical variable is not initialized", without the
+  variable's name. The names of functions stay (−734 more): an error's stack
+  and a component are known by them.
+- A script with a direct `eval` in it stops the tool: such a function keeps
+  its locals' names, and reads the scopes.
+
 # The embedded entry points, said once: −6,256 (2026-12-26)
 
 `embedded_main.nim` and `embedded_runtime.nim` are the Nim behind the
@@ -3789,7 +3816,8 @@ compilers and have no marks.
 **What the build does.** `tools/relax_prebuilt.py` writes a copy of such a
 library in which the marks are gone, and the link takes the copies: the
 Wi-Fi libraries' through ESP-IDF's own `add_prebuilt_library`, defined again
-before `project()` (`fos_relaxed/`), newlib's from the directory libm's
+at the end of CMake's `project()` (`tools/relax_prebuilt_libs.cmake`,
+`fos_relaxed/`), newlib's from the directory libm's
 veneered copy stands in, which the linker searches first. The copy is the
 library with the flag words written over, the same size, member for member.
 An object is changed only where all of this holds, and left as it is
@@ -5699,3 +5727,119 @@ each raises its Defect, is caught by its kind and as a `Defect`, and the
 program goes on. `build_nim.sh` stops when the generated C no longer defines
 the raisers under these names, which would leave the macros matching
 nothing. Not run on a board.
+
+## The error flag, followed through each proc: −45,008 (2026-12-29)
+
+`drop_nim_dead_checks.py` decided which procs cannot raise over the whole
+program, but where a check could go it asked the lines before it: walk back
+to the last check, and stop at a label. Two things it could not see:
+
+- Nim runs the destructors at the end of a scope with the flag put aside
+  (`old = *nimErr_; *nimErr_ = NIM_FALSE; ...; *nimErr_ = old;`), 907 times
+  in the firmware. The clear says the flag is clear, and the walk went past
+  it, so the check after each `=destroy` there stayed.
+- Every `if` of Nim's C is a `goto` to a label, so most places had one on
+  the way back.
+
+It now reads each function's statements and works out what the flag may be
+at each (clear, set, or either) over its blocks, loops, switches and gotos.
+What follows from that:
+
+| | bytes | of the slot |
+|---|---:|---:|
+| main (980e17c02) | 3,283,584 | 91.10 % |
+| the flag followed, the finallys, the promises below | 3,256,304 | 90.34 % |
+| a check after what always raises is its jump, no raise hooks | 3,248,896 | 90.14 % |
+| `link_order.txt` written again | 3,246,448 | 90.07 % |
+| JSON's readers and four procs of the library raise nothing | 3,238,576 | 89.85 % |
+
+- **10,231 checks go** (5,376 before) of the 22,778 Nim writes.
+- **A `finally` loses the save, the clear and the restore** where they do
+  nothing: the flag is clear before and after, or everything between is a
+  clean call that itself never looks at the flag, with no way out. 696 of
+  the 907.
+- **A check after a call that always raises is a jump**: 1,379, after
+  `failedAssertAt`, pixie's `failPixie` and `failInvalid` and the like. Which
+  they are is found from the C, starting at the statement that sets the
+  flag. That needed the raise itself to be certain, so the patched
+  `excpt.nim` no longer asks `localRaiseHook` and `globalRaiseHook`, which
+  nothing sets.
+- **Joining strings is clean** where the size is a sum of strings' lengths,
+  as the compiler writes `&`; `newStringOfCap(n)` and `setLen` are not.
+- **Destroying by type, and the cycle collector, are clean while every
+  destructor in the type tables is.** One was not: a `Spool`'s removes its
+  file, with `removeFile` in a `try`. It is `tryRemoveFile` now, which raises
+  nothing. A destructor that may raise is named in the build log
+  (`... types' destructors may raise`) and costs about 6 KB until it does
+  not: the promise is off for that build, never assumed.
+- **The library's procs that are called everywhere**, −7,872. `getStr`,
+  `getInt`, `getFloat`, `getBool`, `len` and `getOrDefault` of the patched
+  json read a node's field in the branch of its own kind, so that check of
+  the kind is off there (`fieldChecks`, in the source) and they raise
+  nothing (`getInt` keeps its range check). `hash(string)`, `$` of a number,
+  `getMonoTime` and `newJObject` are promises of the pass, each with its
+  reason in the tool. `tools/drop_nim_dead_checks.py` cannot prove them: it
+  asks what a proc calls, not what its numbers are.
+
+**A bug of the old pass, found on the way:** a call was told from a cast by
+its name, and every name that starts with `ty` was taken for a Nim type. So
+calls of `typeset`, `typedJson`, `typefaceFor` and five more were not seen,
+their callers could count as clean, and live error checks after those were
+dropped in the firmware from 2026-11-24 to 2026.12.10. Found when
+`test_values` crashed after the pass. A name is a macro now only when it is
+written like one, and `test_no_name_hides_a_call` holds that.
+
+Every index, range and overflow check still runs and raises where it did, and
+so does every field check but those of the JSON readers above; what catches
+one is the same. A function the reader cannot follow is
+left as Nim wrote it and counted in the log; there is none now.
+
+Checked: `test_esp32_drop_nim_dead_checks.py` (the rules, and programs that
+print the same before and after at -O0 and -O2, with a destructor that raises
+and one that does not); the 239 Nim suites that need no server, video or
+Bluetooth, built on the host with a trap at each dropped check (the flag set
+where it was found clear) and each jump (the flag clear): the same results as
+without the pass, and no trap reached. The promises about the library joined
+that run after its first 92 suites, and the finallys are not in it; all 239
+again through the pass as it ships, both included: the same results. On a
+SenseCAP Indicator the bench's scenes, layouts, input, desktop, storm, soak,
+offline and reboot suites ran without a crash, and nothing was slower than
+2026.12.9 by the bench's own comparison.
+
+## The boot splash, deflated: −3,520 (2026-12-30)
+
+The mark an LCD shows while it boots and the three lines under it were 6,676
+bytes of tables, read for a few seconds of a boot and by the "Updating"
+screen. They are one raw deflate stream of 2,953 now, which the ROM's tinfl
+inflates (`fos_inflate_image`, the bytecode's inflater, in a file of its own
+since the thin-client build links the splash too).
+
+| | Image | Δ |
+|---|---:|---:|
+| main 6c96ac5d4 (ESP-IDF 5.5.7) | 3,272,576 | |
+| the splash deflated | 3,269,056 | −3,520 |
+
+- Like bytes stand together in what is deflated (the mark's lengths, its
+  shades, the lines' counts, their runs): 2,953 bytes, where the tables as
+  they stood came to about 3,260. The rows' starts are gone: a row of the
+  mark ends at its side, and a line's row says how many runs it has.
+- Who draws opens the splash and closes it (`fos_lcd_splash_open`): the
+  panel's start and the splash's task share one, the "Updating" screen opens
+  its own. It is 6.3 KB of PSRAM while the splash shows and 11 KB more for
+  the inflater's state during the opening. With no room it draws nothing: a
+  black panel until the first picture.
+- What is drawn is the same to the pixel: 1,400 pictures (five panel sizes,
+  four rotations, each status, the animation's frames) by the code before
+  and after.
+
+Looked at with it:
+
+- `FOS_COLD_OPTIONS` for ESP-IDF's protocol code, estimated at −3.1 KB on
+  5.5.4, is −1,072 on 5.5.7 over 23 components and about −1,400 over the
+  five that gain (mbedTLS −688, NVS −246, wpa_supplicant −195, lwIP −140,
+  `esp_http_client` −93); `http_parser` is +274. Not taken for that.
+- What ESP-IDF 5.5.7 added (+33 KB, #1650) is its prebuilt Wi-Fi and
+  Bluetooth code and safer re-pairing: no option of it that a frame could do
+  without.
+- **The console's text stays as it is** (owner, 2026-12-30): stored deflated
+  it was about −11 KB, for 241 `printf`s rewritten and no `-Wformat` on them.

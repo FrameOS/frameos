@@ -173,7 +173,8 @@ proc installFrameOSServiceFile(frameOS: FrameOS) =
     try:
       if fileExists("/srv/frameos/current/frameos.service") and
           readFile("/srv/frameos/current/frameos.service") != rendered:
-        writeFile("/srv/frameos/current/frameos.service", rendered)
+        # The release root is the runtime's to add names to: never through a link.
+        writeFileAtomically("/srv/frameos/current/frameos.service", rendered)
     except CatchableError as e:
       setupLog("FrameOS setup: systemd services: could not refresh the release copy of frameos.service: " & e.msg)
   else:
@@ -698,7 +699,19 @@ proc setupPersistentStateMounts*(liveApply = true, fstabPath = "/etc/fstab"): Se
   else:
     setupLog("FrameOS setup: persistent state mounts: deferring the bind mounts; they apply at the next reboot")
 
-proc setupReleaseActivation*(currentDir = getAppDir()): SetupResult =
+proc linkSharedState*(stateLink, stateDir: string) =
+  ## `state` in a release directory, a link to the shared one. Root makes it
+  ## where a Buildroot runtime can add names of its own, so what is in the way
+  ## goes without following a link (a shell's `rm -rf` walks by path, and
+  ## `ln -s` onto a planted link to a directory writes inside that directory).
+  if symlinkExists(stateLink) or fileExists(stateLink):
+    removeFile(stateLink)
+  else:
+    removeDirNoFollow(stateLink)
+  createSymlink(stateDir, stateLink)
+
+proc setupReleaseActivation*(currentDir = getAppDir(),
+                             linkState: proc(stateLink, stateDir: string) = linkSharedState): SetupResult =
   let normalizedDir = currentDir.strip(chars = {'/'})
   if normalizedDir.len == 0:
     setupLog("FrameOS setup: release activation: unknown app directory")
@@ -709,7 +722,7 @@ proc setupReleaseActivation*(currentDir = getAppDir()): SetupResult =
 
   setupLog("FrameOS setup: release activation: ensuring shared state directory")
   discard runSetupCommand("mkdir -p /srv/frameos/state")
-  discard runSetupCommand("rm -rf " & shellQuote(stateLink) & " && ln -s /srv/frameos/state " & shellQuote(stateLink))
+  linkState(stateLink, "/srv/frameos/state")
 
   # Make the release durable before anything points at it. A deploy writes
   # frame.json and scenes.json.gz over the wire and moves straight on; ext4

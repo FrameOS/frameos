@@ -1,6 +1,6 @@
 # Native HTTPS on Linux frames (Caddy replaced)
 
-Status: implemented 2026-09-12 (this PR), bench pending (see "Bench").
+Status: implemented 2026-09-12, bench pending (see "Bench").
 
 ## What changed
 
@@ -117,7 +117,7 @@ HTTPS natively (`httpd_ssl_start`); Linux frames now match.
   `test_post_deploy_plan_probes_caddy_only_for_caddy_era_frames`,
   `test_api_frame_update_buildroot_keeps_https_proxy`.
 
-## Bench (to do after merge)
+## Bench (still to do)
 
 - uus2w (`raspberry-pi-64`, uid 990) and Cloud-5: enable HTTPS from the
   backend, expect the admin page on `https://<ip>:8443` with the frame CA

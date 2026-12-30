@@ -17,7 +17,14 @@ from app.models.settings import get_settings_dict, Settings
 from app.redis import get_redis
 from app.schemas.settings import SettingsResponse, SettingsUpdateRequest
 from app.tenancy import current_project_id
-from app.utils.services import check_own_keys_fit, clean_own_service, is_own_service, own_services
+from app.utils.services import (
+    check_own_keys_fit,
+    clean_own_service,
+    frame_fields,
+    is_own_service,
+    is_service,
+    own_services,
+)
 from app.utils.build_environment import selected_build_environment_provider
 from app.utils.build_executor import create_build_executor
 from app.utils.build_host import BuildHostConfig
@@ -40,15 +47,25 @@ def _form_settings(settings: dict) -> dict:
 
 
 @api_project.get("/settings", response_model=SettingsResponse)
-async def get_settings(request: Request, reveal: str | None = None, db: Session = Depends(get_db)):
+async def get_settings(
+    request: Request, reveal: str | None = None, services: str | None = None, db: Session = Depends(get_db)
+):
     """Secrets come back masked (app/utils/settings_secrets) — the form posts
     the mask back to keep a key. `?reveal=1` is for the in-browser wasm
     preview, which runs the scene here and needs the real bytes. An API token
     never gets them (a read-only one would otherwise read every SSH key and
-    service key the project holds): it is answered masked, as the cloud does."""
+    service key the project holds): it is answered masked, as the cloud does.
+    What it reveals is the services' keys as a frame gets them, never the SSH
+    keys or the build host's, and with `services=a,b` those services alone."""
     settings = _form_settings(get_settings_dict(db, project_id=current_project_id()))
     if reveal == "1" and request_api_token(request) is None:
-        return settings
+        asked = settings if services is None else services.split(",")
+        handed = {
+            key: {field: value for field, value in frame_fields(key, settings[key]).items() if value}
+            for key in asked
+            if is_service(key) and isinstance(settings.get(key), dict)
+        }
+        return {key: fields for key, fields in handed.items() if fields}
     return mask_settings(settings)
 
 @api_project.post("/settings", response_model=SettingsResponse)

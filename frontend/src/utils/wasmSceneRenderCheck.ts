@@ -1,5 +1,5 @@
 import { collectScenePreviewPayloadScenes } from '../scenes/frame/panels/Scenes/scenesLogic'
-import { fetchSettingsJson, previewProxy } from '../models/wasmPreviewModel'
+import { fetchPreviewSettings, previewProxy } from '../models/wasmPreviewModel'
 import { assetUrl } from './assetUrl'
 import { wasmPreviewDimensions } from './wasmScenePreview'
 import { describeOutOfMemory } from './deviceLimits'
@@ -136,7 +136,7 @@ export async function renderSceneCheck(
     height: frame.height,
     rotate: frame.rotate,
   })
-  const settingsJson = await fetchSettingsJson(frame.id)
+  const settingsJson = JSON.stringify(await fetchPreviewSettings(frame.id, payloadScenes))
   const { proxyUrl, proxyFirst } = await previewProxy(frame.id)
 
   const errors: string[] = []
