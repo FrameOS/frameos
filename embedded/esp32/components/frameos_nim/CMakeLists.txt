@@ -11,7 +11,7 @@ set(runtime_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../frameos/src/frameos")
 if(NIM_GENERATED_SRCS)
     idf_component_register(
         SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_dma_copy.c" "fos_js_io.c"
-             "fos_heap_walk.c" "fos_log_ring.c" "fos_nim_free.c"
+             "fos_heap_walk.c" "fos_log_ring.c" "fos_nim_free.c" "fos_inflate_image.c"
              "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c" "fos_veneer_island_d.c"
              # The runtime's own C, one file for every host (the Pi and the
              # preview compile it through the Nim module beside it).
@@ -162,7 +162,7 @@ else()
     # private-network policy unconditionally, so a thin-client image that
     # dropped this file would fail to link.
     idf_component_register(
-        SRCS "frameos_nim_stub.c" "fos_stub_log.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
+        SRCS "frameos_nim_stub.c" "fos_stub_log.c" "fos_inflate_image.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
         INCLUDE_DIRS "include"
         PRIV_REQUIRES lwip esp_timer esp_http_client esp-tls mbedtls
     )
