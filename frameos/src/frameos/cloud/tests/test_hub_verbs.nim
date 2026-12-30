@@ -697,6 +697,36 @@ suite "cloud hub verb dispatcher":
     check granted.ack{"ok"}.getBool(false) == true
     check granted.ack{"metrics"}.kind == JArray
 
+  test "get_metrics answers with a metrics message, where the provider reads them":
+    # docs/cloud-frames.md: "bare ack, then a `metrics` message with the same
+    # `id`". The hub stores what a `metrics` message carries and reads
+    # nothing of the kind off an ack.
+    let recorded = Recorded()
+    let reply = handleCloudVerb(makeContext(recorded, @["telemetry:metrics"]),
+      %*{"id": "11", "type": "get_metrics"})
+    check reply.ack{"ok"}.getBool(false) == true
+    check reply.extra.len == 1
+    check reply.extra[0]{"type"}.getStr("") == "metrics"
+    check reply.extra[0]{"id"}.getStr("") == "11"
+    # One sample, an object: the newest of the buffered ones.
+    check reply.extra[0]{"metrics"}.kind == JObject
+    check reply.extra[0]{"metrics"}{"load"}.getFloat(0) == 0.5
+
+  test "get_metrics with nothing sampled yet sends the ack alone":
+    let recorded = Recorded()
+    var ctx = makeContext(recorded, @["telemetry:metrics"])
+    ctx.getMetricsFn = proc(): JsonNode {.gcsafe.} = %*[]
+    let reply = handleCloudVerb(ctx, %*{"id": "12", "type": "get_metrics"})
+    check reply.ack{"ok"}.getBool(false) == true
+    check reply.extra.len == 0
+
+  test "get_metrics without the scope sends no sample":
+    let recorded = Recorded()
+    let reply = handleCloudVerb(makeContext(recorded, @["telemetry:logs"]),
+      %*{"id": "13", "type": "get_metrics"})
+    check reply.ack{"error"}.getStr("") == "insufficient_scope"
+    check reply.extra.len == 0
+
   test "get_state replies with the hello-shaped state":
     let recorded = Recorded()
     let reply = handleCloudVerb(makeContext(recorded), %*{"id": "10", "type": "get_state"})

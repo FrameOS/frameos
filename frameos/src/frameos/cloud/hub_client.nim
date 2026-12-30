@@ -1382,13 +1382,36 @@ proc handleGetLogs(ctx: CloudVerbContext, id: JsonNode, msg: JsonNode): CloudVer
   ack["logs"] = logs
   CloudVerbReply(ack: ack)
 
+proc newestMetrics(samples: JsonNode): JsonNode =
+  ## The newest sample of the buffered ones (`getUiMetrics`: an array of
+  ## `{timestamp, metrics}`), as the one object a `metrics` message carries.
+  ## nil when there is none yet.
+  if samples != nil and samples.kind == JArray and samples.len > 0:
+    let last = samples[samples.len - 1]
+    if last.kind == JObject and last{"metrics"} != nil and last["metrics"].kind == JObject:
+      return last["metrics"]
+  nil
+
 proc handleGetMetrics(ctx: CloudVerbContext, id: JsonNode): CloudVerbReply =
+  ## `get_metrics` (docs/cloud-frames.md "Verbs"): the ack, then a `metrics`
+  ## message under the same id with the newest sample, which is where the
+  ## provider reads them (the hub's `handleMetrics`; an ack's own `metrics`
+  ## is read by nobody). Until 2026.12.10 the samples went out in the ack
+  ## alone, so the verb answered ok and the provider got nothing. The ack
+  ## keeps its array for a reader that took it from there.
   if not ctx.hasScope("telemetry:metrics"):
     ctx.audit("get_metrics", false, "insufficient_scope")
     return CloudVerbReply(ack: ackError(id, "insufficient_scope"))
+  let samples = ctx.getMetricsFn()
   var ack = ackOk(id)
-  ack["metrics"] = ctx.getMetricsFn()
-  CloudVerbReply(ack: ack)
+  ack["metrics"] = samples
+  result = CloudVerbReply(ack: ack)
+  let newest = newestMetrics(samples)
+  if newest != nil:
+    var message = %*{"type": "metrics", "metrics": newest}
+    if id != nil and id.kind != JNull:
+      message["id"] = id
+    result.extra = @[message]
 
 proc handleLanAccessChallenge(ctx: CloudVerbContext, id: JsonNode): CloudVerbReply =
   ## `lan_access_challenge` (docs/lan-access.md): show a code on the panel for
@@ -2026,12 +2049,7 @@ proc logBatchMessage(buffer: seq[SerializedLog]): JsonNode =
   %*{"type": "log_batch", "logs": logs}
 
 proc latestMetricsSample(): JsonNode =
-  let metrics = getUiMetrics()
-  if metrics != nil and metrics.kind == JArray and metrics.len > 0:
-    let last = metrics[metrics.len - 1]
-    if last.kind == JObject and last{"metrics"} != nil:
-      return last["metrics"]
-  nil
+  newestMetrics(getUiMetrics())
 
 var hubStopRequested: Atomic[bool]
 
