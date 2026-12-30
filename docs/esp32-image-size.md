@@ -3893,7 +3893,7 @@ them over as values. Only an ESP32 asks for a rule, so the proc and the C
 are in its build and the tests' (`hasPosixRule`): a Pi's binary, which had
 none of the Nim, links none of the C.
 
-Local builds of the 8 MB S3 image, against main 3bd850bf4:
+Local builds of the 8 MB S3 image, against main f3035eb00:
 
 | | Bytes | |
 |---|---:|---:|
