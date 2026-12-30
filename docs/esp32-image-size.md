@@ -4217,12 +4217,15 @@ first found, a text where it lies in the bytes. `parseExif` keeps its name
 and its tests and makes the JSON of them; the summary and the merge into an
 app's metadata are the Nim they were.
 
-Local builds of the 8 MB S3 image, against main 3bd850bf4:
+Local builds of the 8 MB S3 image, against main f3035eb00:
 
 | | Bytes | |
 |---|---:|---:|
 | main | 3,261,232 | 90.48 % |
 | The reading in C | 3,259,296 | **−1,936**, 90.42 % |
+
+CI's S3 image is the same to the byte. Its ESP32-S31 image: 3,648,720 on
+main, 3,646,368 with the reading in C, −2,352.
 
 By object: `utils/exif.nim` −3,738 (7,096 → 3,358), `fos_exif.c.obj`
 +1,800. Where the bytes were:
