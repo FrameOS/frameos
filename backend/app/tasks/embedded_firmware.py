@@ -17,7 +17,6 @@ into every image (embedded/esp32/main/fos_ota.c). Doctrine in docs/todo.md,
 from __future__ import annotations
 
 import json
-import math
 import re
 from pathlib import Path
 from typing import Any, Optional
@@ -35,6 +34,7 @@ from app.drivers.devices import (
 )
 from app.drivers.waveshare import convert_waveshare_source, get_variant_folder, get_variant_keys
 from app.utils.button_standard import default_event_map
+from app.utils.canvas_rule import CanvasRuleUnavailable, panel_canvas
 from app.models.frame import (
     DEFAULT_MAX_HTTP_RESPONSE_BYTES,
     Frame,
@@ -1890,8 +1890,6 @@ FOS_PIXEL_4BPP_7COLOR = 6
 FOS_PIXEL_4BPP_SPECTRA6 = 7
 FOS_PIXEL_4BPP_GRAY = 8
 FOS_PIXEL_RGB565 = 9  # 16-bit colour, one little-endian 5/6/5 word per pixel (an LCD)
-# The formats a luma canvas serves: black and white, four and sixteen greys.
-EMBEDDED_GREY_PIXEL_FORMATS = frozenset({FOS_PIXEL_1BPP, FOS_PIXEL_2BPP_GRAY, FOS_PIXEL_4BPP_GRAY})
 EMBEDDED_PIXEL_FORMAT_BY_COLOR = {
     "Black": FOS_PIXEL_1BPP,
     "BlackWhiteRed": FOS_PIXEL_DUAL_1BPP_RED,
@@ -2133,18 +2131,11 @@ def embedded_release_firmware_for_frame(
     return {**generic, "otaSupported": bool(generic_profile["otaSupported"])}
 # Memory guardrail (M4): the on-device renderer composites into a pixie canvas
 # (frameos/src/embedded/embedded_runtime.nim `renderCanvas`), packs it to the
-# selected panel format, and needs headroom for the Nim heap + QuickJS. The
-# canvas is 4-bit grey (0.5 B/px) on a sixteen-grey panel (the 1872x1404
-# reTerminal E1003), 8-bit luma (1 B/px) on another greyscale or
-# black-and-white one, and 16-bit RGB 5/6/5 (2 B/px, stores dithered) on an
-# LCD and on every colour e-paper, whatever the PSRAM (until 2026.11.13 a
-# colour panel drew in RGBX where two of it fitted the module's PSRAM: the
-# 800x480 boards). Keep the rule and the reserve in sync with
-# fos_render_canvas_bits_per_pixel / FOS_RENDER_PSRAM_RESERVE in
-# components/frameos_display (the firmware's boot-time fit check),
-# sceneCanvasFormat in embedded_runtime.nim, and EmbeddedReserveBytes in
-# frameos/src/frameos/utils/memory.nim.
-EMBEDDED_RENDER_PSRAM_RESERVE_BYTES = 1536 * 1024
+# selected panel format, and needs headroom for the Nim heap + QuickJS. What
+# that canvas is, and the PSRAM a panel needs in all, is the canvas rule: one
+# C file the firmware decides by (frameos/src/frameos/canvas/fos_canvas_rule.c)
+# and the wasm runtime exports. This backend asks it there
+# (app/utils/canvas_rule.py) and keeps no copy of the rule or of its reserve.
 EMBEDDED_QUICKJS_HEAP_LIMIT_BYTES = 4 * 1024 * 1024
 EMBEDDED_PREVIEW_SNAPSHOT_RESERVE_BYTES = 1024 * 1024
 EMBEDDED_DISPLAY_STATE_BYTES = 80
@@ -2566,6 +2557,10 @@ def embedded_pixel_format_for_panel(panel: str) -> int:
     return EMBEDDED_PANEL_FORMATS.get(panel, FOS_PIXEL_1BPP)
 
 
+# The bytes of a panel's packed picture (fos_panel_buffer_bytes in the canvas
+# rule's file). It stays here because this backend packs that picture itself
+# for the boards it renders for (pack_image_for_panel): the size is the
+# layout it writes, and test_embedded_firmware.py holds it to the packer.
 def embedded_buffer_size(width: int, height: int, pixel_format: int) -> int:
     if pixel_format in (FOS_PIXEL_1BPP,):
         return ((width + 7) // 8) * height
@@ -2578,50 +2573,6 @@ def embedded_buffer_size(width: int, height: int, pixel_format: int) -> int:
     if pixel_format == FOS_PIXEL_RGB565:
         return width * height * 2
     raise ValueError(f"Unsupported embedded pixel format: {pixel_format}")
-
-
-def embedded_pixel_format_is_grey(pixel_format: int | None) -> bool:
-    """The panel formats a luma canvas serves (fos_pixel_format_is_grey)."""
-    return pixel_format in EMBEDDED_GREY_PIXEL_FORMATS
-
-
-def embedded_render_canvas_bytes_per_pixel(
-    width: int, height: int, psram_bytes: int, pixel_format: int | None = None
-) -> float:
-    """Bytes per pixel of the scene canvas (fos_render_canvas_bits_per_pixel):
-    0.5 for a sixteen-grey panel, 1 (luma) for another grey or black-and-white
-    panel format and 2 (RGB 5/6/5) for
-    an RGB565 LCD, whose canvas is its own frame buffer, and 2 for a colour
-    e-paper panel too (RGBX where it fitted until 2026.11.13), whatever the
-    PSRAM: ``psram_bytes`` no longer decides."""
-    if width <= 0 or height <= 0:
-        return 0
-    if pixel_format == FOS_PIXEL_4BPP_GRAY:
-        return 0.5
-    if embedded_pixel_format_is_grey(pixel_format):
-        return 1
-    return 2
-
-
-def embedded_render_canvas_bytes(
-    width: int, height: int, psram_bytes: int, pixel_format: int | None = None
-) -> int:
-    """fos_display_canvas_bytes: rows of whole bytes."""
-    bytes_per_pixel = embedded_render_canvas_bytes_per_pixel(width, height, psram_bytes, pixel_format)
-    return math.ceil(width * bytes_per_pixel) * height
-
-
-def embedded_render_psram_bytes(
-    width: int, height: int, pixel_format: int = FOS_PIXEL_1BPP, psram_bytes: int = 8 * 1024 * 1024
-) -> int:
-    """PSRAM the on-device renderer needs for a width×height panel on a module with
-    ``psram_bytes`` of PSRAM (the canvas format depends on it)."""
-    canvas = embedded_render_canvas_bytes(width, height, psram_bytes, pixel_format)
-    packed = embedded_buffer_size(width, height, pixel_format)
-    # An RGB LCD (the only FOS_PIXEL_RGB565 panel) scans three frame buffers
-    # of its own; mirrors fos_display_render_psram_bytes in frameos_display.c.
-    lcd_frame_buffers = 3 * packed if pixel_format == FOS_PIXEL_RGB565 else 0
-    return canvas + packed + lcd_frame_buffers + EMBEDDED_RENDER_PSRAM_RESERVE_BYTES
 
 
 def _parse_embedded_size(value: str) -> int:
@@ -2732,15 +2683,29 @@ def embedded_firmware_layout_for_frame(frame: Frame) -> dict[str, Any]:
     width, height = dims
     pixel_format = embedded_pixel_format_for_panel(panel)
     psram_bytes = embedded_module_psram_bytes(frame)
-    canvas_bytes_per_pixel = embedded_render_canvas_bytes_per_pixel(width, height, psram_bytes, pixel_format)
-    canvas_bytes = embedded_render_canvas_bytes(width, height, psram_bytes, pixel_format)
     packed_bytes = embedded_buffer_size(width, height, pixel_format) if width > 0 and height > 0 else 0
     render_mode = embedded_render_mode_for_frame(frame)
-    render_working_bytes = (
-        canvas_bytes + packed_bytes + EMBEDDED_RENDER_PSRAM_RESERVE_BYTES
-        if render_mode == EMBEDDED_RENDER_LOCAL and panel != "none"
-        else 0
-    )
+    # The scene canvas and the renderer's reserve are the canvas rule's, asked
+    # of the wasm runtime. A backend that cannot ask (no Node, no bundle)
+    # leaves the four numbers out and says why: the drawer then draws no
+    # render memory, never a guess.
+    render_memory: dict[str, Any]
+    try:
+        canvas = panel_canvas(width, height, psram_bytes, pixel_format)
+        render_memory = {
+            # Historical key name: the canvas is 16-bit RGB, luma or 4-bit grey, never RGBA.
+            "rgbaBufferBytes": canvas.canvas_bytes,
+            "canvasBufferBytes": canvas.canvas_bytes,
+            "canvasBytesPerPixel": canvas.bits_per_pixel // 8 if canvas.bits_per_pixel % 8 == 0 else canvas.bits_per_pixel / 8,
+            "renderReserveBytes": canvas.render_reserve_bytes,
+            "renderWorkingBytes": (
+                canvas.canvas_bytes + packed_bytes + canvas.render_reserve_bytes
+                if render_mode == EMBEDDED_RENDER_LOCAL and panel != "none"
+                else 0
+            ),
+        }
+    except CanvasRuleUnavailable as error:
+        render_memory = {"renderMemoryUnknown": str(error)}
     preview_bmp_bytes = _embedded_bmp_preview_bytes(width, height, pixel_format)
     return {
         "flash": {
@@ -2759,13 +2724,8 @@ def embedded_firmware_layout_for_frame(frame: Frame) -> dict[str, Any]:
             "pixelFormat": pixel_format,
             "pixelFormatName": _pixel_format_name(pixel_format),
             "renderMode": "local" if render_mode == EMBEDDED_RENDER_LOCAL else "remote",
-            # Historical key name: the canvas is RGBX, 16-bit RGB, luma or 4-bit grey, never RGBA.
-            "rgbaBufferBytes": canvas_bytes,
-            "canvasBufferBytes": canvas_bytes,
-            "canvasBytesPerPixel": canvas_bytes_per_pixel,
+            **render_memory,
             "packedBufferBytes": packed_bytes,
-            "renderReserveBytes": EMBEDDED_RENDER_PSRAM_RESERVE_BYTES,
-            "renderWorkingBytes": render_working_bytes,
             "quickJsHeapLimitBytes": EMBEDDED_QUICKJS_HEAP_LIMIT_BYTES,
             "previewSnapshotBytes": packed_bytes,
             "previewSnapshotReserveBytes": EMBEDDED_PREVIEW_SNAPSHOT_RESERVE_BYTES,
@@ -2805,6 +2765,8 @@ def check_embedded_panel_fits_memory(frame: Frame) -> None:
     The firmware applies the same check at boot and falls back to thin-client
     mode; saying so in the provisioning plan gives the user a clear,
     actionable warning instead of a frame that silently never renders locally.
+    What a panel needs is the firmware's own sum, asked of the wasm runtime
+    (the canvas rule): ``CanvasRuleUnavailable`` where this backend cannot ask.
     """
     panel = embedded_panel_for_frame(frame)
     if panel == "none" or embedded_render_mode_for_frame(frame) == EMBEDDED_RENDER_REMOTE:
@@ -2820,7 +2782,7 @@ def check_embedded_panel_fits_memory(frame: Frame) -> None:
         return
     width, height = dims
     have = embedded_module_psram_bytes(frame)
-    need = embedded_render_psram_bytes(width, height, embedded_pixel_format_for_panel(panel), have)
+    need = panel_canvas(width, height, have, embedded_pixel_format_for_panel(panel)).render_psram_bytes
     if need > have:
         raise ValueError(
             f"Panel {panel} ({width}x{height}) needs ~{need / (1024 * 1024):.1f} MB PSRAM to "
@@ -3083,6 +3045,11 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
             check_embedded_panel_fits_memory(frame)
         except ValueError as exc:
             warnings.append(f"{exc} Until then the board renders as a thin client.")
+        except CanvasRuleUnavailable as exc:
+            warnings.append(
+                f"Whether panel {panel} fits the board's memory could not be checked here ({exc}). The board "
+                "checks at its boot, and renders as a thin client if it does not fit."
+            )
         classic_problem = embedded_classic_esp32_picture_problem(frame)
         if classic_problem:
             warnings.append(classic_problem)

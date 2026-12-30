@@ -103,6 +103,69 @@ def fictional_hosts_resolve(monkeypatch):
     monkeypatch.setattr(network, "resolve_target", resolve)
 
 
+# The canvas rule's exports (frameos/src/wasm/wasm_main.nim) by the function
+# of the one C file each one is, and which of its numbers that function takes.
+_CANVAS_RULE_EXPORTS = {
+    "frameos_wasm_canvas_bits": ("fos_canvas_bits", (0, 1, 3)),
+    "frameos_wasm_canvas_bytes": ("fos_canvas_bytes", (0, 1, 3)),
+    "frameos_wasm_render_psram_bytes": ("fos_board_render_psram_bytes", (0, 1, 3)),
+    "frameos_wasm_canvas_rotation": ("fos_canvas_rotation", (0, 1, 2, 3, 4)),
+    "frameos_wasm_board_heap_bytes": ("fos_board_heap_bytes", (0, 1, 2, 3, 4)),
+    "frameos_wasm_board_overhead_bytes": ("fos_board_overhead_bytes", (0, 1, 3)),
+}
+
+
+@pytest.fixture(autouse=True, scope="session")
+def canvas_rule_for_the_suite(tmp_path_factory):
+    """The backend reads the canvas rule from the wasm runtime
+    (app/utils/canvas_rule.py), and a checkout with a bundle that has the
+    rule's exports is asked exactly so. CI's backend job builds no bundle:
+    there the rule's one C file (frameos/src/frameos/canvas/fos_canvas_rule.c)
+    is compiled as it stands and asked directly. The same source either way,
+    never a second copy of the rule; what Node and the bundle answer is held
+    to the corpus by frameos/tools/wasm_canvas_rule.mjs. A test of the
+    backend without a runtime takes it away itself (`_find_runtime`)."""
+    import ctypes
+    import subprocess
+    from pathlib import Path
+
+    from app.utils import canvas_rule
+
+    try:
+        canvas_rule.ask(("frameos_wasm_canvas_bits", 1, 1, 0, 0))
+        yield
+        return
+    except canvas_rule.CanvasRuleUnavailable:
+        canvas_rule.forget()
+
+    source = Path(__file__).resolve().parents[2] / "frameos" / "src" / "frameos" / "canvas" / "fos_canvas_rule.c"
+    library_path = tmp_path_factory.mktemp("canvas-rule") / "fos_canvas_rule.so"
+    library: list[ctypes.CDLL] = []
+
+    def run(_node, _assets, calls):
+        if not library:
+            subprocess.run(["cc", "-shared", "-fPIC", "-O1", "-o", str(library_path), str(source)], check=True)
+            library.append(ctypes.CDLL(str(library_path)))
+        answers = []
+        for name, *numbers in calls:
+            function, takes = _CANVAS_RULE_EXPORTS[name]
+            # A size as wasm_main.nim holds it: no side past 8192.
+            sides = 2 if name != "frameos_wasm_canvas_rotation" else 0
+            held = [max(0, min(value, 8192)) if index < sides else value for index, value in enumerate(numbers)]
+            answer = getattr(library[0], function)(*(ctypes.c_int32(held[index]) for index in takes))
+            answers.append(ctypes.c_int32(answer).value)
+        return answers
+
+    find_runtime, run_tool = canvas_rule._find_runtime, canvas_rule._run
+    canvas_rule._find_runtime = lambda: ("cc", library_path, (str(source), 0, 0))
+    canvas_rule._run = run
+    try:
+        yield
+    finally:
+        canvas_rule._find_runtime, canvas_rule._run = find_runtime, run_tool
+        canvas_rule.forget()
+
+
 @pytest.fixture(autouse=True)
 def setup_and_teardown_db():
     if not config.TEST:

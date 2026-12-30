@@ -18,6 +18,7 @@
 #include "DEV_Config.h"
 #include "EPD_Waveform.h"
 #include "epd_3in97_ssd2677.h"
+#include "fos_canvas_rule.h"
 #include "fos_partial_refresh.h"
 #include "fos_refresh_queue.h"
 #include "frameos_panel_table.h"
@@ -197,28 +198,18 @@ static bool has_seeed_it8951_panel(const fos_display_config_t *config)
             strcmp(config->hardware_preset, "seeed_xiao_ee03") == 0);
 }
 
-static size_t panel_buffer_size(int width, int height, fos_pixel_format_t format)
-{
-    if (width <= 0 || height <= 0) return 0;
-    switch (format) {
-        case FOS_PIXEL_1BPP:
-            return (((size_t)width + 7u) / 8u) * (size_t)height;
-        case FOS_PIXEL_DUAL_1BPP_RED:
-        case FOS_PIXEL_DUAL_1BPP_YELLOW:
-            return (((size_t)width + 7u) / 8u) * (size_t)height * 2u;
-        case FOS_PIXEL_2BPP_GRAY:
-        case FOS_PIXEL_2BPP_BWYR:
-            return (((size_t)width + 3u) / 4u) * (size_t)height;
-        case FOS_PIXEL_4BPP_7COLOR:
-        case FOS_PIXEL_4BPP_SPECTRA6:
-        case FOS_PIXEL_4BPP_GRAY:
-            return (((size_t)width + 1u) / 2u) * (size_t)height;
-        case FOS_PIXEL_RGB565:
-            return (size_t)width * (size_t)height * 2u;
-        default:
-            return 0;
-    }
-}
+/* The canvas rule's formats are this header's (fos_canvas_rule.h). */
+#define SAME_FORMAT(pixel, format) ((int)(pixel) == (int)(format))
+_Static_assert(SAME_FORMAT(FOS_PIXEL_1BPP, FOS_FORMAT_BW) && SAME_FORMAT(FOS_PIXEL_DUAL_1BPP_RED, FOS_FORMAT_BW_RED) &&
+                   SAME_FORMAT(FOS_PIXEL_DUAL_1BPP_YELLOW, FOS_FORMAT_BW_YELLOW) &&
+                   SAME_FORMAT(FOS_PIXEL_2BPP_GRAY, FOS_FORMAT_GREY4) &&
+                   SAME_FORMAT(FOS_PIXEL_2BPP_BWYR, FOS_FORMAT_BWYR) &&
+                   SAME_FORMAT(FOS_PIXEL_4BPP_7COLOR, FOS_FORMAT_7COLOR) &&
+                   SAME_FORMAT(FOS_PIXEL_4BPP_SPECTRA6, FOS_FORMAT_SPECTRA6) &&
+                   SAME_FORMAT(FOS_PIXEL_4BPP_GRAY, FOS_FORMAT_GREY16) &&
+                   SAME_FORMAT(FOS_PIXEL_RGB565, FOS_FORMAT_RGB565),
+               "fos_pixel_format_t and fos_canvas_rule.h number the formats alike");
+#undef SAME_FORMAT
 
 static const fos_panel_entry_t *panel_named(const char *name)
 {
@@ -416,7 +407,7 @@ fos_pixel_format_t fos_display_format(void)
 
 size_t fos_display_buffer_size(void)
 {
-    return panel_buffer_size(fos_display_width(), fos_display_height(), fos_display_format());
+    return fos_panel_buffer_bytes(fos_display_width(), fos_display_height(), fos_display_format());
 }
 
 int fos_display_bus(void)
@@ -577,57 +568,26 @@ fos_pixel_format_t fos_display_panel_format(size_t index)
         : FOS_PIXEL_1BPP;
 }
 
-/* Headroom beyond the two framebuffers for the Nim heap, QuickJS (capped at
- * 4MB but typically far less), pixie temporaries (fonts, gradients) and
- * allocator fragmentation. Empirically ~1.5MB is comfortable for the 800x480
- * scenes have been verified on an 8MB module; the 2026-08-14 probe on that
- * module measured ~1.3 MB of non-canvas render peak. Keep in sync with
- * EMBEDDED_RENDER_PSRAM_RESERVE_BYTES (backend) and EmbeddedReserveBytes
- * (frameos/src/frameos/utils/memory.nim). */
-#define FOS_RENDER_PSRAM_RESERVE (1536u * 1024u)
-
-bool fos_pixel_format_is_grey(fos_pixel_format_t format)
-{
-    return format == FOS_PIXEL_1BPP || format == FOS_PIXEL_2BPP_GRAY || format == FOS_PIXEL_4BPP_GRAY;
-}
-
-size_t fos_render_canvas_bits_per_pixel(int width, int height, size_t psram_total_bytes,
-                                        fos_pixel_format_t format)
-{
-    if (width <= 0 || height <= 0) return 0;
-    if (format == FOS_PIXEL_4BPP_GRAY) return 4;
-    if (fos_pixel_format_is_grey(format)) return 8;
-    (void)psram_total_bytes; /* no longer decides: every colour canvas is 565 */
-    return 16;
-}
-
+/* With no panel there is no size, and the rule answers 0. */
 size_t fos_display_canvas_bits_per_pixel(void)
 {
-    if (!s_panel) return 0;
-    return fos_render_canvas_bits_per_pixel(fos_display_width(), fos_display_height(),
-                                            heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
-                                            fos_display_format());
+    return (size_t)fos_canvas_bits(fos_display_width(), fos_display_height(), fos_display_format());
 }
 
 size_t fos_display_canvas_bytes(void)
 {
-    if (!s_panel) return 0;
-    /* Rows of whole bytes: a 4-bit canvas of an odd width is padded. */
-    return ((size_t)fos_display_width() * fos_display_canvas_bits_per_pixel() + 7u) / 8u *
-           (size_t)fos_display_height();
+    return fos_canvas_bytes(fos_display_width(), fos_display_height(), fos_display_format());
 }
 
 size_t fos_display_render_psram_bytes(void)
 {
     if (!s_panel) return 0;
-    /* An RGB LCD scans three frame buffers of its own (lcd_st7701s_rgb.c), a
-     * QSPI AMOLED keeps two (lcd_qspi_amoled.c). */
-    size_t lcd_fbs = s_panel->bus == FOS_PANEL_BUS_RGB    ? 3u * fos_display_buffer_size()
-                     : s_panel->bus == FOS_PANEL_BUS_QSPI ? 2u * fos_display_buffer_size()
-                                                          : 0u;
     /* A USB disk's canvas is its panel buffer (main.c canvas_is_panel_picture). */
     if (s_panel->bus == FOS_PANEL_BUS_USB) return fos_display_buffer_size() + FOS_RENDER_PSRAM_RESERVE;
-    return fos_display_canvas_bytes() + fos_display_buffer_size() + lcd_fbs + FOS_RENDER_PSRAM_RESERVE;
+    /* An RGB LCD scans three frame buffers of its own (lcd_st7701s_rgb.c), a
+     * QSPI AMOLED keeps two (lcd_qspi_amoled.c). */
+    return fos_render_psram_sum(fos_display_canvas_bytes(), fos_display_buffer_size(),
+                                s_panel->bus == FOS_PANEL_BUS_RGB ? 3 : s_panel->bus == FOS_PANEL_BUS_QSPI ? 2 : 0);
 }
 
 static esp_err_t ensure_module(void)

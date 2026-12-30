@@ -38,8 +38,6 @@ from app.tasks.embedded_firmware import (
     embedded_pixel_format_for_panel,
     embedded_provisioning_plan,
     embedded_release_asset_names,
-    embedded_render_psram_bytes,
-    embedded_render_canvas_bytes_per_pixel,
     embedded_render_mode_for_frame,
     embedded_sd_card_assets_for_frame,
     ensure_embedded_frame_defaults,
@@ -338,49 +336,6 @@ def test_embedded_panel_formats_and_buffer_sizes():
     assert embedded_pixel_format_for_panel("EPD_7in3e") == FOS_PIXEL_4BPP_SPECTRA6
     assert embedded_buffer_size(128, 296, FOS_PIXEL_2BPP_GRAY) == ((128 + 3) // 4) * 296
     assert embedded_buffer_size(1200, 1600, FOS_PIXEL_4BPP_SPECTRA6) == 600 * 1600
-
-
-def test_embedded_render_canvas_bytes_per_pixel():
-    mb = 1024 * 1024
-    # A colour panel draws in 565 whatever the PSRAM (RGBX where two of it fit,
-    # until 2026.11.13).
-    assert embedded_render_canvas_bytes_per_pixel(800, 480, 8 * mb) == 2
-    assert embedded_render_canvas_bytes_per_pixel(1200, 1600, 16 * mb) == 2
-    assert embedded_render_canvas_bytes_per_pixel(1200, 1600, 8 * mb) == 2
-    assert embedded_render_canvas_bytes_per_pixel(0, 0, 8 * mb) == 0
-    # A grey or black-and-white panel draws in luma whatever fits: a quarter
-    # of the bytes in every pass (and the reTerminal E1003 fits at all: 2.5 MB
-    # where 565 was 5.0). A colour one is 565.
-    assert embedded_render_canvas_bytes_per_pixel(1872, 1404, 8 * mb, FOS_PIXEL_4BPP_GRAY) == 0.5
-    assert embedded_render_canvas_bytes_per_pixel(1872, 1404, 8 * mb, FOS_PIXEL_4BPP_SPECTRA6) == 2
-    assert embedded_render_canvas_bytes_per_pixel(800, 480, 8 * mb, FOS_PIXEL_4BPP_GRAY) == 0.5
-    assert embedded_render_canvas_bytes_per_pixel(800, 480, 8 * mb, FOS_PIXEL_1BPP) == 1
-    assert embedded_render_canvas_bytes_per_pixel(800, 480, 8 * mb, FOS_PIXEL_2BPP_GRAY) == 1
-    assert embedded_render_canvas_bytes_per_pixel(1200, 1600, 8 * mb, FOS_PIXEL_1BPP) == 1
-    assert embedded_render_canvas_bytes_per_pixel(800, 480, 8 * mb, FOS_PIXEL_DUAL_1BPP_RED) == 2
-    # An RGB565 LCD's canvas is its own frame buffer.
-    assert embedded_render_canvas_bytes_per_pixel(480, 480, 8 * mb, FOS_PIXEL_RGB565) == 2
-
-
-def test_embedded_render_psram_estimate():
-    mb = 1024 * 1024
-    # 800x480 black and white on 8 MB: a luma canvas (384 KB) + the packed 1bpp
-    # buffer + the 1.5 MB reserve is ~2.0 MB.
-    need = embedded_render_psram_bytes(800, 480)
-    assert 1_950_000 < need < 2_050_000
-    # The same size in colour on 8 MB: 565 (768 KB) + 192 KB packed + the reserve.
-    need = embedded_render_psram_bytes(800, 480, FOS_PIXEL_4BPP_SPECTRA6, 8 * mb)
-    assert need == 800 * 480 * 2 + 400 * 480 + 1536 * 1024
-    # The SenseCAP Indicator's 480x480 LCD: a 565 canvas, the packed buffer and
-    # the three frame buffers it scans, each 460.8 KB, plus the reserve.
-    need = embedded_render_psram_bytes(480, 480, FOS_PIXEL_RGB565, 8 * mb)
-    assert need == 5 * 480 * 480 * 2 + 1536 * 1024
-    # 1200x1600 Spectra 6 on 8 MB: 3.84MB 565 canvas + 960KB packed + 1.5MB reserve, under 8MB.
-    need = embedded_render_psram_bytes(1200, 1600, FOS_PIXEL_4BPP_SPECTRA6, 8 * mb)
-    assert 6_300_000 < need < 6_400_000
-    assert need < 8 * mb
-    # The same panel on 16 MB draws in 565 as well: the same need.
-    assert embedded_render_psram_bytes(1200, 1600, FOS_PIXEL_4BPP_SPECTRA6, 16 * mb) == need
 
 
 def test_panel_fits_default_8mb_module():

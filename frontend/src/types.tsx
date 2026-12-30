@@ -2087,6 +2087,9 @@ export interface FrameEmbeddedConfig {
       packedBufferBytes?: number
       renderReserveBytes?: number
       renderWorkingBytes?: number
+      // Why the backend could not say the four above (it asks its wasm
+      // runtime for them and has none): they are then left out.
+      renderMemoryUnknown?: string
       quickJsHeapLimitBytes?: number
       previewSnapshotBytes?: number
       previewSnapshotReserveBytes?: number

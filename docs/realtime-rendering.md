@@ -398,17 +398,18 @@ and anything else that borrows it (a status screen, a console `display_test`)
 is counted (`fos_framebuffer_foreign_lends`) and makes the next render draw
 whole (`frameos_nim_canvas_forget`). A rotated frame packs with a turn and
 keeps a canvas of its own; changing the rotation restarts the firmware. The
-AI chat's memory simulation counts one buffer too (`esp32CanvasIsPanelBuffer`
-in both device-limits ports): it is told the frame's rotation, and only on
-firmware from `ESP32_SHARED_CANVAS_FIRMWARE` on (`esp32CanvasRotation`);
-older or unknown firmware keeps the two.
+AI chat's memory simulation counts one buffer too (the canvas rule's
+`fos_board_heap_bytes`, docs/esp32-memory.md "The canvas rule"; the cloud's
+`esp32CanvasIsPanelBuffer` until its runtime has the rule): it is told the
+frame's rotation, and only on firmware that shares (`fos_canvas_rotation`,
+from 2026.11.6); older or unknown firmware keeps the two.
 
 Any other grey or black-and-white panel renders in pixie's 8-bit luma surface
 (`pfGray8`), because its error diffusion wants the 256 levels, whatever the PSRAM: blending is
 per channel, so the luma of a composite is the composite of the lumas, and
 every pass over the canvas — a fill, a blend, the dither — moves a quarter of
-the bytes. The rule, in every copy (C, Nim, the backend, both device-limits
-ports, `docs/device-limits-fixtures.json`): 4-bit for sixteen greys, luma for
+the bytes. The rule (`fos_canvas_bits`, one C file for the firmware and the
+planes: docs/esp32-memory.md "The canvas rule"): 4-bit for sixteen greys, luma for
 another grey panel, and 565 for an RGB565 LCD and every colour e-paper panel (RGBX where two of it
 fitted PSRAM until 2026.11.13: see docs/esp32-memory.md). So a canvas does not say what the panel is: what a scene hears
 of it (`app.frame.fast`, `paper` and `color`, the built-in scenes' look, the scene
@@ -421,14 +422,15 @@ A colour e-paper panel whose 565 canvas and a panel buffer apart would take
 more than half the module's PSRAM (a 1200x1600 Spectra 6 on an 8 MB board:
 the reTerminal E1004, the XIAO EE02) packs its picture into the first bytes
 of that canvas, unrotated, and holds no panel buffer of its own
-(`canvas_holds_panel_picture` in `main.c`, `utils/palette_pack.nim`). Only
+(`fos_canvas_shares` in the canvas rule's file, `canvas_holds_panel_picture`
+in `main.c`, `utils/palette_pack.nim`). Only
 there, because the canvas is the display task's until the glass is done, and
 the next render waits out the refresh: on an 800x480 board (the reTerminal
 E1002, 0.77 + 0.19 MB of 8) that was 37.9 s from a render's start to its
 picture (bench 2026-11-21), so it keeps a buffer of its own and renders the
 next picture while the panel refreshes, as does a 1200x1600 panel on 16 MB.
-The device-limits ports charge the panel buffer by the same rule
-(`esp32CanvasIsPanelBuffer`, given the panel size and PSRAM). It can
+A plane's render as that board charges the panel buffer by the same function
+(`fos_canvas_shares`, given the panel size and PSRAM). It can
 because of the order the dither reads in: canvas row y + 1 is read into the
 error row before the first pixel of row y is handed out, so while packed row
 y (bytes `R*y ..< R*(y+1)`, R the picture's bytes a row) is written, every
@@ -470,9 +472,9 @@ KB, 1.92 MB with one waiting). The rules that make it safe:
   render borrows it before the scene draws, the preview's snapshot of the
   last picture lets go then, and a foreign borrower is counted.
 
-The device-limits ports charge no panel buffer for it from
-`ESP32_PACK_IN_CANVAS_FIRMWARE` on (`esp32CanvasRotation` takes the panel
-format).
+A plane's render as that board charges no panel buffer for it from the
+FrameOS that packs there (`fos_canvas_rotation`: 2026.11.10, turned
+2026.12.6).
 
 ### A JPEG decoded into a target draws its lines in one loop
 
@@ -638,7 +640,7 @@ waits for its boundary, and a writer waits only before handing a picture
 over, while the one handed over before is not on the glass yet. Each buffer
 holds the frame from three renders back, so the damage box spans three
 steps of the logo. 460 KB more PSRAM (`fos_display_render_psram_bytes` and
-both device-limits ports count three).
+the canvas rule's stand-in for a board count three).
 
 ### Flash in QIO mode (the S3)
 

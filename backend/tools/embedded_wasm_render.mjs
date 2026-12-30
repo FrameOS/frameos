@@ -42,7 +42,10 @@
 // them out, and what each app kept with frameos.remember. The state line
 // carries what this render keeps as `keptState` (a JSON string, "{}" for
 // nothing), from bundles that have the exports (docs/server-rendering.md
-// "Kept between pulls").
+// "Kept between pulls"). `board` ({psramBytes, pixelFormat, rotate,
+// firmware: [year, month, patch]}) renders as that ESP32, in the heap its
+// panel leaves: the runtime works its ceiling out (the canvas rule); without
+// one, `memoryCeilingBytes` is the render's ceiling.
 //
 // Sandbox posture: user scene code (QuickJS) runs inside the wasm module,
 // never natively in Node. Its host hooks are logging and the synchronous
@@ -483,31 +486,31 @@ const ok = call(
 )
 if (!ok) fail(`init failed: ${lastError()}`)
 
-// A device's memory ceiling (app/utils/device_limits.py), set after init like
-// the preview worker does: module startup lives in a frame's flash, not in its
-// render budget. Old bundles predate the exports and render unlimited.
-if (request.deviceLimits) {
+// A board to render as (app/utils/device_limits.py): an ESP32's PSRAM, its
+// panel's format, its rotation and the FrameOS it runs. The runtime works out
+// the canvas that board keeps and the heap its panel leaves, and holds this
+// render to it (the canvas rule, frameos_wasm_set_board): no number of it is
+// made on the way here. Set after init like the preview worker does: module
+// startup lives in a frame's flash, not in its render budget. A bundle from
+// before the export has no rule to ask, and rendering without a ceiling would
+// pass a scene the frame cannot run: the render fails, and says why.
+if (request.board) {
+  const whole = (value) => (Number.isFinite(value) ? Math.max(-1, Math.min(Math.trunc(value), 2 ** 30)) : 0)
+  const firmware = Array.isArray(request.board.firmware) ? request.board.firmware : []
+  let set = false
   try {
-    call('frameos_wasm_set_memory_limit', null, ['number', 'number'], [
-      Math.max(0, Math.floor(request.deviceLimits.memoryBytes || 0)),
-      Math.max(0, Math.floor(request.deviceLimits.memoryReserveBytes || 0)),
+    set = call('frameos_wasm_set_board', 'boolean', Array(6).fill('number'), [
+      whole(request.board.psramBytes),
+      whole(request.board.pixelFormat),
+      whole(request.board.rotate),
+      whole(firmware[0]),
+      whole(firmware[1]),
+      whole(firmware[2]),
     ])
-    if (request.deviceLimits.embedded) {
-      call('frameos_wasm_set_embedded', null, ['boolean'], [true])
-    }
   } catch (error) {
-    process.stderr.write(`embedded_wasm_render: device simulation unavailable (${error})\n`)
+    fail(`this wasm runtime cannot render as a board (${error}): it is older than the backend, build it again (frameos/tools/build_wasm.sh)`)
   }
-  // The canvas the device keeps (565 on a 13.3" colour panel with 8 MB): one
-  // for every render, as the frame draws. Old bundles predate the export and
-  // draw a fresh RGBX canvas, which the ceiling was worked out for.
-  if (request.deviceLimits.embedded && request.deviceLimits.canvasBytesPerPixel) {
-    try {
-      call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [request.deviceLimits.canvasBytesPerPixel * 8])
-    } catch (error) {
-      process.stderr.write(`embedded_wasm_render: device canvas unavailable (${error})\n`)
-    }
-  }
+  if (!set) fail(`the board was refused: ${lastError()}`)
 }
 // No device to stand in for (a virtual frame, a preview with no frame): the
 // render still gets a ceiling. Without one a scene's allocations are held
@@ -517,7 +520,7 @@ if (request.deviceLimits) {
 // and without the device behaviour: the runtime plans its decodes as a host
 // with this much to spare, and a scene that passes it fails as a render that
 // ran out of memory. Old bundles predate the export and render unlimited.
-if (!request.deviceLimits) {
+if (!request.board) {
   const ceiling = Number.isFinite(request.memoryCeilingBytes) && request.memoryCeilingBytes > 0
     ? Math.floor(request.memoryCeilingBytes)
     : DEFAULT_MEMORY_CEILING_BYTES
@@ -826,6 +829,9 @@ if (rc === 3) {
   process.stderr.write('__FRAMEOS_OUT_OF_MEMORY__' + JSON.stringify({
     refusedBytes: memoryStat('frameos_wasm_memory_failed'),
     usedBytes: memoryStat('frameos_wasm_memory_used'),
+    limitBytes: memoryStat('frameos_wasm_memory_limit'),
+    // The part of the ceiling a board does not have (0 with no board).
+    overheadBytes: request.board ? memoryStat('frameos_wasm_board_overhead') : 0,
   }) + '\n')
   fail('render ran out of memory')
 }

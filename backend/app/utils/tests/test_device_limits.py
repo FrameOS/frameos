@@ -1,40 +1,39 @@
-import json
-from pathlib import Path
-
-import pytest
+"""Which board a frame is, for a render in its memory (device_limits.py). What
+that board's canvas is and what its panel leaves is the canvas rule's, asked
+of the runtime: the numbers here come from it (canvas_rule.ask), as a render
+gets them from `frameos_wasm_set_board`."""
 
 from app.models.frame import Frame
+from app.utils.canvas_rule import ask
 from app.utils.device_limits import (
+    RenderDevice,
     describe_out_of_memory,
-    esp32_canvas_is_panel_buffer,
-    esp32_canvas_rotation,
-    esp32_device_limits,
-    esp32_palette_panel_buffer_bytes,
+    firmware_numbers,
     frame_render_device,
 )
 
-FIXTURES = json.loads((Path(__file__).resolve().parents[4] / "docs" / "device-limits-fixtures.json").read_text())
 
-
-@pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda case: case["name"])
-def test_ceiling_matches_the_preview_package(case):
-    # The same numbers esp32DeviceLimits gives in frameos/wasm/src/devices.ts
-    # (device-limits.test.ts replays this file there).
-    limits = esp32_device_limits(
-        case["width"], case["height"], case["psramBytes"], case.get("pixelFormat"), case.get("rotate")
+def ceiling(device: RenderDevice, width: int, height: int) -> int:
+    """The ceiling the runtime sets itself when a render tells it this board."""
+    board = device.board()
+    (rotation,) = ask(("frameos_wasm_canvas_rotation", board["pixelFormat"], board["rotate"], *board["firmware"]))
+    panel = (width, height, board["psramBytes"], board["pixelFormat"])
+    heap, overhead = ask(
+        ("frameos_wasm_board_heap_bytes", *panel, rotation),
+        ("frameos_wasm_board_overhead_bytes", *panel),
     )
-    assert limits["memoryBytes"] == case["memoryBytes"]
-    assert limits["previewOverheadBytes"] == case["previewOverheadBytes"]
-    assert limits["canvasBytesPerPixel"] == case["canvasBytesPerPixel"]
-    assert limits["memoryReserveBytes"] == 0
-    assert limits["embedded"] is True
+    return heap + overhead
 
 
-@pytest.mark.parametrize(
-    "case", FIXTURES["canvasRotation"]["cases"], ids=lambda case: f"{case['rotate']}@{case['firmwareVersion']}"
-)
-def test_canvas_rotation_matches_the_preview_package(case):
-    assert esp32_canvas_rotation(case["rotate"], case["firmwareVersion"], case.get("pixelFormat")) == case["expected"]
+def test_a_version_is_three_numbers_for_the_rule():
+    assert firmware_numbers("2026.11.6") == (2026, 11, 6)
+    assert firmware_numbers("v2026.11.6+9dfcb6e1") == (2026, 11, 6)
+    assert firmware_numbers("2026.11") == (2026, 11, 0)
+    assert firmware_numbers("2026.12.6.1") == (2026, 12, 6)
+    for unknown in ("dev", "", None, 2026, "2026.x.1"):
+        assert firmware_numbers(unknown) == (0, 0, 0)
+    # Nothing a frame reports is past what the runtime takes.
+    assert firmware_numbers("99999999999.1.1") == (2**30, 1, 1)
 
 
 def test_an_e1003_whose_firmware_shares_the_panel_buffer_has_one_buffer_more():
@@ -48,47 +47,41 @@ def test_an_e1003_whose_firmware_shares_the_panel_buffer_has_one_buffer_more():
         return Frame(id=5, mode="embedded", device="waveshare.EPD_10in3", rotate=rotate, embedded=embedded)
 
     shared = frame_render_device(e1003(0, "2026.11.6"))
-    assert shared is not None and shared.rotate == 0
-    assert shared.limits(1872, 1404)["memoryBytes"] == 16_276_896
+    assert shared is not None and shared.rotate == 0 and shared.firmware == (2026, 11, 6)
+    assert shared.board() == {"psramBytes": 8 * 1024 * 1024, "pixelFormat": 8, "rotate": 0, "firmware": [2026, 11, 6]}
+    assert ceiling(shared, 1872, 1404) == 16_276_896
     for rotate, version in ((90, "2026.11.6"), (0, "2026.11.5"), (0, None)):
         device = frame_render_device(e1003(rotate, version))
         assert device is not None
-        assert device.limits(1872, 1404)["memoryBytes"] == 14_962_752, (rotate, version)
+        assert ceiling(device, 1872, 1404) == 14_962_752, (rotate, version)
     # A rotation the row never set is the device's default, 0.
     assert frame_render_device(e1003(None, "2026.12.0")).rotate == 0
     # The deploy baseline's version when no boot has been heard.
     baseline = Frame(id=6, mode="embedded", device="waveshare.EPD_10in3", rotate=0,
                      embedded={"hardwarePreset": "seeed_reterminal_e1003"},
                      last_successful_deploy={"frameos_version": "2026.11.7"})
-    assert frame_render_device(baseline).rotate == 0
+    assert frame_render_device(baseline).firmware == (2026, 11, 7)
+    assert ceiling(frame_render_device(baseline), 1872, 1404) == 16_276_896
 
 
 def test_a_colour_panel_packs_in_its_canvas_only_where_memory_needs_it():
     """The E1004 (1200x1600 on 8 MB) packs its picture in its 565 canvas and
     charges no panel buffer; the E1002 (800x480 on 8 MB) keeps one of its own,
     so it renders while its panel refreshes, and is charged it."""
-    def frame(preset, width, height):
-        return Frame(id=7, mode="embedded", width=width, height=height, rotate=0,
-                     embedded={"hardwarePreset": preset, "lastBoot": {"frameosVersion": "2026.12.0"}})
+    def frame(preset, width, height, rotate=0, version="2026.12.0"):
+        return Frame(id=7, mode="embedded", width=width, height=height, rotate=rotate,
+                     embedded={"hardwarePreset": preset, "lastBoot": {"frameosVersion": version}})
 
     e1004 = frame_render_device(frame("seeed_reterminal_e1004", 1200, 1600))
     assert e1004 is not None and e1004.rotate == 0 and e1004.pixel_format == 7
-    assert e1004.limits(1200, 1600)["memoryBytes"] == 10_917_888
+    assert ceiling(e1004, 1200, 1600) == 10_917_888
     e1002 = frame_render_device(frame("seeed_reterminal_e1002", 800, 480))
     assert e1002 is not None and e1002.rotate == 0 and e1002.pixel_format == 7
-    assert e1002.limits(800, 480)["memoryBytes"] == 7_653_888
-    # The four colours' buffer is a quarter of a byte a pixel (panel_buffer_size).
-    assert esp32_palette_panel_buffer_bytes(800, 480, 5) == 96_000
-    assert esp32_palette_panel_buffer_bytes(801, 480, 7) == 192_480
-    assert not esp32_canvas_is_panel_buffer(7, 0, 2, 800, 480, 8 * 1024 * 1024)
-    assert esp32_canvas_is_panel_buffer(7, 0, 2, 1200, 1600, 8 * 1024 * 1024)
-    assert not esp32_canvas_is_panel_buffer(7, 0, 2, 1200, 1600, 16 * 1024 * 1024)
-    # Turned, the picture is turned inside the canvas (and given only to
-    # firmware that does: esp32_canvas_rotation). A sixteen-grey one is not.
-    assert esp32_canvas_is_panel_buffer(7, 90, 2, 1200, 1600, 8 * 1024 * 1024)
-    assert not esp32_canvas_is_panel_buffer(8, 90, 0.5, 1872, 1404, 8 * 1024 * 1024)
-    # The sixteen greys' rule is the size's no matter.
-    assert esp32_canvas_is_panel_buffer(8, 0, 0.5, 800, 480, 16 * 1024 * 1024)
+    assert ceiling(e1002, 800, 480) == 7_653_888
+    # Turned, the picture is turned inside the canvas, on firmware that does.
+    assert ceiling(frame_render_device(frame("seeed_reterminal_e1004", 1200, 1600, 90, "2026.12.6")), 1200, 1600) == 10_917_888
+    assert ceiling(frame_render_device(frame("seeed_reterminal_e1004", 1200, 1600, 90, "2026.12.5")), 1200, 1600) == 9_957_888
+    assert ceiling(frame_render_device(frame("seeed_reterminal_e1004", 1200, 1600, 0, "2026.11.9")), 1200, 1600) == 9_957_888
 
 
 def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
@@ -96,7 +89,9 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
     device = frame_render_device(e1004)
     assert device is not None
     assert device.label == "ESP32 with 8 MB PSRAM"
-    assert device.limits(1200, 1600)["memoryBytes"] == 9_957_888
+    # It never said what it runs: a canvas and a panel buffer apart.
+    assert device.firmware == (0, 0, 0)
+    assert ceiling(device, 1200, 1600) == 9_957_888
 
     sixteen = Frame(id=2, mode="embedded", embedded={"platform": "esp32-s3", "psramMB": 16})
     assert frame_render_device(sixteen).label == "ESP32 with 16 MB PSRAM"
@@ -106,7 +101,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
     e1003 = Frame(id=3, mode="embedded", device="waveshare.EPD_10in3", embedded={"hardwarePreset": "seeed_reterminal_e1003"})
     device = frame_render_device(e1003)
     assert device is not None and device.pixel_format == 8
-    assert device.limits(1872, 1404)["memoryBytes"] == 14_962_752
+    assert ceiling(device, 1872, 1404) == 14_962_752
     assert frame_render_device(e1004).pixel_format == 7
 
     # The SenseCAP Indicator's LCD: a 565 canvas that is its own frame buffer,
@@ -115,7 +110,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
                       embedded={"hardwarePreset": "seeed_sensecap_indicator_d1"})
     device = frame_render_device(indicator)
     assert device is not None and device.pixel_format == 9
-    assert device.limits(480, 480)["memoryBytes"] == 5_695_488
+    assert ceiling(device, 480, 480) == 5_695_488
 
     # The Sunton 7" 800x480 LCD: the same three-buffer charge, and each frame
     # buffer is 768 KB, so the heap is smaller than the Indicator's.
@@ -124,7 +119,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
     device = frame_render_device(sunton)
     assert device is not None and device.pixel_format == 9
     assert device.label == "ESP32 with 8 MB PSRAM"
-    assert device.limits(800, 480)["memoryBytes"] == 4_773_888
+    assert ceiling(device, 800, 480) == 4_773_888
 
 
 def test_frames_that_do_not_render_in_a_few_megabytes_render_unlimited():
@@ -138,8 +133,10 @@ def test_frames_that_do_not_render_in_a_few_megabytes_render_unlimited():
 
 
 def test_out_of_memory_reads_in_the_devices_bytes():
-    limits = esp32_device_limits(1200, 1600, 8 * 1024 * 1024)
     # What the wasm renderer refused for the E1004 clock scene: a second
-    # 1200x1600 RGBX image, with the RGBX preview canvas already in use.
-    text = describe_out_of_memory(7_680_004, 8_416_300, limits)
+    # 1200x1600 RGBX image, with the RGBX preview canvas already in use. The
+    # ceiling and what of it the board does not have are the runtime's report.
+    text = describe_out_of_memory(
+        {"refusedBytes": 7_680_004, "usedBytes": 8_416_300, "limitBytes": 9_957_888, "overheadBytes": 3_840_000}
+    )
     assert text == "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 5.8 MB in use."

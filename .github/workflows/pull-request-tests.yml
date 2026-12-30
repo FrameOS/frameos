@@ -302,6 +302,13 @@ jobs:
       - name: Hear the panel in every phase
         run: node frameos/tools/wasm_app_frame_panel.mjs "$RUNNER_TEMP/frameos-wasm"
 
+      # The canvas rule the planes read from this build (what an ESP32's
+      # canvas is, the heap its panel leaves), held to its corpus: each
+      # export, a runtime told its board, the backend's tool and a backend's
+      # render as a board. The backend's own job has no wasm build.
+      - name: Ask the runtime the canvas rule
+        run: node frameos/tools/wasm_canvas_rule.mjs "$RUNNER_TEMP/frameos-wasm"
+
   visual-regression:
     name: Visual Regression Tests (${{ matrix.shard }}/2)
     needs: changes

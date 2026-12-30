@@ -25,6 +25,106 @@ Measured 2026-08-14 on v2026.8.19 with `-d:memProbe`:
 The first render after a boot — the one that also pays the scene parse and
 the app transpiles — no longer touches the emergency reserve.
 
+## The canvas rule (2026-12-30)
+
+What an ESP32's canvas is, where the canvas and the panel's picture are one
+block of memory, and the PSRAM a panel needs in all, is one C file:
+`frameos/src/frameos/canvas/fos_canvas_rule.c`.
+
+| | |
+|---|---|
+| `fos_canvas_bits` | 4 bits a pixel on a sixteen-grey panel, 8 (luma) on another grey or black-and-white one, 16 (RGB 5/6/5) on every other |
+| `fos_panel_buffer_bytes` | the bytes of the panel's packed picture, by its format |
+| `fos_canvas_shares` | a sixteen-grey panel's canvas is its picture when nothing turns it; a colour panel's picture is packed in its canvas where the two apart take more than half the PSRAM; else they are apart |
+| `fos_render_psram_sum` | the canvas, the packed picture, an LCD's frame buffers and the renderer's 1.5 MiB (`FOS_RENDER_PSRAM_RESERVE`) |
+| `fos_board_heap_bytes`, `fos_board_overhead_bytes`, `fos_canvas_rotation` | a board stood in for: the heap its panel leaves the scenes, what an RGBX canvas costs beside the board's, and from which FrameOS a board shares (2026.11.6 sixteen greys, 2026.11.10 colour, 2026.12.6 colour turned) |
+
+The firmware lists the file (the display component) and decides by it:
+`frameos_display.c` for the canvas and the PSRAM a panel needs, `main.c` for
+the sharing, to which it adds only what the driver alone knows (a frame that
+turns by itself, a panel with a partial waveform, a USB disk). The Nim runtime
+compiles the same file through `frameos/canvas_rule.nim`, so the wasm build
+has it and exports it as numbers in, numbers out: `frameos_wasm_canvas_bits`,
+`_canvas_bytes`, `_render_psram_bytes`, `_canvas_rotation`,
+`_board_heap_bytes`, `_board_overhead_bytes`, and one call that makes a
+runtime the board, `frameos_wasm_set_board(psramBytes, pixelFormat, rotate,
+year, month, patch)`: the ceiling, the canvas and an ESP32's ways, worked out
+from the size the runtime was started at.
+
+Before, the rule was written five times: the firmware's C, twice in Python
+(`embedded_firmware.py` for the deploy drawer and the provisioning plan,
+`device_limits.py` for the AI chat's renders) and twice in TypeScript
+(`frameos/wasm/src/devices.ts` and `frontend/src/utils/deviceLimits.ts`, the
+same file kept twice from when the SPA did not build the package). Now it is
+the C and one TypeScript copy, the package's, which stands until the cloud's
+runtime has the exports (below).
+Each change to it (#715, #719, #801, #952, #963, #1388) was made in all of
+them, and the bench of 2026-12-17 still found a board model that was wrong
+(#1387).
+
+**Who reads it where.**
+
+- The firmware: the C, directly.
+- A backend's render as a board (the AI chat's `render_scene` and its check
+  before an install, the voice chat's scene builder): the request names the
+  board (`RenderDevice.board()`: PSRAM, panel format, rotation, the FrameOS it
+  runs as three numbers) and `backend/tools/embedded_wasm_render.mjs` calls
+  `frameos_wasm_set_board`. No number of the rule is made on the way, and an
+  out-of-memory report carries the runtime's own ceiling (`limitBytes`,
+  `overheadBytes`).
+- A backend's two numbers with no render, the deploy drawer's memory plan
+  (`embedded.layout.ram`) and the provisioning plan's "does this panel fit
+  this module": `app/utils/canvas_rule.py` asks the exports through Node
+  (`backend/tools/wasm_canvas_rule.mjs`, one process for all it asks) and
+  keeps each answer for as long as the bundle on disk is the same one.
+- The cloud and the SPA (the live preview's "as a device", the AI chat's
+  render check in the browser, the cloud's `render_scene`): still
+  `frameos/wasm/src/devices.ts`, each of them on its way to a runtime it then
+  tells three numbers. The cloud runs the last release's runtime
+  (`versions.json`, `wasm-runtime.mjs`), which has no export until the release
+  after this change; then the copy goes, and the preview worker and the
+  cloud's renders call `frameos_wasm_set_board` as the backend does. The
+  phone apps never had the rule.
+
+**A plane that cannot ask says so.** A backend with no Node or no bundle, or
+a bundle from before the exports, raises `CanvasRuleUnavailable` with the
+reason: the drawer draws no render memory and says why
+(`ram.renderMemoryUnknown`), the provisioning plan warns that it could not
+check (the board checks at its boot and renders as a thin client if the panel
+does not fit), and a render as a board fails with "this wasm runtime cannot
+render as a board". Nothing computes a second answer. The Docker image has
+both (Node 22 and the bundle its own build made, in step with the backend by
+construction); `pnpm dev`'s `wasm` pane builds the bundle.
+
+**What it costs** (2026-12-30, this change):
+
+| | |
+|---|---|
+| ESP32-S3 image | +80 bytes (3,261,232 to 3,261,312): `fos_canvas_rule.c` 218, `frameos_display.c` -128, `main.c` -15 |
+| wasm runtime | `frameos.wasm` +2,205 bytes (5,478,555 to 5,480,760; +1,222 gzipped), `frameos.js` +1,212 |
+| a backend's ask, cold | one Node process: 62 to 110 ms for a board's four answers (start Node 3 ms, the runtime 21 ms, the calls 0.3 ms, the rest Node's own start and exit) |
+| a backend's ask, warm | a dictionary lookup, 3 to 10 µs; the drawer's layout is 350 to 375 µs a frame with or without it |
+| a render as a board | one more call in a process that runs 100 ms and up |
+
+**The corpus is its test**: `docs/device-limits-fixtures.json`, replayed
+against the C compiled for the host (`tests/test_canvas_rule.nim`), against
+the wasm build's exports, a runtime told its board, the backend's tool and a
+backend's render as a board (`frameos/tools/wasm_canvas_rule.mjs`, in CI's
+Kitchen sink job, which builds the commit's runtime), and through the
+backend's reader (`test_canvas_rule.py`; where CI's backend job has no bundle
+the same C file is compiled as it stands and asked directly, never a second
+copy). Until it goes, the TypeScript copy's own test replays it too
+(`device-limits.test.ts`).
+
+**What a board stood in for is not, yet.** The stand-in half holds the planes'
+model as it was, number for number, so three things it has always got wrong
+are now wrong in one place: it takes every RGB565 panel for an RGB LCD with
+three frame buffers (a QSPI AMOLED keeps two), it charges every e-paper panel
+buffer as half a byte a pixel (a 1-bit panel's is a quarter of that), and it
+does not know a frame that turns by itself or a panel with a partial waveform,
+which keep a canvas and a buffer apart on the board. `fos_board_heap_bytes` is
+where each is put right, with the corpus.
+
 ## Every colour canvas is 565 (2026-11-21)
 
 The rule below gave the 800×480 colour boards (the reTerminal E1002, the
@@ -33,8 +133,8 @@ none of pixie's 565 fast paths (a gradient over the page went through a mask
 image the size of the page: 2.7 s of each of the E1002's clocks, the hardware
 bench of 2026-11-21). The E1004's pictures, drawn in dithered 565 since
 2026.8.31, showed the store dither is enough, so on the owner's word every
-colour e-paper panel now draws in 565 whatever the PSRAM (every copy of the
-rule and `docs/device-limits-fixtures.json` together): 0.77 MB of canvas
+colour e-paper panel now draws in 565 whatever the PSRAM (every copy the
+rule then had and `docs/device-limits-fixtures.json` together): 0.77 MB of canvas
 on an 800×480 board with its 192 KB panel buffer beside it (packing in the
 canvas is for where memory needs it, below), and the 565 paths. A board on 2026.11.13 or
 older still draws in RGBX; both planes count it as 565, which overstates its
@@ -42,8 +142,9 @@ room by about 0.9 MB until it takes the release.
 
 ## The canvas is RGBX where it fits, 565 where it must (2026-08-23, until 2026-11-21)
 
-One rule in three places — `fos_render_canvas_bits_per_pixel`
-(components/frameos_display), `sceneCanvasFormat` (embedded_runtime.nim),
+One rule in three places then (one C file now, "The canvas rule" above) —
+`fos_render_canvas_bits_per_pixel` (components/frameos_display),
+`sceneCanvasFormat` (embedded_runtime.nim),
 `embedded_render_canvas_bytes_per_pixel` (backend embedded_firmware.py):
 **4 B/px when width×height×4 ≤ PSRAM/2, else 2 B/px.** 800×480 on 8 MB →
 RGBX (1.5 MB); 1200×1600 on 16 MB → RGBX (7.3 MB); 1200×1600 on 8 MB → 565.
@@ -81,7 +182,7 @@ canvas"), byte for byte the picture it packed before:
 
 Only where memory needs it (2026-11-21): where the canvas and a panel buffer
 apart take more than half the module's PSRAM (`PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR`
-in `main.c`; the E1004's 4.8 MB of 8). The canvas is lent to the display's
+in the canvas rule's file; the E1004's 4.8 MB of 8). The canvas is lent to the display's
 task for the whole refresh, so the next render waits for the glass: when
 every colour canvas became 565 the rule reached the 800×480 E1002 too, and a
 render there took 37.9 s from its start to its picture (7.4 s of it the

@@ -102,10 +102,14 @@ idf_component_register(
         "lcd_press.c"
         "usb_disk_panel.c"
         "usb_disk_volume.c"
+        # The canvas rule, one file for every host (the wasm runtime compiles
+        # it through frameos/canvas_rule.nim and exports it to the planes).
+        "${FRAMEOS_REPO_ROOT}/frameos/src/frameos/canvas/fos_canvas_rule.c"
         "${FRAMEOS_GENERATED_DIR}/frameos_panel_table.c"
         ${vendor_srcs}
     INCLUDE_DIRS
         "include"
+        "${FRAMEOS_REPO_ROOT}/frameos/src/frameos/canvas"
         "${FRAMEOS_GENERATED_DIR}"
         "${FRAMEOS_VENDOR_DIR}"
     PRIV_REQUIRES frameos_nim driver esp_timer esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc nvs_flash

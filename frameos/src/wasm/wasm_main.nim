@@ -32,6 +32,7 @@ import frameos/interpreter
 from frameos/layout_choice import chooseLayout
 import frameos/utils/image as frameos_image
 import frameos/utils/memory
+import frameos/canvas_rule
 import frameos/utils/dither
 from frameos/utils/ink_light import ditherIsWarm
 from frameos/utils/palette_pack import packPalette, paletteRowBytes
@@ -119,6 +120,10 @@ var
   # 7.3 MB: an out-of-memory the frame never has.
   deviceCanvas: Image
   deviceCanvasBitsPerPixel = 32
+  # Running as a board (frameos_wasm_set_board): the bytes of the ceiling the
+  # board does not have, which this runtime spends on keeping pictures in
+  # RGBX (the canvas rule's fos_board_overhead_bytes). 0 with no board.
+  boardOverhead = 0
   # The board's panel as `frameos_wasm_set_frame` named it (`pixelFormat`), 0
   # when it did not: panel_shape.boardPanelFormat is this, or what the
   # canvas of the board the preview runs as says (syncBoardPanel).
@@ -140,6 +145,8 @@ var
 
 proc fosWasmMemorySetHeld(bytes: csize_t) {.
   importc: "fos_wasm_memory_set_held", header: "<fos_wasm_mem.h>", cdecl.}
+proc fosWasmSetMemoryLimit(bytes, reserve: cuint) {.
+  importc: "frameos_wasm_set_memory_limit", header: "<fos_wasm_mem.h>", cdecl.}
 proc cMalloc(size: csize_t): pointer {.importc: "malloc", header: "<stdlib.h>", cdecl.}
 proc cFree(p: pointer) {.importc: "free", header: "<stdlib.h>", cdecl.}
 
@@ -170,9 +177,9 @@ proc dropDeviceCanvas() =
 
 # What the panel takes of the simulated ceiling before any scene runs, for
 # the window limit (memory.sceneMemoryBytes): the RGBX canvas the ceiling
-# was worked out for (devices.ts esp32PreviewMemoryBytes: the device's heap
-# plus what its canvas costs extra here), so the preview leaves its scenes
-# what the device does (embedded_runtime.nim sets the device's).
+# was worked out for (frameos_wasm_set_board: the board's heap plus what its
+# canvas costs extra here), so the preview leaves its scenes about what the
+# device does (embedded_runtime.nim sets the device's).
 panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
     if frameConfig.isNil: 0 else: max(0, frameConfig.width) * max(0, frameConfig.height) * 4
@@ -194,7 +201,7 @@ proc previewCanvas(): Image =
   ## render, which is what a Pi's runner does. Made on first use, reused
   ## after, like the device's. The bytes a 565 or luma canvas saves against
   ## the RGBX one the simulated ceiling was worked out for
-  ## (devices.ts `previewOverheadBytes`) stay charged, so the ceiling and every
+  ## (frameos_wasm_board_overhead) stay charged, so the ceiling and every
   ## reading of it mean the same as with a bundle that drew RGBX.
   if not runsAsEmbedded() or frameConfig.isNil:
     if not deviceCanvas.isNil:
@@ -236,7 +243,7 @@ proc syncBoardPanel() =
   ## The board's panel for `app.frame.paper` and `color` and the built-in
   ## scenes' look (panel_shape.boardPanelFormat): the one set_frame named,
   ## else, running as an ESP32, a grey panel where its canvas is 4 or 8 bits
-  ## (frameos_display.c `fos_render_canvas_bits_per_pixel`). A 16 or 32 bit
+  ## (the canvas rule's `fos_canvas_bits`). A 16 or 32 bit
   ## canvas could be an LCD's or a color e-paper's: the device "wasm" answers.
   boardPanelFormat =
     if namedPanelFormat > 0: namedPanelFormat
@@ -411,6 +418,7 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
     lastImage = nil
     dropDeviceCanvas()
     deviceCanvasBitsPerPixel = 32
+    boardOverhead = 0
     namedPanelFormat = 0
     boardPanelFormat = 0
     boardPanelFast = false
@@ -741,12 +749,97 @@ proc frameos_wasm_choose_layout(layoutId: cstring): bool {.exportc, cdecl.} =
   true
 
 proc frameos_wasm_set_canvas_bits_per_pixel(bitsPerPixel: cint) {.exportc, cdecl.} =
-  ## The canvas the device keeps, while running as an ESP32 (eight times
-  ## devices.ts `canvasBytesPerPixel`): 16 RGB565, 8 luma, 4 sixteen greys, 32
-  ## RGBX, the default every frameos_wasm_init restores. Anything else is RGBX.
-  ## A 4 or 8 bit one is a grey panel's, which scenes hear (syncBoardPanel).
+  ## The canvas the device keeps, while running as an ESP32: 16 RGB565, 8
+  ## luma, 4 sixteen greys, 32 RGBX, the default every frameos_wasm_init
+  ## restores. Anything else is RGBX. A 4 or 8 bit one is a grey panel's,
+  ## which scenes hear (syncBoardPanel). For a caller that worked the canvas
+  ## out itself, as every plane did before frameos_wasm_set_board.
   deviceCanvasBitsPerPixel = if bitsPerPixel in [4.cint, 8.cint, 16.cint]: bitsPerPixel.int else: 32
   syncBoardPanel()
+
+# ---------------------------------------------------------- the canvas rule
+#
+# What an ESP32's canvas is and what its panel leaves its scenes
+# (docs/esp32-memory.md "The canvas rule"): frameos/canvas_rule.nim, the C the
+# firmware decides its own canvas by. A control plane reads the rule here and
+# has no copy of it. Numbers in, a number out; none of the six that follow
+# needs frameos_wasm_init or changes anything (the tool a backend asks them
+# through, backend/tools/wasm_canvas_rule.mjs, never calls init). `pixelFormat` is the panel's
+# fos_pixel_format_t (0: not known), a size past 8192 a side or a PSRAM past
+# 1 GiB is no board and is held to that.
+
+proc ruleSide(value: cint): cint = max(0.cint, min(value, 8192.cint))
+proc rulePsram(value: cint): uint32 = uint32(max(0.cint, min(value, cint(1 shl 30))))
+
+proc frameos_wasm_canvas_bits(width, height, psramBytes, pixelFormat: cint): cint {.exportc, cdecl.} =
+  ## Bits per pixel of the scene canvas (fos_canvas_bits): 4, 8 or 16, and 0
+  ## with no size. The PSRAM does not decide today; a caller passes it all the
+  ## same, so the day it does again changes no caller.
+  canvasBits(ruleSide(width), ruleSide(height), pixelFormat)
+
+proc frameos_wasm_canvas_bytes(width, height, psramBytes, pixelFormat: cint): cint {.exportc, cdecl.} =
+  ## Bytes of that canvas, rows of whole bytes (fos_canvas_bytes).
+  cint(canvasBytes(ruleSide(width), ruleSide(height), pixelFormat))
+
+proc frameos_wasm_render_psram_bytes(width, height, psramBytes, pixelFormat: cint): cint {.exportc, cdecl.} =
+  ## PSRAM the on-device renderer needs for the panel
+  ## (fos_board_render_psram_bytes, an RGB565 panel taken for an RGB LCD): more than the module has, and the
+  ## firmware renders nothing itself. With no size it is the reserve alone,
+  ## what the renderer needs beside any panel.
+  cint(boardRenderPsramBytes(ruleSide(width), ruleSide(height), pixelFormat))
+
+proc frameos_wasm_canvas_rotation(pixelFormat, rotate, year, month, patch: cint): cint {.exportc, cdecl.} =
+  ## The rotation frameos_wasm_board_heap_bytes takes for a frame at `rotate`
+  ## running FrameOS `year.month.patch` (fos_canvas_rotation): -1 where that
+  ## firmware keeps its canvas and its panel buffer apart, or is not known
+  ## (0.0.0).
+  canvasRotation(pixelFormat, rotate, year, month, patch)
+
+proc frameos_wasm_board_heap_bytes(width, height, psramBytes, pixelFormat, rotate: cint): cint {.exportc, cdecl.} =
+  ## The heap the board has for rendering (fos_board_heap_bytes), in its own
+  ## bytes: what its logs report. `rotate` is frameos_wasm_canvas_rotation's
+  ## answer, -1 for a frame whose rotation or firmware is not known.
+  cint(boardHeapBytes(ruleSide(width), ruleSide(height), rulePsram(psramBytes), pixelFormat, rotate))
+
+proc frameos_wasm_board_overhead_bytes(width, height, psramBytes, pixelFormat: cint): cint {.exportc, cdecl.} =
+  ## What this runtime spends on the canvas that the board does not
+  ## (fos_board_overhead_bytes): the heap above plus this is its ceiling.
+  cint(boardOverheadBytes(ruleSide(width), ruleSide(height), pixelFormat))
+
+proc frameos_wasm_set_board(psramBytes, pixelFormat, rotate, year, month, patch: cint): bool {.exportc, cdecl.} =
+  ## Run as an ESP32 with `psramBytes` of PSRAM and a panel of `pixelFormat`,
+  ## at the size the runtime has: the canvas that board keeps, its heap as
+  ## the ceiling (plus what the canvas costs extra here), and all that
+  ## frameos_wasm_set_embedded turns on. `rotate` and the FrameOS the frame
+  ## runs say whether its canvas holds the panel's picture too (-1 and 0.0.0:
+  ## not known, so they are apart). It stands for frameos_wasm_set_memory_limit,
+  ## _set_embedded and _set_canvas_bits_per_pixel with numbers a plane worked
+  ## out, and is called where they were: after init, since what is live then
+  ## is outside the ceiling. A page that resizes its frame calls it again.
+  ## False before init.
+  if frameConfig.isNil:
+    return false
+  let
+    width = ruleSide(frameConfig.width.cint)
+    height = ruleSide(frameConfig.height.cint)
+    psram = rulePsram(psramBytes)
+    overhead = boardOverheadBytes(width, height, pixelFormat)
+    heap = boardHeapBytes(width, height, psram, pixelFormat,
+      canvasRotation(pixelFormat, rotate, year, month, patch))
+    bits = canvasBits(width, height, pixelFormat)
+  boardOverhead = overhead.int
+  fosWasmSetMemoryLimit(cuint(heap + overhead), 0)
+  setSimulatedEmbedded(true)
+  host.keepJsRuntimes = true
+  deviceCanvasBitsPerPixel = if bits > 0: bits.int else: 32
+  syncBoardPanel()
+  true
+
+proc frameos_wasm_board_overhead(): cint {.exportc, cdecl.} =
+  ## The bytes of the ceiling the board set does not have (0 with none): off
+  ## frameos_wasm_memory_limit, _used and _peak they read in the board's own
+  ## bytes.
+  boardOverhead.cint
 
 proc frameos_wasm_set_render_scale(scale: cdouble) {.exportc, cdecl.} =
   ## The frame's render scale (frame.json renderScale, render_scale.nim): what

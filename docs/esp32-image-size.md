@@ -2330,6 +2330,23 @@ v2026.12.0 (#1244's firmware-size comment): +1,104 bytes, of which the
 display drivers +700, the string pool +234, the firmware shell +90 and the
 Nim core +87; the S31 image +1,024.
 
+## The canvas rule in one file (2026-12-30)
+
+What a board's canvas is and where it is the panel's picture moved out of
+`frameos_display.c` and `main.c` into one C file the wasm runtime compiles
+too (`frameos/src/frameos/canvas/fos_canvas_rule.c`, greenfield step 5.7,
+docs/esp32-memory.md "The canvas rule"), so the control planes ask it there
+and keep no copy. The S3 image: **+80 bytes** (3,261,232 to 3,261,312).
+`fos_canvas_rule.c` is 218 (the buffer size 68 with its 10-byte table, the
+canvas's bits 44, the sharing 39), `frameos_display.c` gave back 128 and
+`main.c` 15. It is not zero because the rule is now functions with arguments
+where it was expressions over the driver's statics: the first cut, with the
+PSRAM handed to a function that no longer reads it, was +288, and handing the
+rule the sizes the driver already has was +80. The half that stands in for a
+board (`fos_board_*`, the firmware-version table) is linked into no image:
+nothing in the firmware calls it. `-Os` without the five passes
+(`FOS_COLD_OPTIONS`) changed nothing in this file.
+
 ## The USB disk (2026-12-06)
 
 The `USB_DISK` panel (docs/usb-disk.md): the S3 as a USB stick for a display

@@ -238,8 +238,11 @@ int fos_display_panel_width(size_t index);
 int fos_display_panel_height(size_t index);
 fos_pixel_format_t fos_display_panel_format(size_t index);
 /* Bits per pixel of the scene canvas the Nim renderer composites into
- * (frameos/src/embedded/embedded_runtime.nim, `renderCanvas`), decided by
- * the panel first and the module's PSRAM after:
+ * (frameos/src/embedded/embedded_runtime.nim, `renderCanvas`), for the
+ * selected panel. The rule is fos_canvas_bits
+ * (frameos/src/frameos/canvas/fos_canvas_rule.c: the one implementation,
+ * which the wasm runtime exports to the control planes), decided by the
+ * panel:
  *
  * - 4 (pixie's sixteen-grey surface, the panel buffer's own layout) for a
  *   4-bit grey panel, always. Every store is dithered through the ordered
@@ -263,30 +266,16 @@ fos_pixel_format_t fos_display_panel_format(size_t index);
  *   with a per-pixel dither (pixie `ditherStores`); the E1004's pictures
  *   showed that dither is enough, so every colour panel draws in 565 (the
  *   owner, 2026-11-21): half the canvas (0.77 MB on an 800x480 board), the
- *   picture packed in the canvas's own bytes where it is unturned and the
- *   two apart would take more than half the PSRAM (main.c
- *   canvas_holds_panel_picture: the E1004 on 8 MB; elsewhere a panel buffer
- *   of its own, so the next render need not wait out a refresh), and pixie's
- *   565 fast paths.
+ *   picture packed in the canvas's own bytes where the two apart would take
+ *   more than half the PSRAM (main.c canvas_holds_panel_picture: the E1004
+ *   on 8 MB; elsewhere a panel buffer of its own, so the next render need
+ *   not wait out a refresh), and pixie's 565 fast paths.
  *
- * The same rule lives, in bytes (0.5 for 4 bits), in
- * `embedded_render_canvas_bytes_per_pixel`
- * in backend embedded_firmware.py, `esp32_canvas_bytes_per_pixel` in
- * app/utils/device_limits.py, `esp32CanvasBytesPerPixel` in the SPA's
- * utils/deviceLimits.ts and the wasm preview's devices.ts, and
- * `sceneCanvasFormat` in embedded_runtime.nim; keep them in step
- * (docs/device-limits-fixtures.json pins the TS copy and the Python one).
- * Where the 4-bit canvas is the panel buffer itself (main.c
- * canvas_is_panel_picture: unturned sixteen greys) both device-limits ports
- * charge no second buffer (`esp32CanvasIsPanelBuffer`), and so where a colour
- * panel's picture is packed in the first bytes of its 565 canvas (main.c
- * canvas_holds_panel_picture: unturned, no partial waveform, and the canvas
- * plus a panel buffer over half the module's PSRAM). */
-/* The grey panel formats: 1-bit black and white, 2- and 4-bit grey. */
-bool fos_pixel_format_is_grey(fos_pixel_format_t format);
-size_t fos_render_canvas_bits_per_pixel(int width, int height, size_t psram_total_bytes,
-                                        fos_pixel_format_t format);
-/* The above for the selected panel and this module's PSRAM. */
+ * Where the canvas and the panel's picture are one block (main.c
+ * canvas_is_panel_picture, canvas_holds_panel_picture) is the same file's
+ * fos_canvas_shares. Neither rule has a copy: a plane that renders in
+ * a board's memory asks the wasm runtime (docs/esp32-memory.md "The canvas
+ * rule"), and docs/device-limits-fixtures.json is that file's test. */
 size_t fos_display_canvas_bits_per_pixel(void);
 /* Bytes of the scene canvas for the selected panel (0 when headless). */
 size_t fos_display_canvas_bytes(void);
