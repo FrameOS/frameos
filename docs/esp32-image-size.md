@@ -4271,6 +4271,31 @@ offsets in `int64`, the C in 32 bits behind a count held to the block's
 size), and the test was run with a board's all the same, built for wasm32
 with emscripten: 12,246,757 inputs more, none different.
 
+**A fuzzer that stays.** That test went with its oracle, so what holds the
+reader from here on is `utils/tests/fuzz_fos_exif.c`: the same blocks (the
+generator above, written in C) and no second reader. Each block is read
+from an allocation of exactly its size under AddressSanitizer and UBSan,
+and what comes back is held to it: every text inside the block, 1 to 1024
+bytes, with no NUL in it and no white space at its ends; every number one
+the format can say; no field twice; and the same answer for the same bytes
+among other bytes, which finds a read outside the block in a build without
+the sanitizer too. The backend suite builds and runs it on every pull
+request (`test_fos_exif_fuzz.py`: 381,104 blocks plain and 231,104 under
+the sanitizers, 8 s), and where CI has no sanitizer it fails, it does not
+skip. By hand before this went up: 6,618,995 blocks under the sanitizers
+and 22,021,458 plain, 13.8 million of them with fields, none failing.
+
+Whether it finds anything was asked with sixteen faults put into the reader
+one at a time. Both builds caught thirteen: a read one byte past the block,
+a TIFF block past the end of the file, a text scanned without `number`, the
+header not checked to be all there, the scan with no end, a field counted
+twice, and seven that hand back what the format cannot say (a text past
+1024 or with white space left on, an ISO or an exposure of 0, any
+orientation, degrees over 0). The three it let through are no faults of
+memory: with `value_at`'s own bounds, the cap on entries or the block's
+least size taken out, `number` still refuses every read outside the block,
+which is what one door is for. What the fields say stays `test_exif.nim`'s.
+
 **A copy of the photo, gone.** The Nim's reader was an object with the
 bytes in it (`TiffReader(data: data, ...)`), and Nim made that a copy of the
 string: every JPEG with an EXIF block was copied whole to read a few

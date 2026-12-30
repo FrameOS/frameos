@@ -7,7 +7,7 @@
  * read is of an offset checked against the block it is in, by one function
  * (`number`, the one door to the bytes): malformed input stops the reading
  * and what was read so far stays. No allocation and no copy: a text is
- * where it lies in the bytes read.
+ * where it lies in the bytes read. tests/fuzz_fos_exif.c holds it to that.
  */
 #pragma once
 

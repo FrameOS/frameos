@@ -2817,9 +2817,13 @@
   and nothing else does. It copies nothing: a text is handed back where it
   lies in the bytes, which the caller keeps alive. A new field is a key in
   `fos_exif.h` (among its kind: text, whole number, number), its name in
-  `ExifKeys` and a case in `test_exif.nim`; a change to the reading is run
-  against the Nim it replaced on random bytes under AddressSanitizer
-  (docs/esp32-image-size.md "A photo's EXIF read in C").
+  `ExifKeys` and a case in `test_exif.nim`. Its fuzzer is
+  `utils/tests/fuzz_fos_exif.c` (no second reader: blocks made right and
+  wrong, each in an allocation of exactly its size, every text and number
+  held to its block), which the backend suite builds under AddressSanitizer
+  and UBSan and runs for seconds (`test_fos_exif_fuzz.py`): after a change
+  to the reading, run it for longer by hand, and give a new way to read the
+  bytes a block that reaches it.
 - **No app names a system package.** A config.json has no `apt` field (removed 2026-12-27) and gets none back: a scene that needs a Linux tool runs on one kind of frame alone, and the install runs as root. The one program scenes lean on is ffmpeg, through `frameos.video` / `frameos.audio` and the RTSP Snapshot app: Buildroot images have it, and on Raspberry Pi OS the backend installs it when a scene needs it (`scenes_use_ffmpeg`: a full deploy, a fast one and the install script).
 - Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `net-guard` runs a program held to the frame's Local network access (the runtime starts ffmpeg through itself with it, `frameos/net_guard.nim`); `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
 - JavaScript repo apps under `repo/apps/<image|text|json|logic>/<app>` are catalog templates for custom code apps; a scene copies one into its own `apps` map, with `origin` naming the template (until 2026.10.13 they all sat under `repo/apps/code`, and readers match an old origin by the app's name). Do not generate or commit Nim wrappers inside `repo/apps`.
