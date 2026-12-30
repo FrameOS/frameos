@@ -693,11 +693,15 @@ suite "scheduling an upgrade does not wait for it":
     try:
       putEnv("FRAMEOS_DIR", tempDir)
       check privilegedDoorAvailable()
+      # The child is the test's own script, and what is tested is the real
+      # start of it.
+      runSetupCommandsForRealInTest(true)
       let startedAt = epochTime()
       let status = scheduleFrameOSUpgrade()
       check status{"status"}.getStr() == "starting"
       check epochTime() - startedAt < 5.0
     finally:
+      runSetupCommandsForRealInTest(false)
       resetPrivilegedRequestHookForTest()
       if hadFrameosDir:
         putEnv("FRAMEOS_DIR", oldFrameosDir)

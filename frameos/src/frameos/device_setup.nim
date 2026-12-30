@@ -16,8 +16,27 @@ type
 # Setup commands can legitimately take minutes (apt, raspi-config, pip)
 const setupCommandTimeoutMs = 15 * 60 * 1000
 
-var commandRunner: SetupCommandRunner = proc(command: string): SetupCommandResult =
+when defined(testing):
+  ## A test binary runs no setup command for real unless its test says so.
+  ## A test that replayed a `set_settings` with a time zone ran `sudo -n
+  ## timedatectl set-timezone` itself, and where sudo asks for no password
+  ## the machine was in another time zone from then on (a developer's box,
+  ## twice on 2026-12-30). A test stands in for the commands with
+  ## `setSetupCommandRunnerForTest`; one that is about a real command (a
+  ## child that must not hold the caller) asks with
+  ## `runSetupCommandsForRealInTest`.
+  var realCommandsInTest = false
+
+  proc runSetupCommandsForRealInTest*(allowed: bool) =
+    realCommandsInTest = allowed
+
+proc defaultCommandRunner(command: string): SetupCommandResult =
+  when defined(testing):
+    if not realCommandsInTest:
+      return (output: "not run: a test set no runner for setup commands", exitCode: 126)
   runShellCapture(command, timeoutMs = setupCommandTimeoutMs)
+
+var commandRunner: SetupCommandRunner = defaultCommandRunner
 
 proc setupLog*(message: string) =
   echo message
@@ -27,8 +46,7 @@ proc setSetupCommandRunnerForTest*(runner: SetupCommandRunner) =
   commandRunner = runner
 
 proc resetSetupCommandRunnerForTest*() =
-  commandRunner = proc(command: string): SetupCommandResult =
-    runShellCapture(command, timeoutMs = setupCommandTimeoutMs)
+  commandRunner = defaultCommandRunner
 
 proc setupOk*(): SetupResult =
   SetupResult(rebootRequired: false)
@@ -72,6 +90,10 @@ proc runSetupCommandDetached*(command: string) =
   ## streams instead: nothing to inherit, and the shell returns the moment
   ## it has backgrounded the child.
   setupLog("> " & command)
+  when defined(testing):
+    if not realCommandsInTest:
+      setupLog("not run: a test starts no detached setup command")
+      return
   discard runShellWithParentStreams("sh -c " & shellQuote(command), timeoutMs = setupCommandTimeoutMs)
 
 proc runSetupCommandRetrying*(command: string, attempts = 3, pauseMs = 2000): SetupCommandResult =
