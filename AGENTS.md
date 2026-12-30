@@ -2775,6 +2775,22 @@
   an argument (the portal's `startAp`, `attemptConnect`): the caller hands in
   the runtime's own on the runtime's thread and a `portalRequestConfig` /
   `requestFrameConfig()` anywhere else, and a thread it spawns gets values.
+- **A Linux frame's system work is the system agent's** (`docs/system-agent.md`;
+  greenfield step 5.2). `frameos system-agent` is this same binary, started
+  by the engine as its child with a socket pair between them
+  (`frameos/system_agent/`: `link.nim` the engine's one thread for it,
+  `agent.nim` the far side, `protocol.nim` the verbs). What a frame applies
+  to its operating system is a verb there (so far the time zone, Samba mounts
+  and driver setup of a settings save), asked with `askSystemAgent` /
+  `sendSystemAgent` and answered in byte strings: never a new thread of the
+  engine, and never a ref, a config object or a JsonNode across. The agent
+  reads frame.json itself, so no secret frame.json holds is a field, and the
+  link logs no field at all (a Wi-Fi password will cross it). It runs as the
+  engine's user and asks root through the same privileged door. It ends with
+  its engine, so what a verb sets up is something the next agent can find and
+  take over. An Android frame has none. Never call it, a unit or a file
+  `agent` alone: that was FrameOS Remote's name, and the setup still removes
+  `frameos-agent.service`.
 - `frameos/src` houses the on-device runtime written in Nim with asyncdispatch (`frameos/frameos` and `frameos/build` are untracked build outputs, not sources).
 - **pixie is in the tree** (`frameos/pixie`, a squashed subtree of the FrameOS fork since 2026-11-07; `config.nims` puts its `src/` on the path, `FRAMEOS_PIXIE_PATH` points at another checkout). A change to the rasterizer, the SVG reader or the codecs is an ordinary change here: run `make test-pixie` (its own image tests) next to the FrameOS tests. A change to a decoder, a font reader or the inflater also gets `make fuzz-pixie` (every fuzzer in `pixie/tests` with the checks a release turns off left on, under AddressSanitizer; the **pixie fuzzers** workflow runs it on such a change and nightly): a fuzzer's open finding is fenced off in the open (`tools/run_pixie_fuzzers.sh`), and the fix takes the fence away. Interactive render performance is `docs/perf-todo.md`; the device's `set debug 1` puts a per-phase split on every render line (`frameos/render_probe.nim`).
 - **No app names a system package.** A config.json has no `apt` field (removed 2026-12-27) and gets none back: a scene that needs a Linux tool runs on one kind of frame alone, and the install runs as root. The one program scenes lean on is ffmpeg, through `frameos.video` / `frameos.audio` and the RTSP Snapshot app: Buildroot images have it, and on Raspberry Pi OS the backend installs it when a scene needs it (`scenes_use_ffmpeg`: a full deploy, a fast one and the install script).

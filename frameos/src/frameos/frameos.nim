@@ -37,6 +37,8 @@ import frameos/utils/time
 import frameos/render_stats
 import frameos/version
 import frameos/watchdog
+when not defined(android):
+  from frameos/system_agent/link import startSystemAgent
 import lib/tz
 when not defined(windows):
   import posix
@@ -461,6 +463,11 @@ proc startFrameOS*() {.async.} =
   if interpretedScenesLoadError().len > 0:
     reloadInterpretedScenes()
   setupRenderMemory()
+  when not defined(android):
+    # The system agent, a process of its own for the frame's system work
+    # (docs/system-agent.md). An Android frame has none: its app owns the
+    # network, the updates and the device, and nothing here asks an agent.
+    startSystemAgent()
   var frameOS = newFrameOS()
   # The settings panel's frame page (system/sceneSettings): Wi-Fi, rotation,
   # scale, restart and reboot from the frame's own screen.

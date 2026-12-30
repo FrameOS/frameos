@@ -15,6 +15,8 @@ from ./frameos/privileged_worker import runPrivilegedWorker
 from ./frameos/display_patch import runSetDisplay
 from ./frameos/version import compiledFrameOSVersion
 from ./frameos/net_guard import NetGuardCommand, runNetGuard
+from ./frameos/system_agent/protocol import SystemAgentCommand
+from ./frameos/system_agent/agent import runSystemAgentCommand
 
 proc printHelp() =
   echo "FrameOS version: " & compiledFrameOSVersion()
@@ -40,6 +42,10 @@ proc printHelp() =
   echo "  privileged-worker"
   echo "          Root side of the privileged door on Buildroot frames: drain"
   echo "          /srv/frameos/privileged/queue and exit (started by frameos-privileged.path)"
+  echo "  system-agent"
+  echo "          The system agent: the frame's system work (what a settings save applies"
+  echo "          to the operating system) in a process of its own. Started by the"
+  echo "          runtime, which hands it its channel (--fd=N); nothing to run by hand"
   echo "  net-guard"
   echo "          Run a program held to the frame's local network access (the runtime"
   echo "          starts ffmpeg through it): [--reach ADDRESS:PORT]... -- COMMAND [ARGS]"
@@ -52,7 +58,7 @@ when isMainModule:
       # The Linux image's own paths: an Android frame is updated by its app
       # (the APK carries this runtime), never by a release tarball, and
       # nothing here runs as root. `upgrade --check` is the app's question.
-      if args.len > 0 and args[0] in ["setup", "driver-setup", "privileged-worker", "upgrade"] and
+      if args.len > 0 and args[0] in ["setup", "driver-setup", "privileged-worker", "upgrade", SystemAgentCommand] and
           args != @["upgrade", "--check"]:
         stderr.writeLine("frameos " & args[0] &
           ": not available on Android, the app updates and configures this runtime")
@@ -126,6 +132,10 @@ when isMainModule:
       quit(runFrameOSUpgrade(parseFrameOSUpgradeOptions(upgradeArgs)))
     elif args.len > 0 and args[0] == "privileged-worker":
       quit(runPrivilegedWorker())
+    elif args.len > 0 and args[0] == SystemAgentCommand:
+      # The engine's system agent (frameos/system_agent, docs/system-agent.md): it
+      # lives as long as the engine that started it.
+      quit(runSystemAgentCommand(args[1 .. ^1]))
     elif args.len == 0 or args[0] == "start" or args[0].startsWith("--"):
       var firstFatalFailureAt = 0.0
       while true:

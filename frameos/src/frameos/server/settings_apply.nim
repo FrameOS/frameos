@@ -7,19 +7,16 @@
 ## display driver's overlays and boot config. The local admin page saves the
 ## same fields, and used to leave them in frame.json only — a mountpoint
 ## edited on the frame never mounted, a time zone never reached libc. The
-## save now queues the matching step here, on a worker thread of its own:
-## `mount -a` and an apt install can take minutes, and neither a mummy
-## worker (the save's HTTP response) nor the runner (the panel) should wait
-## for them. Outcomes are log events (`settings:*`), which the admin page
-## streams live.
-import std/[json, locks, os, strutils]
+## save now asks the system agent for the matching step (frameos/system_agent,
+## docs/system-agent.md): `mount -a` and an apt install can take minutes, and
+## neither a mummy worker (the save's HTTP response) nor the runner (the
+## panel) should wait for them. Until 2026.12 the steps ran on a worker
+## thread of this process. Outcomes are log events (`settings:*`), which the
+## admin page streams live.
+import std/[json, locks, os]
+import frameos/system_agent/link
+import frameos/system_agent/protocol
 import frameos/channels
-import frameos/config
-import frameos/device_setup
-import frameos/privileged
-import frameos/samba_mounts
-import frameos/setup as frameSetup
-import frameos/types
 import ./api
 
 type
@@ -30,8 +27,9 @@ type
 
   SettingsJob* = object
     kind*: SettingsJobKind
-    ## The merged frame.json the job applies, as text: a JsonNode must not
-    ## cross to the worker thread.
+    ## The merged frame.json the save wrote, as text. The agent applies what
+    ## frame.json says when the step runs, so this goes no further than a
+    ## test's runner.
     configJson*: string
 
   SettingsJobRunner* = proc(job: SettingsJob) {.gcsafe.}
@@ -53,64 +51,6 @@ proc settingsJobNames*(kinds: seq[SettingsJobKind]): JsonNode =
   result = newJArray()
   for kind in kinds:
     result.add(%($kind))
-
-proc runDriverSetup(): tuple[ok: bool, output: string] =
-  ## The portal's display-setup step (portal.nim runDriverSetupFromSavedConfig):
-  ## the privileged door on a hardened Buildroot frame, `sudo` elsewhere.
-  ## `--reboot-if-required` lets a new overlay reboot the frame; otherwise
-  ## the caller restarts the runtime so the driver re-inits.
-  if privilegedDoorAvailable():
-    let res = requestPrivileged(pvApplyDriverSetup, %*{"rebootIfRequired": true}, timeoutMs = 15 * 60 * 1000)
-    return (res.ok, if res.ok: res.output else: res.error)
-  let binary = getAppFilename()
-  let appDir = getAppDir()
-  if binary.len == 0 or appDir.len == 0:
-    return (false, "runtime path not available")
-  let res = runSetupCommand(
-    "cd " & shellQuote(appDir) & " && " & privilegedCommand(shellQuote(binary) & " driver-setup --reboot-if-required"),
-    raiseOnError = false,
-  )
-  (res.exitCode == 0, res.output.strip())
-
-proc runSettingsJob(job: SettingsJob) {.gcsafe.} =
-  # The setup steps run shell commands through device_setup's injectable
-  # runner (a global, for the tests); the worker is the only thread here.
-  {.cast(gcsafe).}:
-    var frameConfig: FrameConfig
-    try:
-      frameConfig = parseFrameConfig(job.configJson)
-    except CatchableError as e:
-      log(%*{"event": "settings:" & $job.kind & ":error", "error": "could not parse the saved config: " & e.msg})
-      return
-    case job.kind
-    of sjTimezone:
-      let zone = frameConfig.timeZone.strip()
-      log(%*{"event": "settings:timezone", "timeZone": zone, "message": "Applying the time zone to the system clock"})
-      try:
-        # setupTimezone refuses anything that is not an IANA zone name before
-        # it touches /etc/localtime; through the door it is validated again.
-        discard frameSetup.setupTimezone(zone)
-        log(%*{"event": "settings:timezone:done", "timeZone": zone})
-      except CatchableError as e:
-        log(%*{"event": "settings:timezone:error", "timeZone": zone, "error": e.msg})
-    of sjMounts:
-      log(%*{"event": "settings:mounts", "message": "Applying Samba mountpoints (/etc/fstab, mount -a)"})
-      try:
-        discard setupSambaMounts(frameConfig.mountpoints)
-        log(%*{"event": "settings:mounts:done"})
-      except CatchableError as e:
-        log(%*{"event": "settings:mounts:error", "error": e.msg})
-    of sjDriverSetup:
-      log(%*{"event": "settings:driver_setup", "device": frameConfig.device,
-        "message": "Running display driver setup, then restarting FrameOS"})
-      let (ok, output) = runDriverSetup()
-      if ok:
-        log(%*{"event": "settings:driver_setup:done", "device": frameConfig.device})
-      else:
-        log(%*{"event": "settings:driver_setup:error", "device": frameConfig.device, "error": output})
-      # The driver reads its config at init; the config is saved either way.
-      # If setup scheduled a reboot this restart is moot, and harmless.
-      sendEvent("restart", %*{}, eoSystem)
 
 const RestartAfterReplyMs* = 1500
   ## A restart a request asked for waits this long for the request's reply.
@@ -151,45 +91,66 @@ proc restartAfterReply*(origin = eoSystem) {.gcsafe.} =
       restartQueued = true
       createThread(restartThread, restartLater, (restartAfterReplyMs, origin))
 
-var jobRunner: SettingsJobRunner = runSettingsJob
-var jobChannel: Channel[SettingsJob]
-jobChannel.open(64)
-var workerThread: Thread[void]
-var workerLock: Lock
-initLock(workerLock)
-var workerStarted = false
+const SettingsStepTimeoutMs = 30 * 60 * 1000
+  ## How long the engine waits to hear that a step is over: an apt install
+  ## behind a slow mirror, a driver setup through the privileged door (15
+  ## minutes a command). Past it the step is taken for lost, and a driver
+  ## setup's restart is not held up any longer.
+
+var jobRunner: SettingsJobRunner
+var runnerLock: Lock
+initLock(runnerLock)
 
 proc setSettingsJobRunnerForTest*(runner: SettingsJobRunner) =
-  withLock workerLock:
-    if runner == nil:
-      jobRunner = runSettingsJob
-    else:
-      jobRunner = runner
+  ## A test's stand-in for the agent: called with each job where it is
+  ## queued. nil asks the agent again.
+  withLock runnerLock:
+    jobRunner = runner
 
-proc settingsWorker() {.thread.} =
-  while true:
-    let job = jobChannel.recv()
-    var runner: SettingsJobRunner
-    withLock workerLock:
-      {.cast(gcsafe).}:
-        runner = jobRunner
-    try:
-      runner(job)
-    except CatchableError as e:
-      {.cast(gcsafe).}:
-        log(%*{"event": "settings:" & $job.kind & ":error", "error": e.msg})
+proc verbFor(kind: SettingsJobKind): SystemVerb =
+  case kind
+  of sjTimezone: svTimezone
+  of sjMounts: svMounts
+  of sjDriverSetup: svDriverSetup
+
+proc settingsStepDone(verb: SystemVerb, reply: SystemReply) {.gcsafe, nimcall.} =
+  ## On the link's thread, when the agent has run a step or could not be
+  ## asked. What a step did it logged itself; what is logged here is a step
+  ## that never ran.
+  {.cast(gcsafe).}:
+    if not reply.ok:
+      let kind = case verb
+        of svTimezone: $sjTimezone
+        of svMounts: $sjMounts
+        else: $sjDriverSetup
+      log(%*{"event": "settings:" & kind & ":error", "error": reply.error})
+    if verb == svDriverSetup:
+      # The driver reads its config at init; the config is saved either way.
+      # If setup scheduled a reboot this restart is moot, and harmless.
+      sendEvent("restart", %*{}, eoSystem)
 
 proc queueSettingsJobs*(kinds: seq[SettingsJobKind], configJson: string) {.gcsafe.} =
-  ## Hands the steps to the worker, in order, starting it on first use.
-  ## Never blocks: a full queue (64 saves in flight) drops with a log line.
-  if kinds.len == 0:
-    return
-  withLock workerLock:
-    {.cast(gcsafe).}:
-      if not workerStarted:
-        createThread(workerThread, settingsWorker)
-        workerStarted = true
+  ## Hands the steps to the system agent, in order. Never blocks: the agent
+  ## runs them one at a time and a step it has no room for (64 behind the
+  ## one that runs) comes back as a `settings:<step>:error` line.
   for kind in kinds:
-    {.cast(gcsafe).}:
-      if not jobChannel.trySend(SettingsJob(kind: kind, configJson: configJson)):
-        log(%*{"event": "settings:" & $kind & ":error", "error": "settings worker queue is full"})
+    var runner: SettingsJobRunner
+    withLock runnerLock:
+      {.cast(gcsafe).}:
+        runner = jobRunner
+    if not runner.isNil:
+      try:
+        runner(SettingsJob(kind: kind, configJson: configJson))
+      except CatchableError as e:
+        {.cast(gcsafe).}:
+          log(%*{"event": "settings:" & $kind & ":error", "error": e.msg})
+      continue
+    when defined(android):
+      # An Android frame has no system agent (docs/system-agent.md): its
+      # app owns the clock and the display, there is no fstab, and `frameos
+      # driver-setup` refuses to run there. What is left of a step is the
+      # restart a changed driver config needs.
+      if kind == sjDriverSetup:
+        sendEvent("restart", %*{}, eoSystem)
+    else:
+      sendSystemAgent(verbFor(kind), timeoutMs = SettingsStepTimeoutMs, onReply = settingsStepDone)
