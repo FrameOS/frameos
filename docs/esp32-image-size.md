@@ -3878,6 +3878,109 @@ ESP32's image links the same two sets of libraries for its chip. And the
 libraries built with `-gdwarf-4` upstream would make this step print
 `0 objects unmarked` and cost nothing.
 
+## The POSIX time zone rule in C: −2,384 (2026-12-30)
+
+An ESP32 is sent its zone's changes (a slice of tzdata, `lib/tz.nim`) and
+hands newlib the POSIX rule they give ("CET-1CEST,M3.5.0,M10.5.0/3"), so
+that QuickJS's `Date` and the schedule agree with them. Making that rule was
+2,817 bytes of Nim strings joined with `&`, `$` and `align`, and it was the
+only caller of chrono's `calendar`, `weekday` and `daysInMonth` in the
+image, 1,267 more. The rule is C now, `lib/fos_tz_rule.c`, one file for
+every host: the names, the offsets, the two dates and which of the changes
+is standard time, written into a buffer of 64 bytes. `posixTzRule` keeps its
+name and its tests and is the Nim side: it finds the change in force and the
+two after it and hands them over as values.
+
+Local builds of the 8 MB S3 image, against main 3bd850bf4:
+
+| | Bytes | |
+|---|---:|---:|
+| main | 3,261,232 | 90.48 % |
+| The rule in C | 3,258,848 | **−2,384**, 90.41 % |
+
+By object: `lib/tz.nim` −2,463 (8,222 → 5,759), chrono −1,267 (2,167 →
+900), `strutils.nim` −183 (`align`, which nothing else called),
+`fos_tz_rule.c.obj` +1,534. Where the bytes were:
+
+| | Before | After |
+|---|---:|---:|
+| `posixTzRule`: the changes kept in a seq, then the rule | 1,744 | 380 (the changes found) |
+| `posixRuleDate`, `tzAbbreviation`, `posixOffset` | 1,073 | 1,534 (the C, all of the rule) |
+| chrono's `calendar`, `weekday`, `daysInMonth`, `leapYear`, its `div` | 1,267 | 0 |
+| `strutils.align` | 183 | 0 |
+
+The draft compiled for the Xtensa before anything was wired in was 1,754 B
+of object code against 4,069 B of Nim it would replace, less a glue put at
+500: an estimate of −1.8 KB. The linker's relaxation took the C to 1,534.
+
+**The same rule.** Before the Nim went, a differential test ran main's
+`posixTzRule` (its Nim, verbatim) and the new one on the same tables (the
+oracle is a copy of main's module, so the test is not in the tree):
+57,492,290 comparisons, none different, 14,746,145 of them under
+AddressSanitizer and UBSan. Every day from 1970 to 2241 and every third day
+from before the year 0 to 1970 as a change's wall clock, both ways round;
+every minute of a day; the seconds about a midnight with fractions down to
+1e-12; names of letters, digits, other bytes, none, and up to 78 long; offsets
+at a quarter of an hour, at random and at both ends of 32 bits; times at
+both ends of a 32-bit and a 64-bit `int`, NaN and the infinities; tables of
+one zone, of three, and in no order. chrono's date for a time is kept with
+its oddities: its first steps are on doubles (a time 1e-9 s under a midnight
+is the next day's 23:59 there), a time before 1970 is counted from the year
+0 as if that were 1970, and one before the year 0 is the month 0.
+
+**What it caps that the Nim let grow.** Three things, each where the two
+were not held to be the same:
+
+- A rule ends at 63 characters. The Nim's had no end (a name is as long as
+  the slice says), and the firmware's glue cut it at 63 on its way to
+  `setenv`.
+- A change whose wall clock is 100,000,000 days or more after 1970 (where a
+  JavaScript `Date` ends), or no number, gives no rule. The Nim went on for
+  as long as its `int` held the day number's products (to about the year
+  5.8 million on a board by its arithmetic, further on a 64-bit host), then
+  raised an `OverflowDefect`, and converted a NaN to an `int`, which C
+  leaves undefined.
+- An offset of −2,147,483,648 s, or two offsets further apart than 32 bits
+  hold, gives no rule. The Nim raised an `OverflowDefect` for both on a
+  board, which the firmware took for no rule, and wrote "<-59652314>" for
+  the first on a 64-bit host.
+
+**Faster, where nothing waits for it.** The rule is made when a slice is
+loaded: at boot, and when a plane sends a zone. On x86-64 (GCC -O3, the best
+of three runs of 2,000,000): 657 ns a rule before, 145 after. The Nim copied
+every change of the zone into a seq and made about twenty strings; its Nim
+side now copies three changes and makes one string. No board was timed.
+
+**Looked at for the same step** (greenfield 5.5: the next modules whose
+port makes the image smaller). Each was read by function in the map for
+what works on plain values, and where that came to enough, the C was
+written for the Xtensa alone and compiled with the firmware's flags before
+anything was wired in. A port that does not come out about 1.5 KB smaller,
+net of its glue, was not made:
+
+| Module | In the image | On plain values | The C, drafted | Net | |
+|---|---:|---:|---:|---:|---|
+| the POSIX rule (`lib/tz.nim`, chrono's calendar) | 10,389 | 4,267 | 1,754 | −2,384 measured | this section |
+| the EXIF reader (`utils/exif.nim`) | 7,096 | 4,081 | 1,917 | about −1.7 KB | a port of its own |
+| the Split app's cells (`utils/split_cells.nim`) | 2,685 | 2,685 | 1,629 | about −0.75 KB | left |
+| the render probe's line (`render_probe.nim`) | 3,526 | 2,274 | 1,685 | about −0.3 KB | left: the phases' names are a third of it and stay |
+| the HTML slimmer (`utils/html_slim.nim`) | 3,908 | 3,400 | not written | −0.9 KB at the ports' ratio | left: bytes off the network, and its output is a string |
+| a file's raw pixels (`utils/file_slice.nim` `emitRow`, `sample`) | 5,314 | 1,694 | not written | about −0.5 KB | left |
+| the QR code (`utils/qr.nim`) | 5,161 | 3,100 | not written | about −0.5 KB | left: its loops are unchecked already, and five seqs |
+| the keyboard tables' lookups (`keyboard_tables.nim`) | 4,479 | 1,456 | not written | about −0.6 KB | left: every lookup returns a string |
+| a UI's motion (`ui/layout.nim` `motionValues`, `startMotion`, `bezier`, `mixed`) | 51,392 | 1,956 | not written | about −0.4 KB | left |
+| the zip directory (`utils/zip_entry.nim`) | 4,488 | 1,900 | not written | about −0.5 KB | left: members are strings and a seq |
+| the panel packers (`embedded_main.nim`), `utils/text.nim`'s coverage loops, `typed_ops.nim` | about 14,700 | all | | 0 | unchecked or -O2 loops: the dithers' finding |
+| `scene_rhythm.nim`, `ui/keyboard.nim`, `ui/theme.nim`, `sound_embedded.nim`, `screen_lock.nim`, `event_log.nim`, `frame_page.nim`, `tones.nim`, `json_text.nim` | 39,265 | about 0 | | 0 | refs, seqs, strings and JSON in every proc |
+
+What is left of the engine's Nim after these is what the ports before
+found does not shrink: payloads as `JsonNode`s (`event_loop.nim` 19.4 KB,
+the rest of `input_state.nim` 6.5 KB, `ui/events.nim` 9.7 KB,
+`embedded_runtime.nim` 20.2 KB), the natives of `app_runtime.nim` (147.8 KB)
+and the interpreter's scene tree (39.3 KB). Those move when an event's
+payload is values and a native's arguments are read by a typed bridge, not
+by a port of the module as it is.
+
 ## A color profile's arithmetic in C: −3,104 (2026-12-26)
 
 What a photo's sidecar and the frame's own fit do to a pixel is arithmetic on

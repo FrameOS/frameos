@@ -956,6 +956,15 @@
   `fos_log_event(event, fields, ...)` (`main/fos_json_guard.h`), which writes
   `{"event":...,"source":"esp32"` and the closing brace: never a buffer and a
   `snprintf` of the whole line where it is logged (28 bytes of text a line).
+- **The POSIX TZ rule an ESP32 hands newlib is C**, one file for every host
+  (`frameos/src/lib/fos_tz_rule.c`; `lib/tz.nim` `posixTzRule` finds the
+  zone's change in force and the two after it, and is its Nim side). What a
+  zone's changes give is changed there, with a case in `test_tz_slice.nim`.
+  It writes the date chrono's `calendar` gives a time, with arithmetic of its
+  own (the image links none of chrono's calendar now: nothing in the
+  firmware's Nim should start to). A rule ends at 63 characters, and what
+  has none (an offset or a time out of range) is the empty rule, never a
+  raise.
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,
