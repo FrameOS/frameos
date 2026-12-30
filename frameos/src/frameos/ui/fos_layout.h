@@ -29,7 +29,8 @@ enum { FOS_UK_BOX, FOS_UK_TEXT, FOS_UK_IMAGE, FOS_UK_SVG };
 
 /* A layout call's question (the room, and its fixed sides in the two low bits
  * of `stamp`), its answer, and the last layout pass that asked it (`stamp`
- * above them). A stamp of 0 is none. */
+ * above them, over a bit that says it was worked out in that pass). A stamp
+ * of 0 is none. */
 typedef struct {
     float w, h;
     float size[2];

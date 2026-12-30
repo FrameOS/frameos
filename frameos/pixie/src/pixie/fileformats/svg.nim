@@ -412,6 +412,14 @@ proc keepPath(key: string, path: Path) =
     pathCacheChars -= pathCache[0][0].len
     pathCache.delete(0)
 
+when defined(testing):
+  proc forgetPathsForTest*() =
+    ## Lets the kept paths go, and with them what each went through (its
+    ## offsets, whether it counts as moving): a test whose drawings must not
+    ## depend on the ones drawn before them.
+    pathCache.setLen(0)
+    pathCacheChars = 0
+
 proc shapeKey(node: SvgNode, names: openArray[string]): string =
   ## The cache key of a shape element: its tag and its geometry attributes'
   ## own text, behind a byte no path data starts with.
@@ -2150,7 +2158,7 @@ when defined(testing):
   var svgCopiedForTest* = 0 ## pixels drawSvgImage copied row for row (FrameOS's tests)
 
 proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transform: Mat3,
-    opacity: float32, pixelated, opaque: bool) {.raises: [PixieError].}
+    opacity: float32, pixelated, opaque: bool, originX = 0, originY = 0) {.raises: [PixieError].}
 
 proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} =
   ## An `<image>` element: its picture stretched into `imageBox`, and with
@@ -2161,11 +2169,19 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
     props.transform, props.opacity * props.fillOpacity, props.imagePixelated, props.imageOpaque)
 
 proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transform: Mat3,
-    opacity: float32, pixelated, opaque: bool) {.raises: [PixieError].} =
+    opacity: float32, pixelated, opaque: bool, originX = 0, originY = 0) {.raises: [PixieError].} =
   ## A picture stretched into `box` under `transform` (what an `<image>`
   ## element draws), and with a `clip` (w >= 0) only where it falls inside
   ## that box, which an axis aligned transform keeps a rectangle of the
   ## target. `opaque`: every pixel of it is (a 565 picture's are).
+  ##
+  ## `target` is the window of a canvas that starts at (`originX`, `originY`)
+  ## of it, and `transform` places the picture on the canvas: where it lies is
+  ## worked out there and moved by whole pixels after. With the window's
+  ## start in the transform, an edge on a pixel's centre (a picture under a
+  ## scale of 1.1) fell to one side on the canvas and to the other in a
+  ## window of it, by the last bit of a float32: a repaint's box left the
+  ## picture's last column as it was.
   var image = picture
   let
     m = transform
@@ -2180,7 +2196,7 @@ proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transfor
     resampled = axisAligned and m[0, 0] > 0 and m[1, 1] > 0 and not pixelated and
       not (opacity >= 1 and hi.x - lo.x == image.width.float32 and
         hi.y - lo.y == image.height.float32 and lo.x == round(lo.x) and lo.y == round(lo.y))
-    full = m * translate(vec2(box.x, box.y)) *
+    full = translate(vec2(-originX.float32, -originY.float32)) * m * translate(vec2(box.x, box.y)) *
       scale(vec2(box.w / image.width.float32, box.h / image.height.float32))
   if not resampled and opacity < 1:
     image = image.copy()
@@ -2192,10 +2208,10 @@ proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transfor
     let
       a = m * vec2(clip.x, clip.y)
       b = m * vec2(clip.x + clip.w, clip.y + clip.h)
-      x1 = clamp(round(max(a.x, b.x)).int, 0, target.width)
-      y1 = clamp(round(max(a.y, b.y)).int, 0, target.height)
-    x0 = clamp(round(min(a.x, b.x)).int, 0, target.width)
-    y0 = clamp(round(min(a.y, b.y)).int, 0, target.height)
+      x1 = clamp(round(max(a.x, b.x)).int - originX, 0, target.width)
+      y1 = clamp(round(max(a.y, b.y)).int - originY, 0, target.height)
+    x0 = clamp(round(min(a.x, b.x)).int - originX, 0, target.width)
+    y0 = clamp(round(min(a.y, b.y)).int - originY, 0, target.height)
     if x1 <= x0 or y1 <= y0:
       return
     area = target.view(x0, y0, x1 - x0, y1 - y0)
@@ -2207,8 +2223,8 @@ proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transfor
     # frameos/utils/scroll_layers.nim). Blended, a 565 picture's every pixel
     # was widened and dithered again by its new place.
     let
-      dx = lo.x.int - x0
-      dy = lo.y.int - y0
+      dx = lo.x.int - originX - x0
+      dy = lo.y.int - originY - y0
       left = max(dx, 0)
       right = min(dx + image.width, area.width)
     if right > left:
@@ -2217,7 +2233,8 @@ proc drawPicture*(target: Image, picture: Image, box: Rect, clip: Rect, transfor
         svgCopiedForTest += (right - left) * (bottom - top)
       area.copyPixelRows(left, top, image, left - dx, top - dy, right - left, bottom - top)
   elif resampled:
-    area.drawResampled(image, lo.x - x0.float32, lo.y - y0.float32, hi.x - lo.x, hi.y - lo.y, opacity)
+    area.drawResampled(image, lo.x.float64 - (originX + x0).float64, lo.y.float64 - (originY + y0).float64,
+      hi.x - lo.x, hi.y - lo.y, opacity)
   elif area != target:
     area.draw(image, translate(vec2(-x0.float32, -y0.float32)) * full)
   elif not (pixelated and target.drawNearest565(image, full)):
@@ -2407,8 +2424,11 @@ proc hiddenBand(element: SvgElement, window: Rect, top, bottom: var float32): bo
     y1 = min(y1, props.clip.y + props.clip.h)
   if x0 > window.x or x1 < window.x + window.w:
     return false
-  top = max(y0, window.y)
-  bottom = min(y1, window.y + window.h)
+  # Whole rows of pixels only: a row the element covers part of shows what
+  # is under it, so two rects that meet inside a row do not hide that row
+  # between them (hiddenUnder joins the bands end to end).
+  top = max(ceil(y0), window.y)
+  bottom = min(floor(y1), window.y + window.h)
   if bottom <= top:
     return false
   if not props.image.isNil:

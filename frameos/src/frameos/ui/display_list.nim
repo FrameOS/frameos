@@ -494,7 +494,8 @@ proc drawLeaf(target: Image, item: DlItem, m, shift: Mat3) {.raises: [PixieError
     for g in item.glyphs:
       if not g.image.isNil:
         target.drawPicture(g.image, rect(g.x, g.y, g.image.width.float32, g.image.height.float32),
-          rect(0, 0, -1, -1), shift * m, (if item.opacity < 1: q4(max(item.opacity, 0)) else: 1'f32), false, false)
+          rect(0, 0, -1, -1), m, (if item.opacity < 1: q4(max(item.opacity, 0)) else: 1'f32), false, false,
+          -shift[2, 0].int, -shift[2, 1].int)
       elif not g.path.isNil:
         let paint = solidPaint(g.color, item.opacity)
         target.fillPath(g.path, paint, shift * (m * translate(vec2(g.x, g.y))), NonZero)
@@ -504,8 +505,10 @@ proc drawLeaf(target: Image, item: DlItem, m, shift: Mat3) {.raises: [PixieError
     if item.image.isNil or item.image.width <= 0 or item.image.height <= 0 or item.w <= 0 or item.h <= 0:
       return
     let (box, clip) = item.fitted
-    target.drawPicture(item.image, box, clip, shift * m, (if item.opacity < 1: max(item.opacity, 0) else: 1'f32),
-      item.pixelated, item.opaque or item.image.format == pfRgb565)
+    # The window's start handed over beside the transform: a picture's edges
+    # fall where the whole canvas has them.
+    target.drawPicture(item.image, box, clip, m, (if item.opacity < 1: max(item.opacity, 0) else: 1'f32),
+      item.pixelated, item.opaque or item.image.format == pfRgb565, -shift[2, 0].int, -shift[2, 1].int)
   of dlSvg:
     let svg = item.parsedSvg(m, item.units[0], item.units[1])
     if not svg.isNil:
@@ -520,12 +523,16 @@ proc drawClipped(target: Image, item: DlItem, m, shift: Mat3, clip: Rect) {.rais
   if clip.w < 0:
     target.drawLeaf(item, m, shift)
     return
+  # Its corners rounded where they are on the picture, then moved by the
+  # window's whole pixels: rounded after the move, a corner on half a pixel
+  # (a clip under a scaled box) fell a row apart in a repaint's box and in a
+  # whole render, the sum that makes it rounded another way.
   let
-    a = shift * vec2(clip.x, clip.y)
-    x0 = clamp(round(a.x).int, 0, target.width)
-    y0 = clamp(round(a.y).int, 0, target.height)
-    x1 = clamp(round(a.x + clip.w).int, 0, target.width)
-    y1 = clamp(round(a.y + clip.h).int, 0, target.height)
+    (ox, oy) = (shift[2, 0].int, shift[2, 1].int)
+    x0 = clamp(round(clip.x).int + ox, 0, target.width)
+    y0 = clamp(round(clip.y).int + oy, 0, target.height)
+    x1 = clamp(round(clip.x + clip.w).int + ox, 0, target.width)
+    y1 = clamp(round(clip.y + clip.h).int + oy, 0, target.height)
   if x1 <= x0 or y1 <= y0:
     return
   target.view(x0, y0, x1 - x0, y1 - y0).drawLeaf(item, m, translate(vec2(-x0.float32, -y0.float32)) * shift)
@@ -576,8 +583,11 @@ proc hidesBand(item: DlItem, m: Mat3, clip, window: Rect, top, bottom: var float
     y1 = min(y1, clip.y + clip.h)
   if x0 > window.x or x1 < window.x + window.w:
     return false
-  top = max(y0, window.y)
-  bottom = min(y1, window.y + window.h)
+  # Whole rows of pixels only: a row the item covers part of shows what is
+  # under it, so two boxes that meet inside a row (a list's rows, scrolled by
+  # half a pixel) do not hide that row between them.
+  top = max(ceil(y0), window.y)
+  bottom = min(floor(y1), window.y + window.h)
   bottom > top
 
 proc layerPlace(parent: Placement, item: DlItem): Placement {.raises: [].}
@@ -1056,8 +1066,10 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   var
     boxes: seq[Rect]
     last = -1
-    texts: seq[int] # this frame's texts that matched nothing, for a glyph compare
-    svgs: seq[int] # and its <svg>s, for an element compare
+    later: seq[int]
+      ## This frame's texts and <svg>s that matched nothing, for a closer
+      ## compare: each with the last item of the frame before that was
+      ## matched ahead of it (two numbers an item).
   template full() =
     if boxes.len >= maxBoxes:
       return DlDamage(full: true)
@@ -1100,70 +1112,73 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
           scratchMatched[at] = true
           last = at
       if not same:
-        if item.kind == dlText and item.key != 0:
-          texts.add i
-        elif item.kind == dlSvg and item.key != 0 and not item.whole:
-          svgs.add i
+        if item.key != 0 and (item.kind == dlText or (item.kind == dlSvg and not item.whole)):
+          later.add i
+          later.add last
         else:
           boxes.addBox(next.boundsIn(placedB, i))
           full()
     inc i
-  # A text that changed, against the same element's text before, glyph by glyph.
-  if texts.len > 0:
-    var unmatched: seq[int32]
-    for k in 0 ..< a.len:
-      if not scratchMatched[k] and a[k].kind == dlText and a[k].key != 0 and a[k].mark == epoch and
-          a[k].markAt.int == k:
-        unmatched.add int32(k)
-    for j in texts:
-      let
-        item = b[j]
-        gb = placedB.groupAt(j)
-      var found = false
-      for u in unmatched:
-        let was = a[u]
-        if not scratchMatched[u] and sameText(was, item):
-          let ga = placedA.groupAt(u)
-          if samePlace(ga[], gb[]):
-            scratchMatched[u] = true
-            textDamage(was, item, ga[], gb[], boxes)
-            found = true
-            break
-      if not found:
-        boxes.addBox(next.boundsIn(placedB, j))
-      full()
-  # An <svg> in a UI that changed, against the same element's before, element
-  # by element (pixie's damageRects, as a drawing's two frames are): the tree
-  # reads an <svg> anew at every render, so it is never the same item, and
-  # the whole of it was damage. A chess board in a UI drew all its squares
-  # again at every render (the E1003's Chess puzzle, 75 ms to 1.2 s a warm
-  # render, 2026-12-20).
-  for j in svgs:
+  # A text that changed, against the same element's text before, glyph by
+  # glyph. An <svg> in a UI that changed, against the same element's before,
+  # element by element (pixie's damageRects, as a drawing's two frames are):
+  # the tree reads an <svg> anew at every render, so it is never the same
+  # item, and the whole of it was damage. A chess board in a UI drew all its
+  # squares again at every render (the E1003's Chess puzzle, 75 ms to 1.2 s a
+  # warm render, 2026-12-20).
+  # Only against one that stood where this one stands among what matched:
+  # after the last item matched before it and before the next one. A text
+  # brought in front of another it lies over has the glyphs it had, and with
+  # no damage it stayed under the other.
+  var
+    paired = -1 # the last item of the frame before that one of these was compared with
+    stop = 0 # the first item matched from where one of these may stand: it stands before that
+    n = 0
+  while n < later.len:
     let
+      j = later[n]
+      first = max(later[n + 1], paired) + 1
       item = b[j]
       gb = placedB.groupAt(j)
-      at = keyed(item.key)
+    n += 2
+    if stop < first:
+      stop = first
+    while stop < a.len and not scratchMatched[stop]:
+      inc stop
+    # The same element's: found by its key, or looked for where the element
+    # put out another item after it (the last of a key is the one kept).
+    var k = keyed(item.key)
+    if k >= 0 and a[k].kind != item.kind:
+      k = first
+      while k < stop and (a[k].kind != item.kind or a[k].key != item.key):
+        inc k
     var found = false
-    if at >= 0 and not scratchMatched[at] and a[at].kind == dlSvg and not a[at].whole and
-        a[at].units == item.units:
-      let ga = placedA.groupAt(at)
+    if k >= first and k < stop and a[k].mark == epoch and a[k].markAt.int == k and
+        (if item.kind == dlText: sameText(a[k], item) else: not a[k].whole and a[k].units == item.units):
+      let ga = placedA.groupAt(k)
       if samePlace(ga[], gb[]):
-        let
-          was = a[at].parsedSvg(ga.m, a[at].units[0], a[at].units[1])
-          now = item.parsedSvg(gb.m, item.units[0], item.units[1])
-        if not was.isNil and not now.isNil:
+        if item.kind == dlText:
+          textDamage(a[k], item, ga[], gb[], boxes)
+          found = true
+        else:
           let
-            wb = was.paintedBounds()
-            nb = now.paintedBounds()
-            w = int(ceil(max(wb.x + wb.w, nb.x + nb.w)))
-            h = int(ceil(max(wb.y + wb.h, nb.y + nb.h)))
-            d = damageRects(was, now, max(w, 1), max(h, 1), maxBoxes)
-          if not d.full:
-            scratchMatched[at] = true
-            found = true
-            for r in d.rects:
-              let box = rect(r.x.float32, r.y.float32, r.w.float32, r.h.float32)
-              boxes.addBox(if gb.clip.w >= 0: box.cut(gb.clip) else: box)
+            before = a[k].parsedSvg(ga.m, a[k].units[0], a[k].units[1])
+            now = item.parsedSvg(gb.m, item.units[0], item.units[1])
+          if not before.isNil and not now.isNil:
+            let
+              wb = before.paintedBounds()
+              nb = now.paintedBounds()
+              w = int(ceil(max(wb.x + wb.w, nb.x + nb.w)))
+              h = int(ceil(max(wb.y + wb.h, nb.y + nb.h)))
+              d = damageRects(before, now, max(w, 1), max(h, 1), maxBoxes)
+            if not d.full:
+              found = true
+              for r in d.rects:
+                let box = rect(r.x.float32, r.y.float32, r.w.float32, r.h.float32)
+                boxes.addBox(if gb.clip.w >= 0: box.cut(gb.clip) else: box)
+        if found:
+          scratchMatched[k] = true
+          paired = k
     if not found:
       boxes.addBox(next.boundsIn(placedB, j))
     full()
@@ -1242,6 +1257,17 @@ proc repaint(list: DisplayList, placed: Placed, first, last: int, d: Vec2, windo
       if r.w > 0 and r.h > 0:
         boxes.addBox(r)
         inc result
+
+proc strays(list: DisplayList, placed: Placed, first, last: int, box: Rect): bool =
+  ## Whether an item of [first, last) can touch a pixel outside `box`.
+  for k in first ..< last:
+    let item = list.items[k]
+    if item.isLeaf:
+      let g = placed.groupAt(k)
+      var touches = item.exactBounds(g.m)
+      touches = if touches.w >= 0: touches.cut(g.clip) else: list.boundsIn(placed, k)
+      if touches.w > 0 and touches.h > 0 and not touches.inside(box):
+        return true
 
 proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil): bool =
   ## Whether `item`, drawn under `ma` before and `mb` now (the same moved by
@@ -1436,7 +1462,10 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
       # Out of sight both times, it costs nothing (and fills afresh there).
       misses += next.repaint(placedB, i, i + 1, Still, window, boxes)
       if k < a1:
-        misses += previous.repaint(placedA, k, k + 1, d, window, boxes)
+        # With what it skipped of the content before, as above: a text that
+        # changed before a row that does not move exactly (a gradient, a
+        # picture) left its old letters where the scroll moved them.
+        misses += previous.repaint(placedA, j, k + 1, d, window, boxes)
         j = k + 1
     if misses > MaxMisses:
       return
@@ -1511,7 +1540,8 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   ##   from behind the clip is drawn.
   ## - What it holds is the same items in the same order, each drawn the same
   ##   moved (`movable`); one that is new, gone or does not move exactly is
-  ##   repainted where it is (and where its pixels moved to).
+  ##   repainted where it is (and where its pixels moved to). All it held in
+  ##   the frame before lay inside the box too, as all it holds now does.
   if previous.isNil or next.isNil:
     return
   template a: untyped = previous.items
@@ -1582,9 +1612,19 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     if ga.clip != gbase.clip and (gbase.clip.w >= 0 and not boxB.inside(gbase.clip) or
         ga.clip.w >= 0 and not boxA.inside(ga.clip)):
       continue
+    # What shows of it, in pixels: a clip is drawn with its corners on whole
+    # pixels (drawClipped), wherever it was laid out. Cut at a clip on half a
+    # pixel, what showed was half a row more than the rows that moved, and
+    # the last of them was neither moved nor drawn.
     let
-      visA = boxA.cut(ga.clip).cut(target)
-      visB = boxB.cut(gbase.clip).cut(target)
+      visA = boxA.cut(ga.clip.snapped).cut(target)
+      visB = boxB.cut(gbase.clip.snapped).cut(target)
+    # All the frame before drew of it lay inside its box too (what is gone
+    # since, and what shows no longer: a text that hung out of its box, cut
+    # away by a clip where the box is now): outside it, pixels stay where
+    # they were, which no box here names.
+    if previous.strays(placedA, a0, a1, boxA):
+      continue
     var
       boxes: seq[Rect]
       pairs: seq[(int32, int32)]
@@ -1637,7 +1677,8 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
         boxes.addBox(bounds.cut(boxB))
         inc misses
         if at < a1:
-          previous.repaint(placedA, at, at + 1, d, boxB, boxes)
+          # With what it skipped of the frame before, as above.
+          misses += previous.repaint(placedA, j, at + 1, d, boxB, boxes)
           j = at + 1
       if misses > MaxMisses:
         ok = false
@@ -1647,7 +1688,9 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     previous.repaint(placedA, j, a1, d, boxB, boxes)
     # Over it: repainted where it is, and where its pixels came along to.
     next.repaint(placedB, b1 + 1, b.len, Still, boxB, boxes)
-    previous.repaint(placedA, a1 + 1, a.len, d, boxB, boxes, over = boxA)
+    # From `a1`: its group's close in a frame that had it as a mover, the
+    # first item painted over it in the frame before it moved.
+    previous.repaint(placedA, a1, a.len, d, boxB, boxes, over = boxA)
     # Where it showed and does not: what lies there now.
     let uncovered = visA.minusRect(visB)
     # What comes from the target's own pixels: what showed of it, moved, where

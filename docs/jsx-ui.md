@@ -92,7 +92,45 @@ place since (a fetched `<img>`, a `<Scene>` drawn, a video's frame) by its
 version, and a text that changed glyph by glyph (a clock's seconds are one
 glyph). No element is compared with another field by field, and no list is
 aligned. Nothing of an SVG stands between the layout and the rasterizer: the
-items are drawn by pixie's fills and picture draw directly.
+items are drawn by pixie's fills and picture draw directly. A text is
+compared glyph by glyph, and an `<svg>` element by element, only with the one
+that stood where it stands among the items that matched: after the last item
+matched before it and before the next. A text brought in front of another it
+lies over has the glyphs it had, and is damage.
+
+**A repaint is held to the whole render.** Everything a kept frame saves (the
+compare, a box moved or scrolled as pixels, a frame caught up from another
+buffer, a box drawn as a layer, what the layout takes back of its last pass)
+is right only if the buffer it leaves is the one a whole render of the same
+list gives. `utils/tests/damage_fuzz.nim` makes sequences of trees at random:
+boxes, text, pictures, canvases drawn into, icons, gradients, boxes that clip
+and scroll, absolute boxes that move and come to the front, elements put in,
+taken out and put in another order, opacity, turned and scaled boxes. It runs
+each through `layoutUi` and `renderListFrame` into one to three kept buffers,
+as RGBX, a dithered RGB565, luma and the sixteen greys, as a host and as a
+board, with layers and without, with a draw given up for a press and a buffer
+written behind the render. After every frame the buffer is compared with a
+whole render of its list and with the render of a layout that kept nothing.
+In a sequence on whole pixels (square boxes, text, pictures at their own
+size) every pixel is the same to the bit. Where boxes are rounded, turned,
+scaled or on thirds of a pixel, a fill seen through a repaint's box lands a
+few levels from the whole fill, and that is all it is given.
+`test_damage_repaint.nim` runs 40 sequences and one for each rule the run
+found wrong (seconds); `frameos/tools/damage_fuzz.sh` runs it for long, under
+AddressSanitizer too, and prints a failing sequence reduced to the fewest
+steps and the smallest tree. Three things it leaves alone, because they are
+decisions: a path pixie fills at a new offset again and again is drawn at
+quarter pixels from then on (`snapMoving`), so what it drew before stands up
+to an eighth of a pixel from what it draws after (a sequence ends where one
+turns); a shape is filled at its first sight and blended from its kept mask
+from the second, and where an edge of it lies on one of the five lines a
+pixel's row is sampled at, to the last bit of a float, the two differ by that
+line along the edge (a frame that is not its whole render is held, pixel by
+pixel, to the nearer of that and the whole render with no mask kept: a
+sequence in some hundred thousand comes to that); and a box that scrolls with
+no background of its own, drawn as a layer, takes its parent's flat colour
+for what is behind it, whatever an earlier sibling paints into its box (the
+generator gives such a box a background).
 
 **A box that moved is moved as pixels.** An absolute box whose place changed
 and nothing else (a window dragged, a popup put elsewhere) is emitted where it
@@ -202,7 +240,8 @@ cheap is that the pictures are reconciled, not the code:
   (`UiTarget.inMotion`), a box that scrolls only up and down, at full
   opacity over one flat opaque colour (its own background, or its parent's
   where it is in flow, or absolute inside its parent's padding box with
-  nothing painted under it), inside no other box that clips and with no
+  nothing painted under it), inside no other box that clips, in no box
+  that is moved, turned or scaled, and with no
   motion of its own, keeps its content's pixels (`ui/layout.nim` `UiLayer`,
   `utils/svg_frames.nim` `drawScrollLayer`). A box never moved has none.
   Its ring goes at the end of a render that did not draw it, before a whole

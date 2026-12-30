@@ -2202,7 +2202,12 @@ proc fillShapes(
                 prevPen = pen
                 penY = if inverted: y.float32 else: (y + 1).float32
                 prevPenY = penY
-              for x in sliverStart.int ..< rectStart.ceil.int:
+              # From the pixel the sliver starts in: `.int` rounds towards
+              # zero, so a sliver that starts up to a pixel left of the image
+              # (of a view: a repaint's box) began at pixel 0 with a run of
+              # more than one pixel, and that pixel was painted with more than
+              # the whole colour.
+              for x in sliverStart.floor.int ..< rectStart.ceil.int:
                 prevPen = pen
                 pen = (x + 1).float32
                 var rightRectArea = 0.float32
@@ -2244,7 +2249,7 @@ proc fillShapes(
                 prevPen = pen
                 penY = if inverted: (y + 1).float32 else: y.float32
                 prevPenY = penY
-              for x in rectEnd.int ..< sliverEnd.ceil.int:
+              for x in rectEnd.floor.int ..< sliverEnd.ceil.int: # as on the left
                 prevPen = pen
                 pen = (x + 1).float32
                 let leftRectArea = prevPen.fractional
@@ -3292,11 +3297,25 @@ const
     ## Fills, a few seconds of an animation: then one more mask is tried.
   MovingSteps = 4'f32
     ## A moving path's offsets are snapped to 1/MovingSteps px.
+  SnapEarly = 1'f32 / 32
+    ## A place snapped to quarter pixels (a moving path's, a glyph's) goes up
+    ## from this much of a step under the half, 1/128 px. The halves are
+    ## where places are (an eighth of a pixel: text and icons under a scale
+    ## of 0.9 or 1.5), and a place is a sum of floats: the same place reached
+    ## by another sum (through a view, a group that moves it) is a bit under
+    ## or over, and fell to either side. No sum of those is 1/128 px out.
   MovesToMoving = 8
     ## Fills at a fraction not among the last four it had before a path
     ## counts as moving. Not taken back by fills at a known one: a frame
     ## drawn twice (a whole render beside a damage repaint) would cancel
     ## every move.
+
+when defined(testing):
+  var pathsTurnedMoving* {.threadvar.}: int
+    ## How many paths came to count as moving (snapMoving). What such a path
+    ## drew before stands up to an eighth of a pixel from what it draws
+    ## after, so a test that compares a repaint with a whole render looks
+    ## no further into a drawing in which this moved.
 
 proc snapMoving(path: Path, transform: var Mat3) {.rarely.} =
   ## A shared path filled at a new subpixel offset fill after fill (an
@@ -3336,10 +3355,15 @@ proc snapMoving(path: Path, transform: var Mat3) {.rarely.} =
       inc path.fracMoves
       if path.fracMoves >= MovesToMoving:
         path.moving = true
+        when defined(testing):
+          inc pathsTurnedMoving
     if not path.moving:
       return
-  transform[2, 0] = round(tx * MovingSteps) / MovingSteps
-  transform[2, 1] = round(ty * MovingSteps) / MovingSteps
+  # Halves up on both sides of zero (`round` takes them away from it): under
+  # a view that starts right of the path or below it, its offset is negative,
+  # and it has to land where a whole render puts it.
+  transform[2, 0] = floor(tx * MovingSteps + (0.5'f32 + SnapEarly)) / MovingSteps
+  transform[2, 1] = floor(ty * MovingSteps + (0.5'f32 + SnapEarly)) / MovingSteps
 
 proc evictCoverage(needed: int) {.rarely.} =
   while coverageMasks.len > 0 and coverageCacheBytes + needed > coverageCacheBudget:
@@ -3898,7 +3922,15 @@ proc fromGlyphCache*(path: Path, transform: Mat3, blendMode = NormalBlend): bool
 
 proc glyphPlace*(t: float32): int {.inline, raises: [].} =
   ## Where the glyph cache puts a glyph translated by `t`, in quarter pixels.
-  round(t * GlyphSteps).int
+  ## An eighth goes up on both sides of zero (`round` takes it away from
+  ## zero): a glyph an eighth of a pixel off a quarter (text under a scale of
+  ## 1.5) drawn into a view that starts right of it or below it (a repaint's
+  ## box) has a negative offset there, and landed a quarter pixel from where
+  ## a whole render puts it. And what is an eighth but for the last bit of a
+  ## float goes up with it (`SnapEarly`): a place is a sum (a box's place, a
+  ## group's move, a view's corner taken off), and -6.1250005 on the canvas
+  ## was -8.125 in a view two pixels in, a quarter pixel apart again.
+  floor(t * GlyphSteps + (0.5'f32 + SnapEarly)).int
 
 proc onWholePixels*(path: Path, transform: Mat3, bounds: var Rect): bool {.raises: [].} =
   ## Whether `path` under `transform` is lines along the axes alone (moves,

@@ -146,6 +146,8 @@ when defined(testing):
     ## Pixels the last renderSvgFrame repainted (test_svg_frames.nim).
   var svgFrameMovedForTest* = false
     ## Whether it moved a box's pixels (a scroll) before.
+  var svgFrameRectsForTest*: seq[tuple[x, y, w, h: int]]
+    ## The boxes it repainted, and after them the box whose pixels it moved.
 
   proc heldPixelFrameBytesForTest*(): int =
     ## The memory the kept pixel frames hold (test_hellfire_scene.nim).
@@ -356,15 +358,21 @@ proc canvasesShown(svg: Svg): seq[tuple[image: Image, version: int]] =
 proc pictureArea(p: SvgPicture, box: Rect, width, height: int): tuple[x, y, w, h: int] =
   ## `box`, in the picture's own pixels, where the frame draws it: through
   ## the box the picture is stretched into, its clip and its transform, and a
-  ## pixel around for the samples a scaled picture blends.
+  ## pixel around for the samples a scaled picture blends. Stretched larger,
+  ## a pixel of the picture is blended into the frame's pixels up to half a
+  ## pixel of its own beyond it (bilinear, pixie's scaleTaps): four times its
+  ## size, that is two of the frame's pixels on each side, and with one pixel
+  ## around a line drawn on a small canvas left its old edge on the panel.
   let
     sx = p.box.w / p.image.width.float32
     sy = p.box.h / p.image.height.float32
+    gx = if sx > 1: 0.5'f32 else: 0
+    gy = if sy > 1: 0.5'f32 else: 0
   var
-    x0 = p.box.x + box.x * sx
-    y0 = p.box.y + box.y * sy
-    x1 = p.box.x + (box.x + box.w) * sx
-    y1 = p.box.y + (box.y + box.h) * sy
+    x0 = p.box.x + (box.x - gx) * sx
+    y0 = p.box.y + (box.y - gy) * sy
+    x1 = p.box.x + (box.x + box.w + gx) * sx
+    y1 = p.box.y + (box.y + box.h + gy) * sy
   if p.clip.w >= 0:
     x0 = max(x0, p.clip.x)
     y0 = max(y0, p.clip.y)
@@ -612,6 +620,7 @@ type ScrollLayer = ref object
   pictures: seq[DlItem] ## the frame's pictures of it: views of the ring, canvases (canvas_log)
                         ## whose redrawn rows the frame repaints
   shownSy: int
+  shownVh: int ## how many rows its pictures show: the box's height on the canvas when they were made
   used: bool
   # Work between frames (scrollLayersIdle): a content made at a finger's
   # press before the box moves, and the rows wanted held (those in sight and
@@ -926,11 +935,15 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
     # The rows in sight, and those it holds about them.
     if a < layer.lo or b > layer.hi:
       var lo, hi: int
-      if layer.hi > layer.lo and b > layer.hi and a < layer.hi:
+      # (Rows that come into sight above and below at once, a box that grew
+      # while its scroll went back, are all drawn: taken for a scroll down,
+      # the rows above stayed as the ring was made, and taken for a scroll
+      # up, the rows below.)
+      if layer.hi > layer.lo and b > layer.hi and a >= layer.lo and a < layer.hi:
         (lo, hi) = (max(layer.lo, b - height), b)       # down: kept above
         layer.drawRows(layer.hi, b)
         drew.add (layer.hi, b)
-      elif layer.hi > layer.lo and a < layer.lo and b > layer.lo:
+      elif layer.hi > layer.lo and a < layer.lo and b > layer.lo and b <= layer.hi:
         (lo, hi) = (a, min(layer.hi, a + height))       # up: kept below
         layer.drawRows(a, layer.lo)
         drew.add (a, layer.lo)
@@ -946,7 +959,9 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   # wrap; the same nodes while the rows in sight are, what was redrawn of
   # them told to the frame through their canvas logs.
   let r = height
-  if layer.pictures.len == 0 or layer.shownSy != sy:
+  # Made again when the box is another height too: grown at the same scroll
+  # (the room under it given back), it showed its backdrop in the new rows.
+  if layer.pictures.len == 0 or layer.shownSy != sy or layer.shownVh != vh:
     layer.letGo()
     var y = sy
     while y < sy + vh:
@@ -991,6 +1006,7 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
     elif layer.dir < 0: (max(sy - ahead, 0), min(sy + vh, total))
     else: (sy, min(sy + vh, total))
   layer.shownSy = sy
+  layer.shownVh = vh
   0
 
 proc keepPanelChrome*(target: Image) =
@@ -1326,6 +1342,12 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       # (2026-11-07). `base` is assigned once on any path now.
       if rects.area < whole:
         base = held
+      else:
+        # Boxes that overlap add up to the frame without covering it, and
+        # from here on that sum means the frame is drawn whole: so it is.
+        # (Drawn as they were, a canvas drawn into outside them kept its
+        # old pixels: its boxes are only added to a frame not drawn whole.)
+        rects = @[(x: 0, y: 0, w: target.width, h: target.height)]
     if rects.area >= whole and not leapt:
       # Its own frame is no help (none, written over, another scene's): the
       # newest frame another buffer holds, copied in, unless the damage
@@ -1366,12 +1388,18 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
             rects = found.rects
             rects.add own
             base = other
-    if not base.isNil and rects.area < whole:
-      # Canvases drawn into since: the same picture, drawn into again.
-      rects.add canvasRectsOf(base.canvases, source, target.width, target.height)
+    if not base.isNil:
+      if rects.area < whole:
+        # Canvases drawn into since: the same picture, drawn into again.
+        rects.add canvasRectsOf(base.canvases, source, target.width, target.height)
+      else:
+        rects = @[(x: 0, y: 0, w: target.width, h: target.height)] # as above, after a catch-up
   when defined(testing):
     svgFramePixelsForTest = 0
     svgFrameMovedForTest = moved.w > 0
+    svgFrameRectsForTest = rects
+    if moved.w > 0:
+      svgFrameRectsForTest.add moved
   try:
     probe(phRaster):
       for r in rects:
