@@ -118,14 +118,19 @@ few levels from the whole fill, and that is all it is given.
 `test_damage_repaint.nim` runs 40 sequences and one for each rule the run
 found wrong (seconds); `frameos/tools/damage_fuzz.sh` runs it for long, under
 AddressSanitizer too, and prints a failing sequence reduced to the fewest
-steps and the smallest tree. Two things it leaves alone, because they are
+steps and the smallest tree. Three things it leaves alone, because they are
 decisions: a path pixie fills at a new offset again and again is drawn at
 quarter pixels from then on (`snapMoving`), so what it drew before stands up
 to an eighth of a pixel from what it draws after (a sequence ends where one
-turns); and a box that scrolls with no background of its own, drawn as a
-layer, takes its parent's flat colour for what is behind it, whatever an
-earlier sibling paints into its box (the generator gives such a box a
-background).
+turns); a shape is filled at its first sight and blended from its kept mask
+from the second, and where an edge of it lies on one of the five lines a
+pixel's row is sampled at, to the last bit of a float, the two differ by that
+line along the edge (a frame that is not its whole render is held, pixel by
+pixel, to the nearer of that and the whole render with no mask kept: one
+sequence in 660,000 came to that); and a box that scrolls with no background
+of its own, drawn as a layer, takes its parent's flat colour for what is
+behind it, whatever an earlier sibling paints into its box (the generator
+gives such a box a background).
 
 **A box that moved is moved as pixels.** An absolute box whose place changed
 and nothing else (a window dragged, a popup put elsewhere) is emitted where it

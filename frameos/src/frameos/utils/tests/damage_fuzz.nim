@@ -34,6 +34,15 @@
 ## layout takes back of its last pass (answers, items, a box emitted where it
 ## was and moved) and a layer's rows are held too.
 ##
+## pixie fills a shape at its first sight and blends it from the mask it
+## keeps of it from its second. The two place the same shape by other sums
+## (its whole offset; the offset's fraction, then whole pixels), so a sample
+## line an edge lies on to the last bit of a float falls inside in one and
+## outside in the other: a fifth of a pixel's coverage, along that edge's
+## row. A frame's fills are of both kinds. So where a frame of the second
+## kind is not the whole render, it is held pixel by pixel to the nearer of
+## two: that one, and the whole render with no mask kept (`Stats.eitherWay`).
+##
 ## A sequence starts from nothing: no kept frame, mask, glyph or path of the
 ## one before (pixie keeps a path by its data, with the offsets it was filled
 ## at). So a seed alone says what failed. A path pixie comes to count as
@@ -138,6 +147,7 @@ type
     off*: array[PixelFormat, array[40, int]]
       ## frames by the most a pixel of theirs was off its whole render, in sequences of the second kind
     layered*: int
+    eitherWay*: int ## frames held to the whole render without kept masks too (a shape's first fill and its mask)
 
 const
   Palette = ["#0b1020", "#f8fafc", "#f59e0b", "#0ea5e9", "#16a34a", "#dc2626", "#7c3aed", "#404040", "#c0c0c0",
@@ -717,7 +727,7 @@ proc off(p, q: ColorRGBX): int {.inline.} =
   max(abs(p.r.int - q.r.int), max(abs(p.g.int - q.g.int), abs(p.b.int - q.b.int)))
 
 proc differ(a, b: Image, v: var Verdict, allowed: int, what: string, step: int,
-    soft: openArray[Rect] = [], softAllowed = 0, near = false, slivers = 0): bool =
+    soft: openArray[Rect] = [], softAllowed = 0, near = false, slivers = 0, either: Image = nil): bool =
   ## Whether a pixel of `a` is more than `allowed` off `b`'s (`softAllowed`
   ## inside the boxes `soft`). With `near`, two lists of one tree are compared
   ## where boxes are turned and scaled: an edge on a pixel's centre falls to
@@ -728,14 +738,20 @@ proc differ(a, b: Image, v: var Verdict, allowed: int, what: string, step: int,
   ## leaves out or puts elsewhere is an area. `slivers`: so many pixels may
   ## be up to three times as far off (the thin end of a turned box seen
   ## through a clip, a pixel or two of it a row: filled into a view two rows
-  ## high it comes out another grey than filled into the canvas).
+  ## high it comes out another grey than filled into the canvas). `either`:
+  ## a second picture `a` may be like, pixel by pixel the nearer of the two.
   var
     first: Verdict
     lines = 0
     thin = 0
   for y in 0 ..< a.height:
     for x in 0 ..< a.width:
-      let (p, q) = (a[x, y], b[x, y])
+      let p = a[x, y]
+      var q = b[x, y]
+      if p != q and not either.isNil:
+        let other = either[x, y]
+        if off(p, other) < off(p, q):
+          q = other
       if p != q:
         let d = off(p, q)
         var most = allowed
@@ -1003,8 +1019,23 @@ proc play*(ep: var Episode, generate: bool): Verdict =
     let before = result.worst
     result.worst = 0
     let bars = if f.exact: list.scrollBars(width, height) else: @[]
+    var filled: Image
+    if not f.exact and f.masks:
+      var trial: Verdict
+      if differ(target, whole, trial, f.level, NotItsRender, step, bars, f.level, slivers = 6):
+        # Not the whole render as pixie draws it now: the whole render with
+        # every shape filled, as a shape's first sight is, beside it.
+        let budget = coverageCacheBudget
+        coverageCacheBudget = 0
+        filled = newImageLike(bufs[0], width, height)
+        filled.ditherStores = bufs[0].ditherStores
+        filled.fill(rgba(255, 0, 255, 255))
+        owes = some(color(0.2, 0.4, 0.6, 1))
+        discard renderListIntoTarget(list, filled, owes)
+        coverageCacheBudget = budget
+        inc stats.eitherWay
     let bad = differ(target, whole, result, if f.exact: 0 else: f.level, NotItsRender, step, bars, f.level,
-      slivers = if f.exact: 0 else: 6)
+      slivers = if f.exact: 0 else: 6, either = filled)
     if not f.exact:
       inc stats.off[f.format][min(result.worst, 39)]
     result.worst = max(result.worst, before)

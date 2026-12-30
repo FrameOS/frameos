@@ -56,6 +56,14 @@ block a_glyph_an_eighth_off_a_quarter:
       canvas.view(x0, y0, W - x0, H - y0).fillText(font, "Photos", translate(vec2(x - x0.float32, y - y0.float32)))
       doAssert worst(canvas, whole, x0, y0, W - x0, H - y0) == 0,
         "text at " & $x & ", " & $y & " in a view from " & $x0 & ", " & $y0
+  # And an eighth but for the last bit of a float: the place is a sum, and
+  # the sum through a view comes out a bit over or under the one without.
+  for t in [-6.125'f32, 6.125, 0.125, -0.125, 23.375, -23.375, 1000.125, -1000.125]:
+    for bit in [-1, 0, 1]:
+      let near = cast[float32](cast[int32](t) + bit.int32)
+      for corner in [0'f32, 2, 37, 400]:
+        doAssert glyphPlace(near - corner) == glyphPlace(t) - 4 * corner.int,
+          "a glyph at " & $near & " in a view from " & $corner
 
 block a_picture_in_a_window:
   # A stretched picture's edges are rounded to the pixel. With the window's

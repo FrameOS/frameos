@@ -34,6 +34,21 @@ const Found = [
   (752404'i64, "a canvas shown at four times its size, drawn into: the damage two pixels short of what it blends into"),
 ]
 
+const Since = [
+  # Found on the fixes, not on main: what one of them had left half done.
+  # (Main rounds an eighth away from zero, so there the same coin is tossed
+  # right of zero and this sequence passes.)
+  (seed: 885833'i64, what: "a glyph an eighth of a pixel off a quarter but for the last bit of a float: " &
+    "on either quarter, by the view it is drawn into"),
+]
+
+const BothWays = 853309'i64
+  ## Not a stale pixel: a cross's bar, 2.4 px thick, with both edges on a line
+  ## its rows are sampled at to the last bit of a float. Filled (its first
+  ## sight) it covers thirteen of those lines, blended from its mask twelve,
+  ## and no frame of the sequence is the whole render as pixie draws it now.
+  ## Each is the nearer of that and the render with no mask kept.
+
 let
   seed = parseBiggestInt(getEnv("FRAMEOS_DAMAGE_SEED", "1"))
   sequences = parseInt(getEnv("FRAMEOS_DAMAGE_SEQUENCES", "40"))
@@ -47,9 +62,17 @@ if not existsEnv("FRAMEOS_DAMAGE_SEED"):
     if run(found.seed, 1) > 0:
       echo "  seed ", found.seed, " found on main: ", found.what
       inc failed
+  for found in Since:
+    if run(found.seed, 1) > 0:
+      echo "  seed ", found.seed, " found on the fixes: ", found.what
+      inc failed
+  if run(BothWays, 1) > 0:
+    echo "  seed ", BothWays, ": a shape's first fill and its mask, a sample line apart"
+    inc failed
 echo &"damage repaint: {sequences} sequences from seed {seed}, {stats.frames} frames in " &
   &"{epochTime() - began:.1f} s: {stats.whole} drawn whole, {stats.moved} with pixels moved, " &
-  &"{stats.layered} layers drawn, {stats.dropped} given up, {stats.turned} sequence(s) left at a path turned moving"
+  &"{stats.layered} layers drawn, {stats.dropped} given up, {stats.turned} sequence(s) left at a path turned moving, " &
+  &"{stats.eitherWay} frame(s) held to the render without masks too"
 if getEnv("FRAMEOS_DAMAGE_VERBOSE").len > 0:
   for format, counts in stats.off:
     echo "  ", format, ", frames by the most a pixel was off: ", counts

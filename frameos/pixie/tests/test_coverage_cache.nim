@@ -166,7 +166,8 @@ block:
     doAssert differing(canvas, plain) < differing(snapped, plain), $places & " places drawn snapped"
 
 # A moving path's fills, cached or not, are where a fill at the nearest
-# quarter pixel would be: within an eighth of a pixel of the exact one.
+# quarter pixel would be: within an eighth of a pixel of the exact one (an
+# eighth goes up, from 1/128 px under it: where a glyph lands, glyphPlace).
 block:
   coverageCacheBudget = 4 * 1024 * 1024
   clearCoverageCache()
@@ -181,7 +182,7 @@ block:
       let quarter = make("rgbx")
       quarter.fill(rgba(255, 255, 255, 255))
       quarter.fillPath(shape, rgba(10, 160, 60, 255),
-        translate(vec2(round(at.x * 4) / 4, round(at.y * 4) / 4)))
+        translate(vec2(glyphPlace(at.x).float32 / 4, glyphPlace(at.y).float32 / 4)))
       coverageCacheBudget = 4 * 1024 * 1024
       doAssert maxDiff(canvas, quarter) <= tolerance("rgbx"), "draw " & $i & ": " & $maxDiff(canvas, quarter)
 # On a dithered 565 canvas (an ESP32 LCD's) a solid fill's edge pixels are
