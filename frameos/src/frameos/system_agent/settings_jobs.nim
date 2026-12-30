@@ -91,7 +91,11 @@ proc applySettingsStep(step: SettingsStep): string =
       log(%*{"event": "settings:driver_setup:error", "device": frameConfig.device, "error": output})
       result = output
 
+type SystemTimeZoneRunner* = proc(zone: string): string {.gcsafe, nimcall.}
+  ## A test's stand-in for `applySystemTimeZone`.
+
 var stepRunner: SettingsStepRunner
+var zoneRunner: SystemTimeZoneRunner
 
 proc setSettingsStepRunnerForTest*(runner: SettingsStepRunner) =
   ## Before the agent's first request: the lane reads it unlocked.
@@ -107,3 +111,21 @@ proc runSettingsStep*(step: SettingsStep): string {.gcsafe.} =
       result = applySettingsStep(step)
     except CatchableError as e:
       log(%*{"event": "settings:" & $step & ":error", "error": e.msg})
+
+proc setSystemTimeZoneRunnerForTest*(runner: SystemTimeZoneRunner) =
+  ## Before the agent's first request, like the step runner.
+  zoneRunner = runner
+
+proc applySystemTimeZone*(zone: string): string {.gcsafe.} =
+  ## A zone the engine was handed (a cloud's `set_settings`, an enrollment)
+  ## into the system's clock, on the settings lane. "" or why not: the engine
+  ## logs the outcome, as it did when its cloud link's thread made this call
+  ## itself. `setupTimezone` refuses anything that is not an IANA zone name
+  ## before it touches /etc/localtime, whatever the engine checked.
+  {.cast(gcsafe).}:
+    if not zoneRunner.isNil:
+      return zoneRunner(zone)
+    try:
+      discard frameSetup.setupTimezone(zone)
+    except CatchableError as e:
+      result = e.msg

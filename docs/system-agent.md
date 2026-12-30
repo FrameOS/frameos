@@ -56,6 +56,7 @@ answers with fields:
 | `svTimezone` | none | none | settings |
 | `svMounts` | none | none | settings |
 | `svDriverSetup` | none | `[0]` what a failed setup said, or "" | settings |
+| `svSystemTimeZone` | `[0]` an IANA zone | `[0]` why it was not set, or "" | settings |
 
 **Asking.** From any thread of the engine:
 
@@ -202,6 +203,15 @@ them in order on the settings lane (`system_agent/settings_jobs.nim`) and
 logs what it did. The engine's reply handler does two things: it logs a step
 that never ran, and after a driver setup, done or failed, it sends the
 `restart` event, as the worker did.
+
+A zone the cloud hands over is the same work from another caller. A
+`set_settings` with a time zone and an enrollment's personalization set the
+system's clock from the cloud link's thread, which called `setupTimezone`
+(`timedatectl`, or the door) itself. That thread now asks the agent
+(`applyTimeZoneToSystem`, `svSystemTimeZone`) and waits, and logs
+`cloud:timezone:system` or `cloud:timezone:system:error` as it did. The one
+call of `setupTimezone` left in the engine is the setup form's
+(`portal.nim`), which moves with the network.
 
 Differences from before, all in what fails:
 
@@ -367,6 +377,15 @@ Nothing here ran on a Pi. By image:
   grown. The runtime is built with malloc and ends none of its long-lived
   threads, so no frame has this. A test that stops a thread and starts
   another is built with `-d:useMalloc` (a `.nims` beside it).
+
+- **A test of main sets the machine's time zone.** `handleSetSettings`
+  called `setupTimezone` with no hook a test could set, so
+  `cloud/tests/test_cloud_contract.nim`, which replays a `set_settings` with a
+  zone, ran `sudo -n timedatectl set-timezone` for real wherever sudo asks
+  for no password. It did, on the box this was written on. With the call
+  moved to the agent, that test's engine has no agent and reaches no command.
+  The setup steps' other callers still go through `runSetupCommand`, whose
+  runner a test has to set.
 
 ## Adding a verb
 

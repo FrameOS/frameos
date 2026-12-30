@@ -17,6 +17,8 @@ import std/[json, locks, os]
 import frameos/system_agent/link
 import frameos/system_agent/protocol
 import frameos/channels
+when defined(android):
+  from frameos/setup import setupTimezone
 import ./api
 
 type
@@ -96,6 +98,30 @@ const SettingsStepTimeoutMs = 30 * 60 * 1000
   ## behind a slow mirror, a driver setup through the privileged door (15
   ## minutes a command). Past it the step is taken for lost, and a driver
   ## setup's restart is not held up any longer.
+
+const SystemTimeZoneTimeoutMs = 2 * 60 * 1000
+
+proc applyTimeZoneToSystem*(timeZone: string): string {.gcsafe.} =
+  ## A zone into the system's clock now: "" when the system agent set it,
+  ## else why not. For a zone the cloud handed over (`set_settings`, an
+  ## enrollment), whose thread waits for the answer as it waited when it ran
+  ## `timedatectl` itself. The caller has checked that it is an IANA name,
+  ## and the agent's side checks again.
+  when defined(android):
+    # No agent, and nothing to set: the app owns the clock. As before.
+    {.cast(gcsafe).}:
+      try:
+        discard setupTimezone(timeZone)
+      except CatchableError as e:
+        result = e.msg
+  else:
+    let reply = askSystemAgent(svSystemTimeZone, [timeZone], timeoutMs = SystemTimeZoneTimeoutMs)
+    if not reply.ok:
+      reply.error
+    elif reply.fields.len > 0:
+      reply.fields[0]
+    else:
+      ""
 
 var jobRunner: SettingsJobRunner
 var runnerLock: Lock

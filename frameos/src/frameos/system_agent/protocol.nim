@@ -34,6 +34,10 @@ type
       ## The display driver's setup for frame.json's device (overlays, boot
       ## config; it may schedule a reboot). Reply: [0] what the setup said
       ## when it failed.
+    svSystemTimeZone = 5
+      ## This zone into the system's clock, whatever frame.json says: what a
+      ## cloud's `set_settings` or an enrollment handed the engine. [0] the
+      ## zone, an IANA name. Reply: [0] why it was not set, "" when it was.
 
   SystemEvent* = enum
     seLog = 1
@@ -54,7 +58,7 @@ proc systemAgentHello*(): string =
 proc laneOf*(verb: SystemVerb): SystemLane =
   case verb
   of svPing: slInline
-  of svTimezone, svMounts, svDriverSetup: slSettings
+  of svTimezone, svMounts, svDriverSetup, svSystemTimeZone: slSettings
 
 proc verbOf*(number: uint16, verb: var SystemVerb): bool =
   ## The verb a frame names, false for a number this build has none for.

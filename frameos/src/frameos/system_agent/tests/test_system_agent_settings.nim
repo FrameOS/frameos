@@ -23,8 +23,15 @@ proc testStep(step: SettingsStep): string {.gcsafe, nimcall.} =
     return "the overlay is missing"
   log(%*{"event": "settings:" & $step & ":done"})
 
+proc testZone(zone: string): string {.gcsafe, nimcall.} =
+  ## The system's clock, for this binary's agent: nothing is set.
+  log(%*{"event": "test:zone", "zone": zone, "agentPid": getCurrentProcessId()})
+  if flag("zone") == "fails":
+    return "timedatectl said no"
+
 if paramCount() >= 1 and paramStr(1) == SystemAgentCommand:
   setSettingsStepRunnerForTest(testStep)
+  setSystemTimeZoneRunnerForTest(testZone)
   quit(runSystemAgentCommand(commandLineParams()[1 .. ^1]))
 
 proc settingsLines(): seq[string] =
@@ -111,6 +118,18 @@ suite "settings steps in the system agent":
     check eventually(proc(): bool = settingsLines() == @["settings:mounts", "settings:mounts:done"])
     check systemAgentStatus().pid != pid
     check restarts() == 0
+
+  test "a zone the cloud handed over is set by the agent, and what failed comes back":
+    # No agent: the caller hears why, and logs it.
+    check applyTimeZoneToSystem("Europe/Tallinn") == "the system agent is not running"
+    startSystemAgent()
+    check applyTimeZoneToSystem("Europe/Tallinn") == ""
+    check logField("test:zone", "zone").getStr() == "Europe/Tallinn"
+    let pid = logField("test:zone", "agentPid").getInt()
+    check pid == systemAgentStatus().pid and pid != getCurrentProcessId()
+    setFlags({"zone": "fails"})
+    check applyTimeZoneToSystem("America/Argentina/Buenos_Aires") == "timedatectl said no"
+    check logField("test:zone", "zone").getStr() == "America/Argentina/Buenos_Aires"
 
   test "a test's runner takes the job in the agent's place":
     var taken {.global.}: seq[SettingsJob]

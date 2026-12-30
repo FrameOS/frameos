@@ -94,6 +94,8 @@ proc answer(verb: SystemVerb, fields: seq[string]): SystemAnswer =
     SystemAnswer(ok: true)
   of svDriverSetup:
     SystemAnswer(ok: true, fields: @[runSettingsStep(ssDriverSetup)])
+  of svSystemTimeZone:
+    SystemAnswer(ok: true, fields: @[applySystemTimeZone(if fields.len > 0: fields[0] else: "")])
 
 proc reply(request: SystemRequest, answer: SystemAnswer) {.gcsafe.} =
   var frame = Frame(kind: fkReply, ok: answer.ok, verb: uint16(ord(request.verb)),
