@@ -1,12 +1,14 @@
 /*
  * Provider URL rules, kept as plain C over strings so they can be argued
- * about on a laptop (main/tests/test_fos_url_guard.c): which hosts count as
- * "local" for the plain-transport exception, the http/https and ws/wss
- * transport rule, the stale ws_url override guard, and the origin
+ * about on a laptop (embedded/esp32/main/tests/test_fos_url_guard.c): which
+ * hosts count as "local" for the plain-transport exception, the http/https
+ * and ws/wss transport rule, the stale ws_url override guard, and the origin
  * comparison that keeps the bearer token on the control plane's own host.
  *
- * No IDF, no logging, no globals: the callers in fos_cloud.c / fos_ota.c
- * own the policy decisions and the log lines.
+ * One file for every host: the ESP32's shell (fos_cloud.c, fos_ota.c,
+ * fos_http.c) and the Linux runtime's cloud client (cloud/link_state.nim,
+ * which compiles it). No IDF, no logging, no globals: the callers own the
+ * policy decisions, the words a person reads and the log lines.
  */
 #pragma once
 
@@ -23,7 +25,8 @@
  * (dotted quads parsed strictly: no leading zeros, no sign, no whitespace —
  * Python's ipaddress rejects those too, and the backend half of this rule
  * is backend/app/utils/cloud_link.py::_is_local_host). IPv6 literals
- * arrive WITHOUT brackets. Same rule as docs/cloud-link.md. */
+ * arrive WITHOUT brackets and are hex digits and colons alone. Same rule as
+ * docs/cloud-link.md. */
 bool fos_url_host_is_local(const char *host);
 
 /* Split "scheme://host[:port][/path]" into a secure flag + host[:port].
@@ -34,8 +37,23 @@ bool fos_url_split_scheme(const char *url, const char *secure_scheme,
                           const char *plain_scheme, bool *is_secure,
                           char *host, size_t host_len);
 
-/* Strip [] and a single :port so the result is a bare name or literal. */
+/* Strip [] and a single :port so the result is a bare name or literal.
+ * Empty for what is no host[:port] of a URL, because two clients read such
+ * a thing two ways and the host checked has to be the host dialed. A host
+ * is what a host is written in (letters, digits, `.`, `-`, `_`; in brackets
+ * hex digits, `:` and `.`), then the end or a colon and digits: so nothing
+ * with userinfo's `@`, with brackets that do not close or are followed by
+ * anything but a :port, with a second colon outside brackets, with a stray
+ * bracket, a backslash or a space. */
 void fos_url_host_only(const char *hostport, char *out, size_t out_len);
+
+/* The host and the port a URL of the provider is reached at: the bare name
+ * or literal (as fos_url_host_only gives it) and the port written, else the
+ * scheme's (443 secure, 80 plain). `ws` reads ws:// and wss://, else http://
+ * and https://. False for any other shape, userinfo and a port that is no
+ * number from 1 to 65535 among them: the one endpoint a managed frame's
+ * scenes may still reach on a private network is never a guess. */
+bool fos_url_host_port(const char *url, bool ws, char *host, size_t host_len, int *port);
 
 /* The transport rule for both wire shapes: the secure scheme (https / wss)
  * is fine anywhere; the plain one (http / ws) only for hosts

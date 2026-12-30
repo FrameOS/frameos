@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+# The cloud link's rules are one file for the ESP32's client and the Linux
+# runtime's (frameos/src/frameos/cloud/fos_cloud_link.h, a header, and the
+# provider URL rules beside it in fos_url_guard.c): cloud/docs/cloud-frames.md
+# "One set of rules for both clients". This runs their host tests, under the sanitizers
+# where the machine has them (the second one ends in a fuzz of the one reader
+# of bytes the frame did not make), and reads both clients for a copy of a
+# rule written out again.
+#
+# Same arrangement as test_esp32_netguard.py next door: host tests that
+# nothing invokes are host tests that do not exist. The firmware job of
+# e2e-docker.yml runs the same two programs.
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+CLOUD_DIR = REPO_ROOT / "frameos" / "src" / "frameos" / "cloud"
+ESP32_MAIN = REPO_ROOT / "embedded" / "esp32" / "main"
+TESTS_DIR = ESP32_MAIN / "tests"
+
+LINK_HEADER = CLOUD_DIR / "fos_cloud_link.h"
+GUARD_SOURCE = CLOUD_DIR / "fos_url_guard.c"
+LINK_RULES_NIM = CLOUD_DIR / "link_rules.nim"
+
+SANITIZE = ["-O1", "-g", "-fsanitize=address,undefined"]
+
+
+def test_sources_exist():
+    for path in (LINK_HEADER, GUARD_SOURCE, LINK_RULES_NIM,
+                 TESTS_DIR / "test_fos_cloud_link.c", TESTS_DIR / "test_fos_url_guard.c"):
+        assert path.is_file(), f"missing {path}"
+
+
+def test_the_shared_files_are_plain_c():
+    """Both hosts compile them: no ESP-IDF, no FreeRTOS, no allocation, no JSON library."""
+    for path in (LINK_HEADER, GUARD_SOURCE, CLOUD_DIR / "fos_url_guard.h"):
+        source = path.read_text()
+        for word in ("esp_", "freertos", "cJSON", "malloc(", "calloc(", "ESP_LOG"):
+            assert word not in source, f"{path.name} must stay plain C for every host: found {word}"
+
+
+def test_both_hosts_compile_the_same_files():
+    cmake = (ESP32_MAIN / "CMakeLists.txt").read_text()
+    nim = LINK_RULES_NIM.read_text()
+    assert '"../../../frameos/src/frameos/cloud/fos_url_guard.c"' in cmake, "the firmware does not list fos_url_guard.c"
+    assert '"../../../frameos/src/frameos/cloud"' in cmake, "the firmware does not look for headers in frameos/cloud"
+    assert '{.compile: "fos_url_guard.c".}' in nim, "link_rules.nim does not compile fos_url_guard.c"
+    # The link's rules are a header: each host includes the one file.
+    assert '#include "fos_cloud_link.h"' in (ESP32_MAIN / "fos_cloud.c").read_text()
+    assert 'header: "fos_cloud_link.h"' in nim
+    # The firmware's own copies are gone, so there is nothing to drift from.
+    assert not (ESP32_MAIN / "fos_url_guard.c").exists()
+    assert not (ESP32_MAIN / "fos_url_guard.h").exists()
+
+
+def _compile_and_run(tmp_path: Path, name: str, source: Path | None, *args: str) -> str:
+    binary = tmp_path / name
+    base = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(CLOUD_DIR),
+            *([str(source)] if source else []), str(TESTS_DIR / f"{name}.c"), "-o", str(binary)]
+    result = subprocess.run(base[:5] + SANITIZE + base[5:], capture_output=True, text=True, timeout=180)
+    if result.returncode != 0:
+        # A machine without the sanitizer libraries still runs the checks; a
+        # real error fails this second compile too.
+        result = subprocess.run(base[:5] + ["-O2"] + base[5:], capture_output=True, text=True, timeout=180)
+    assert result.returncode == 0, f"{name} does not compile:\n{result.stderr}"
+    run = subprocess.run([str(binary), *args], capture_output=True, text=True, timeout=300,
+                         env={"ASAN_OPTIONS": "detect_leaks=0"})
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert re.search(r"\b0 failures\b", run.stdout), run.stdout
+    return run.stdout
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+def test_fos_url_guard_host_tests_pass(tmp_path: Path):
+    _compile_and_run(tmp_path, "test_fos_url_guard", GUARD_SOURCE)
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+def test_fos_cloud_link_host_tests_pass(tmp_path: Path):
+    out = _compile_and_run(tmp_path, "test_fos_cloud_link", None)
+    # The fuzz ran, and got ids out of what it made.
+    assert re.search(r"fuzz: \d+ messages, [1-9]\d* ids both readers agree on", out), out
+
+
+def _code(path: Path) -> str:
+    """A source file without its comments, so a rule may still be named in one."""
+    source = path.read_text()
+    if path.suffix == ".nim":
+        return "\n".join(line.split("#", 1)[0] for line in source.splitlines())
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
+    return re.sub(r"//[^\n]*", "", source)
+
+
+def test_no_client_writes_a_shared_rule_out_again():
+    """What a status, a close code or a nonce means is asked of the shared C.
+
+    A number of the protocol written into a client is how the two came to
+    differ: the Linux runtime dropped a claim on a full account's 403 and
+    ended a link code on a 429, where the firmware asked again."""
+    firmware = _code(ESP32_MAIN / "fos_cloud.c")
+    for needle, why in (
+        ("close_status_code ==", "fos_cloud_close_rejected"),
+        ("status == 428", "fos_cloud_poll_answer"),
+        ("status == 429", "fos_cloud_poll_answer / fos_cloud_enroll_answer"),
+        ("status_code == 401", "fos_cloud_dial_rejected"),
+        ("raw_skip_value", "fos_cloud_message_id"),
+    ):
+        assert needle not in firmware, f"fos_cloud.c writes out a rule again ({needle}): ask {why}"
+
+    hub = _code(CLOUD_DIR / "hub_client.nim")
+    for needle, why in (
+        ("closeCode ==", "closeRejected"),
+        ("code == 401 or code == 403", "dialRejected"),
+        ("backoff * 2", "redialDelayMs"),
+    ):
+        assert needle not in hub, f"hub_client.nim writes out a rule again ({needle}): ask link_rules.{why}"
+    for name in ("redialDelayMs", "rejected()", "accepted()", "nonceOk(", "dialRejected(", "closeRejected(",
+                 "unparseableReply("):
+        assert name in hub, f"hub_client.nim no longer asks link_rules.{name}"
+
+    assert "enrollAnswer(" in _code(CLOUD_DIR / "enrollment.nim")
+    flow = _code(CLOUD_DIR / "device_flow.nim")
+    assert "pollAnswer(" in flow and "pollIntervalSeconds(" in flow
+    # The transport rule has no second reading in Nim: link_state asks the C.
+    state = _code(CLOUD_DIR / "link_state.nim")
+    assert "transportOk(" in state and "hostIsLocal(" in state
+    assert "parseInt" not in state.split("proc providerHostIsLocal", 1)[1].split("proc requireProviderTransport", 1)[0]
+
+
+def test_the_two_hosts_agree_on_the_constants():
+    header = LINK_HEADER.read_text()
+    nim = LINK_RULES_NIM.read_text()
+    for c_name, nim_name in (("FOS_CLOUD_REJECTIONS_MAX", "CloudRejectionsMax"),
+                             ("FOS_CLOUD_NONCE_MIN", "CloudNonceMinBytes"),
+                             ("FOS_CLOUD_NONCE_MAX", "CloudNonceMaxBytes")):
+        c_value = re.search(rf"#define {c_name} (\d+)", header)
+        nim_value = re.search(rf"{nim_name}\* = (\d+)", nim)
+        assert c_value and nim_value, (c_name, nim_name)
+        assert c_value.group(1) == nim_value.group(1), f"{c_name} and {nim_name} differ"
+    # The enum's order is what link_rules.ProviderAnswer converts by.
+    order = re.search(r"typedef enum fos_cloud_answer \{(.*?)\}", header, flags=re.S)
+    assert order
+    names = re.findall(r"FOS_CLOUD_ANSWER_(\w+)", order.group(1))
+    assert names == ["OK", "AGAIN", "REFUSED"], names
+    assert re.search(r"paOk\b.*paAgain\b.*paRefused\b", nim, flags=re.S)

@@ -81,6 +81,7 @@ import ./device_flow
 import ./enrollment
 from frameos/sound import soundLooks
 import ./identity
+import ./link_rules
 import ./link_state
 import ./contract
 import ./scene_guard
@@ -91,11 +92,14 @@ import ./service_settings
 export scene_guard
 
 const
+  # The redial window's ends on this host. The rule (the doubling, the delay
+  # drawn from its upper half, what a rejection is and the three in a row that
+  # demote) is the one every host has: cloud/fos_cloud_link.h, link_rules.nim.
   HubBackoffMinSeconds = 3.0
   HubBackoffMaxSeconds = 60.0
   HubHandshakeTimeoutMs = 20_000
   HubRecvTickMs = 500
-  HubAuthFailureLimit = 3
+  HubAuthFailureLimit = CloudRejectionsMax
   HubLogBatchMaxLines = 100
   HubLogBatchMaxSeconds = 2.0
   HubStateCheckSeconds = 2.0
@@ -115,10 +119,8 @@ const
   # not in the payload), so 4 MiB is orders of magnitude more than the wire
   # contract needs while still fitting on the smallest supported device.
   HubMaxInboundBytes = 4 * 1024 * 1024
-  # Ed25519 challenge: the hub mints 32 raw random bytes.
-  HubMinNonceBytes = 32
-  # Hub close codes (cloud/apps/frame-hub/src/hub.ts).
-  HubCloseAuthFailed = 4401
+  # Ed25519 challenge: the hub mints 32 raw random bytes (link_rules.nonceOk).
+  HubMinNonceBytes = CloudNonceMinBytes
   # Asset verbs (docs/cloud-frames.md): the reference provider stores at most
   # this much per file, so reading more would only be thrown away — refuse
   # with `too_large` instead. Chunks stay comfortably inside the hub's 4 MiB
@@ -372,14 +374,9 @@ proc providerExemptHostPort(providerUrl: string): string =
   ## "host:port" for the provider's own API endpoint. The local admin linked
   ## this provider deliberately (possibly a dev provider on the LAN), so its
   ## exact endpoint stays reachable while the private-network deny is active.
-  let parsed = parseUri(providerUrl)
-  if parsed.hostname.len == 0:
-    return ""
-  let port =
-    if parsed.port.len > 0: parsed.port
-    elif parsed.scheme.toLowerAscii() == "https": "443"
-    else: "80"
-  parsed.hostname.toLowerAscii() & ":" & port
+  ## Read as the ESP32 reads its own (`fos_url_host_port`): nothing is exempt
+  ## for an address that is no plain host and port.
+  providerHostPort(providerUrl)
 
 var
   ## Cached link half of the policy. The hub thread calls the proc below every
@@ -1448,6 +1445,25 @@ proc handleLanAccessSet(ctx: CloudVerbContext, id: JsonNode, msg: JsonNode): Clo
     ctx.audit("lan_access_set", true)
     CloudVerbReply(ack: ackOk(id))
 
+proc unparseableReply*(message: string): CloudVerbReply {.gcsafe.} =
+  ## The answer to a message that is no JSON: `invalid_json` under its `id`,
+  ## read off the bytes (link_rules.messageId, the ESP32's reader), so the
+  ## provider's durable command fails now and does not wait out its timeout.
+  ## Until 2026.12.10 it was `invalid_message` with no id, which a provider
+  ## can match to nothing. With no id to read there is nothing to say.
+  let (found, id, isNumber) = messageId(message)
+  if not found:
+    return CloudVerbReply()
+  var ack = %*{"type": "ack", "ok": false, "error": "invalid_json"}
+  if isNumber:
+    try:
+      ack["id"] = parseJson(id)
+    except CatchableError:
+      return CloudVerbReply()
+  else:
+    ack["id"] = %id
+  CloudVerbReply(ack: ack)
+
 proc handleCloudVerb*(ctx: CloudVerbContext, msg: JsonNode): CloudVerbReply {.gcsafe.} =
   ## Dispatches one provider→frame message. The verb table below is the
   ## complete cloud-profile capability surface of this frame; anything else —
@@ -1815,7 +1831,7 @@ proc dialManagementSocket*(providerUrl, wsPath, accessToken: string,
     if code == 0 or not complete:
       raise newException(WebSocketFailedUpgradeError,
         "Provider did not answer the management socket's upgrade")
-    if code == 401 or code == 403:
+    if dialRejected(code):
       raise newException(CloudHubAuthError, "Provider rejected the link token: " & $code)
     if code >= 300 and code < 400:
       let location = headers.getOrDefault("Location")
@@ -1961,7 +1977,7 @@ proc recvJsonWithin(socket: WebSocket, timeoutMs: int): Future[JsonNode] {.async
     raise newException(WebSocketError, "Timed out waiting for the provider")
   let packet = recvFut.read()
   if packet.opcode == Close:
-    if packet.closeCode == HubCloseAuthFailed:
+    if closeRejected(packet.closeCode):
       raise newException(CloudHubAuthError,
         "Provider closed the management socket with 4401 (authentication rejected)")
     raise newException(WebSocketClosedError,
@@ -2013,12 +2029,13 @@ proc runHandshake(socket: WebSocket, ctx: CloudVerbContext): Future[JsonNode] {.
   except CatchableError:
     raise newException(CloudHubAuthError,
       "Provider sent a challenge nonce that is not base64")
-  if nonce.len < HubMinNonceBytes:
+  if not nonceOk(nonce.len):
     # base64.decode is lenient enough to "succeed" on plain text, so the length
-    # is what actually enforces the wire contract (>= 32 bytes of entropy).
+    # is what actually enforces the wire contract (>= 32 bytes of entropy), and
+    # nothing longer than the ESP32 signs is signed here.
     raise newException(CloudHubAuthError,
       "Provider sent a " & $nonce.len & "-byte challenge nonce; the wire " &
-      "contract requires at least " & $HubMinNonceBytes & " bytes")
+      "contract requires " & $HubMinNonceBytes & " to " & $CloudNonceMaxBytes & " bytes")
   let signature = signBase64(nonce)
   await socket.send($(%*{"type": "auth", "signature": signature}))
   while true:
@@ -2248,7 +2265,7 @@ proc runHubSession(link: HubLinkSnapshot): Future[SessionEndReason] {.async.} =
         # Any frame at all — pong included — proves the link is still there.
         lastReceivedAt = epochTime()
         if packet.opcode == Close:
-          if packet.closeCode == HubCloseAuthFailed:
+          if closeRejected(packet.closeCode):
             log(%*{"event": "cloud:hub:authRejected", "closeCode": packet.closeCode,
                    "reason": packet.data[min(2, packet.data.len) .. ^1]})
             result = sessionAuthRejected
@@ -2262,11 +2279,12 @@ proc runHubSession(link: HubLinkSnapshot): Future[SessionEndReason] {.async.} =
           await socket.send(packet.data, Pong)
         if packet.opcode == Text and packet.data.len > 0:
           var msg: JsonNode
+          var parsed = true
           try:
             msg = parseJson(packet.data)
           except JsonParsingError:
-            msg = nil
-          let reply = handleCloudVerb(ctx, msg)
+            parsed = false
+          let reply = if parsed: handleCloudVerb(ctx, msg) else: unparseableReply(packet.data)
           if reply.ack != nil:
             await socket.send($reply.ack)
           for extra in reply.extra:
@@ -2385,8 +2403,9 @@ proc sleepInterruptible(seconds: float) =
 proc cloudHubThreadMain() {.thread.} =
   {.cast(gcsafe).}:
     randomize()
-    var backoff = HubBackoffMinSeconds
-    var authFailures = 0
+    # The redial window and the rejections in a row: this thread's, by value.
+    var redial: Redial
+    redial.redialReset(int(HubBackoffMinSeconds * 1000))
     var enrollBackoff = HubEnrollBackoffMinSeconds
     var nextEnrollAttemptAt = 0.0
     while not hubStopRequested.load(moRelaxed):
@@ -2455,22 +2474,25 @@ proc cloudHubThreadMain() {.thread.} =
       var reason = sessionDisconnected
       var authRejected = false
       let sessionStartedAt = epochTime()
+      redial.redialAttempt()
       try:
         reason = waitFor runHubSession(link)
       except CloudHubAuthError as error:
         authRejected = true
         log(%*{"event": "cloud:hub:authFailed", "error": error.msg,
-               "failures": authFailures + 1, "limit": HubAuthFailureLimit})
+               "failures": int(redial.rejections) + 1, "limit": HubAuthFailureLimit})
       except CatchableError as error:
         log(%*{"event": "cloud:hub:error", "error": error.msg})
       if authRejected or reason == sessionAuthRejected:
-        authFailures += 1
-        if authFailures >= HubAuthFailureLimit:
+        if redial.rejected():
           demoteManagedLink("invalid_link_token")
-          authFailures = 0
+          redial.accepted()
           continue
       else:
-        authFailures = 0
+        # On this host the row ends with any session that did not end in a
+        # rejection: a 401 of the provider's HTTP API mid-session counts too
+        # (pullServiceSettings), and it comes after `ready`.
+        redial.accepted()
       case reason
       of sessionStopped:
         break
@@ -2481,11 +2503,11 @@ proc cloudHubThreadMain() {.thread.} =
         discard
       # A session that lived for a while resets the backoff.
       if epochTime() - sessionStartedAt > HubBackoffMaxSeconds:
-        backoff = HubBackoffMinSeconds
-      let jittered = backoff / 2 + rand(backoff / 2)
+        redial.redialReset(int(HubBackoffMinSeconds * 1000))
+      let jittered = redial.redialDelayMs(int(HubBackoffMaxSeconds * 1000),
+                                          uint32(rand(high(int32)))) / 1000
       log(%*{"event": "cloud:hub:reconnect", "inSeconds": round(jittered, 1)})
       sleepInterruptible(jittered)
-      backoff = min(backoff * 2, HubBackoffMaxSeconds)
 
 proc startCloudManagement*(frameConfig: FrameConfig) {.gcsafe.} =
   ## Starts the cloud hub thread on the runtime's config. Idempotent; the

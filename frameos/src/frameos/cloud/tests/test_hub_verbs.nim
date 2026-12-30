@@ -144,6 +144,28 @@ suite "cloud hub verb dispatcher":
     check reply.ack{"error"}.getStr("") == "unknown_verb"
     check handleCloudVerb(makeContext(recorded), nil).ack{"error"}.getStr("") == "invalid_message"
 
+  test "a message that is no JSON is answered under its id":
+    # The id is read off the bytes (link_rules.messageId, the ESP32's reader):
+    # the provider's durable command fails now, not at its timeout. Until
+    # 2026.12.10 the answer was `invalid_message` with no id, which the hub
+    # matches to nothing.
+    let cut = unparseableReply(
+      """{"id":"7f3c2e1a-0000-4000-8000-000000000001","type":"set_scenes","scenes":[{"id":"s1","nodes":[{"da""")
+    check cut.ack == %*{"type": "ack", "ok": false, "error": "invalid_json",
+                        "id": "7f3c2e1a-0000-4000-8000-000000000001"}
+    check cut.extra.len == 0
+    # A number stays a number.
+    let numbered = unparseableReply("""{"id": 12, "type": "render", oops}""")
+    check numbered.ack{"id"}.kind == JInt
+    check numbered.ack{"id"}.getInt() == 12
+    check numbered.ack{"error"}.getStr("") == "invalid_json"
+    # An id inside a scene is not the message's, and no id is no answer.
+    check unparseableReply("""{"type":"set_scenes","scenes":[{"id":"inner"}],""").ack == nil
+    check unparseableReply("not json").ack == nil
+    check unparseableReply("").ack == nil
+    check unparseableReply("""{"id":"a\"b","type":""").ack == nil
+    check unparseableReply("""{"id": 1e999999, "type": """).ack{"id"}.kind in {JFloat, JInt}
+
   test "set_settings refuses the whole verb on one disallowed key":
     let recorded = Recorded()
     let reply = handleCloudVerb(makeContext(recorded), %*{

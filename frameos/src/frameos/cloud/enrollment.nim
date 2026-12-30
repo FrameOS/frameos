@@ -62,6 +62,7 @@ from frameos/local_access import lanAccessEnabled, persistLocalNetworkAccess
 import frameos/utils/http_client
 import ./contract
 import ./identity
+import ./link_rules
 import ./link_state
 
 const ImagePlaceholderNames* = ["FrameOS Setup", "FrameOS frame"]
@@ -99,7 +100,7 @@ type
     ok*: bool
     status*: int      ## HTTP status (0 on transport failure)
     error*: string    ## provider error code or transport message
-    retryable*: bool  ## true for network errors / 5xx / 429
+    retryable*: bool  ## nothing was decided (no answer, 429, 5xx, a quota's 403): ask again
 
 proc pendingEnrollmentPath*(): string =
   let override = getEnv("FRAMEOS_CLOUD_ENROLL_PENDING_PATH")
@@ -359,7 +360,14 @@ proc enrollManagedFrame*(providerUrl, claimToken, bearerToken, name: string,
         ok: false,
         status: code,
         error: if providerError.len > 0: providerError else: "unexpected status " & $code,
-        retryable: code == 429 or code >= 500,
+        # A claim token is dead at a 400 alone: any other status left its
+        # budget as it was, the account's quota (403) among them, and the same
+        # token is good once the owner has made room (docs/cloud-frames.md
+        # "Enrollment"). A link token is dead at any 4xx but a 429. One rule
+        # for both hosts, `fos_cloud_enroll_answer`: until 2026.12.10 every
+        # 4xx but a 429 ended a claim here, and a card that met a full account
+        # never enrolled.
+        retryable: enrollAnswer(code, linkToken = claimToken.len == 0) == paAgain,
       )
 
     let frameId = response{"frame_id"}
@@ -609,8 +617,9 @@ proc processPendingCloudEnrollment*(frameConfig: FrameConfig):
       frameConfig,
     )
     if outcome.ok or not outcome.retryable:
-      # Success — or the provider/config permanently rejected the token
-      # (claim tokens die on first use either way, so retrying cannot help).
+      # Success, or the provider or the config refused the token for good
+      # (a 400: unknown, expired, spent, a bad key), so retrying cannot help.
+      # A full account (403) is not that: the token is as good as it was.
       discard clearPendingEnrollment()
       return (resolved: pendingGone(), attempted: true, outcome: outcome,
               personalization: personalization)

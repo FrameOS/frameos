@@ -119,7 +119,12 @@ together with a refresh floor held where its pictures are drawn
 the token's budget atomically (single-use by default; see "Multi-use claim
 tokens" under Provisioning), and a use is spent only when a frame is actually
 created — a rejected enrollment leaves the budget untouched, so a device that
-hits the quota can retry the same token once the owner frees a slot.
+hits the quota can retry the same token once the owner frees a slot. So a
+device takes a claim token for dead at a `400` alone and asks again, at its
+own pace, on anything else; a link token (flow B's bearer) is dead at any
+`4xx` but a `429`. One rule for both device profiles
+(`fos_cloud_enroll_answer`): the Linux runtime before **2026.12.11** dropped
+a pending claim at any `4xx` but a `429`, a full account's `403` included.
 
 Retrying is safe: a repeat of the same `(claim_token, public_key)` pair while
 the frame is still pending is idempotent and returns the same `frame_id` with
@@ -376,7 +381,11 @@ cap ("A set in parts" below).
    that a `scenes_get` is worth asking — see "Scenes the frame already had".
 2. Provider → frame: `{"type": "challenge", "nonce": "base64"}` — the nonce is
    at least **32 random bytes**, and the minimum is on the *decoded* length,
-   not on the base64 text.
+   not on the base64 text. A device signs nothing shorter and nothing over
+   256 bytes (`fos_cloud_nonce_ok`, one rule for both device profiles: the
+   ESP32 signed any nonce of 1 byte and more until firmware **2026.12.11**).
+   The Linux runtime counts such a challenge as a rejection; the ESP32 leaves
+   it unanswered and the provider's window closes the socket.
 3. Frame → provider: `{"type": "auth", "signature": "…"}` — proves possession
    of the enrolled private key, so a leaked bearer token alone cannot
    impersonate a device.
@@ -480,7 +489,12 @@ frame → provider message carrying the same `id`.
 Common `error` values, beyond the per-verb ones in the table:
 `unknown_verb` (not in this document), `unsupported_verb` (in this document
 but not in this device's profile), `message_too_large`, `invalid_json`,
-`no_memory`.
+`no_memory`. A message that does not parse is acked `invalid_json` under the
+`id` the device could read off its bytes (the outermost object's, a string
+without escapes or a number), so the durable command fails at once; with no
+such `id` there is nothing to ack. Both profiles read it with one function
+(`fos_cloud_message_id`); the Linux runtime before **2026.12.11** answered
+`invalid_message` with no `id`.
 
 | Verb | Payload | Device behavior |
 |---|---|---|

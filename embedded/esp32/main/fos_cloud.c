@@ -60,6 +60,7 @@
 #include "fos_schedule.h"
 #include "fos_tz.h"
 #include "fos_url_guard.h"
+#include "fos_cloud_link.h"
 #include "fos_settings.h"
 #include "fos_settings_table.h"
 #include "fos_sound.h"
@@ -97,14 +98,12 @@ static const char *NVS_NS = "frameos";
  * what the frame stores: a set grows past it a scenes_patch at a time, as
  * far as /state has room (fos_scene_store.h). */
 #define FOS_CLOUD_WS_MAX_MSG (512 * 1024)
-#define FOS_CLOUD_NONCE_MAX 256
-/* WS redial: jittered exponential backoff per docs/cloud-frames.md. */
+/* WS redial: jittered exponential backoff per docs/cloud-frames.md. The rule
+ * (the window, what a rejection is, the three in a row that demote) is the
+ * one every host has: frameos/src/frameos/cloud/fos_cloud_link.h. The
+ * numbers are this host's. */
 #define FOS_CLOUD_WS_BACKOFF_MIN_MS (5 * 1000)
 #define FOS_CLOUD_WS_BACKOFF_MAX_MS (5 * 60 * 1000)
-/* docs/cloud-frames.md: demote to standalone after 3 consecutive auth
- * rejections (HTTP 401 on the upgrade, or a 4401 close from the provider). */
-#define FOS_CLOUD_WS_AUTH_FAILURES_MAX 3
-#define FOS_CLOUD_WS_AUTH_CLOSE_CODE 4401
 /* No ready session for this long (while enrolled, with WiFi up) → destroy
  * and recreate the client. esp_websocket_client does not redial after a
  * clean server close (the hub closes cleanly on an auth timeout, which a
@@ -386,30 +385,9 @@ const char *fos_cloud_ws_url(void) { return s_ws_url; }
  * URL, so the two always agree. */
 static void netguard_exempt_provider_url(const char *url, bool ws)
 {
-    bool is_secure = false;
-    char hostport[FOS_URL_LEN];
     char host[FOS_URL_LEN];
-
-    if (url == NULL || url[0] == '\0') return;
-    if (!fos_url_split_scheme(url, ws ? "wss://" : "https://", ws ? "ws://" : "http://",
-                          &is_secure, hostport, sizeof(hostport))) {
-        return;
-    }
-    fos_url_host_only(hostport, host, sizeof(host));
-    if (host[0] == '\0') return;
-
-    int port = is_secure ? 443 : 80;
-    if (hostport[0] == '[') {
-        const char *close = strchr(hostport, ']');
-        if (close != NULL && close[1] == ':') port = atoi(close + 2);
-    } else {
-        const char *colon = strrchr(hostport, ':');
-        /* Only a single colon is a port; more than one is a bare IPv6
-         * literal, which fos_url_host_only() has already dealt with. */
-        if (colon != NULL && strchr(hostport, ':') == colon) port = atoi(colon + 1);
-    }
-    if (port <= 0 || port > 65535) return;
-    fos_netguard_set_exempt(host, port);
+    int port = 0;
+    if (fos_url_host_port(url, ws, host, sizeof(host), &port)) fos_netguard_set_exempt(host, port);
 }
 
 /* Recompute and apply. Cheap enough to call on every cloud-task tick (two URL
@@ -987,8 +965,8 @@ static esp_err_t enroll_answer(const char *base, const char *bearer, int status,
     /* Claim tokens are single use, success or failure: any 400 means this
      * token is dead (invalid/expired/used/bad key) and retrying cannot help.
      * A link token the provider refuses (401 invalid, 403 scope, 409 another
-     * key) is just as dead. */
-    if (status == 400 || (bearer && status > 400 && status < 500 && status != 429)) {
+     * key) is just as dead. The rule is every host's (fos_cloud_link.h). */
+    if (fos_cloud_enroll_answer(status, bearer != NULL) == FOS_CLOUD_ANSWER_REFUSED) {
         char reason[48] = "";
         const char *reason_str = "rejected";
         cJSON *json = cJSON_Parse(response);
@@ -1190,7 +1168,7 @@ static uint32_t link_begin(const char *base, uint32_t gen)
                     json_field_str(json, "verification_uri_complete", uri, sizeof(uri));
     const int interval = fos_json_int(json, "interval", 0);
     const int window = fos_json_int(json, "expires_in", 600);
-    s_link_interval_ms = interval >= 1 && interval <= 60 ? (uint32_t)interval * 1000 : 5000;
+    s_link_interval_ms = fos_cloud_poll_interval_s(interval) * 1000;
     /* The provider's window, held to 15 minutes from the press (the Pi's
      * PANEL_LINK_SECONDS): the code lives only while somebody is at the
      * panel. It is in RAM alone, so no restart brings it back. */
@@ -1260,7 +1238,7 @@ static uint32_t link_poll(const char *base, uint32_t gen)
         return 0;
     }
     /* Not approved yet (428), unreachable or busy: the window decides. */
-    if (status == 0 || status == 428 || status == 429 || status >= 500) return s_link_interval_ms;
+    if (fos_cloud_poll_answer(status) == FOS_CLOUD_ANSWER_AGAIN) return s_link_interval_ms;
     char detail[16];
     snprintf(detail, sizeof(detail), "HTTP %d", status);
     link_fail(gen, "refused", detail); /* denied, expired, ... */
@@ -1336,9 +1314,8 @@ static char s_ws_uri[FOS_URL_LEN + FOS_CLOUD_WS_PATH_LEN + 16];
 static char s_ws_headers[FOS_CLOUD_TOKEN_LEN + 32];
 static char *s_ws_rx = NULL;
 static size_t s_ws_rx_len = 0;
-static uint32_t s_ws_backoff_ms = FOS_CLOUD_WS_BACKOFF_MIN_MS;
-static bool s_ws_backoff_advanced = false;
-static uint8_t s_ws_auth_failures = 0;
+/* The redial window and the rejections in a row (fos_cloud_link.h). */
+static fos_cloud_redial_t s_ws_redial = { .window_ms = FOS_CLOUD_WS_BACKOFF_MIN_MS };
 /* Set from the WS task, consumed by the cloud task: the client cannot be
  * destroyed from inside its own event handler. */
 static volatile bool s_ws_demote_pending = false;
@@ -1897,11 +1874,14 @@ static void ws_send_auth(const cJSON *root)
         ESP_LOGW(TAG, "challenge without nonce");
         return;
     }
+    /* Not answered when it is no base64 or not the 32 bytes and more the
+     * contract says (fos_cloud_nonce_ok): the provider's window closes the
+     * socket with 4408, which is no rejection. */
     uint8_t nonce[FOS_CLOUD_NONCE_MAX];
     size_t nonce_len = 0;
     if (mbedtls_base64_decode(nonce, sizeof(nonce), &nonce_len,
                               (const unsigned char *)nonce_text, strlen(nonce_text)) != 0 ||
-        nonce_len == 0) {
+        !fos_cloud_nonce_ok(nonce_len)) {
         ESP_LOGW(TAG, "challenge nonce decode failed");
         return;
     }
@@ -2898,112 +2878,6 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
     s_scene_ack_pending = true;
 }
 
-/* Skip one JSON value starting at *i (which points at its first byte).
- * Purely structural: it never allocates and never reads past `len`. */
-static void raw_skip_value(const char *data, size_t len, size_t *i)
-{
-    if (*i >= len) return;
-    char c = data[*i];
-    if (c == '"') {
-        (*i)++;
-        while (*i < len && data[*i] != '"') {
-            if (data[*i] == '\\' && *i + 1 < len) (*i)++;
-            (*i)++;
-        }
-        if (*i < len) (*i)++;
-        return;
-    }
-    if (c == '{' || c == '[') {
-        int depth = 0;
-        bool in_string = false;
-        while (*i < len) {
-            char k = data[*i];
-            if (in_string) {
-                if (k == '\\' && *i + 1 < len) (*i)++;
-                else if (k == '"') in_string = false;
-            } else if (k == '"') {
-                in_string = true;
-            } else if (k == '{' || k == '[') {
-                depth++;
-            } else if (k == '}' || k == ']') {
-                depth--;
-                if (depth == 0) { (*i)++; return; }
-            }
-            (*i)++;
-        }
-        return;
-    }
-    while (*i < len && data[*i] != ',' && data[*i] != '}' && data[*i] != ']') (*i)++;
-}
-
-/* Pull the top-level `id` out of a message without building a cJSON tree, so
- * a payload too large or too malformed for cJSON_ParseWithLength() can still
- * be acked as a failure instead of leaving a durable provider command hanging
- * until its timeout. Only depth-1 keys are considered, so an `id` nested
- * inside scene JSON cannot be mistaken for the message id. */
-static bool ws_raw_message_id(const char *data, size_t len, char *out, size_t out_len,
-                              bool *is_number)
-{
-    size_t i = 0;
-    out[0] = '\0';
-    *is_number = false;
-    while (i < len && (unsigned char)data[i] <= ' ') i++;
-    if (i >= len || data[i] != '{') return false;
-    i++;
-
-    while (i < len) {
-        while (i < len && ((unsigned char)data[i] <= ' ' || data[i] == ',')) i++;
-        if (i >= len || data[i] == '}') return false;
-        if (data[i] != '"') return false; /* not an object key: give up */
-        size_t key_start = ++i;
-        while (i < len && data[i] != '"') {
-            if (data[i] == '\\' && i + 1 < len) i++;
-            i++;
-        }
-        if (i >= len) return false;
-        size_t key_len = i - key_start;
-        i++; /* closing quote */
-        while (i < len && (unsigned char)data[i] <= ' ') i++;
-        if (i >= len || data[i] != ':') return false;
-        i++;
-        while (i < len && (unsigned char)data[i] <= ' ') i++;
-        if (i >= len) return false;
-
-        if (key_len == 2 && strncmp(data + key_start, "id", 2) == 0) {
-            size_t value_start = i;
-            raw_skip_value(data, len, &i);
-            size_t value_len = i - value_start;
-            /* A string id must be quoted at both ends: an unterminated one
-             * means the message was truncated, and half an id is not an id. */
-            if (value_len >= 2 && data[value_start] == '"' &&
-                data[value_start + value_len - 1] == '"') {
-                value_start++;
-                value_len -= 2; /* ids carry no escapes; reject any that do */
-                if (value_len == 0 || value_len >= out_len) return false;
-                memcpy(out, data + value_start, value_len);
-                out[value_len] = '\0';
-                return strchr(out, '\\') == NULL;
-            }
-            while (value_len > 0 && (unsigned char)data[value_start + value_len - 1] <= ' ') {
-                value_len--; /* the number scan stops on the delimiter, not the space */
-            }
-            if (value_len == 0 || value_len >= out_len) return false;
-            for (size_t k = 0; k < value_len; k++) {
-                char v = data[value_start + k];
-                if (!((v >= '0' && v <= '9') || v == '-' || v == '+' || v == '.' ||
-                      v == 'e' || v == 'E')) {
-                    return false;
-                }
-            }
-            memcpy(out, data + value_start, value_len);
-            out[value_len] = '\0';
-            *is_number = true;
-            return true;
-        }
-        raw_skip_value(data, len, &i);
-    }
-    return false;
-}
 
 /* set_settings: the declarative allowlist (docs/cloud-frames.md). The ESP32
  * profile persists the subset that maps onto fos_config:
@@ -3285,7 +3159,7 @@ static void ws_ack_unparseable(const char *data, size_t len)
 {
     char id[80];
     bool is_number = false;
-    if (!ws_raw_message_id(data, len, id, sizeof(id), &is_number)) return;
+    if (!fos_cloud_message_id(data, len, id, sizeof(id), &is_number)) return;
     cJSON *id_item = is_number ? cJSON_CreateNumber(strtod(id, NULL))
                                : cJSON_CreateString(id);
     if (!id_item) return;
@@ -3764,7 +3638,7 @@ static void ws_handle_message(const char *data, size_t len)
         fos_settings_cloud_scope_granted(service_settings_granted);
         s_last_verb_us = esp_timer_get_time();
         s_ws_ready = true;
-        s_ws_auth_failures = 0; /* a completed handshake clears the streak */
+        fos_cloud_accepted(&s_ws_redial); /* a completed handshake clears the streak */
         ws_backoff_reset();
         /* Through the log hook, not ESP_LOGI: which scopes this session got
          * is the first thing to check when a frame "sends no logs", and an
@@ -3954,8 +3828,7 @@ void fos_cloud_checkin_end(uint32_t timeout_ms)
  * provider at the same moment does not come back in lockstep. */
 static void ws_backoff_reset(void)
 {
-    s_ws_backoff_ms = FOS_CLOUD_WS_BACKOFF_MIN_MS;
-    s_ws_backoff_advanced = false;
+    fos_cloud_redial_reset(&s_ws_redial, FOS_CLOUD_WS_BACKOFF_MIN_MS);
 }
 
 /* Set from the event handler when the socket went away without a session
@@ -3970,18 +3843,11 @@ static volatile int64_t s_ws_redial_due_us = 0;
  * per event — otherwise the delay would double two or three times per retry. */
 static void ws_backoff_advance(void)
 {
-    if (!s_ws_client || s_ws_backoff_advanced) return;
-    s_ws_backoff_advanced = true;
-    uint32_t half = s_ws_backoff_ms / 2;
-    uint32_t delay_ms = half + (esp_random() % (half + 1));
+    if (!s_ws_client) return;
+    uint32_t delay_ms = fos_cloud_redial_delay(&s_ws_redial, FOS_CLOUD_WS_BACKOFF_MAX_MS, esp_random());
+    if (delay_ms == 0) return; /* this attempt's end was counted already */
     s_ws_redial_due_us = esp_timer_get_time() + (int64_t)delay_ms * 1000;
     ESP_LOGI(TAG, "ws: reconnecting in %lu ms", (unsigned long)delay_ms);
-    if (s_ws_backoff_ms < FOS_CLOUD_WS_BACKOFF_MAX_MS) {
-        s_ws_backoff_ms *= 2;
-        if (s_ws_backoff_ms > FOS_CLOUD_WS_BACKOFF_MAX_MS) {
-            s_ws_backoff_ms = FOS_CLOUD_WS_BACKOFF_MAX_MS;
-        }
-    }
 }
 
 /* A revoked or unknown frame is rejected the same way every redial, so count
@@ -3991,12 +3857,9 @@ static void ws_backoff_advance(void)
  * own event handler). */
 static void ws_note_auth_rejected(const char *how)
 {
-    if (s_ws_auth_failures < 0xFF) s_ws_auth_failures++;
+    if (fos_cloud_rejected(&s_ws_redial)) s_ws_demote_pending = true;
     ESP_LOGW(TAG, "ws: authentication rejected (%s), %u of %d", how,
-             (unsigned)s_ws_auth_failures, FOS_CLOUD_WS_AUTH_FAILURES_MAX);
-    if (s_ws_auth_failures >= FOS_CLOUD_WS_AUTH_FAILURES_MAX) {
-        s_ws_demote_pending = true;
-    }
+             (unsigned)s_ws_redial.rejections, FOS_CLOUD_REJECTIONS_MAX);
 }
 
 static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
@@ -4014,7 +3877,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
             s_initial_pending = -1;
             s_logs_granted = false; /* re-derived from this session's ready */
             s_metrics_granted = false;
-            s_ws_backoff_advanced = false; /* a new attempt got this far */
+            fos_cloud_redial_attempt(&s_ws_redial); /* a new attempt got this far */
             ESP_LOGI(TAG, "ws: connected, sending hello");
             printf("ws: connected, sending hello\n");
             FOS_MEM_LOG_MILESTONE(TAG, "cloud-connected");
@@ -4023,8 +3886,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
         case WEBSOCKET_EVENT_ERROR:
             /* A rejected upgrade never reaches CONNECTED; the bearer token is
              * checked there, so 401/403 is an authentication rejection. */
-            if (data && (data->error_handle.esp_ws_handshake_status_code == 401 ||
-                         data->error_handle.esp_ws_handshake_status_code == 403)) {
+            if (data && fos_cloud_dial_rejected(data->error_handle.esp_ws_handshake_status_code)) {
                 ws_note_auth_rejected("handshake 401/403");
             }
             if (s_prev_close_how == NULL) {
@@ -4060,7 +3922,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
             s_metrics_granted = false;
             /* 4401: the provider closed an established socket because the
              * signature failed, the auth timed out, or the frame was revoked. */
-            if (data && data->close_status_code == FOS_CLOUD_WS_AUTH_CLOSE_CODE) {
+            if (data && fos_cloud_close_rejected(data->close_status_code)) {
                 ws_note_auth_rejected("close 4401");
             }
             ws_backoff_advance();
@@ -4070,7 +3932,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
              * backoff advanced exactly once and then hammered the provider at
              * the minimum delay forever (observed: a dev frame redialing a
              * dead port every ~3s for half an hour). */
-            s_ws_backoff_advanced = false;
+            fos_cloud_redial_attempt(&s_ws_redial);
             break;
         case WEBSOCKET_EVENT_DATA: {
             if (data->op_code != 0x01 && data->op_code != 0x00) break; /* text only */
@@ -4082,8 +3944,8 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
                 if (data->payload_offset == 0 && data->data_ptr && data->data_len > 0) {
                     char id[80];
                     bool is_number = false;
-                    if (ws_raw_message_id(data->data_ptr, (size_t)data->data_len, id,
-                                          sizeof(id), &is_number)) {
+                    if (fos_cloud_message_id(data->data_ptr, (size_t)data->data_len, id,
+                                             sizeof(id), &is_number)) {
                         cJSON *id_item = is_number ? cJSON_CreateNumber(strtod(id, NULL))
                                                    : cJSON_CreateString(id);
                         if (id_item) {
@@ -4244,7 +4106,7 @@ static void ws_start(void)
     snprintf(s_ws_headers, sizeof(s_ws_headers), "Authorization: Bearer %s\r\n",
              s_access_token);
 
-    /* s_ws_backoff_ms is NOT reset here: this is also the redial path, and
+    /* The redial window is NOT reset here: this is also the redial path, and
      * the whole point of the backoff is to outlive the client it was
      * advanced on (ws_backoff_reset). */
     s_ws_redial_due_us = 0;
@@ -4319,7 +4181,7 @@ static bool ws_demote_requested(void) { return s_ws_demote_pending; }
 static void ws_clear_demote_request(void)
 {
     s_ws_demote_pending = false;
-    s_ws_auth_failures = 0;
+    fos_cloud_accepted(&s_ws_redial);
 }
 
 #else /* !FOS_CLOUD_HAVE_WS */
@@ -4528,7 +4390,7 @@ static void cloud_task(void *arg)
                     if (now_us >= s_ws_redial_due_us) {
                         s_ws_redial_due_us = 0;
                         printf("ws: redialing (next backoff %lu ms)\n",
-                               (unsigned long)s_ws_backoff_ms);
+                               (unsigned long)s_ws_redial.window_ms);
                         ws_stop();
                         ws_start();
                         ws_stall_since_us = now_us;

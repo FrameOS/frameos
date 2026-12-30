@@ -205,6 +205,40 @@ suite "cloud enrollment":
     check not dead.ok
     check dead.retryable
 
+  test "a full account leaves the claim token good, and the frame asks again":
+    # docs/cloud-frames.md "Enrollment": a use is spent only when a frame is
+    # made, so the same token works once the owner has made room. One rule for
+    # both hosts (fos_cloud_enroll_answer): until 2026.12.10 a 403 here dropped
+    # the card's claim for good.
+    clearLinkState()
+    for (code, error) in [(403, "frame_quota_exceeded"), (403, "cloud_rendered_frame_quota_exceeded"),
+                          (429, "rate_limited"), (409, "conflict")]:
+      setStubResponse(code, %*{"error": error})
+      let outcome = enrollManagedFrame(providerUrl, "FRCT-quota", "", "", standaloneConfig())
+      check not outcome.ok
+      check outcome.status == code
+      check outcome.error == error
+      check outcome.retryable
+    setStubResponse(403, %*{"error": "frame_quota_exceeded"})
+    writeFile(pendingEnrollmentPath(), $(%*{
+      "claim_token": "FRCT-boot-quota",
+      "provider_url": providerUrl,
+    }))
+    let (resolved, attempted, outcome, _) = processPendingCloudEnrollment(standaloneConfig())
+    check attempted and not resolved and outcome.retryable
+    check fileExists(pendingEnrollmentPath())
+    discard clearPendingEnrollment()
+
+  test "a link token the provider refuses is refused for good":
+    # The device flow's bearer: 401 invalid, 403 scope, 409 another key. Only
+    # a rate limit and a server in trouble are worth asking again.
+    clearLinkState()
+    for (code, again) in [(400, false), (401, false), (403, false), (409, false), (429, true), (503, true)]:
+      setStubResponse(code, %*{"error": "no"})
+      let outcome = enrollManagedFrame(providerUrl, "", "bearer-token-1", "", standaloneConfig())
+      check not outcome.ok
+      check outcome.retryable == again
+
   test "pending boot enrollment file is consumed on success":
     clearLinkState()
     setStubResponse(200, %*{
