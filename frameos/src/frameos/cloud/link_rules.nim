@@ -71,6 +71,7 @@ proc fos_url_host_is_local(host: cstring): bool
 # nil from here, where the words are the runtime's own.
 proc fos_url_transport_ok(url: cstring, ws: bool, reason: pointer): bool
 proc fos_url_host_port(url: cstring, ws: bool, host: cstring, hostLen: csize_t, port: ptr cint): bool
+proc fos_ws_url_matches_provider(wsUrl, cloudUrl: cstring): bool
 {.pop.}
 
 # ---------------------------------------------------------------------------
@@ -166,3 +167,21 @@ proc providerHostPort*(url: string, ws = false): string =
   var port: cint = 0
   if fos_url_host_port(url.cstring, ws, cast[cstring](addr host[0]), csize_t(host.len), addr port):
     result = ($cast[cstring](addr host[0])).toLowerAscii() & ":" & $port
+
+proc wsUrlOk*(wsUrl, providerUrl: string): bool =
+  ## May the management socket be dialed at `wsUrl`, the full `ws://` or
+  ## `wss://` URL an enrollment answered with (docs/cloud-frames.md
+  ## "Enrollment")? It is held to the provider URL's own transport rule, and
+  ## one that names this machine itself counts only while the provider does
+  ## too (`fos_ws_url_matches_provider`: anything else is a leftover of a
+  ## development setup). False is "dial `{provider}{ws_path}`", never an
+  ## error.
+  wsUrl.len > 0 and '\0' notin providerUrl and transportOk(wsUrl, ws = true) and
+    fos_ws_url_matches_provider(wsUrl.cstring, providerUrl.cstring)
+
+proc wsDialUrl*(wsUrl: string): string =
+  ## A `ws://` / `wss://` URL as the `http://` / `https://` one the upgrade is
+  ## made on. "" for anything else.
+  if wsUrl.toLowerAscii().startsWith("wss://"): "https://" & wsUrl[6 .. ^1]
+  elif wsUrl.toLowerAscii().startsWith("ws://"): "http://" & wsUrl[5 .. ^1]
+  else: ""

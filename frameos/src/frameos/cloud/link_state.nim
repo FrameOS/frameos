@@ -153,7 +153,7 @@ proc resetLinkState*(state: JsonNode, pollError: string = "") =
               "local_fallback_enabled", "cloud_login_enabled",
               # Cloud-managed mode (docs/cloud-frames.md): leaving managed mode
               # or resetting the link always clears these too.
-              "mode", "frame_id", "ws_path", "scenes_checksum", "managed_enroll_error"]:
+              "mode", "frame_id", "ws_path", "ws_url", "scenes_checksum", "managed_enroll_error"]:
     if state.hasKey(key):
       state.delete(key)
   state["provider_url"] = %providerUrl
@@ -333,7 +333,7 @@ proc clearManagedMode*(state: JsonNode): bool =
   ## Re-enrolling later re-registers the SAME frame — the provider keys it on
   ## the linked client — so this switch is reversible in both directions.
   ## Returns true when anything was removed, i.e. when the caller must save.
-  for key in ["mode", "frame_id", "ws_path", "scenes_checksum", "managed_enroll_error"]:
+  for key in ["mode", "frame_id", "ws_path", "ws_url", "scenes_checksum", "managed_enroll_error"]:
     if state.hasKey(key):
       state.delete(key)
       result = true

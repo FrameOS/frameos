@@ -289,6 +289,7 @@ keeps its transport, its JSON, its storage and its words.
 | `POST /api/device/poll`: no answer, `428`, `429` and `5xx` leave the code up | `fos_cloud_poll_answer` | the runtime ended the link on a `429` or a `502` |
 | The poll interval is the provider's where it is 1 to 60 s, else 5 | `fos_cloud_poll_interval_s` | the runtime had no upper bound |
 | `http://` and `ws://` only to a local host; the host that is checked is the host that is dialed | `fos_url_transport_ok`, `fos_url_host_port` | a second copy in Nim that read `010.0.0.1` as private (the resolver reads 8.0.0.1) and `fd.example.com::` as an IPv6 literal; the C read `[::1]@example.com` as local |
+| the socket is dialed at the enrollment's `ws_url` where it holds: the same transport rule, and a loopback one only while the provider is loopback | `fos_ws_url_matches_provider`, the runtime's `wsUrlOk` | the runtime ignored every `ws_url` and dialed `{provider}{ws_path}` (until 2026.12.10), so a hub on another origin or port never saw a Linux frame |
 
 What stays each host's, on purpose, and is an argument or the caller's own
 code:

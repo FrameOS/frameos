@@ -1437,6 +1437,20 @@ suite "interpreted scene payload validation":
     ]).ok
 
 suite "cloud hub helpers":
+  test "the management socket is dialed at ws_url where the enrollment gave one":
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws", "") ==
+      "https://cloud.example.com/api/frames/ws"
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws",
+                              "wss://hub.example.com/socket") == "https://hub.example.com/socket"
+    check managementSocketUrl("http://localhost:3000", "/api/frames/ws",
+                              "ws://localhost:3100/api/frames/ws") == "http://localhost:3100/api/frames/ws"
+    # One that fails the rule (the state file is the frame's to edit) is not
+    # dialed: the ws_path flow.
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws",
+                              "ws://hub.example.com/socket") == "https://cloud.example.com/api/frames/ws"
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws",
+                              "ws://localhost:3100/socket") == "https://cloud.example.com/api/frames/ws"
+
   test "Sec-WebSocket-Accept is computed per RFC 6455":
     # The worked example from RFC 6455 §1.3.
     check webSocketAcceptFor("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="

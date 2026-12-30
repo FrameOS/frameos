@@ -372,6 +372,11 @@ proc enrollManagedFrame*(providerUrl, claimToken, bearerToken, name: string,
 
     let frameId = response{"frame_id"}
     let wsPath = response{"ws_path"}.getStr(DEFAULT_MANAGED_WS_PATH)
+    # Optional: where the socket lives when that is not the enrollment's own
+    # origin. Kept only when it passes the transport rule (`wsUrlOk`); a
+    # value that does not is ignored and the `ws_path` flow stands. Until
+    # 2026.12.10 the runtime ignored every `ws_url` (the ESP32 dialed it).
+    let wsUrl = response{"ws_url"}.getStr("")
     let scope = response{"scope"}.getStr("frame:managed")
     let accessToken = response{"access_token"}.getStr("")
     if claimToken.len > 0 and accessToken.len == 0:
@@ -414,6 +419,10 @@ proc enrollManagedFrame*(providerUrl, claimToken, bearerToken, name: string,
       if frameId != nil and frameId.kind != JNull:
         state["frame_id"] = frameId
       state["ws_path"] = %wsPath
+      if wsUrlOk(wsUrl, normalizedUrl):
+        state["ws_url"] = %wsUrl
+      elif state.hasKey("ws_url"):
+        state.delete("ws_url")
       if state.hasKey("managed_enroll_error"):
         state.delete("managed_enroll_error")
       saveCloudLinkState(state)
