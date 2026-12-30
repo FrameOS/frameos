@@ -5843,3 +5843,29 @@ Looked at with it:
   without.
 - **The console's text stays as it is** (owner, 2026-12-30): stored deflated
   it was about −11 KB, for 241 `printf`s rewritten and no `-Wformat` on them.
+
+## What mbedTLS kept and nothing read: −5,520 (2026-12-30)
+
+ESP-IDF's `esp_config.h` turns some of mbedTLS on with no option for it.
+`embedded/esp32/fos_mbedtls_config.h`, which every mbedTLS file reads after
+it, turns off what nothing in the firmware can reach:
+
+| | |
+|---|---|
+| `MBEDTLS_X509_REMOVE_INFO` | the name and the description of every OID (2.9 KB of text), for the functions that print a certificate; ESP-IDF calls one at a debug log level alone, and none was in the image |
+| `MBEDTLS_PKCS12_C` | a private key locked with a password in PKCS#12's way: no caller hands a parser a password |
+| CFB, OFB, and three of the four paddings | modes TLS, WPA and Bluetooth have no use for |
+
+The image: 3,272,576 → 3,267,056, on main 6c96ac5d4. No cipher suite, curve,
+key exchange or certificate is lost: ARIA, CCM and static RSA stay, as decided
+above. XTS stays too: ESP-IDF's NVS compiles against it.
+
+Checked on a SenseCAP Indicator and an AMOLED 1.75: a scene that asks ten
+hosts, one of TLS 1.3 alone, others of 1.2 with ECDSA and RSA certificates,
+and three with a bad certificate, refused as before. mbedTLS built on the host with
+and without the switches reads the same keys (SEC1, PKCS#1, PKCS#8) and
+certificates, and answers "password required" to the same locked ones. The
+frame's own HTTPS server was not run: no bench board has the memory for it.
+
+`link_order.txt` written again for this and the two cuts before it: −304,
+where the tool's model said 575 fewer long calls. Left as it is.
