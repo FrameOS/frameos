@@ -304,8 +304,8 @@ not.
 
 | | Before | After |
 | --- | --- | --- |
-| Runtime binary | 55,247,496 B | 55,346,216 B (+98,720) |
-| text / data / bss | 48,554,771 / 241,648 / 490,368 | 48,636,100 / 242,104 / 491,328 |
+| Runtime binary | 55,247,496 B | 55,350,856 B (+103,360) |
+| text / data / bss | 48,554,771 / 241,648 / 490,368 | 48,639,844 / 242,104 / 491,392 |
 | Engine threads, idle, 15 s after start | 26 | 27 |
 | Engine threads after a settings save | 27 | 27 |
 | Agent threads | | 13, and 14 after its first step |
