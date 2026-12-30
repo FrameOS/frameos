@@ -4009,6 +4009,7 @@ net of its glue, was not made:
 | `cursor_sprite.nim`, `panel_shape.nim`, `loading_mark.nim`, `refresh_interval.nim`, `render_scale.nim` | 7,339 | most | | | left: 1.2 to 2.0 KB each, none can gain 1.5 KB |
 | chroma's color texts (`parseHtmlColor` and the rest of the package's parsers) | 4,353 | 3,300 | not written | about −1.2 KB | left: a package's, and pixie's SVG reader calls it |
 | the panel packers (`embedded_main.nim`), `utils/text.nim`'s coverage loops, `utils/ink_light.nim`, `typed_ops.nim` | about 23,800 | all | | 0 | unchecked or -O2 loops: the dithers' finding |
+| `utils/resample.nim`, `utils/dither_rows.nim`, `utils/panel_damage.nim`, `utils/palette_pack.nim` | 11,834 | all | | 0 | the same: every loop of theirs is unchecked, a `hotLoop` or -O2 |
 | `scene_rhythm.nim`, `ui/keyboard.nim`, `ui/theme.nim`, `sound_embedded.nim`, `screen_lock.nim`, `event_log.nim`, `frame_page.nim`, `tones.nim`, `json_text.nim` | 39,265 | about 0 | | 0 | refs, seqs, strings and JSON in every proc |
 
 What is left of the engine's Nim after these is what the ports before
@@ -4017,7 +4018,8 @@ the rest of `input_state.nim` 6.5 KB, `ui/events.nim` 9.7 KB,
 `embedded_runtime.nim` 20.2 KB), the natives of `app_runtime.nim` (147.8 KB)
 and the interpreter's scene tree (39.3 KB). Those move when an event's
 payload is values and a native's arguments are read by a typed bridge, not
-by a port of the module as it is.
+by a port of the module as it is. Nothing else in the map was found that a
+port makes 1.5 KB smaller.
 
 ## A color profile's arithmetic in C: −3,104 (2026-12-26)
 
