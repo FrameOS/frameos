@@ -38,6 +38,21 @@ type
       ## This zone into the system's clock, whatever frame.json says: what a
       ## cloud's `set_settings` or an enrollment handed the engine. [0] the
       ## zone, an IANA name. Reply: [0] why it was not set, "" when it was.
+    svUpgradeStatus = 6
+      ## How the frame's update stands: the upgrade's status file with this
+      ## host's target (frameos/upgrade.nim). Reply: [0] the status as the
+      ## JSON text the admin route answers with.
+    svUpgradeCheck = 7
+      ## The same, having asked GitHub which release an update installs from
+      ## here (docs/upgrade-stops.md). Reply: [0] the same JSON text.
+    svUpgradeDryRun = 8
+      ## What an update would install: written to the status file, nothing
+      ## downloaded. Reply: [0] that status as JSON text.
+    svUpgradeSchedule = 9
+      ## Start `frameos upgrade` as a process of its own. [0] "1": not while
+      ## one is under way (a cloud's nudge is delivered at least once).
+      ## Reply: [0] one of the `Upgrade...` words below; [1] the status as
+      ## JSON text when scheduled, else why not.
 
   SystemEvent* = enum
     seLog = 1
@@ -50,6 +65,14 @@ type
     ## order they came; two lanes do not wait for one another.
     slInline   ## answered by the thread that reads the channel
     slSettings ## what a settings save applies to the operating system
+    slUpgrade  ## the update's status file, and starting one
+    slRelease  ## what asks GitHub about releases: it waits for the network
+
+const
+  UpgradeScheduled* = "scheduled"
+  UpgradeInFlight* = "in_flight" ## one is under way, and the ask said not then
+  UpgradeRefused* = "refused"    ## nothing to start here (no installed release)
+  UpgradeFailed* = "failed"      ## the start was tried and failed
 
 proc systemAgentHello*(): string =
   ## What the agent says first and the engine expects to hear.
@@ -59,6 +82,8 @@ proc laneOf*(verb: SystemVerb): SystemLane =
   case verb
   of svPing: slInline
   of svTimezone, svMounts, svDriverSetup, svSystemTimeZone: slSettings
+  of svUpgradeStatus, svUpgradeSchedule: slUpgrade
+  of svUpgradeCheck, svUpgradeDryRun: slRelease
 
 proc verbOf*(number: uint16, verb: var SystemVerb): bool =
   ## The verb a frame names, false for a number this build has none for.

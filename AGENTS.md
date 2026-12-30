@@ -2781,7 +2781,8 @@
   (`frameos/system_agent/`: `link.nim` the engine's one thread for it,
   `agent.nim` the far side, `protocol.nim` the verbs). What a frame applies
   to its operating system is a verb there (so far the time zone, Samba mounts
-  and driver setup of a settings save), asked with `askSystemAgent` /
+  and driver setup of a settings save, and the update's status, check and
+  start: `frameos/upgrade_requests.nim`), asked with `askSystemAgent` /
   `sendSystemAgent` and answered in byte strings: never a new thread of the
   engine, and never a ref, a config object or a JsonNode across. The agent
   reads frame.json itself, so no secret frame.json holds is a field, and the

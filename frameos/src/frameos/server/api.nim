@@ -81,6 +81,14 @@ proc jsonResponse*(request: Request, statusCode: httpcore.HttpCode, payload: Jso
   headers["X-Content-Type-Options"] = "nosniff"
   request.respond(int(statusCode), headers, $payload)
 
+proc jsonTextResponse*(request: Request, statusCode: httpcore.HttpCode, text: string) =
+  ## A body that is JSON text already (an answer of the system agent's):
+  ## sent as it is, not parsed to be written again.
+  var headers: mummy.HttpHeaders
+  headers["Content-Type"] = "application/json"
+  headers["X-Content-Type-Options"] = "nosniff"
+  request.respond(int(statusCode), headers, text)
+
 proc pageHeaders*(frameable = false): mummy.HttpHeaders =
   ## An HTML page of the frame's own. Never sniffed as anything else. Unless
   ## `frameable`, only the frame's own pages may put it in a frame: the admin
