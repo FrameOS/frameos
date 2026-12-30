@@ -101,6 +101,7 @@ construction); `pnpm dev`'s `wasm` pane builds the bundle.
 | | |
 |---|---|
 | ESP32-S3 image | +80 bytes (3,261,232 to 3,261,312): `fos_canvas_rule.c` 218, `frameos_display.c` -128, `main.c` -15 |
+| ESP32-S31 image | -16 bytes (3,648,720 to 3,648,704) |
 | wasm runtime | `frameos.wasm` +2,205 bytes (5,478,555 to 5,480,760; +1,222 gzipped), `frameos.js` +1,212 |
 | a backend's ask, cold | one Node process: 62 to 110 ms for a board's four answers (start Node 3 ms, the runtime 21 ms, the calls 0.3 ms, the rest Node's own start and exit) |
 | a backend's ask, warm | a dictionary lookup, 3 to 10 µs; the drawer's layout is 350 to 375 µs a frame with or without it |

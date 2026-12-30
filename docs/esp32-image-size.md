@@ -2336,7 +2336,8 @@ What a board's canvas is and where it is the panel's picture moved out of
 `frameos_display.c` and `main.c` into one C file the wasm runtime compiles
 too (`frameos/src/frameos/canvas/fos_canvas_rule.c`, greenfield step 5.7,
 docs/esp32-memory.md "The canvas rule"), so the control planes ask it there
-and keep no copy. The S3 image: **+80 bytes** (3,261,232 to 3,261,312).
+and keep no copy. The S3 image: **+80 bytes** (3,261,232 to 3,261,312); the
+S31 image -16 (3,648,720 to 3,648,704, #1662's firmware-size comment).
 `fos_canvas_rule.c` is 218 (the buffer size 68 with its 10-byte table, the
 canvas's bits 44, the sharing 39), `frameos_display.c` gave back 128 and
 `main.c` 15. It is not zero because the rule is now functions with arguments
