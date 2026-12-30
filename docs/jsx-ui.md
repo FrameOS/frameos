@@ -126,11 +126,11 @@ turns); a shape is filled at its first sight and blended from its kept mask
 from the second, and where an edge of it lies on one of the five lines a
 pixel's row is sampled at, to the last bit of a float, the two differ by that
 line along the edge (a frame that is not its whole render is held, pixel by
-pixel, to the nearer of that and the whole render with no mask kept: one
-sequence in 660,000 came to that); and a box that scrolls with no background
-of its own, drawn as a layer, takes its parent's flat colour for what is
-behind it, whatever an earlier sibling paints into its box (the generator
-gives such a box a background).
+pixel, to the nearer of that and the whole render with no mask kept: a
+sequence in some hundred thousand comes to that); and a box that scrolls with
+no background of its own, drawn as a layer, takes its parent's flat colour
+for what is behind it, whatever an earlier sibling paints into its box (the
+generator gives such a box a background).
 
 **A box that moved is moved as pixels.** An absolute box whose place changed
 and nothing else (a window dragged, a popup put elsewhere) is emitted where it

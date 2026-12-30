@@ -31,6 +31,7 @@ const Found = [
   (7448'i64, "boxes that overlap added up to the frame: a canvas drawn into outside them kept its pixels"),
   (516306'i64, "a box moved under a clip on half a pixel: its last row neither moved nor drawn"),
   (785966'i64, "a layer's box grew while its scroll went back: the row that came into sight above it never drawn"),
+  (1004538'i64, "and grew by more than its scroll went back: the rows that came into sight below it never drawn"),
   (752404'i64, "a canvas shown at four times its size, drawn into: the damage two pixels short of what it blends into"),
 ]
 

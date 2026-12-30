@@ -937,12 +937,13 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
       var lo, hi: int
       # (Rows that come into sight above and below at once, a box that grew
       # while its scroll went back, are all drawn: taken for a scroll down,
-      # the rows above stayed as the ring was made.)
+      # the rows above stayed as the ring was made, and taken for a scroll
+      # up, the rows below.)
       if layer.hi > layer.lo and b > layer.hi and a >= layer.lo and a < layer.hi:
         (lo, hi) = (max(layer.lo, b - height), b)       # down: kept above
         layer.drawRows(layer.hi, b)
         drew.add (layer.hi, b)
-      elif layer.hi > layer.lo and a < layer.lo and b > layer.lo:
+      elif layer.hi > layer.lo and a < layer.lo and b > layer.lo and b <= layer.hi:
         (lo, hi) = (a, min(layer.hi, a + height))       # up: kept below
         layer.drawRows(a, layer.lo)
         drew.add (a, layer.lo)
