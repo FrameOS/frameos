@@ -104,6 +104,7 @@ suite "the system agent's link":
 
   teardown:
     stopSystemAgent()
+    dropFlags()
 
   test "without a link a call is an error at once":
     let reply = askSystemAgent(svPing, ["x"])
@@ -277,7 +278,6 @@ suite "the system agent's link":
   test "nothing a caller sent is in a log line":
     # Every line this process logged through all of the above, the link's own
     # (systemAgent:start, systemAgent:exit) among them.
-    dropFlags()
     drainLogs()
     check everLogged.len > 0
     var linkLines = 0
