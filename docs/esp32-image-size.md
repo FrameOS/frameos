@@ -3070,7 +3070,7 @@ the Nim alone, worth perhaps 1 to 2 KB. Motion's arithmetic (2.1 KB) and a
 page turn's (1.3 KB) are the same story at a smaller size: under 0.5 KB
 each.
 
-## The display list reads its items where they lie: −1,900 in its object (2026-12-30)
+## The display list reads its items where they lie: −1,248 (2026-12-30)
 
 The paragraph above left the display list's compare as the next port to C
 and guessed 2 to 3 KB. Greenfield 5.5 took it up: first a test that sees a
@@ -3084,8 +3084,9 @@ lies, a callback for what holds a ref: two items draw the same, a text's
 glyphs compared, an `<svg>`'s elements compared, a box added), compiled with
 `fos_layout.c`'s flags. The C is 1,303 bytes, and the module is 1,418
 smaller with the walk out of it (`diffLists` 3,526 → 1,149, its setup, and
-1,040 bytes of what it did kept as the four callbacks): net −115 bytes, for
-a second copy of the item's layout to keep in step. The walk is not
+1,040 bytes of what it did kept as the four callbacks): net −115 bytes in
+objects (the draft was never linked), for a second copy of the item's
+layout to keep in step. The walk is not
 arithmetic over plain values: nearly every step of it asks something of a
 ref (a group's placement, a picture's version, a text's run), and those
 questions stay Nim on either side. The moves (`groupMove` 3.8 KB,
@@ -3111,12 +3112,17 @@ have saved were copies, and they go without one:
   are walked where they lie (`lying`), in the five procs whose loop cannot
   change the item.
 
-`display_list.nim`'s object, compiled with the firmware's own command line
-(before the link): 39,601 → 37,701, **−1,900 bytes**. By function:
-`diffLists` −390, `scrollMove` −162, `groupMove` −154, `drawLeaf` −129,
-`renderPlaced` −113, `paintedBounds` −104, `movable` −90, `boundsUnder` −65,
-the item's `=destroy` −56, `under` −53, `hiddenUnder` −52, `strays` −46,
-`place` −40, type tables −28.
+**The image: 3,262,080 → 3,260,832, −1,248 bytes** (CI's builds of the
+change before and of this; the map has `display_list.nim` at 32,298 →
+31,052), and −1,040 on the S31 (3,649,312 → 3,648,272).
+`display_list.nim`'s object alone, compiled with the firmware's own command
+line before the build's passes and the link, is 39,601 → 37,701, −1,900: the
+image keeps two thirds of an object's bytes here, and the draft in C above
+was measured in objects. By function, in the object: `diffLists` −390,
+`scrollMove` −162, `groupMove` −154, `drawLeaf` −129, `renderPlaced` −113,
+`paintedBounds` −104, `movable` −90, `boundsUnder` −65, the item's
+`=destroy` −56, `under` −53, `hiddenUnder` −52, `strays` −46, `place` −40,
+type tables −28.
 
 **Time and the heap, on a host** (x86-64, `--opt:speed`; a 480×480 dithered
 RGB565 panel with two buffers, as a SenseCAP Indicator's; µs a frame, the
