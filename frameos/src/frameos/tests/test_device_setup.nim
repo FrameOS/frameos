@@ -4,6 +4,45 @@ import ../../drivers/inkyPython/inkyPython as inkyPythonDriver
 import ../../drivers/noSpi/noSpi as noSpiDriver
 import ../../drivers/spi/spi as spiDriver
 
+block test_a_test_binary_runs_no_setup_command_unless_its_test_says_so:
+  # With no runner set, a setup command in a test binary used to be run for
+  # real, `sudo -n timedatectl set-timezone` among them.
+  let marker = getTempDir() / ("frameos-setup-command-ran-" & $getCurrentProcessId())
+  removeFile(marker)
+  try:
+    let refused = runSetupCommand("touch " & shellQuote(marker), raiseOnError = false)
+    doAssert refused.exitCode != 0
+    doAssert not fileExists(marker)
+    doAssertRaises(OSError):
+      discard runSetupCommand("touch " & shellQuote(marker))
+    # No `&`: the shell is waited for, so the file would be there by now.
+    runSetupCommandDetached("touch " & shellQuote(marker))
+    doAssert not fileExists(marker)
+
+    # A runner a test set is asked, and letting go of it refuses again.
+    var asked: seq[string] = @[]
+    setSetupCommandRunnerForTest(proc(command: string): SetupCommandResult =
+      asked.add(command)
+      ("", 0)
+    )
+    doAssert runSetupCommand("touch " & shellQuote(marker)).exitCode == 0
+    doAssert asked.len == 1
+    resetSetupCommandRunnerForTest()
+    doAssert runSetupCommand("touch " & shellQuote(marker), raiseOnError = false).exitCode != 0
+    doAssert not fileExists(marker)
+
+    # A test about a real command asks for it.
+    runSetupCommandsForRealInTest(true)
+    doAssert runSetupCommand("touch " & shellQuote(marker)).exitCode == 0
+    doAssert fileExists(marker)
+    removeFile(marker)
+    runSetupCommandDetached("touch " & shellQuote(marker))
+    doAssert fileExists(marker)
+  finally:
+    runSetupCommandsForRealInTest(false)
+    resetSetupCommandRunnerForTest()
+    removeFile(marker)
+
 block test_retrying_setup_command_succeeds_after_a_transient_failure:
   var commands: seq[string] = @[]
   setSetupCommandRunnerForTest(proc(command: string): SetupCommandResult =
