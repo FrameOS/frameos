@@ -111,7 +111,9 @@ def _accepted_boot_ip(frame: Frame, log: dict, ip: str | None) -> str | None:
 def _frameos_version_from_boot(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
-    match = re.search(r"v?(\d+\.\d+\.\d+)", value)
+    # Bounded: the text is the frame's, and an open-ended run of digits is
+    # searched again from each of them.
+    match = re.search(r"(\d{1,9}\.\d{1,9}\.\d{1,9})", value)
     return match.group(1) if match else None
 
 
