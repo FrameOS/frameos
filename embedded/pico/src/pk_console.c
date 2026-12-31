@@ -8,6 +8,8 @@
 #include "pico/stdlib.h"
 
 #include "pk_args.h"
+#include "pk_cloud.h"
+#include "pk_cloud_store.h"
 #include "pk_config.h"
 #include "pk_config_keys.h"
 #include "pk_console_queue.h"
@@ -67,6 +69,14 @@ static void join_args(char **argv, int first, int argc, char *dst, size_t cap)
     for (int i = first; i < argc && len + 1 < cap; i++) {
         len += (size_t)snprintf(dst + len, cap - len, "%s%s", i > first ? " " : "", argv[i]);
     }
+}
+
+// A render pass holds the panel, a cloud session the frame's one TLS
+// session and the link it is signing with: what would write flash, scan or
+// restart waits for either to end.
+static bool busy(void)
+{
+    return pk_render_stats()->busy || pk_cloud_busy();
 }
 
 static pk_set_result_t run_set(const char *key, const char *value, char *message, size_t message_cap)
@@ -209,7 +219,7 @@ static void handle_usb_api(int argc, char **argv)
         usb_ok(name);
         pk_reboot();
     } else if (strcmp(name, "wifi-scan") == 0) {
-        if (pk_render_stats()->busy) usb_error(name, "ESP_ERR_INVALID_STATE", "busy rendering, try again");
+        if (busy()) usb_error(name, "ESP_ERR_INVALID_STATE", "busy, try again");
         else usb_wifi_scan();
     } else if (strcmp(name, "render") == 0 || strcmp(name, "reload") == 0) {
         s_render_requested = true;
@@ -265,6 +275,17 @@ static void print_status(void)
     printf("backend:  %s\n", config->backend_url[0] ? config->backend_url : "(unset)");
     printf("frame_id: %lu\n", (unsigned long)config->frame_id);
     printf("api_key:  %s\n", config->api_key[0] ? "(set)" : "(unset)");
+    const pk_cloud_link_t *link = pk_cloud_link();
+    pk_cloud_state_t cloud = pk_cloud_link_state(link);
+    if (link->cloud_url[0] == '\0') {
+        printf("cloud:    (unset)\n");
+    } else {
+        printf("cloud:    %s, %s%s%s%s%s\n", link->cloud_url,
+               cloud == PK_CLOUD_ENROLLED ? "enrolled as " : cloud == PK_CLOUD_PENDING ? "claim code waiting" : "not linked",
+               cloud == PK_CLOUD_ENROLLED ? link->frame_id : "",
+               cloud == PK_CLOUD_ENROLLED && config->backend_url[0] ? " (the backend draws)" : "",
+               pk_cloud_error()[0] ? ": " : "", pk_cloud_error());
+    }
     printf("panel:    %s\n", config->panel[0] ? config->panel : "(unset)");
     printf("hardware: %s\n", config->hardware_preset[0] ? config->hardware_preset : "custom");
     printf("pins:     %s\n", pins);
@@ -308,8 +329,8 @@ static void handle_line(char *line)
         store_wifi(argv[1], argc > 2 ? argv[2] : "");
         printf("ok, rebooting to connect\n");
         pk_reboot();
-    } else if (strcmp(command, "wifi-scan") == 0 && pk_render_stats()->busy) {
-        printf("busy rendering, try again\n");
+    } else if (strcmp(command, "wifi-scan") == 0 && busy()) {
+        printf("busy, try again\n");
     } else if (strcmp(command, "wifi-scan") == 0) {
         size_t count = 0;
         const pk_wifi_network_t *networks = pk_wifi_scan(&count);
@@ -359,14 +380,14 @@ static void handle_line(char *line)
 // from inside the pass); everything else is answered at once.
 static void take_line(char *line)
 {
-    if (pk_render_stats()->busy && pk_console_waits_for_panel(line)) {
+    if (busy() && pk_console_waits_for_panel(line)) {
         bool usb_api = pk_console_is_usb_api(line);
         if (!pk_console_queue_push(&s_waiting, line)) {
-            if (usb_api) usb_error("usb_api", "ESP_ERR_INVALID_STATE", "busy rendering, try again");
-            else printf("busy rendering, try again\nframeos> ");
+            if (usb_api) usb_error("usb_api", "ESP_ERR_INVALID_STATE", "busy, try again");
+            else printf("busy, try again\nframeos> ");
         } else if (!usb_api) {
             // The browser's framed dialect gets its one answer when it runs.
-            printf("queued until the panel refresh ends\nframeos> ");
+            printf("queued until the frame is done\nframeos> ");
         }
         stdio_flush();
         return;
@@ -376,7 +397,7 @@ static void take_line(char *line)
 
 void pk_console_poll(void)
 {
-    if (!pk_render_stats()->busy) {
+    if (!busy()) {
         static char waiting[PK_CONSOLE_QUEUE_LINE_MAX];
         while (pk_console_queue_pop(&s_waiting, waiting, sizeof(waiting))) handle_line(waiting);
     }

@@ -3,13 +3,14 @@
     "The machine-readable half of docs/cloud-frames.md: the rules every",
     "implementation of the cloud verb layer must agree on. Edit THIS file,",
     "then run `python3 frameos/tools/generate_cloud_contract.py` — it writes",
-    "the tables for the Linux runtime (Nim), the ESP32 firmware (C), the",
-    "cloud (TS) and the SPA (TS). docs/cloud-frames-fixtures.json holds the",
-    "conformance cases all three verb-layer implementations run.",
+    "the tables for the Linux runtime (Nim), the ESP32 and Pico firmware (C),",
+    "the cloud (TS) and the SPA (TS). docs/cloud-frames-fixtures.json holds the",
+    "conformance cases every verb-layer implementation runs.",
     "",
     "Rule language (validators are ~100 lines per language, see",
     "frameos/src/frameos/cloud/contract.nim, embedded/esp32/main/",
-    "fos_cloud_contract.c, cloud/apps/auth-web/src/lib/cloud-frames-contract.ts):",
+    "fos_cloud_contract.c, embedded/pico/src/pk_cloud_contract.c,",
+    "cloud/apps/auth-web/src/lib/cloud-frames-contract.ts):",
     "  {type: bool}",
     "  {type: int, min?, max?, enum?}              integers only",
     "  {type: number, min?, max?}                  int or float",
@@ -45,18 +46,30 @@
     "issued by some provider code path: the cloud's contract test scans its",
     "sources for each verb, so a verb both planes implement and nobody sends",
     "(get_state / get_logs until the states route and the log-ring pull) fails",
-    "there instead of sitting in the table unused."
+    "there instead of sitting in the table unused.",
+    "",
+    "`thinProfiles` (2026-12-31): a profile of a board its control plane renders",
+    "for and that has no runtime of its own (the Pico: embedded/pico). It runs",
+    "no scene, holds no assets and has no schedule, so it takes a declared",
+    "subset: an entry names it where its firmware implements the entry, and",
+    "nothing more is asked of it. `parity` is the gap between the profiles that",
+    "run scenes, so a thin profile is left out of that count, and a thin",
+    "profile takes nothing that no such profile takes. Its settings are two",
+    "kinds: what the board applies (name, rotate, the sleep switches, debug),",
+    "and what only its plane reads when it draws (timezone, palette, colors,",
+    "event_map, render_scale), which the board checks, acks and forgets."
   ],
   "version": 1,
-  "profiles": ["linux", "esp32"],
+  "profiles": ["linux", "esp32", "pico"],
+  "thinProfiles": ["pico"],
   "settings": {
     "name": {
       "rule": {"type": "string", "minLen": 1, "maxLen": 256},
-      "profiles": {"linux": {"since": null}, "esp32": {"since": null}}
+      "profiles": {"linux": {"since": null}, "esp32": {"since": null}, "pico": {"since": null}}
     },
     "rotate": {
       "rule": {"type": "int", "enum": [0, 90, 180, 270]},
-      "profiles": {"linux": {"since": null}, "esp32": {"since": null, "restart": true}}
+      "profiles": {"linux": {"since": null}, "esp32": {"since": null, "restart": true}, "pico": {"since": null}}
     },
     "scaling_mode": {
       "rule": {"type": "string", "enum": ["contain", "cover", "stretch", "center"]},
@@ -65,7 +78,7 @@
     "render_scale": {
       "$comment": "frame.json `renderScale`: what JSX from a .tsx or .jsx app is laid out for, as a panel this many times smaller, drawn sharp at full size (docs/jsx-ui.md, \"Scale\"). 0 = automatic: the panel's shorter edge over 600 px, rounded down to a quarter, at least 1. A scene's own `settings.renderScale`, or a field with role renderScale, wins over it.",
       "rule": {"type": "number", "min": 0, "max": 4},
-      "profiles": {"linux": {"since": "2026.10.22"}, "esp32": {"since": "2026.10.22"}}
+      "profiles": {"linux": {"since": "2026.10.22"}, "esp32": {"since": "2026.10.22"}, "pico": {"since": null}}
     },
     "frame_settings_on_screen": {
       "$comment": "frame.json `frameSettingsOnScreen`: whether the settings panel on the frame's own screen offers the frame page behind its gear (Wi-Fi, rotation, scale, Render again, Restart FrameOS, Reboot; docs/scene-settings.md \"The frame page\"). Never hides the scene's settings form. Absent = true. An unlock on the device wins over false: a file `frameos-settings-unlock` on a Pi's boot partition, `set settings_unlock 1` on an ESP32's USB console.",
@@ -74,7 +87,7 @@
     },
     "timezone": {
       "rule": {"type": "string", "minLen": 1, "maxLen": 64, "format": "iana_zone"},
-      "profiles": {"linux": {"since": null}, "esp32": {"since": "2026.8.34"}}
+      "profiles": {"linux": {"since": null}, "esp32": {"since": "2026.8.34"}, "pico": {"since": null}}
     },
     "timezone_data": {
       "$comment": "The zone's tzdata slice for a chip without a tz database; command payload only, never a stored setting. null = fetch it yourself.",
@@ -85,7 +98,7 @@
     },
     "debug": {
       "rule": {"type": "bool"},
-      "profiles": {"linux": {"since": null}, "esp32": {"since": "2026.8.31"}}
+      "profiles": {"linux": {"since": null}, "esp32": {"since": "2026.8.31"}, "pico": {"since": null}}
     },
     "flip": {
       "rule": {"type": "string", "enum": ["", "horizontal", "vertical", "both"]},
@@ -167,7 +180,7 @@
         "required": ["colors"]
       },
       "extraChecks": ["colorNames, when present, has exactly as many entries as colors"],
-      "profiles": {"linux": {"since": "2026.8.31", "restart": true}, "esp32": {"since": "2026.10.4"}}
+      "profiles": {"linux": {"since": "2026.8.31", "restart": true}, "esp32": {"since": "2026.10.4"}, "pico": {"since": null}}
     },
     "colors": {
       "$comment": "frame.json's colors: which of the two dithers a color e-paper gets (`dither`: neutral, the default, or warm; from 2026.12.8, newer than the key itself, whose `since` stays: firmware before it refuses the whole push on the sub-key, so both the cloud route and the SPA hold it back below that floor), the automatic fit of drawn images into the panel's range (default = on when the panel dithers to a palette) and a frame-wide colour correction with the sidecar's slider set (docs/asset-color-profiles.md).",
@@ -192,7 +205,7 @@
           }
         }
       },
-      "profiles": {"linux": {"since": "2026.10.2"}, "esp32": {"since": "2026.10.2"}}
+      "profiles": {"linux": {"since": "2026.10.2"}, "esp32": {"since": "2026.10.2"}, "pico": {"since": null}}
     },
     "device_config": {
       "$comment": "STRICTLY the partial-refresh policy; the rest of deviceConfig is hardware wiring and stays the device's own (the persist path patches).",
@@ -238,7 +251,8 @@
           "type": "array",
           "items": {"type": "object", "keys": {"event": {"type": "string", "minLen": 1, "maxLen": 63}, "match": {"type": "object", "open": true}, "as": {"type": "object", "open": true}, "emit": {"type": "string", "enum": ["render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat"]}}, "required": ["event"]},
           "maxItems": 12
-        }}
+        }},
+        "pico": {"since": null}
       }
     },
     "device": {
@@ -262,12 +276,12 @@
     },
     "deep_sleep": {
       "rule": {"type": "bool"},
-      "profiles": {"esp32": {"since": null}},
+      "profiles": {"esp32": {"since": null}, "pico": {"since": null}},
       "parity": {"only": "esp32", "why": "ESP32 power management; a Pi has no deep sleep."}
     },
     "deep_sleep_on_battery": {
       "rule": {"type": "bool"},
-      "profiles": {"esp32": {"since": null}},
+      "profiles": {"esp32": {"since": null}, "pico": {"since": null}},
       "parity": {"only": "esp32", "why": "ESP32 power management; a Pi has no deep sleep or battery sense."}
     },
     "awake_after_input_seconds": {
@@ -516,21 +530,21 @@
     "driver_key": "^[A-Za-z][A-Za-z0-9_.-]*$"
   },
   "verbs": [
-    {"type": "set_scenes", "scope": null, "content": true, "profiles": ["linux", "esp32"]},
+    {"type": "set_scenes", "scope": null, "content": true, "profiles": ["linux", "esp32", "pico"]},
     {"type": "scenes_patch", "scope": null, "content": true, "profiles": ["esp32"],
      "parity": {"only": "esp32",
                 "why": "A set_scenes sent as only what changed. The ESP32 keeps one file per scene on a small flash partition, so a one-scene change is one file written instead of the whole set again (embedded/esp32/README.md, Scene storage). The Linux runtime keeps one scenes.json.gz and has the memory to take the whole list; a provider sends it set_scenes."}},
-    {"type": "set_current_scene", "scope": null, "content": true, "profiles": ["linux", "esp32"]},
-    {"type": "set_settings", "scope": null, "content": true, "profiles": ["linux", "esp32"]},
+    {"type": "set_current_scene", "scope": null, "content": true, "profiles": ["linux", "esp32", "pico"]},
+    {"type": "set_settings", "scope": null, "content": true, "profiles": ["linux", "esp32", "pico"]},
     {"type": "set_schedule", "scope": null, "content": true, "profiles": ["linux", "esp32"]},
-    {"type": "refresh_service_settings", "scope": "settings:services", "content": true, "profiles": ["linux", "esp32"]},
-    {"type": "get_state", "scope": null, "profiles": ["linux", "esp32"]},
+    {"type": "refresh_service_settings", "scope": "settings:services", "content": true, "profiles": ["linux", "esp32", "pico"]},
+    {"type": "get_state", "scope": null, "profiles": ["linux", "esp32", "pico"]},
     {"type": "get_logs", "scope": "telemetry:logs", "profiles": ["linux", "esp32"]},
     {"type": "get_metrics", "scope": "telemetry:metrics", "profiles": ["linux", "esp32"]},
-    {"type": "render", "scope": null, "profiles": ["linux", "esp32"]},
-    {"type": "scene_event", "scope": null, "content": true, "profiles": ["linux", "esp32"]},
-    {"type": "reboot", "scope": null, "profiles": ["linux", "esp32"]},
-    {"type": "restart_runtime", "scope": null, "profiles": ["linux", "esp32"]},
+    {"type": "render", "scope": null, "profiles": ["linux", "esp32", "pico"]},
+    {"type": "scene_event", "scope": null, "content": true, "profiles": ["linux", "esp32", "pico"]},
+    {"type": "reboot", "scope": null, "profiles": ["linux", "esp32", "pico"]},
+    {"type": "restart_runtime", "scope": null, "profiles": ["linux", "esp32", "pico"]},
     {"type": "set_display_power", "scope": null, "profiles": ["linux"],
      "parity": {"only": "linux",
                 "why": "Powering the panel is a driver capability, and only the Linux framebuffer and HyperPixel drivers have it: the framebuffer (vcgencmd display_power / blanking fb0) and the HyperPixels (controller sleep-in plus the backlight GPIO). The esp32 profile drives e-paper, which holds its image unpowered and has no backlight to switch, so its display layer exposes nothing to call."}},

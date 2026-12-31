@@ -172,6 +172,70 @@ bool pk_json_valid(const char *json, size_t len)
     return c.p == c.end;
 }
 
+bool pk_json_iter(pk_json_slice_t container, pk_json_iter_t *it)
+{
+    if (it == NULL) return false;
+    memset(it, 0, sizeof(*it));
+    if (container.start == NULL || container.len < 2) return false;
+    char open = container.start[0];
+    if (open != '{' && open != '[') return false;
+    it->p = container.start + 1;
+    it->end = container.start + container.len;
+    it->object = open == '{';
+    it->first = true;
+    return true;
+}
+
+bool pk_json_next(pk_json_iter_t *it, pk_json_slice_t *key, pk_json_slice_t *value)
+{
+    if (it == NULL || it->failed || it->p == NULL) return false;
+    cursor_t c = {it->p, it->end};
+    char close = it->object ? '}' : ']';
+    skip_ws(&c);
+    if (c.p >= c.end) goto broken;
+    if (*c.p == close) {
+        it->p = NULL;
+        return false;
+    }
+    if (!it->first) {
+        if (*c.p != ',') goto broken;
+        c.p++;
+        skip_ws(&c);
+    }
+    pk_json_slice_t name = {NULL, 0};
+    if (it->object) {
+        name.start = c.p;
+        if (!skip_string(&c)) goto broken;
+        name.len = (size_t)(c.p - name.start);
+        skip_ws(&c);
+        if (c.p >= c.end || *c.p != ':') goto broken;
+        c.p++;
+        skip_ws(&c);
+    }
+    const char *start = c.p;
+    // The nesting limit counts from the member: who walks into a member
+    // walks as deep as its own rules go, and no deeper.
+    if (!skip_value(&c, 1)) goto broken;
+    if (key) *key = name;
+    if (value) {
+        value->start = start;
+        value->len = (size_t)(c.p - start);
+    }
+    it->p = c.p;
+    it->first = false;
+    return true;
+broken:
+    it->failed = true;
+    it->p = NULL;
+    return false;
+}
+
+bool pk_json_key_is(pk_json_slice_t key, const char *name)
+{
+    size_t len = name ? strlen(name) : 0;
+    return key.start != NULL && key.len == len + 2 && memcmp(key.start + 1, name, len) == 0;
+}
+
 static bool slice_is(pk_json_slice_t value, const char *word)
 {
     return value.start != NULL && value.len == strlen(word) &&
@@ -208,6 +272,18 @@ bool pk_json_as_long(pk_json_slice_t value, long *out)
     long parsed = strtol(text, &end, 10);
     if (end == text) return false;
     *out = parsed;
+    return true;
+}
+
+bool pk_json_as_double(pk_json_slice_t value, double *out)
+{
+    if (value.start == NULL || value.len == 0 || value.len >= 48) return false;
+    cursor_t c = {value.start, value.start + value.len};
+    if (!skip_number(&c) || c.p != c.end) return false;
+    char text[48];
+    memcpy(text, value.start, value.len);
+    text[value.len] = '\0';
+    *out = strtod(text, NULL);
     return true;
 }
 

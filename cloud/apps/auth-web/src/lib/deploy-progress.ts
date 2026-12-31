@@ -104,16 +104,18 @@ export function isDeployProgressRecord(value: unknown): value is DeployProgressR
   );
 }
 
-/** The kind a queued verb starts for a frame of `profile` (esp32 | linux). */
+/** The kind a queued verb starts for a frame of `profile`. */
 export function deployProgressKindForCommand(
   type: string,
-  profile: "esp32" | "linux",
+  profile: "esp32" | "linux" | "pico",
 ): DeployProgressKind | undefined {
   switch (type) {
     case "set_scenes":
       return "cloud_scenes";
     case "notify_update_available":
-      return profile === "esp32" ? "firmware" : "upgrade";
+      // A Pico's firmware is a file dragged onto its drive: no verb updates
+      // it, so none starts a record that nothing would move.
+      return profile === "pico" ? undefined : profile === "esp32" ? "firmware" : "upgrade";
     case "reboot":
       return "reboot";
     case "restart_runtime":

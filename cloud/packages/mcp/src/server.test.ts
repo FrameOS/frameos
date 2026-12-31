@@ -224,6 +224,7 @@ describe("frameos-cloud MCP server", () => {
 
   it("frame_firmware_info names what an update installs now: a required stop first", async () => {
     let running = "2026.9.3";
+    let platform = "esp32-s3";
     responders.push((call) => {
       const url = new URL(call.url);
       if (url.pathname === "/api/frames/firmware") {
@@ -237,7 +238,7 @@ describe("frameos-cloud MCP server", () => {
         });
       }
       if (url.pathname === `/api/frames/${frameId}`) {
-        return json({ frame: { frameos_version: running, hardware: { platform: "esp32-s3" }, id: frameId, name: "Sticky" } });
+        return json({ frame: { frameos_version: running, hardware: { platform }, id: frameId, name: "Sticky" } });
       }
       return undefined;
     });
@@ -255,6 +256,19 @@ describe("frameos-cloud MCP server", () => {
     // A frame ahead of the release (a developer's build) has no update.
     running = "2027.3.0";
     expect(await info()).toMatchObject({ update_available: false, upgrade_stops: [] });
+    expect(await info()).not.toHaveProperty("over_the_air");
+
+    // A Pico is a release behind like any frame, but no update reaches it
+    // over the air and no required stop is its: its firmware is a file its
+    // owner copies onto the board.
+    running = "2026.9.3";
+    platform = "pico-2w";
+    expect(await info()).toMatchObject({
+      next_version: "2027.2.1",
+      over_the_air: false,
+      update_available: true,
+      upgrade_stops: [],
+    });
   });
 
   it("serves the scene guide and the app catalog from the cloud's routes", async () => {

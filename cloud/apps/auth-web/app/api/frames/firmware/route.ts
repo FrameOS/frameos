@@ -7,7 +7,7 @@ import {
   fetchReleaseAssetText,
   findAsset,
   provisioningAssets,
-  streamablePlatforms,
+  provisioningStreamablePlatforms,
   streamReleaseAssetResponse,
   type Release,
 } from "../../../../src/lib/firmware-release";
@@ -28,20 +28,27 @@ export const runtime = "nodejs";
 // src/lib/firmware-release.ts, shared with the device-authed OTA routes
 // (app/api/frames/[frameId]/firmware).
 //
-// Three shapes:
+// Four shapes:
 //   GET /api/frames/firmware
-//     -> { release, assets: [{ name, platform, size }] } for every provisioning
-//        artifact in the latest release. It lists the ESP32 firmware *and* the
-//        buildroot SD images on purpose: the SD image builder needs the same
-//        listing and must not hit api.github.com either. Only the listing is
-//        shared — the SD bytes stream through app/api/frames/sd-image, which
-//        has its own (much tighter) budget for gigabyte-sized images.
+//     -> { release, assets: [{ name, platform, size, format }] } for every
+//        provisioning artifact in the latest release. It lists the ESP32
+//        firmware, the Pico family's .uf2 *and* the buildroot SD images on
+//        purpose: the SD image builder needs the same listing and must not
+//        hit api.github.com either. Only the listing is shared — the SD bytes
+//        stream through app/api/frames/sd-image, which has its own (much
+//        tighter) budget for gigabyte-sized images. `format` ("bin" | "uf2" |
+//        "img.gz") says what to do with the file, as the self-hosted
+//        backend's listing does.
 //   GET /api/frames/firmware?platform=esp32-s3-epd7in5v2
 //     -> the .bin bytes, streamed.
+//   GET /api/frames/firmware?platform=pico-2w
+//     -> the Pico family's .uf2, streamed as a named attachment: a person
+//        saves it and drops it onto the BOOTSEL drive, nothing flashes it
+//        (cloud-frontend/src/components/PicoCloudSetup.tsx).
 //   GET /api/frames/firmware?platform=esp32-s3-generic&signature=1
 //     -> that image's .minisig text: the browser checks the bytes against it
-//        before writing them (frontend/src/utils/releaseSigning.ts), as the
-//        SD image builder does with app/api/frames/sd-image's.
+//        before writing or saving them (frontend/src/utils/releaseSigning.ts),
+//        as the SD image builder does with app/api/frames/sd-image's.
 //
 // Like the SD image route this is a dumb byte pipe over public release
 // artifacts, and it is not an "image proxy" in the sense the project forbids:
@@ -96,7 +103,7 @@ export async function GET(request: NextRequest) {
   if (limited) {
     return limited;
   }
-  if (!listing && !streamablePlatforms.has(platform)) {
+  if (!listing && !provisioningStreamablePlatforms.has(platform)) {
     return jsonError("invalid_platform", 400);
   }
 
@@ -109,7 +116,14 @@ export async function GET(request: NextRequest) {
     const assets = provisioningAssets.flatMap((entry) => {
       const asset = findAsset(release, entry.suffix);
       return asset
-        ? [{ name: asset.name, platform: entry.platform, size: asset.size }]
+        ? [
+            {
+              name: asset.name,
+              platform: entry.platform,
+              size: asset.size,
+              format: entry.format,
+            },
+          ]
         : [];
     });
     if (!assets.some((asset) => asset.platform === "esp32-s3-generic")) {
@@ -119,6 +133,7 @@ export async function GET(request: NextRequest) {
           name: local.name,
           platform: "esp32-s3-generic",
           size: local.size,
+          format: "bin",
         });
       }
     }
@@ -168,7 +183,12 @@ export async function GET(request: NextRequest) {
   }
   // Host-pinned and streamed straight through: the route never buffers the
   // firmware (streamReleaseAssetResponse in src/lib/firmware-release.ts).
-  return streamReleaseAssetResponse(asset, release.tag_name ?? "");
+  return streamReleaseAssetResponse(
+    asset,
+    release.tag_name ?? "",
+    undefined,
+    requested?.format === "uf2",
+  );
 }
 
 // The image's .minisig, named. 409 unsigned_release without one (a local

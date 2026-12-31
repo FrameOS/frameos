@@ -50,8 +50,10 @@ import net.frameos.kit.core.string
 import net.frameos.kit.models.LogLine
 import net.frameos.kit.models.MetricSample
 import net.frameos.kit.services.LiveEvent
+import net.frameos.kit.services.freshMetricsNote
 import net.frameos.kit.services.logs
 import net.frameos.kit.services.metrics
+import net.frameos.kit.services.offersFreshMetrics
 import net.frameos.kit.services.requestMetrics
 
 private const val KEPT_LINES = 2000
@@ -222,16 +224,19 @@ fun MetricsScreen(app: AppModel, frameId: String, back: () -> Unit) {
     Page(
         "Metrics", back,
         actions = {
-            IconButton(onClick = {
-                val service = app.service
-                val frame = app.frame(frameId)
-                if (service != null && frame != null) {
-                    app.quietly("Metrics") {
-                        service.requestMetrics(frame)
-                        app.show("Asked the frame for fresh metrics.")
+            // A Pico on the cloud sends its metrics as it checks in: nothing to ask.
+            if (app.frame(frameId)?.let { app.service?.offersFreshMetrics(it) } != false) {
+                IconButton(onClick = {
+                    val service = app.service
+                    val frame = app.frame(frameId)
+                    if (service != null && frame != null) {
+                        app.quietly("Metrics") {
+                            service.requestMetrics(frame)
+                            app.show("Asked the frame for fresh metrics.")
+                        }
                     }
-                }
-            }) { Icon(painterResource(R.drawable.ic_refresh), "Ask the frame for fresh metrics") }
+                }) { Icon(painterResource(R.drawable.ic_refresh), "Ask the frame for fresh metrics") }
+            }
         },
         onRefresh = { model.load() },
     ) {
@@ -241,6 +246,14 @@ fun MetricsScreen(app: AppModel, frameId: String, back: () -> Unit) {
                 Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
                     if (model.loading) CircularProgressIndicator() else Text("No metrics yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        app.frame(frameId)?.let { app.service?.freshMetricsNote(it) }?.let { note ->
+            row("note") {
+                Text(
+                    note, Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         for ((key, points) in model.series) {

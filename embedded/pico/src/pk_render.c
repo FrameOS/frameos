@@ -8,6 +8,8 @@
 #include "hardware/sync.h"
 #include "pico/stdlib.h"
 
+#include "pk_cloud.h"
+#include "pk_cloud_store.h"
 #include "pk_config.h"
 #include "pk_display.h"
 #include "pk_flash_layout.h"
@@ -39,6 +41,10 @@ static bool s_framebuffer_valid = false;
 static pk_render_stats_t s_stats;
 static pk_state_t s_state;
 static char s_settings_etag[PK_HTTP_ETAG_MAX];
+// The ETag of the picture the glass shows, when FrameOS Cloud drew it and
+// nothing was shown over it since: the next pull names it and gets a 304 in
+// the payload's place. Not kept through a power cut; the hash is.
+static char s_picture_etag[PK_HTTP_ETAG_MAX];
 
 // ------------------------------------------------------- persisted state
 
@@ -195,9 +201,14 @@ pk_render_result_t pk_render_once(uint32_t *retry_after_seconds, uint32_t *next_
     if (next_render_seconds) *next_render_seconds = 0;
     pk_config_t *config = pk_config();
     const pk_panel_t *panel = pk_display_current();
-    if (!pk_config_backend_ready()) {
+    // One plane draws for the board: a backend set on it, else the cloud it
+    // is enrolled with.
+    const bool cloud = pk_cloud_renders();
+    const char *plane = cloud ? "FrameOS Cloud" : "the backend";
+    if (!cloud && !pk_config_backend_ready()) {
         snprintf(s_stats.last_error, sizeof(s_stats.last_error),
-                 "backend not configured (set backend/frame_id/api_key)");
+                 config->backend_url[0] ? "backend not configured (set backend/frame_id/api_key)"
+                                        : "no backend and no FrameOS Cloud link (set backend, or cloud_url and claim_token)");
         return PK_RENDER_NOT_CONFIGURED;
     }
     if (panel == NULL) {
@@ -229,7 +240,6 @@ pk_render_result_t pk_render_once(uint32_t *retry_after_seconds, uint32_t *next_
         outcome = fail("allocate", "panel payload is larger than the frame buffer");
         goto done;
     }
-    s_framebuffer_valid = false;
 #else
     // Streaming: the controller has to be listening before the first byte
     // arrives, and must not be initialised from inside a network callback.
@@ -240,12 +250,33 @@ pk_render_result_t pk_render_once(uint32_t *retry_after_seconds, uint32_t *next_
     }
 #endif
 
-    char url[PK_URL_LEN + 64];
-    snprintf(url, sizeof(url), "%s/api/frames/%lu/embedded/render", config->backend_url,
-             (unsigned long)config->frame_id);
+    static char url[PK_URL_LEN + PK_CLOUD_ID_LEN + 96];
+    char shown[PK_HTTP_ETAG_MAX] = "";
+    const pk_cloud_link_t *link = pk_cloud_link();
+    if (cloud) {
+        // The cloud is told the panel with every pull (a backend holds the
+        // frame's own and is asked nothing): its size and packing, and how
+        // far the picture is turned on it.
+        snprintf(url, sizeof(url), "%s/api/frames/%s/embedded/render?width=%d&height=%d&format=%d&rotate=%d",
+                 link->cloud_url, link->frame_id, panel->width, panel->height, panel->format,
+                 (config->rotate_quarters & 3) * 90);
+        // Input is always drawn for, so only a plain pull names the picture
+        // the glass has.
+        if (!(input_json && input_len > 0) && pk_render_panel_shows_scene()) {
+            snprintf(shown, sizeof(shown), "%s", s_picture_etag);
+        }
+    } else {
+        snprintf(url, sizeof(url), "%s/api/frames/%lu/embedded/render", config->backend_url,
+                 (unsigned long)config->frame_id);
+    }
+#if PK_FRAMEBUFFER_BYTES > 0
+    const bool had_frame = s_framebuffer_valid;
+    s_framebuffer_valid = false;
+#endif
     pk_http_request_t request = {
         .url = url,
-        .bearer_token = config->api_key,
+        .bearer_token = cloud ? link->access_token : config->api_key,
+        .if_none_match = shown,
         .timeout_ms = RENDER_TIMEOUT_MS,
         .sink = fosb_sink,
         .sink_arg = &sink,
@@ -258,9 +289,29 @@ pk_render_result_t pk_render_once(uint32_t *retry_after_seconds, uint32_t *next_
     }
     pk_http_result_t result = pk_http_request(&request);
     if (input_taken) *input_taken = input_json && result.status >= 200 && result.status < 500;
-    if (next_render_seconds && result.status == 200 && result.next_render > 0) {
+    if (next_render_seconds && (result.status == 200 || result.status == 304) && result.next_render > 0) {
         *next_render_seconds = (uint32_t)result.next_render;
     }
+
+    if (result.status == 304 && shown[0]) {
+        // The glass shows the picture the cloud would send: nothing came,
+        // nothing is drawn, and what the board holds of it stays good.
+#if PK_FRAMEBUFFER_BYTES == 0
+        panel->end(&config->pins, false);
+#else
+        s_framebuffer_valid = had_frame;
+#endif
+        s_stats.last_refresh_skipped = true;
+        log_render("render:device", "skipped", "unchanged", NULL);
+        outcome = PK_RENDER_UNCHANGED;
+        s_stats.last_ms = (uint32_t)(absolute_time_diff_us(started, get_absolute_time()) / 1000);
+        log_render("render:done", "ready", "unchanged", NULL);
+        log_metrics();
+        goto done;
+    }
+    // Anything else leaves the glass, or the board's copy, in doubt until
+    // this pass says otherwise.
+    s_picture_etag[0] = '\0';
 
     bool whole = result.status == 200 && result.complete && sink.error == NULL &&
                  sink.payload_written == sink.payload_expected;
@@ -268,20 +319,31 @@ pk_render_result_t pk_render_once(uint32_t *retry_after_seconds, uint32_t *next_
 #if PK_FRAMEBUFFER_BYTES == 0
         panel->end(&config->pins, false);
 #endif
-        if (result.status == 503) {
-            // The backend's render queue is full: keep what the panel shows
-            // and come back when it says.
+        if (result.status == 503 || (cloud && result.status == 429)) {
+            // The plane's render queue is full, or the cloud is pacing this
+            // frame: keep what the panel shows and come back when it says.
             if (retry_after_seconds) {
-                *retry_after_seconds = result.retry_after > 0 ? (uint32_t)result.retry_after : 5;
+                *retry_after_seconds = result.retry_after > 0 ? (uint32_t)result.retry_after
+                                       : result.status == 429 ? 60
+                                                              : 5;
             }
-            log_render("render:skipped", "skipped", "queue", "backend render queue is full");
+            log_render("render:skipped", "skipped", "queue",
+                       result.status == 429 ? "the cloud is pacing this frame's renders" : "render queue is full");
             outcome = PK_RENDER_RETRY_LATER;
             goto done;
         }
         char message[96];
         if (sink.error) snprintf(message, sizeof(message), "%s", sink.error);
-        else if (result.status < 0) snprintf(message, sizeof(message), "cannot reach the backend");
-        else if (result.status != 200) snprintf(message, sizeof(message), "backend answered HTTP %d", result.status);
+        else if (result.status < 0) snprintf(message, sizeof(message), "cannot reach %s", plane);
+        // What the cloud's refusals mean (docs/server-rendering.md); the
+        // body that says which is not read.
+        else if (cloud && result.status == 403)
+            snprintf(message, sizeof(message), "FrameOS Cloud does not render for this frame (HTTP 403): check the plan");
+        else if (cloud && result.status == 409)
+            snprintf(message, sizeof(message), "no scene on this frame yet: add one in FrameOS Cloud");
+        else if (cloud && result.status == 401)
+            snprintf(message, sizeof(message), "FrameOS Cloud does not know this frame's token (HTTP 401)");
+        else if (result.status != 200) snprintf(message, sizeof(message), "%s answered HTTP %d", plane, result.status);
         else snprintf(message, sizeof(message), "incomplete payload (%u of %u bytes)",
                       (unsigned)sink.payload_written, (unsigned)sink.payload_expected);
         outcome = fail("fetch", message);
@@ -332,6 +394,7 @@ pk_render_result_t pk_render_once(uint32_t *retry_after_seconds, uint32_t *next_
         remember(hash, true);
         outcome = PK_RENDER_DONE;
     }
+    if (cloud) snprintf(s_picture_etag, sizeof(s_picture_etag), "%s", result.etag);
     s_stats.last_ms = (uint32_t)(absolute_time_diff_us(started, get_absolute_time()) / 1000);
     log_render("render:done", "ready", outcome == PK_RENDER_UNCHANGED ? "unchanged" : "refreshed", NULL);
     log_metrics();
@@ -386,6 +449,7 @@ static void show_screen(pk_status_screen_t *screen, const char *what)
     s_stats.busy = true;
     pk_leds_activity(PK_LED_BLINK);
     s_framebuffer_valid = false;
+    s_picture_etag[0] = '\0';
     if (pk_display_show_rows(panel, &config->pins, status_row, screen)) {
         remember(hash, false);
         pk_logf("display: %s screen shown", what);

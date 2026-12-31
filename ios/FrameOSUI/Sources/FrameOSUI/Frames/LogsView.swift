@@ -136,6 +136,9 @@ struct MetricsView: View {
             if samples.isEmpty && !loading {
                 Text("No metrics yet.").foregroundStyle(.secondary)
             }
+            if let note = app.frame(frameId).flatMap({ app.service?.freshMetricsNote($0) }) {
+                Text(note).font(.footnote).foregroundStyle(.secondary)
+            }
             ForEach(series, id: \.key) { serie in
                 Section(Self.title(serie.key)) {
                     if let last = serie.points.last {
@@ -155,13 +158,16 @@ struct MetricsView: View {
         .navigationTitle("Metrics")
         .inlineTitle()
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                AsyncButton {
-                    guard let service = app.service, let frame = app.frame(frameId) else { return }
-                    try? await service.requestMetrics(frame)
-                    app.show("Asked the frame for fresh metrics.")
-                } label: { Image(systemName: "arrow.clockwise") }
-                .accessibilityLabel("Ask the frame for fresh metrics")
+            // A Pico on the cloud sends its metrics as it checks in: nothing to ask.
+            if app.frame(frameId).map({ app.service?.offersFreshMetrics($0) ?? true }) ?? true {
+                ToolbarItem(placement: .primaryAction) {
+                    AsyncButton {
+                        guard let service = app.service, let frame = app.frame(frameId) else { return }
+                        try? await service.requestMetrics(frame)
+                        app.show("Asked the frame for fresh metrics.")
+                    } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("Ask the frame for fresh metrics")
+                }
             }
         }
         .task { await load() }

@@ -4,8 +4,9 @@
 # all. 264KB of SRAM on the Pico W rules it out, and so do the Pico 2 W's
 # 520KB — the Inky Frame's 8MB PSRAM hangs off a plain SPI bus and cannot be
 # memory-mapped, so there is nowhere to put an 800x480 canvas, let alone
-# QuickJS. The backend renders scenes server-side
-# (backend/app/utils/embedded_render.py) and this firmware pulls the packed
+# QuickJS. Its control plane renders scenes server-side (a self-hosted
+# backend, backend/app/utils/embedded_render.py, or FrameOS Cloud, which it
+# joins with a claim code: src/pk_cloud.h) and this firmware pulls the packed
 # panel payload and drives the display; everything else an ESP32 frame does
 # (USB provisioning from the browser, setup hotspot, settings pull, device
 # HTTP API, logs, battery sleep) it does too.
@@ -28,9 +29,18 @@ pico_sdk_init()
 # Portable modules: no pico-sdk includes, each with a host test in tests/.
 set(FRAMEOS_PICO_PORTABLE_SOURCES
     ../esp32/main/fos_button_timing.c
+    # The cloud link's rules are the ones every device client asks
+    # (frameos/src/frameos/cloud: fos_cloud_link.h is a header, the URL guard
+    # a file), and its check-in is the ESP32-C3's.
+    ../esp32/main/fos_checkin.c
+    ../../frameos/src/frameos/cloud/fos_url_guard.c
     src/pk_args.c
+    src/pk_base64.c
     src/pk_bmp.c
     src/pk_buttons.c
+    src/pk_cloud_contract.c
+    src/pk_cloud_session.c
+    src/pk_cloud_store.c
     src/pk_config_keys.c
     src/pk_console_queue.c
     src/pk_fosb.c
@@ -40,12 +50,19 @@ set(FRAMEOS_PICO_PORTABLE_SOURCES
     src/pk_json.c
     src/pk_log.c
     src/pk_settings_parse.c
+    src/pk_sha1.c
     src/pk_state.c
     src/pk_status_screen.c
+    src/pk_ws_frame.c
 )
+
+# Ed25519 for the frame's key (enrollment, the socket's challenge): the copy
+# the ESP32 firmware vendors.
+set(FRAMEOS_PICO_MONOCYPHER ${CMAKE_CURRENT_LIST_DIR}/../esp32/components/monocypher)
 
 add_executable(frameos_pico
     src/main.c
+    src/pk_cloud.c
     src/pk_config.c
     src/pk_console.c
     src/pk_display.c
@@ -59,6 +76,9 @@ add_executable(frameos_pico
     src/pk_status.c
     src/pk_time.c
     src/pk_wifi.c
+    src/pk_ws.c
+    ${FRAMEOS_PICO_MONOCYPHER}/monocypher.c
+    ${FRAMEOS_PICO_MONOCYPHER}/monocypher-ed25519.c
     src/drivers/panel_uc8159.c
     src/drivers/panel_ac073tc1a.c
     src/drivers/panel_el673.c
@@ -69,6 +89,8 @@ target_include_directories(frameos_pico PRIVATE
     src
     # The status screen's 5x7 font and the FrameOS mark are the ESP32's.
     ${CMAKE_CURRENT_LIST_DIR}/../esp32/main
+    ${CMAKE_CURRENT_LIST_DIR}/../../frameos/src/frameos/cloud
+    ${FRAMEOS_PICO_MONOCYPHER}
 )
 
 target_compile_options(frameos_pico PRIVATE -Wall -Wextra -Wno-unused-parameter)

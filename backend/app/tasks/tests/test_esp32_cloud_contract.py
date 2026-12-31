@@ -80,13 +80,16 @@ def test_single_plane_settings_carry_a_parity_reason():
     """docs/convergence-todo.md item 6: the linux-only / esp32-only split is the
     measured parity gap, and no key may be single-plane without saying why."""
     doc = json.loads((REPO_ROOT / "docs" / "cloud-frames-contract.json").read_text(encoding="utf-8"))
-    every = set(doc["profiles"])
-    single = {name: spec for name, spec in doc["settings"].items() if set(spec["profiles"]) != every}
-    both = {name for name, spec in doc["settings"].items() if set(spec["profiles"]) == every}
+    # A thin profile (the Pico: a board its plane draws for) takes a declared
+    # subset and is no plane to be at parity with.
+    thin = set(doc.get("thinProfiles", []))
+    every = set(doc["profiles"]) - thin
+    single = {name: spec for name, spec in doc["settings"].items() if set(spec["profiles"]) - thin != every}
+    both = {name for name, spec in doc["settings"].items() if set(spec["profiles"]) - thin == every}
     for name, spec in single.items():
         parity = spec.get("parity")
         assert isinstance(parity, dict), f"{name} is single-plane and carries no parity entry"
-        assert set(spec["profiles"]) == {parity["only"]}, name
+        assert set(spec["profiles"]) - thin == {parity["only"]}, name
         assert len(parity["why"].strip()) >= 20, name
     for name in both:
         assert "parity" not in doc["settings"][name], f"{name} is accepted on both planes; drop its parity entry"

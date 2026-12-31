@@ -2,7 +2,7 @@
 // (app/api/frames/[frameId]/event/[eventName]/route.ts), kept out of the
 // route so they can be tested without a database.
 
-import type { ContractProfile } from "./cloud-frames-contract";
+import { contractProfileServes, type ContractProfile } from "./cloud-frames-contract";
 import {
   cloudCustomEventRoute,
   cloudEventRouteVerbs,
@@ -51,7 +51,9 @@ function routeFor(
   frameosVersion: string | null | undefined,
   allowBefore = true,
 ): CloudEventRouting {
-  if (route.profiles && !route.profiles.includes(profile)) {
+  // The events contract names the device planes a route is for; the verb
+  // contract says which verbs a profile serves at all (a Pico answers a few).
+  if ((route.profiles && !route.profiles.includes(profile)) || !contractProfileServes(profile, route.verb)) {
     return unsupported();
   }
   if (route.since === undefined || frameKnowsSince(route.since, frameosVersion)) {
@@ -62,7 +64,8 @@ function routeFor(
   if (
     allowBefore &&
     route.before &&
-    (!route.before.profiles || route.before.profiles.includes(profile))
+    (!route.before.profiles || route.before.profiles.includes(profile)) &&
+    contractProfileServes(profile, route.before.verb)
   ) {
     return { ok: true, verb: route.before.verb };
   }

@@ -18,6 +18,7 @@ import {
   enqueueFrameCommand,
   frameContractProfile,
   frameForAccount,
+  frameServesVerb,
   supersedePendingCommands,
 } from "../../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
@@ -73,6 +74,11 @@ export async function POST(
   const type = parseOptionalString(body.type) ?? "";
   if (!allowedFrameCommandTypes.has(type)) {
     return jsonError("invalid_command", 400);
+  }
+  // A verb this frame's profile does not serve (a Pico takes no update over
+  // the air): said now, in the device's own word, never queued to fail.
+  if (!frameServesVerb(frame, type)) {
+    return jsonError("unsupported_verb", 409);
   }
   let payload: Record<string, unknown> | undefined;
   if (type === "set_current_scene") {

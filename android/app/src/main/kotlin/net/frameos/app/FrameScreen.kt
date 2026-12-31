@@ -67,11 +67,15 @@ import net.frameos.kit.models.Frame
 import net.frameos.kit.models.InstalledScene
 import net.frameos.kit.models.ScenePreview
 import net.frameos.kit.services.deploy
+import net.frameos.kit.services.offersDisplayPower
+import net.frameos.kit.services.offersFiles
+import net.frameos.kit.services.offersSchedule
 import net.frameos.kit.services.reboot
 import net.frameos.kit.services.render
 import net.frameos.kit.services.restart
 import net.frameos.kit.services.sceneImage
 import net.frameos.kit.services.setDisplay
+import net.frameos.kit.services.thinClientNote
 import net.frameos.kit.services.updateFirmware
 
 /** The web's words for the update button (FrameDeployPlanDrawer.tsx). */
@@ -122,7 +126,15 @@ fun FrameScreen(
             TopAppBar(
                 title = { Text(frame?.displayName.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back), "Back") } },
-                actions = { if (frame != null) MoreMenu(model, frame, plane, rename = { renaming = true }, ask = { asking = it }) },
+                actions = {
+                    if (frame != null) {
+                        MoreMenu(
+                            model, frame, plane,
+                            displayPower = app.service?.offersDisplayPower(frame) ?: !frame.isEmbedded,
+                            rename = { renaming = true }, ask = { asking = it },
+                        )
+                    }
+                },
             )
         },
     ) { insets ->
@@ -308,13 +320,15 @@ private fun LazyListScope.sections(
         }
     }
 
-    section("pages") {
+    // A Pico on the cloud: why there is no Schedule and no Files.
+    section("pages", footer = app.service?.thinClientNote(frame)) {
         val part = { part: Screen.Part -> open(Screen.FramePart(frame.id, part)) }
+        val service = app.service
         LinkRow("Settings", R.drawable.ic_tune) { part(Screen.Part.SETTINGS) }
-        LinkRow("Schedule", R.drawable.ic_calendar) { part(Screen.Part.SCHEDULE) }
+        if (service?.offersSchedule(frame) != false) LinkRow("Schedule", R.drawable.ic_calendar) { part(Screen.Part.SCHEDULE) }
         LinkRow("Button actions", R.drawable.ic_gamepad) { part(Screen.Part.BUTTONS) }
         if (hasMicrophone(frame, plane)) LinkRow("Voice chat", R.drawable.ic_mic) { part(Screen.Part.VOICE) }
-        LinkRow("Files", R.drawable.ic_folder) { open(Screen.FilesPage(frame.id, "")) }
+        if (service?.offersFiles(frame) != false) LinkRow("Files", R.drawable.ic_folder) { open(Screen.FilesPage(frame.id, "")) }
         LinkRow("Logs", R.drawable.ic_logs) { part(Screen.Part.LOGS) }
         LinkRow("Metrics", R.drawable.ic_chart) { part(Screen.Part.METRICS) }
         LinkRow("Ask AI about this frame", R.drawable.ic_sparkles) { open(Screen.Chat(null, frame.id)) }
@@ -337,6 +351,7 @@ private fun LazyListScope.sections(
 private fun deviceWords(frame: Frame): String {
     frame.hardware["board"].string?.takeIf { it.isNotEmpty() }?.let { return it }
     (frame.device ?: frame.hardware["device"].string)?.takeIf { it.isNotEmpty() }?.let { return it }
+    if (frame.isPico) return "Raspberry Pi Pico"
     return if (frame.isEmbedded) "ESP32" else frame.mode ?: "Raspberry Pi"
 }
 
@@ -377,7 +392,15 @@ private const val ASK_DISCARD = "discard"
 private const val ASK_DELETE = "delete"
 
 @Composable
-private fun MoreMenu(model: FrameModel, frame: Frame, plane: PlaneKind, rename: () -> Unit, ask: (String) -> Unit) {
+private fun MoreMenu(
+    model: FrameModel,
+    frame: Frame,
+    plane: PlaneKind,
+    /** The screen can be turned on and off from here (the kit's offersDisplayPower). */
+    displayPower: Boolean,
+    rename: () -> Unit,
+    ask: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(painterResource(R.drawable.ic_more_vert), "More") }
@@ -398,7 +421,7 @@ private fun MoreMenu(model: FrameModel, frame: Frame, plane: PlaneKind, rename: 
                     },
                 )
             }
-            if (!frame.isEmbedded) {
+            if (displayPower) {
                 DropdownMenuItem(text = { Text("Turn screen on") }, onClick = {
                     open = false
                     model.run("Screen on") { service, it -> service.setDisplay(it, on = true) }

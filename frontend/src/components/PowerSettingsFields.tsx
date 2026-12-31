@@ -29,8 +29,10 @@ import { Tooltip } from './Tooltip'
  * top-level frame settings and the backend from `device_config`, so the
  * component cannot own where they live.
  *
- * The Pico thin-client firmware (embedded/pico, backend only) reads the first
- * two of the six by the BACKEND route and ignores the rest — see `profile`.
+ * The Pico thin-client firmware (embedded/pico) reads the first two of the
+ * six and ignores the rest: by the backend route under a backend, as the
+ * cloud's `deep_sleep` / `deep_sleep_on_battery` settings under FrameOS
+ * Cloud. See `profile`.
  */
 export interface PowerSettingsValues {
   deepSleep: boolean
@@ -79,7 +81,7 @@ export interface PowerSettingsFieldsProps {
   onChange: (patch: Partial<PowerSettingsValues>) => void
   /**
    * Which firmware reads these. 'esp32' (the default) renders every control.
-   * 'pico' — a Pico W / Pico 2 W thin client on the self-hosted backend, i.e.
+   * 'pico' — a Pico W / Pico 2 W thin client on either control plane, i.e.
    * a Pimoroni Inky Frame — renders "Between renders" alone: its firmware
    * implements deepSleep and deepSleepOnBattery (it senses USB power itself)
    * and nothing else, so a wake-check interval or a battery ADC pin would be

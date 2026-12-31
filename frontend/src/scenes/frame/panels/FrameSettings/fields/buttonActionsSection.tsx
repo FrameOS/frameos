@@ -286,8 +286,10 @@ function SetVolumeSettings({
  */
 export function ButtonActionsSection(): JSX.Element {
   const { frame, frameId, frameForm, setFrameFormValues, surface, voiceChat, sound } = useFrameSettings()
-  const cloudProfile = surface === 'cloudLinux' || surface === 'cloudEsp32'
-  const supported = !cloudProfile || cloudFrameSupportsEventMap(frame.frameos_version)
+  const cloudProfile = surface === 'cloudLinux' || surface === 'cloudEsp32' || surface === 'cloudPico'
+  // A Pico on the cloud has no floor: the cloud carries its map out as it
+  // draws, and every pico firmware that links to the cloud takes the key.
+  const supported = !cloudProfile || surface === 'cloudPico' || cloudFrameSupportsEventMap(frame.frameos_version)
   const buttons = frameButtons(frame, frameForm)
   const device = frameForm.device ?? frameDisplayDevice(frame)
   const frameScenes: FrameScene[] = frameForm.scenes ?? frame.scenes ?? []

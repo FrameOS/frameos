@@ -38,11 +38,12 @@ import { embeddedUsbConnectLogic } from './embeddedUsbConnectLogic'
 // Decisions live in embeddedUsbConnectLogic. On the cloud a blank board goes
 // to the redeploy panel below the card instead.
 //
-// A Pico frame (self-hosted only) mounts it too, as step 2 under
+// A Pico frame mounts it too, on both planes, as step 2 under
 // PicoFirmwareCard: same console, same identity check, same settings, but no
 // browser can write a Pico's flash, so `affordances` (picoFirmware.ts) turns
 // every esptool path off. A silent board is sent back to step 1, and the
-// firmware update is "Reboot into BOOTSEL".
+// firmware update is "Reboot into BOOTSEL". On the cloud a Pico that is not
+// this frame goes to the panel below the card, which links it again.
 
 // fos_wifi_state_t in embedded/esp32/main/fos_wifi.h
 const WIFI_STATE_LABELS = ['offline', 'connecting', 'connected', 'captive portal'] as const
@@ -281,6 +282,7 @@ function BoardIdentity({ frame }: { frame: FrameType }): JSX.Element {
     affordances,
     bootselDrive,
     boardMismatch,
+    cloudRelinkPanel,
   } = useValues(logic)
   const { recheck, setFlasherBusy } = useActions(logic)
 
@@ -318,6 +320,7 @@ function BoardIdentity({ frame }: { frame: FrameType }): JSX.Element {
             Flash the UF2 first (step 1): hold BOOTSEL while plugging the board in, copy the .uf2 onto the{' '}
             {bootselDrive} drive, wait for it to restart, then connect again. A board still running its stock firmware
             looks like this.
+            {cloudManaged ? ` Once it runs FrameOS, use ${cloudRelinkPanel} below to make it this frame.` : ''}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -343,7 +346,7 @@ function BoardIdentity({ frame }: { frame: FrameType }): JSX.Element {
             {canProvision && releaseAvailable
               ? ' Flash FrameOS and set it up as this frame:'
               : cloudManaged
-                ? ' To set it up as this frame, use “Redeploy to this board” below.'
+                ? ` To set it up as this frame, use ${cloudRelinkPanel} below.`
                 : ''}
           </span>
         </div>
@@ -379,7 +382,7 @@ function BoardIdentity({ frame }: { frame: FrameType }): JSX.Element {
                 ? 'Send it this frame’s settings and Wi-Fi network over USB:'
                 : 'Send it this frame’s settings over USB:'
               : cloudManaged
-                ? 'Use “Redeploy to this board” below to set it up as this frame.'
+                ? `Use ${cloudRelinkPanel} below to set it up as this frame.`
                 : 'Set it up from the backend that manages this frame.'}
           </span>
         </div>
@@ -401,7 +404,7 @@ function BoardIdentity({ frame }: { frame: FrameType }): JSX.Element {
               ? 'Nothing changes unless you set it up as this frame. It then stays linked to FrameOS Cloud, but the cloud can no longer change its scenes or settings.'
               : 'Nothing changes unless you set it up as this frame. The other frame then loses it.'
             : cloudManaged
-              ? 'To use it as this frame, use “Redeploy to this board” below. The other frame then loses it.'
+              ? `To use it as this frame, use ${cloudRelinkPanel} below. The other frame then loses it.`
               : ''}
         </div>
         {canProvision ? <ApplySettingsButton frame={frame} confirmForeign label="Re-provision as this frame" /> : null}
@@ -582,20 +585,33 @@ export function EmbeddedUsbConnect({
 }): JSX.Element {
   const webSerialSupported = isWebSerialSupported()
   const logic = embeddedUsbConnectLogic({ frameId: frame.id, frame })
-  const { connected, streamBusy, usbLogStreamState, probeError, busy, identityKnown, message, error, uf2 } =
-    useValues(logic)
+  const {
+    connected,
+    streamBusy,
+    usbLogStreamState,
+    probeError,
+    busy,
+    identityKnown,
+    message,
+    error,
+    uf2,
+    cloudManaged,
+    cloudRelinkPanel,
+  } = useValues(logic)
   const { connectUsb, recheck } = useActions(logic)
 
   return (
     <div className="frame-tool-card space-y-4 rounded-[22px] p-4">
       <div>
         <div className="text-sm font-semibold text-[color:var(--tool-strong)]">
-          {uf2 ? '2. Connect over USB and apply settings' : 'Connect over USB'}
+          {uf2 ? (cloudManaged ? '2. Connect over USB' : '2. Connect over USB and apply settings') : 'Connect over USB'}
         </div>
         <div className="frame-tool-muted mt-1 text-sm leading-5">
-          {uf2
-            ? 'Once the board runs FrameOS, plug it into this computer and connect. The browser checks which frame it is and sends it this frame’s settings and Wi-Fi network.'
-            : 'Plug the board into this computer and connect. The browser checks what is on it and shows what to do next.'}
+          {uf2 && cloudManaged
+            ? `Once the board runs FrameOS, plug it into this computer and connect. The browser checks which frame it is. A board that is this frame needs nothing more; any other is linked with ${cloudRelinkPanel} below.`
+            : uf2
+              ? 'Once the board runs FrameOS, plug it into this computer and connect. The browser checks which frame it is and sends it this frame’s settings and Wi-Fi network.'
+              : 'Plug the board into this computer and connect. The browser checks what is on it and shows what to do next.'}
         </div>
       </div>
 

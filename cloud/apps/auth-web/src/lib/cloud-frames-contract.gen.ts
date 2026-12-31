@@ -6,7 +6,11 @@ export const cloudFramesContract = {
   "version": 1,
   "profiles": [
     "linux",
-    "esp32"
+    "esp32",
+    "pico"
+  ],
+  "thinProfiles": [
+    "pico"
   ],
   "settings": {
     "name": {
@@ -20,6 +24,9 @@ export const cloudFramesContract = {
           "since": null
         },
         "esp32": {
+          "since": null
+        },
+        "pico": {
           "since": null
         }
       }
@@ -41,6 +48,9 @@ export const cloudFramesContract = {
         "esp32": {
           "since": null,
           "restart": true
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -75,6 +85,9 @@ export const cloudFramesContract = {
         },
         "esp32": {
           "since": "2026.10.22"
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -104,6 +117,9 @@ export const cloudFramesContract = {
         },
         "esp32": {
           "since": "2026.8.34"
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -136,6 +152,9 @@ export const cloudFramesContract = {
         },
         "esp32": {
           "since": "2026.8.31"
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -362,6 +381,9 @@ export const cloudFramesContract = {
         },
         "esp32": {
           "since": "2026.10.4"
+        },
+        "pico": {
+          "since": null
         }
       },
       "extraChecks": [
@@ -524,6 +546,9 @@ export const cloudFramesContract = {
         },
         "esp32": {
           "since": "2026.10.2"
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -723,6 +748,9 @@ export const cloudFramesContract = {
             },
             "maxItems": 12
           }
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -778,6 +806,9 @@ export const cloudFramesContract = {
       "profiles": {
         "esp32": {
           "since": null
+        },
+        "pico": {
+          "since": null
         }
       }
     },
@@ -787,6 +818,9 @@ export const cloudFramesContract = {
       },
       "profiles": {
         "esp32": {
+          "since": null
+        },
+        "pico": {
           "since": null
         }
       }
@@ -1377,7 +1411,8 @@ export const cloudFramesContract = {
       "content": true,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1394,7 +1429,8 @@ export const cloudFramesContract = {
       "content": true,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1403,7 +1439,8 @@ export const cloudFramesContract = {
       "content": true,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1421,7 +1458,8 @@ export const cloudFramesContract = {
       "content": true,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1430,7 +1468,8 @@ export const cloudFramesContract = {
       "content": false,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1457,7 +1496,8 @@ export const cloudFramesContract = {
       "content": false,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1466,7 +1506,8 @@ export const cloudFramesContract = {
       "content": true,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1475,7 +1516,8 @@ export const cloudFramesContract = {
       "content": false,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {
@@ -1484,7 +1526,8 @@ export const cloudFramesContract = {
       "content": false,
       "profiles": [
         "linux",
-        "esp32"
+        "esp32",
+        "pico"
       ]
     },
     {

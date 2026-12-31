@@ -391,6 +391,8 @@ extension FrameOSService {
             let profile = CloudSettingsContract.profile(for: frame)
             if profile != "esp32" && frame.hardware["platform"]?.stringValue == "virtual" { return nil }
             let contract = CloudSettingsContract.shared
+            // A Pico's clock is its firmware's: its profile has no such key.
+            guard contract.takes("cpu_mode", frame: frame) else { return nil }
             let since = contract.since("cpu_mode", profile: profile) ?? ""
             return CpuModeChoice(
                 disabledReason: contract.keys(for: frame).contains("cpu_mode")
@@ -537,6 +539,8 @@ extension FrameOSService {
         switch kind {
         case .cloud:
             let contract = CloudSettingsContract.shared
+            // A Pico drives its panel with the maker's waveform alone.
+            guard contract.takes("epaper_waveform", frame: frame) else { return nil }
             let profile = CloudSettingsContract.profile(for: frame)
             let since = contract.since("epaper_waveform", profile: profile) ?? ""
             return EpaperWaveformChoice(
@@ -584,6 +588,59 @@ extension FrameOSService {
 
     func embeddedPlatform(_ frame: Frame) -> String? {
         frame["embedded"]?["platform"]?.stringValueIfString
+    }
+
+    // MARK: what a frame's page offers
+
+    /// Whether the frame keeps a schedule a plane can set: every frame but a
+    /// cloud one whose device serves no `set_schedule` (a Pico).
+    public func offersSchedule(_ frame: Frame) -> Bool {
+        kind != .cloud || CloudSettingsContract.shared.serves("set_schedule", frame: frame)
+    }
+
+    /// Whether the frame has files a plane can list: every frame but a cloud
+    /// one whose device serves no `assets_list` (a Pico has no storage).
+    public func offersFiles(_ frame: Frame) -> Bool {
+        kind != .cloud || CloudSettingsContract.shared.serves("assets_list", frame: frame)
+    }
+
+    /// Whether the screen can be turned on and off from here: a Linux frame
+    /// (`set_display_power`; the `turnOn` / `turnOff` events on a backend).
+    public func offersDisplayPower(_ frame: Frame) -> Bool {
+        if frame.isEmbedded { return false }
+        return kind != .cloud || CloudSettingsContract.shared.serves("set_display_power", frame: frame)
+    }
+
+    /// Whether the frame can be asked for a metrics sample now (`get_metrics`).
+    /// A Pico sends one each time it checks in and answers no such ask.
+    public func offersFreshMetrics(_ frame: Frame) -> Bool {
+        kind != .cloud || CloudSettingsContract.shared.serves("get_metrics", frame: frame)
+    }
+
+    /// What the Metrics page says where there is nothing to ask for (the
+    /// SPA's words under its disabled Request button); nil where there is.
+    public func freshMetricsNote(_ frame: Frame) -> String? {
+        if offersFreshMetrics(frame) { return nil }
+        return frame.isPico
+            ? "A Pico sends a metrics sample by itself each time it checks in. There is nothing to request."
+            : "This frame sends its metrics by itself. There is nothing to request."
+    }
+
+    /// Whether Local network access is this frame's to switch: a cloud frame
+    /// that runs its own scenes (docs/lan-access.md). The cloud draws a
+    /// Pico's, and reaches public addresses only.
+    public func offersLanAccess(_ frame: Frame) -> Bool {
+        kind == .cloud && CloudSettingsContract.shared.serves("lan_access_set", frame: frame)
+    }
+
+    /// Why this frame's page is shorter than another's, in words; nil when it
+    /// is not. A Pico on FrameOS Cloud: the cloud draws its scenes, and it
+    /// serves a handful of verbs (the contract's `pico` profile). The words
+    /// are the SPA's reasons (workspaceSurfaces.ts picoCapabilityDisabledReasons).
+    public func thinClientNote(_ frame: Frame) -> String? {
+        guard kind == .cloud, CloudSettingsContract.profile(for: frame) == "pico" else { return nil }
+        return "FrameOS Cloud draws this frame's scenes. A Pico has no schedule yet and keeps no files. "
+            + "It cannot update itself: copy its new firmware onto the board from the web workspace."
     }
 
     public func schedule(_ frame: Frame) -> (events: [ScheduleEvent], disabled: Bool) {

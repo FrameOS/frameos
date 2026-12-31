@@ -192,8 +192,11 @@ reads `frames.settings->>'render_mode'`). The switch is the count check
 floor holds on every later push, and a pull reuses the last picture inside
 the floor unless something changed. Same as virtual frames: not metered.
 
-Still open: the Pico, which cannot link to the cloud at all (no hub client in
-its firmware, `docs/convergence-todo.md` §3).
+A Raspberry Pi Pico W / Pico 2 W is the same since firmware 2026.12.11: it
+enrolls, pulls its picture and checks in (`docs/cloud-frames.md` "A Pico from
+the Add frame panel"). It is a thin client whatever its settings say, so the
+plan is asked at enrollment (`403 cloud_rendered_frame_quota_exceeded` on
+Free) and it counts in both pools like a C3.
 
 Direction comes from Airbnb's "Tracking the money" post
 (medium.com/airbnb-engineering/tracking-the-money-scaling-financial-reporting-at-airbnb-6d742b80f040).

@@ -151,10 +151,71 @@ static void test_long_line_is_cut_not_overrun(void)
     CHECK(len > 0 && pk_json_valid(body, len));
 }
 
+// The cloud's shape of the same ring: each line the payload of an entry with
+// its time, one cursor with the backend's batch.
+static void test_cloud_batch(void)
+{
+    pk_log_init(fake_clock, NULL);
+    char body[2048];
+    uint32_t cursor = 0;
+    CHECK(pk_log_build_cloud_batch(body, sizeof(body), &cursor) == 0);
+
+    s_now = 0;
+    pk_logf("before the clock");
+    s_now = 1789000000u;
+    pk_log_event("{\"event\":\"render:done\",\"source\":\"pico\"}");
+    size_t len = pk_log_build_cloud_batch(body, sizeof(body), &cursor);
+    CHECK(len == strlen(body) && pk_json_valid(body, len));
+    CHECK_STR(body,
+              "{\"type\":\"log_batch\",\"logs\":["
+              "{\"payload\":{\"event\":\"log\",\"source\":\"pico\",\"message\":\"before the clock\"}},"
+              "{\"timestamp\":1789000000,\"payload\":{\"event\":\"render:done\",\"source\":\"pico\"}}]}");
+    // The backend's batch of the same entries, until either is acknowledged.
+    uint32_t other = 0;
+    CHECK(pk_log_build_batch(body, sizeof(body), &other) > 0 && other == cursor);
+    pk_log_mark_uploaded(cursor);
+    CHECK(pk_log_build_cloud_batch(body, sizeof(body), &cursor) == 0);
+    CHECK(pk_log_build_batch(body, sizeof(body), &cursor) == 0);
+
+    // Split over small buffers: every piece whole JSON, nothing lost.
+    for (int i = 0; i < 10; i++) pk_logf("entry number %d with some padding to take up room", i);
+    int batches = 0, entries = 0;
+    char small[330];
+    while (pk_log_upload_pending() && batches < 20) {
+        len = pk_log_build_cloud_batch(small, sizeof(small), &cursor);
+        CHECK(len > 0 && len < sizeof(small) && small[len] == '\0');
+        CHECK(pk_json_valid(small, len));
+        for (const char *p = small; (p = strstr(p, "entry number")) != NULL; p++) entries++;
+        pk_log_mark_uploaded(cursor);
+        batches++;
+    }
+    CHECK(batches > 1 && entries == 10);
+    // Every size a buffer can have: whole JSON or nothing, never past it.
+    pk_logf("one line of the ring");
+    pk_log_event("{\"event\":\"metrics\",\"source\":\"pico\",\"renders\":3}");
+    for (size_t cap = 0; cap < 400; cap++) {
+        char *exact = malloc(cap ? cap : 1);
+        len = pk_log_build_cloud_batch(exact, cap, &cursor);
+        CHECK(len == 0 || (len < cap && exact[len] == '\0' && pk_json_valid(exact, len)));
+        free(exact);
+    }
+
+    // The ring overflowed before a check-in: said once, as an entry.
+    pk_log_init(fake_clock, NULL);
+    for (int i = 0; i < PK_LOG_SLOTS + 5; i++) pk_logf("line %d", i);
+    char *big = malloc(64 * 1024);
+    len = pk_log_build_cloud_batch(big, 64 * 1024, &cursor);
+    CHECK(pk_json_valid(big, len));
+    CHECK(strstr(big, "{\"payload\":{\"event\":\"log:dropped\",\"source\":\"pico\",\"count\":5}}") != NULL);
+    free(big);
+    s_now = 0;
+}
+
 int main(void)
 {
     test_dump_format();
     test_batch();
+    test_cloud_batch();
     test_small_buffer_splits();
     test_overflow_reports_dropped();
     test_long_line_is_cut_not_overrun();

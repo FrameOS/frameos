@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "pk_cloud.h"
+#include "pk_cloud_store.h"
 #include "pk_config.h"
 #include "pk_config_keys.h"
 #include "pk_display.h"
@@ -50,9 +52,18 @@ size_t pk_status_json(char *dst, size_t cap)
     pk_json_escape(pins, pins_json, sizeof(pins_json));
     pk_json_escape(render->last_error, error, sizeof(error));
 
+    // The cloud link: where it stands and with whom. Never a token or the
+    // key, and the claim code only as "pending".
+    const pk_cloud_link_t *link = pk_cloud_link();
+    static char cloud_url[PK_URL_LEN * 2], cloud_frame[PK_CLOUD_ID_LEN * 2], cloud_error[200];
+    pk_json_escape(link->cloud_url, cloud_url, sizeof(cloud_url));
+    pk_json_escape(link->frame_id, cloud_frame, sizeof(cloud_frame));
+    pk_json_escape(pk_cloud_error(), cloud_error, sizeof(cloud_error));
+
     // The shape the browser's USB flow and the ESP32's /status share
-    // (EmbeddedUsbStatus in frontend/src/models/embeddedUsbLogsModel.ts). The
-    // cloud block is constant: this firmware has no FrameOS Cloud link.
+    // (EmbeddedUsbStatus in frontend/src/models/embeddedUsbLogsModel.ts).
+    // `wsConnected` is a session open this moment: the socket is a check-in
+    // (pk_cloud.h), so mostly false on a frame that is linked and well.
     int written = snprintf(
         dst, cap,
         "{\"app\":\"frameos-pico\",\"version\":\"%s\",\"uptimeSec\":%lu,"
@@ -64,8 +75,8 @@ size_t pk_status_json(char *dst, size_t cap)
         "\"render\":{\"count\":%lu,\"passes\":%lu,\"lastMs\":%lu,\"lastRefreshSkipped\":%s,"
         "\"busy\":%s,\"previewReady\":%s,\"lastError\":\"%s\"},"
         "\"scenes\":{\"loaded\":0,\"available\":0,\"hasScene\":false},"
-        "\"cloud\":{\"state\":\"unsupported\",\"url\":\"\",\"frameId\":\"\",\"wsConnected\":false,"
-        "\"error\":\"\"},"
+        "\"cloud\":{\"state\":\"%s\",\"url\":\"%s\",\"frameId\":\"%s\",\"wsConnected\":%s,"
+        "\"error\":\"%s\"},"
         "\"config\":{\"frameId\":%lu,\"name\":\"%s\",\"panel\":\"%s\",\"hardwarePreset\":\"%s\","
         "\"renderMode\":\"remote\",\"serverSendLogs\":%s,"
         "\"deepSleep\":%s,\"deepSleepOnBattery\":%s,\"adminAuth\":%s,\"pins\":\"%s\","
@@ -78,6 +89,8 @@ size_t pk_status_json(char *dst, size_t cap)
         (unsigned long)render->count, (unsigned long)render->passes, (unsigned long)render->last_ms,
         render->last_refresh_skipped ? "true" : "false", render->busy ? "true" : "false",
         preview_ready() ? "true" : "false", error,
+        pk_cloud_state_name(pk_cloud_link_state(link)), cloud_url, cloud_frame,
+        pk_cloud_session_open() ? "true" : "false", cloud_error,
         (unsigned long)config->frame_id, name, panel_key, preset,
         config->send_logs ? "true" : "false",
         config->deep_sleep ? "true" : "false", config->deep_sleep_on_battery ? "true" : "false",

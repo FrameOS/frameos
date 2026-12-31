@@ -46,6 +46,11 @@ typedef struct {
 
 pk_http_result_t pk_http_request(const pk_http_request_t *request);
 
+// The process's one TLS client config (the embedded roots, a certificate
+// required), for the other thing that dials out: the cloud link's socket.
+struct altcp_tls_config;
+struct altcp_tls_config *pk_http_tls_config(void);
+
 // Convenience: collects a (small) body into `buffer`, NUL-terminated. A body
 // that does not fit aborts the transfer and reports sink_aborted.
 typedef struct {

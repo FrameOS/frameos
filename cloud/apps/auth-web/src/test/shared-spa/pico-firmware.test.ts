@@ -1,6 +1,6 @@
 // A Raspberry Pi Pico W / Pico 2 W frame (the Pimoroni Inky Frame family) in
-// the self-hosted deploy drawer: which release file it is offered, and which
-// of the ESP32 USB card's affordances it must never see. A Pico's flash is
+// the deploy drawer of either control plane: which release file it is
+// offered, and which of the ESP32 USB card's affordances it must never see. A Pico's flash is
 // written by dragging a .uf2 onto its BOOTSEL drive — no browser can do that —
 // so every esptool path is off and the download plus `usb_api bootsel` take
 // their place (frontend/src/scenes/workspace/picoFirmware.ts).
@@ -16,6 +16,11 @@ import {
   usbBoardFamilyMismatch,
   usbCardAffordances,
 } from "../../../../../../frontend/src/scenes/workspace/picoFirmware";
+import {
+  classifyUsbBoard,
+  cloudRelinkPanelQuoted,
+  uf2DownloadIsAvailable,
+} from "../../../../../../frontend/src/scenes/workspace/usbBoardIdentity";
 
 // GET /api/frames/firmware on the self-hosted backend, 2026-09.
 const listing = [
@@ -168,3 +173,48 @@ describe("a board of the wrong family on the cable", () => {
     expect(usbBoardFamilyMismatch("", "pico-2w")).toBeNull();
   });
 });
+
+describe("where the .uf2 can be had", () => {
+  it("is offered by both control planes, never by a device's own admin page", () => {
+    // Both planes list the release's .uf2 files and serve them at
+    // GET /api/frames/firmware; a frame's own admin bundle serves no listing.
+    expect(uf2DownloadIsAvailable(true, "backend")).toBe(true);
+    expect(uf2DownloadIsAvailable(true, "cloud")).toBe(true);
+    expect(uf2DownloadIsAvailable(true, "frameAdmin")).toBe(false);
+    for (const mode of ["backend", "cloud", "frameAdmin"] as const) {
+      expect(uf2DownloadIsAvailable(false, mode)).toBe(false);
+    }
+  });
+});
+
+describe("a Pico on the cloud, on the cable", () => {
+  // `usb_api status` of a Pico that enrolled (embedded/pico/src/pk_status.c).
+  const status = (cloudFrameId: string, backendUrl = "") =>
+    ({
+      app: "frameos-pico",
+      version: "2026.12.11",
+      board: { target: "pico-2w" },
+      cloud: { state: "linked", url: "https://cloud.frameos.net", frameId: cloudFrameId },
+      config: { frameId: 0, backendUrl },
+    }) as never;
+
+  it("is this frame when the board says the frame's id, as an ESP32 is", () => {
+    expect(classifyUsbBoard({ id: "frame-abc" as never }, status("frame-abc"), "cloud").kind).toBe("this-frame");
+    expect(classifyUsbBoard({ id: "frame-abc" as never }, status("frame-other"), "cloud").kind).toBe("other-frame");
+    expect(classifyUsbBoard({ id: "frame-abc" as never }, status(""), "cloud").kind).toBe("unprovisioned");
+    // A backend set on it as well turns the cloud's pushes down
+    // (`backend_managed`): the card offers to hand it back.
+    expect(classifyUsbBoard({ id: "frame-abc" as never }, status("frame-abc", "http://10.0.0.5:8989"), "cloud")).toMatchObject({
+      kind: "this-frame",
+      strayBackend: "10.0.0.5:8989",
+    });
+  });
+
+  it("is pointed at a panel that links, not one that flashes", () => {
+    // Nothing in a browser writes a Pico's flash: the cloud's panel for it
+    // links the board again over its console. An ESP32's flashes the image.
+    expect(cloudRelinkPanelQuoted(true)).toBe("“Link this board again”");
+    expect(cloudRelinkPanelQuoted(false)).toBe("“Redeploy to this board”");
+  });
+});
+

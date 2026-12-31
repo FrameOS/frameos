@@ -209,6 +209,16 @@ A self-hosted backend's linked frame (`docs/api-triality.md` "Linked frames")
 has the same kinds, moved by `backend/app/ws/frame_hub.py` from the same
 signals; its deploy is `cloud_scenes`.
 
+A board the cloud renders for keeps no scenes, so its taking a `set_scenes`
+is the set being live (the hub's `planeHeldSets`: no `scene_ack` comes), and
+its own `render:done` log line ends the record. A Pico hears verbs only at a
+check-in (`docs/cloud-frames.md` "A Pico checks in"): a push waits in
+`sending` until the board's next one, a minute at most while it is awake and
+its next wake while it sleeps, and the board checks in again right after the
+picture the push asked for, so `render:done` arrives with that picture and
+not a minute later. It has no `firmware` kind: `notify_update_available` is
+not in its profile and starts no record.
+
 The hub moves records with a compare-and-set on `(id, at)` and re-reads on a
 lost race, so a "sent" and an "ack" landing together end where the stage
 gating says, whichever wrote first.

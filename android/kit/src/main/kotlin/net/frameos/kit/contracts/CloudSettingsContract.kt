@@ -32,6 +32,10 @@ class CloudSettingsContract internal constructor(source: JsonValue) {
         source["profiles"].obj.orEmpty().mapValues { (_, keys) -> keys.obj.orEmpty().mapValues { Entry(it.value) } }
     private val rules: Map<String, JsonValue> = source["rules"].obj.orEmpty()
 
+    /** The verbs each profile's device serves (the contract's `verbs`). */
+    val verbs: Map<String, Set<String>> =
+        source["verbs"].obj.orEmpty().mapValues { (_, list) -> list.items.mapNotNull { it.string }.toSet() }
+
     /**
      * The keys this frame's firmware takes (the SPA's keysForVersion): every
      * ungated key, plus each gated batch the reported version reaches.
@@ -49,6 +53,20 @@ class CloudSettingsContract internal constructor(source: JsonValue) {
 
     fun restarts(key: String, frame: Frame): Boolean = profiles[profile(frame)]?.get(key)?.restart == true
 
+    /**
+     * Whether the frame's profile takes [key] at all, on any firmware. One it
+     * does not is never offered: no update would bring it.
+     */
+    fun takes(key: String, frame: Frame): Boolean = profiles[profile(frame)]?.containsKey(key) == true
+
+    /**
+     * Whether the frame's device serves [verb] (the cloud's
+     * contractProfileServes). A verb the table does not list for anybody is
+     * nobody's to refuse here.
+     */
+    fun serves(verb: String, frame: Frame): Boolean =
+        verbs.values.none { verb in it } || verbs[profile(frame)]?.contains(verb) == true
+
     /** The enum a key takes (`rotate`: 0/90/180/270, `scaling_mode`: ...). */
     fun options(key: String): List<JsonValue> = rules[key]["enum"].items
 
@@ -65,10 +83,18 @@ class CloudSettingsContract internal constructor(source: JsonValue) {
         val shared: CloudSettingsContract by lazy { CloudSettingsContract(Contracts.load("cloud-frames-contract.json")) }
 
         /**
-         * `esp32` for an ESP32 (`hardware.platform` starts with esp32), else
-         * `linux` (the SPA's frameHardwareIsEsp32).
+         * `pico` for a Pico the cloud holds (`hardware.platform` starts with
+         * pico: the thin profile, a handful of settings and verbs), `esp32`
+         * for an ESP32 (`hardware.platform` starts with esp32), else `linux`
+         * (the cloud's frameContractProfile). A backend's Pico reports no
+         * hardware and keeps the reading it had: its backend validates what
+         * it takes.
          */
-        fun profile(frame: Frame): String = if (frame.isEmbedded) "esp32" else "linux"
+        fun profile(frame: Frame): String = when {
+            frame.hardware["platform"].string.orEmpty().lowercase().startsWith("pico") -> "pico"
+            frame.isEmbedded -> "esp32"
+            else -> "linux"
+        }
 
         /**
          * The SPA's cloudFrameSupportsSettingsFrom: no version → no gated

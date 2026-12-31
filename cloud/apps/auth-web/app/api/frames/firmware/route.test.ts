@@ -154,11 +154,13 @@ describe("GET /api/frames/firmware", () => {
           name: "frameos-1.2.3-esp32-s3-epd7in5v2.bin",
           platform: "esp32-s3-epd7in5v2",
           size: firmwareBytes.length,
+          format: "bin",
         },
         {
           name: "frameos-1.2.3-raspberry-pi-64-buildroot.img.gz",
           platform: "raspberry-pi-64",
           size: 4096,
+          format: "img.gz",
         },
       ],
       release: "v1.2.3",
@@ -186,7 +188,7 @@ describe("GET /api/frames/firmware", () => {
     expect(rateLimitMock.mock.calls[0]?.[1]).toBe("frames:firmware");
   });
 
-  it("refuses to stream anything but the ESP32 firmware", async () => {
+  it("refuses to stream anything but microcontroller firmware", async () => {
     mockGitHub();
 
     const response = await GET(request("?platform=raspberry-pi-64"));
@@ -197,6 +199,116 @@ describe("GET /api/frames/firmware", () => {
     });
     // Not even the release lookup ran.
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // The Pico family's .uf2 (cloud-frontend PicoCloudSetup.tsx): listed with
+  // its format, as the self-hosted backend lists it, and saved by a person.
+  const picoRelease = {
+    assets: [
+      {
+        browser_download_url:
+          "https://github.com/FrameOS/frameos/releases/download/v1.2.3/frameos-1.2.3-pico-w.uf2",
+        name: "frameos-1.2.3-pico-w.uf2",
+        size: firmwareBytes.length,
+      },
+      {
+        browser_download_url:
+          "https://github.com/FrameOS/frameos/releases/download/v1.2.3/frameos-1.2.3-pico-2w.uf2",
+        name: "frameos-1.2.3-pico-2w.uf2",
+        size: firmwareBytes.length + 1,
+      },
+      {
+        browser_download_url:
+          "https://github.com/FrameOS/frameos/releases/download/v1.2.3/frameos-1.2.3-pico-2w.uf2.minisig",
+        name: "frameos-1.2.3-pico-2w.uf2.minisig",
+        size: 300,
+      },
+    ],
+    tag_name: "v1.2.3",
+  };
+
+  it("lists the Pico family's .uf2 files as what they are", async () => {
+    mockGitHub(picoRelease);
+
+    const listing = (await (await GET(request())).json()) as {
+      assets: { format: string; name: string; platform: string; size: number }[];
+    };
+
+    expect(listing.assets).toEqual([
+      {
+        name: "frameos-1.2.3-pico-w.uf2",
+        platform: "pico-w",
+        size: firmwareBytes.length,
+        format: "uf2",
+      },
+      {
+        name: "frameos-1.2.3-pico-2w.uf2",
+        platform: "pico-2w",
+        size: firmwareBytes.length + 1,
+        format: "uf2",
+      },
+    ]);
+  });
+
+  it("streams a Pico's .uf2 as a named attachment", async () => {
+    mockGitHub(picoRelease);
+    const fetched: string[] = [];
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      fetched.push(String(input));
+      return answer(input, init);
+    });
+
+    const response = await GET(request("?platform=pico-2w"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-frameos-image-name")).toBe("frameos-1.2.3-pico-2w.uf2");
+    expect(response.headers.get("x-frameos-release")).toBe("v1.2.3");
+    expect(response.headers.get("content-disposition")).toBe(
+      'attachment; filename="frameos-1.2.3-pico-2w.uf2"',
+    );
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(firmwareBytes);
+    // The Pico 2 W's file, never the Pico W's whose name it ends like.
+    expect(fetched.filter((url) => url.startsWith("https://github.com/"))).toEqual([
+      "https://github.com/FrameOS/frameos/releases/download/v1.2.3/frameos-1.2.3-pico-2w.uf2",
+    ]);
+    // An ESP32 image is a flasher's: no browser saves it as a file.
+    mockGitHub();
+    const esp32 = await GET(request("?platform=esp32-s3-epd7in5v2"));
+    expect(esp32.headers.get("content-disposition")).toBeNull();
+  });
+
+  it("hands out a Pico image's signature, and says when it has none", async () => {
+    const minisig = "untrusted comment: x\nRWQ...\ntrusted comment: frameos frameos-1.2.3-pico-2w.uf2\nabc\n";
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url.startsWith("https://api.github.com/")) {
+        return Promise.resolve(Response.json(picoRelease));
+      }
+      return Promise.resolve(new Response(minisig));
+    });
+
+    const signed = await GET(request("?platform=pico-2w&signature=1"));
+    expect(signed.status).toBe(200);
+    expect(await signed.text()).toBe(minisig);
+    expect(signed.headers.get("x-frameos-image-name")).toBe("frameos-1.2.3-pico-2w.uf2");
+
+    const unsigned = await GET(request("?platform=pico-w&signature=1"));
+    expect(unsigned.status).toBe(409);
+    await expect(unsigned.json()).resolves.toMatchObject({ error: "unsigned_release" });
+  });
+
+  it("reports a release from before the Pico build", async () => {
+    mockGitHub();
+
+    const response = await GET(request("?platform=pico-w"));
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      error: "firmware_not_published",
+      platform: "pico-w",
+      release: "v1.2.3",
+    });
   });
 
   it("reports a release without the firmware instead of 500ing", async () => {
@@ -263,6 +375,7 @@ describe("local generic firmware escape hatch", () => {
       name: "merged-binary.bin",
       platform: "esp32-s3-generic",
       size: localBytes.length,
+      format: "bin",
     });
 
     mockGitHub();

@@ -26,7 +26,7 @@ import {
 export const runtime = "nodejs";
 
 // The render pull of a frame the cloud renders for (docs/server-rendering.md):
-// an ESP32-C3, or a board whose owner set `render_mode` to "remote". Called
+// an ESP32-C3, a Pico, or a board whose owner set `render_mode` to "remote". Called
 // by the DEVICE with its enrollment access token:
 //
 //   GET /api/frames/{id}/embedded/render?scene=&width=&height=&format=&rotate=

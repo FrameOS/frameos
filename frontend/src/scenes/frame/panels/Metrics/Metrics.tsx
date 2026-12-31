@@ -18,6 +18,7 @@ import { formatFrameDuration } from '../../../../decorators/frame'
 import { BrushChart } from './BrushChart'
 import { Select } from '../../../../components/Select'
 import { workspaceLogic } from '../../../workspace/workspaceLogic'
+import { frameAnswersOnDemand } from '../../../workspace/workspaceSurfaces'
 import { metricChartThemes, themeMetricSeries, type MetricChartTheme } from './chartTheme'
 import { BoltIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import { Tooltip } from '../../../../components/Tooltip'
@@ -286,8 +287,10 @@ interface MetricsProps {
 }
 
 export function Metrics({ scrollContainer = true }: MetricsProps = {}) {
-  const { frameId } = useValues(frameLogic)
+  const { frameId, frame } = useValues(frameLogic)
   const { theme } = useValues(workspaceLogic)
+  // A Pico on the cloud is asked nothing: it sends a sample at each check-in.
+  const answersOnDemand = frameAnswersOnDemand(frame)
   const {
     metrics,
     sortedMetrics,
@@ -414,7 +417,7 @@ export function Metrics({ scrollContainer = true }: MetricsProps = {}) {
           <button
             type="button"
             onClick={requestMetrics}
-            disabled={requestMetricsLoading}
+            disabled={requestMetricsLoading || !answersOnDemand}
             aria-describedby={requestMetricsTooltipId}
             className="frameos-secondary-button inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -426,7 +429,9 @@ export function Metrics({ scrollContainer = true }: MetricsProps = {}) {
             role="tooltip"
             className="frameos-tooltip-panel pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-64 rounded-md p-3 text-left text-xs leading-snug opacity-0 transition group-hover/request-metrics:visible group-hover/request-metrics:opacity-100 group-focus-within/request-metrics:visible group-focus-within/request-metrics:opacity-100"
           >
-            Requests a fresh metrics sample from this frame and adds it to the chart when it reports back.
+            {answersOnDemand
+              ? 'Requests a fresh metrics sample from this frame and adds it to the chart when it reports back.'
+              : 'A Pico sends a metrics sample by itself each time it checks in. There is nothing to request.'}
           </span>
         </div>
       </div>

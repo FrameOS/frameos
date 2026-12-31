@@ -257,10 +257,12 @@ struct FrameSettingsView: View {
 
                 if app.current?.kind == .cloud {
                     Section {
-                        NavigationLink {
-                            LanAccessView(frameId: frameId)
-                        } label: {
-                            LabeledContent("Local network access", value: service.lanAccess(frame).map { $0 ? "on" : "off" } ?? "not reported")
+                        if service.offersLanAccess(frame) {
+                            NavigationLink {
+                                LanAccessView(frameId: frameId)
+                            } label: {
+                                LabeledContent("Local network access", value: service.lanAccess(frame).map { $0 ? "on" : "off" } ?? "not reported")
+                            }
                         }
                         if case .bool(let enabled)? = frame["service_settings_enabled"] {
                             Toggle("Scenes may use your API keys", isOn: Binding { enabled } set: { value in

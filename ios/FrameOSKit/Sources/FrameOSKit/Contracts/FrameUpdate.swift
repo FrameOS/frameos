@@ -31,7 +31,10 @@ public enum FrameUpdate {
         // A new FrameOS on an Android frame is a new APK, installed on the device.
         if displayDevice(frame) == "android.frame" { return nil }
         if plane == .cloud {
-            return frame.hardware["platform"]?.stringValueIfString == "virtual" ? nil : .cloudNotify
+            // A cloud Pico serves no notify_update_available: its firmware is
+            // a .uf2 copied onto the board.
+            if frame.hardware["platform"]?.stringValueIfString == "virtual" { return nil }
+            return CloudSettingsContract.shared.serves("notify_update_available", frame: frame) ? .cloudNotify : nil
         }
         if frame.managedBy == "cloud" { return nil }
         let mode = frame.mode ?? "rpios"

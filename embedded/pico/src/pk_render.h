@@ -1,6 +1,8 @@
 // One render pass of a thin client: pull this frame's settings, pull the
-// rendered panel payload (FOSB) from the control plane, skip the refresh when
-// the panel already shows exactly that, otherwise draw it; then ship the log.
+// rendered panel payload (FOSB) from the control plane (a backend set on the
+// board, else the FrameOS Cloud it is enrolled with: pk_cloud.h), skip the
+// refresh when the panel already shows exactly that, otherwise draw it; then
+// ship the log.
 //
 // Two ways to get the payload to the glass, chosen at build time by whether a
 // frame fits in RAM (PK_FRAMEBUFFER_BYTES):
@@ -29,9 +31,9 @@
 typedef enum {
     PK_RENDER_DONE = 0,       // the panel shows the new frame
     PK_RENDER_UNCHANGED,      // fetched, identical to what is shown: no refresh
-    PK_RENDER_RETRY_LATER,    // the backend's render queue is full (503)
+    PK_RENDER_RETRY_LATER,    // the plane's render queue is full (503), or it paces the frame (429)
     PK_RENDER_FAILED,
-    PK_RENDER_NOT_CONFIGURED, // no backend / panel / Wi-Fi
+    PK_RENDER_NOT_CONFIGURED, // no plane / panel / Wi-Fi
 } pk_render_result_t;
 
 typedef struct {

@@ -142,7 +142,80 @@ out as they happen. A line that would pull the panel's pins, the flash or the
 power from under the driver (`set`, `wifi`, `restart`, `factory-reset`,
 `bootsel`, plain or `usb_api`) waits until the pass ends and then runs, in
 order (`pk_console_queue.c`; four lines at most, a fifth is refused with
-"busy rendering").
+"busy, try again"). The same holds while the board enrolls or checks in with
+FrameOS Cloud, a few seconds each.
+
+## FrameOS Cloud
+
+A Pico links to FrameOS Cloud the way every frame does (`docs/cloud-frames.md`):
+a claim code from the account, a key the board makes for itself, and the
+cloud draws its scenes, as a backend would. The cloud draws for a board only
+on a plan that includes frames it draws for (none on Free).
+
+**From FrameOS Cloud (the normal way).** Add frame, *Raspberry Pi Pico W*:
+
+1. Download the firmware (the release's signed `.uf2`, checked in the browser
+   before it is saved) and copy it onto the board's BOOTSEL drive, as above.
+2. Connect over USB. The page asks the account for a claim code and tells the
+   board, over `usb_api`: no backend, the hardware preset, the cloud's
+   address, the code, the Wi-Fi.
+
+**By hand:**
+
+```
+frameos> set hardware pimoroni_inky_frame_7_3_spectra
+frameos> set backend ""
+frameos> set cloud_url https://cloud.frameos.net
+frameos> set claim_token <the claim code>
+frameos> wifi "My Network" MyPassword      # saves and reboots
+frameos> status                            # cloud: ..., enrolled as <frame id>
+```
+
+What the board then does (`src/pk_cloud.c`, `pk_cloud_session.c`):
+
+- **Enrolls** once it is on Wi-Fi: makes an Ed25519 key (kept in a flash
+  sector of its own with the rest of the link, `pk_cloud_store.c`), posts the
+  claim code, the public key and what it is (its panel, size, preset) to
+  `/api/frames/enroll`, and keeps the token it gets. A code that is refused
+  is dropped and the panel says to make a new one; a plan with no room, or a
+  cloud that cannot be reached, is asked again later with the same code.
+- **Pulls its picture** from `/api/frames/<id>/embedded/render` with that
+  token, saying its panel and rotation with every pull. A picture it already
+  shows is a 304 (the picture's ETag is kept in RAM: after a power cut the
+  first pull is a whole picture, and the hash in flash still spares the
+  panel a refresh of the same one).
+- **Checks in** over the management WebSocket, as an ESP32 without PSRAM does
+  and by the same rules (`../esp32/main/fos_checkin.c`): it dials, signs the
+  hub's challenge with its key, takes what was queued for it, sends its log
+  and a metrics sample, says when it is back and closes. After a pass (always
+  before it cuts its power; else at most once a minute), once a minute while
+  it waits awake, and at once after a picture the cloud asked for. So a push
+  from the cloud reaches an awake board within a minute, and a sleeping one
+  at its next wake.
+
+It serves the contract's `pico` profile (`docs/cloud-frames-contract.json`,
+`src/pk_cloud_contract.c` checks a push the way every device does): the
+settings `name`, `rotate`, `debug`, `deep_sleep` and `deep_sleep_on_battery`
+are the board's, `render_scale`, `timezone`, `palette`, `colors` and
+`event_map` are accepted and are the cloud's to draw with; the verbs
+`set_scenes` and `set_current_scene` (nothing is kept: the cloud holds the
+scenes), `set_settings`, `refresh_service_settings`, `render`, `scene_event`,
+`get_state`, `reboot` and `restart_runtime`. Anything else is answered
+`unsupported_verb`. A message is 6 KB at most (`PK_CLOUD_MESSAGE_MAX`, which
+the cloud knows: it refuses a settings push that would be longer before it
+is queued); a longer one is answered `message_too_large` by its id.
+
+One plane draws: a backend set on the board wins, and a claim code is not
+spent while one is set. Three sessions refused in a row for the board's
+credentials (the frame was deleted or its link revoked) and it forgets the
+identity, keeps its key, and says on the panel to add it again. What one
+protocol says to both device clients is shared C
+(`frameos/src/frameos/cloud/fos_cloud_link.h`, `fos_url_guard.c`): plain
+`http://` only to a local host, what a rejection is, how long a redial
+waits.
+
+Not there: the setup hotspot's page takes a backend only (a Pico joins the
+cloud over USB), and there is no update over the air on either plane.
 
 ## Battery mode
 
@@ -207,6 +280,11 @@ src/pk_settings_parse.c* settings pull                   pk_json.c*           JS
 src/pk_log.c*           log ring + upload batches        pk_state.c*          append-only render state
 src/pk_status_screen.c* scanline status screen           pk_bmp.c*            GET /image
 src/pk_fosb.c*          payload format                   pk_hash.h* pk_datetime.h*
+src/pk_cloud.c          FrameOS Cloud: enroll, check in  pk_cloud_session.c*  what is said on the link
+src/pk_ws.c             WebSocket client over altcp      pk_ws_frame.c*       frames, the handshake
+                                                         pk_cloud_store.c*    the link, as kept in flash
+                                                         pk_cloud_contract.c* the pico profile's checks
+                                                         pk_base64.c* pk_sha1.c*
 src/pk_rtc.c pk_leds.c pk_shiftreg.c pk_display.c drivers/   Inky Frame hardware
                                                          * portable, host-tested
 ```
@@ -249,13 +327,14 @@ not the wiring. In order, with the console open:
 
 ## Limitations
 
-- **No FrameOS Cloud link.** The cloud does render for thin clients: an
-  ESP32-C3 links to it and pulls its picture (`docs/cloud-frames.md`
-  "Hardware the cloud renders for"), and `cloud-rendered.ts` already counts a
-  `pico` board as one of the plan's frames the cloud draws. What is missing
-  is this firmware's half: a WebSocket client over altcp TLS, the enrollment
-  handshake, the contract's `pico` profile, and a way to set a Pico up from
-  the cloud (its add-frame panel flashes only ESP32s). Until then the
-  self-hosted backend is its only plane, and `set cloud_url` says so.
+- **The cloud link has not run on a board yet.** It ran against a real
+  auth-web and frame hub through a host build of this firmware's own network
+  code (enrollment, the pull, the check-in, every verb, a revoked link), over
+  plain `http://`. Owed on hardware: the TLS handshakes of a pull and a
+  WebSocket in turn on the RP2040's heap, a battery board's check-in before
+  its power cut, and the timings (`docs/embedded-todo.md`).
+- On the cloud a Pico has no schedule, keeps no files and answers nothing on
+  demand (its log and metrics come with each check-in); its 304s do not
+  outlive a power cut (the ETag is in RAM).
 - `GET /state` / `/states` are not served: scene state for a thin client lives
   in the backend's store.

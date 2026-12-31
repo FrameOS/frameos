@@ -295,6 +295,21 @@ describe("panel palette for a frame", () => {
     expect(paletteDeviceOf({ device: "waveshare.EPD_7in3f" })).toBe("waveshare.EPD_7in3f");
   });
 
+  it("reads a cloud Pico's panel the same way: an Inky Frame's glass is a Waveshare panel", () => {
+    // The Pico reports its panel key bare, as an ESP32 does
+    // (embedded/pico/src/pk_cloud_session.c): the Spectra 6 Inky Frame says
+    // `EPD_7in3e`, the same glass a Spectra PhotoPainter has.
+    const spectraInkyFrame = { device: "", hardware: { platform: "pico-2w", device: "EPD_7in3e" } };
+    expect(paletteDeviceOf(spectraInkyFrame)).toBe("waveshare.EPD_7in3e");
+    expect(visiblePalette(panelPaletteForFrame(spectraInkyFrame))).toHaveLength(6);
+    expect(panelAutoFitByDefault(spectraInkyFrame)).toBe(true);
+    // The seven-color Inky Frames (ACeP).
+    expect(paletteDeviceOf({ device: "", hardware: { platform: "pico-w", device: "EPD_7in3f" } })).toBe("waveshare.EPD_7in3f");
+    expect(paletteDeviceOf({ device: "", hardware: { platform: "pico-w", device: "EPD_5in65f" } })).toBe(
+      "waveshare.EPD_5in65f",
+    );
+  });
+
   it("goes by the panel format an ESP32 reports before its name", () => {
     // The Sticky's glass in four greys: its name matches no four-grey device.
     const sticky = { device: "", hardware: { platform: "esp32-s3", device: "EPD_3in97_SSD2677_4G", pixelFormat: 4 } };

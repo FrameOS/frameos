@@ -53,10 +53,10 @@ static uintptr_t s_generation = 0;
 // body goes down in pieces well under that.
 #define PK_HTTP_BODY_PIECE 1024u
 
-// One TLS client config for the process: verifies against the embedded CA
-// roots (certs/pk_ca_roots.h). sizeof includes the trailing NUL, which
-// mbedTLS's PEM parser requires.
-static struct altcp_tls_config *tls_config(void)
+// One TLS client config for the process, the cloud link's socket included
+// (pk_ws.c): verifies against the embedded CA roots (certs/pk_ca_roots.h).
+// sizeof includes the trailing NUL, which mbedTLS's PEM parser requires.
+struct altcp_tls_config *pk_http_tls_config(void)
 {
     static struct altcp_tls_config *s_config = NULL;
     if (s_config == NULL) {
@@ -263,7 +263,7 @@ pk_http_result_t pk_http_request(const pk_http_request_t *request)
     if (!state->failed) {
         cyw43_arch_lwip_begin();
         if (state->tls) {
-            struct altcp_tls_config *config = tls_config();
+            struct altcp_tls_config *config = pk_http_tls_config();
             state->pcb = config ? altcp_tls_new(config, IP_GET_TYPE(&state->addr)) : NULL;
             if (state->pcb != NULL) {
                 // SNI + hostname verification against the certificate. A

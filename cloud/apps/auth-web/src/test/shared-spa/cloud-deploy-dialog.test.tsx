@@ -381,6 +381,116 @@ describe("the deploy dialog in cloud mode", () => {
     expect(screen.queryByText("Hardware")).toBeNull();
   });
 
+  // A Pico W / Pico 2 W the cloud holds (a Pimoroni Inky Frame). The cloud
+  // draws its scenes, so the push is the whole of "over the air"; its
+  // firmware is a .uf2 a person copies onto the board, so there is no update
+  // to ask for, no browser flasher and no SD image.
+  const picoHardware = {
+    platform: "pico-2w",
+    device: "EPD_7in3e",
+    panel: "EPD_7in3e",
+    hardwarePreset: "pimoroni_inky_frame_7_3_spectra",
+    width: 800,
+    height: 480,
+    localRenderSupported: false,
+    renderMode: "remote",
+  };
+  const cloudPico = (overrides: Partial<FrameType> = {}): FrameType =>
+    cloudFrame("pico-2w", { hardware: picoHardware as never, frameos_version: "2026.12.11", ...oneScene, ...overrides });
+
+  it("opens a Pico on the scene push, with USB as the only other way in", () => {
+    render(<FrameDeployPlanDrawer frame={cloudPico()} />);
+
+    expect(screen.getByText("What's on the frame")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Deploy scenes & settings/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Over USB/ })).toBeTruthy();
+    expect(screen.getByText(/A Pico has no over-the-air update/)).toBeTruthy();
+    // Its firmware row is called firmware, as an ESP32's is.
+    expect(screen.getByText("Firmware")).toBeTruthy();
+
+    // Nothing that updates, flashes or images: not over the air, not here.
+    expect(screen.queryByRole("button", { name: /Over the air/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Update firmware/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Update FrameOS/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Resend scenes & settings/ })).toBeNull();
+    for (const absent of [
+      "Download SD card",
+      "Flash latest release",
+      "Copy flash command",
+      "Update over the air",
+      "Scenes over USB",
+      "Hardware",
+      "Flash layout",
+    ]) {
+      expect(screen.queryByText(absent), `${absent} is not a Pico's`).toBeNull();
+    }
+  });
+
+  it("never shows a Pico the over-the-air view, even when the address asks for it", () => {
+    window.history.replaceState({}, "", "/?deployView=cloudOta");
+    render(<FrameDeployPlanDrawer frame={cloudPico()} />);
+
+    expect(screen.getByRole("button", { name: /Deploy scenes & settings/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Update firmware/ })).toBeNull();
+    expect(screen.queryByText("Over the air")).toBeNull();
+  });
+
+  it("makes a Pico's USB view the firmware file, then the console, and no flasher", () => {
+    render(<FrameDeployPlanDrawer frame={cloudPico()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Over USB/ }));
+
+    // Step 1: the .uf2 and how to copy it. Step 2: the same console card an
+    // ESP32 gets, with every esptool path off.
+    const step1 = screen.getByText("1. Get the firmware onto the board");
+    const step2 = screen.getByText("2. Connect over USB");
+    expect(step1.compareDocumentPosition(step2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("RP2350")).toBeTruthy();
+    expect(screen.getByText(/FrameOS Cloud renders its scenes/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+
+    // No scenes over the cable (the board holds none), and nothing of the
+    // ESP32's USB view or of the over-the-air one.
+    expect(screen.queryByText("Scenes over USB")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Deploy scenes & settings/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Update firmware/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Flash FrameOS/ })).toBeNull();
+    expect(screen.queryByText(/USB JTAG\/serial debug unit/)).toBeNull();
+    expect(screen.queryByText(/esptool/i)).toBeNull();
+  });
+
+  it("lands a Pico no board has enrolled as straight on its USB view", () => {
+    render(<FrameDeployPlanDrawer frame={cloudPico({ status: "pending" } as Partial<FrameType>)} />);
+
+    expect(screen.getByText("1. Get the firmware onto the board")).toBeTruthy();
+    expect(screen.getByText("2. Connect over USB")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Deploy scenes & settings/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("says a Pico that is a release behind gets its firmware over USB, by hand", async () => {
+    // With a backend to answer: the listing says 2026.12.12, the board runs
+    // 2026.12.11. No route of a backend's provisioning is asked on the way.
+    delete testWindow.FRAMEOS_EMBEDDED_NO_BACKEND;
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).includes("/api/frames/firmware")
+          ? Response.json({
+              release: "v2026.12.12",
+              assets: [{ name: "frameos-v2026.12.12-pico-2w.uf2", platform: "pico-2w", size: 1_512_448 }],
+            })
+          : Response.json({ frames: [] }),
+      ),
+    );
+    render(<FrameDeployPlanDrawer frame={cloudPico()} />);
+
+    expect(await screen.findByText("2026.12.11 → 2026.12.12")).toBeTruthy();
+    expect(screen.getByText(/A Pico cannot update itself: download the firmware under “Over USB”/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Update firmware/ })).toBeNull();
+    for (const call of fetchMock.mock.calls) {
+      expect(String(call[0]), "a backend-only route was asked for a cloud Pico").not.toContain("/embedded/");
+    }
+  });
+
   it("fetches no deploy plan (the cloud has no such endpoint)", () => {
     render(<FrameDeployPlanDrawer frame={cloudFrame("esp32")} />);
 

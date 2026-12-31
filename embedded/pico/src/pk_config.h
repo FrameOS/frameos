@@ -1,6 +1,8 @@
 // Persistent configuration for the FrameOS Pico thin client.
 //
-// One fixed-size struct in the last 4KB flash sector — the Pico has no NVS,
+// One fixed-size struct in a 4KB flash sector near the end (and, in the
+// sector before it, the FrameOS Cloud link: pk_cloud_store.h, loaded, saved
+// and reset with it) — the Pico has no NVS,
 // and a versioned struct with a CRC is enough for two dozen settings. A
 // factory reset erases the sector; an unreadable or mismatched blob falls
 // back to defaults (unprovisioned). The struct itself and everything that
@@ -60,7 +62,11 @@ typedef struct {
     uint8_t send_logs;            // upload the log ring to the backend
     uint8_t admin_auth;           // HTTP Basic login for the device's own pages
     uint8_t debug;
-    uint8_t reserved[3];
+    // The picture's rotation in quarter turns, for a frame on FrameOS Cloud:
+    // it goes out with the render pull (a backend holds the rotation itself
+    // and is asked nothing). A byte that was reserved, and zero, until then.
+    uint8_t rotate_quarters;
+    uint8_t reserved[2];
     char hostname[PK_NAME_LEN];   // DHCP + mDNS name ("frame42" → frame42.local)
     char name[PK_NAME_LEN];       // display name, from the settings pull
     char admin_user[PK_NAME_LEN];

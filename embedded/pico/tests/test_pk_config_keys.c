@@ -1,6 +1,7 @@
 // `set <key> <value>`: the provisioning plan the backend emits for a Pico
 // frame (backend/app/tasks/embedded_firmware.py embedded_provisioning_plan)
 // must apply cleanly, key by key, in its order.
+#include "pk_cloud_store.h"
 #include "pk_config_keys.h"
 #include "pk_test.h"
 
@@ -39,7 +40,7 @@ static void test_backend_plan_applies(void)
         {"hostname", "Frame42", PK_SET_OK},
         {"render_mode", "remote", PK_SET_IGNORED},
         {"interval", "900", PK_SET_IGNORED}, // from a plane before frames lost their interval
-        {"rotate", "90", PK_SET_IGNORED},
+        {"rotate", "90", PK_SET_OK},
         {"scaling_mode", "cover", PK_SET_IGNORED},
         {"render_scale", "1.5", PK_SET_IGNORED},
         {"frame_settings_on_screen", "0", PK_SET_IGNORED},
@@ -94,11 +95,26 @@ static void test_validation(void)
     CHECK(set(&config, "ap_psk", "short") == PK_SET_INVALID);
     CHECK(set(&config, "ap_psk", "longenough") == PK_SET_OK);
     CHECK(set(&config, "ap_psk", "") == PK_SET_OK); // re-mint on next portal
-    // No on-device renderer, no cloud link: say so instead of pretending.
+    // No on-device renderer: say so instead of pretending.
     CHECK(set(&config, "render_mode", "local") == PK_SET_INVALID);
-    CHECK(set(&config, "cloud_url", "https://cloud.frameos.net") == PK_SET_INVALID);
-    CHECK(set(&config, "claim_token", "FRCT_x") == PK_SET_INVALID);
     CHECK(set(&config, "no_such_key", "1") == PK_SET_UNKNOWN_KEY);
+
+    // The picture's rotation, for the cloud's render pull.
+    CHECK(set(&config, "rotate", "270") == PK_SET_OK && config.rotate_quarters == 3);
+    CHECK(set(&config, "rotate", "0") == PK_SET_OK && config.rotate_quarters == 0);
+    CHECK(set(&config, "rotate", "45") == PK_SET_INVALID);
+    CHECK(set(&config, "rotate", "360") == PK_SET_INVALID);
+    CHECK(set(&config, "rotate", "-90") == PK_SET_INVALID);
+
+    // The cloud link's two keys land in the link beside the config
+    // (pk_cloud_store.h; its own rules are test_pk_cloud_store.c's).
+    pk_cloud_link_defaults(pk_cloud_link());
+    CHECK(set(&config, "cloud_url", "https://cloud.frameos.net/") == PK_SET_OK);
+    CHECK(set(&config, "claim_token", "FRCT_x") == PK_SET_OK);
+    CHECK_STR(pk_cloud_link()->cloud_url, "https://cloud.frameos.net");
+    CHECK_STR(pk_cloud_link()->claim_token, "FRCT_x");
+    CHECK(set(&config, "cloud_url", "http://cloud.frameos.net") == PK_SET_INVALID);
+    pk_cloud_link_defaults(pk_cloud_link());
 
     // A value that does not fit is refused, never truncated into the field.
     char big[PK_URL_LEN + 40];

@@ -5,6 +5,7 @@ import {
   CommandLineIcon,
   CpuChipIcon,
   DevicePhoneMobileIcon,
+  PhotoIcon,
   QrCodeIcon,
   TvIcon,
   XMarkIcon,
@@ -15,6 +16,7 @@ import type { ReactElement } from 'react'
 
 import { Esp32CloudFlasher } from './Esp32CloudFlasher'
 import { LinkRunningFrameForm, takeStashedLinkCode } from './LinkRunningFrameForm'
+import { PicoCloudSetup } from './PicoCloudSetup'
 import { SdImageBuilder } from './SdImageBuilder'
 import { VirtualFrameForm } from './VirtualFrameForm'
 
@@ -32,15 +34,15 @@ const mintErrorMessages: Record<string, string> = {
   login_required: 'Your session expired. Sign in again to add a frame.',
 }
 
-// "Add frame": four enrollment paths (install script, SD image, link code,
-// ESP32 USB flashing) and one that enrolls nothing — a virtual frame, which
+// "Add frame": five enrollment paths (install script, SD image, link code,
+// ESP32 USB flashing, a Pico over USB) and one that enrolls nothing — a virtual frame, which
 // has no hardware and is made by the cloud itself — presented in two stages — first a chooser with one
 // line per path, then the chosen path's full form. Claim codes are plumbing,
 // not UX: the install command is minted once per opening (see the mint site
 // below for why that is safe now), so it is ready to copy the moment the
-// script path is opened. The SD builder and the ESP32 flasher mint their own
-// — multi-use and single-use respectively — on first use, because those
-// flows can take minutes and burn a code per attempt. The server stores only
+// script path is opened. The SD builder, the ESP32 flasher and the Pico's
+// setup mint their own — multi-use for the first, single-use for the others —
+// on first use, because those flows can take minutes and burn a code per attempt. The server stores only
 // hashes; every enrolled frame appears as pending until the owner confirms
 // it.
 //
@@ -65,7 +67,7 @@ export interface AddFramePanelProps {
   onClose?: (() => void) | undefined
 }
 
-type AddFramePath = 'script' | 'sd' | 'link' | 'esp32' | 'virtual'
+type AddFramePath = 'script' | 'sd' | 'link' | 'esp32' | 'pico' | 'virtual'
 
 // Stage one: one button per enrollment path, each with a single line saying
 // what it is for. The chosen path's full form is stage two.
@@ -100,6 +102,13 @@ const pathChoices: {
     title: 'Flash an ESP32 from this browser',
   },
   {
+    description:
+      'A Pimoroni Inky Frame: copy the firmware onto it, then link it over USB. FrameOS Cloud draws its scenes. Paid plans.',
+    icon: PhotoIcon,
+    key: 'pico',
+    title: 'Raspberry Pi Pico W (Pimoroni Inky Frame)',
+  },
+  {
     description: 'No hardware: FrameOS Cloud draws the scenes and any screen with a browser shows them. Paid plans.',
     icon: TvIcon,
     key: 'virtual',
@@ -110,7 +119,7 @@ const pathChoices: {
 // The paths that enroll a device with a claim code, and so can carry "start
 // it with the scenes from …". The link path uses the device flow, and a
 // virtual frame is made by the cloud with no code at all.
-const claimCodePaths: readonly AddFramePath[] = ['script', 'sd', 'esp32']
+const claimCodePaths: readonly AddFramePath[] = ['script', 'sd', 'esp32', 'pico']
 
 export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddFramePanelProps): ReactElement {
   // A link code parked by LinkRunningFrameForm before a re-authentication
@@ -406,7 +415,7 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
           </button>
         )}
 
-        {/* Every claim-code path (script, SD card, ESP32) can carry this; the
+        {/* Every claim-code path (script, SD card, ESP32, Pico) can carry this; the
             link path uses the device flow and mints no code, so it is not
             offered there. A frame that boots into an empty workspace is the
             thing this removes. */}
@@ -419,7 +428,9 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
               onChange={(event) => setSceneSourceFrameId(event.target.value)}
               value={sceneSourceFrameId}
             >
-              <option value="">{path === 'esp32' ? 'No frame: pick them below' : 'Nothing — start empty'}</option>
+              <option value="">
+                {path === 'esp32' || path === 'pico' ? 'No frame: pick them below' : 'Nothing — start empty'}
+              </option>
               {sceneSourceChoices.map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}
@@ -502,6 +513,16 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
               Flash an ESP32 from this browser
             </h3>
             <Esp32CloudFlasher cloudOrigin={cloudOrigin} sceneSourceFrameId={sceneSourceFrameId || undefined} />
+          </section>
+        ) : null}
+
+        {path === 'pico' ? (
+          <section className="frameos-card rounded-2xl border border-white/90 p-4 shadow-sm">
+            <h3 className="frameos-strong mb-1 flex items-center gap-2 text-sm font-semibold">
+              <PhotoIcon aria-hidden className="h-5 w-5" />
+              Raspberry Pi Pico W (Pimoroni Inky Frame)
+            </h3>
+            <PicoCloudSetup cloudOrigin={cloudOrigin} sceneSourceFrameId={sceneSourceFrameId || undefined} />
           </section>
         ) : null}
 

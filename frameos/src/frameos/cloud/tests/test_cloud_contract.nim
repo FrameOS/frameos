@@ -52,18 +52,18 @@ proc makeContext(recorded: Recorded, scopes: seq[string] = @[]): CloudVerbContex
 let fixtures = parseFile(FixturesPath)
 
 suite "cloud verb contract fixtures":
-  test "every settings case gives the contract's verdict on both profiles":
+  test "every settings case gives the contract's verdict on every profile":
     var count = 0
     for fixture in fixtures["settings"]:
       let name = fixture["name"].getStr()
-      for profile in ["linux", "esp32"]:
+      for profile in ["linux", "esp32", "pico"]:
         let expected = fixture["expect"][profile].getStr()
         let verdict = checkContractSettings(profile, fixture["settings"])
         checkpoint(name & " [" & profile & "]: expected " & expected & ", got " &
                    (if verdict.len == 0: "ok" else: verdict))
         check (if verdict.len == 0: "ok" else: verdict) == expected
         inc count
-    check count == fixtures["settings"].len * 2
+    check count == fixtures["settings"].len * 3
 
   test "the linux verdict is what the set_settings verb answers":
     for fixture in fixtures["settings"]:

@@ -3,7 +3,8 @@
 *Written 2026-08-30. This file carries only open work — history lives in
 git. Read cold: each item says what exists before what to do.
 When an item ships, delete it; the numbers of the others stay, because
-code and docs name them (item 2, the hardware bench, is done). Content, cloud services, manual
+code and docs name them (item 2, the hardware bench, and item 3, the cloud
+rendering for thin clients, are done). Content, cloud services, manual
 test sweeps and repo-wide odds and ends live in `docs/todo.md`,
 `docs/scenes-todo.md` and `docs/manual-testing-todo.md`; this file is only
 the work that makes the architecture smaller or decided.*
@@ -39,6 +40,16 @@ the work that makes the architecture smaller or decided.*
   `frameos-benchmarks` repository. A person starts it, and it judges the frame's own log lines and
   timings, not a photograph of the panel. What still needs a hand or an eye
   is `docs/manual-testing-todo.md`'s.
+- **The cloud renders for thin clients** (was item 3): a board below the
+  capability line has its scenes rendered by its control plane, the
+  thin-client design and no image proxy (`docs/cloud-principles.md`), and on
+  the cloud a paid-plan entitlement (`cloud/docs/accounting-todo.md` §0.2).
+  Which side renders is a row per platform (`EMBEDDED_PLATFORMS`,
+  `localRenderSupported`), and a new panel is a board table and a driver.
+  The ESP32-C3, the classic ESP32 and the Pico link to both planes; a
+  Pico's link is the contract's `pico` profile (`docs/cloud-frames.md` "A
+  Pico from the Add frame panel"). What its link still owes a real board is
+  `docs/embedded-todo.md`'s.
 - "Both control planes" and "the cloud has no shell verbs, on purpose"
   (`docs/todo.md`) both stand.
 
@@ -56,20 +67,6 @@ scene** forwards to it with no cloud account.
 - [ ] Worth doing, none of it blocking: converter baseline image + judge
   loop, detached conversion jobs, zip input on the page, `via: "cli"`,
   nginx `proxy_read_timeout` checked against the route's 300 s.
-
-## 3. The cloud renders for thin clients: the Pico is left
-
-A board below the capability line has its scenes rendered by its control
-plane: the thin-client design, not an image proxy (`docs/cloud-principles.md`),
-and on the cloud a paid-plan entitlement (`cloud/docs/accounting-todo.md`
-§0.2). Which side renders is a row per platform (`EMBEDDED_PLATFORMS`,
-`localRenderSupported`), and a new panel is a board table and a driver. The
-ESP32-C3 is done on both planes.
-
-- [ ] The Pico's half (`docs/embedded-todo.md` "No FrameOS Cloud link"):
-  enrollment, the WebSocket, the render pull pointed at the cloud, the
-  contract's `pico` profile and a way to set one up from the cloud. Until
-  then the self-hosted backend is a Pico's only control plane.
 
 ## 4. Preview / firmware version skew
 

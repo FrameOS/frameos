@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 import {
   allCloudFrameSettingKeys,
@@ -99,7 +102,12 @@ import {
   esp32SoundCloudFrameSettingKeys,
   soundCloudFrameSettingKeys,
   soundCloudFrameSettingsMinVersion,
+  picoCloudFrameSettingKeys,
+  picoCloudFrameSettingKeysForVersion,
+  picoCloudFrameTakesSetting,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
+import { cloudFrameSettingKeysToSend } from "../../../../../../frontend/src/utils/cloudFrameApi";
+import { contractProfileServes, contractSettingKeys } from "../../lib/cloud-frames-contract";
 import {
   EPAPER_WAVEFORM_OPTIONS_MAX,
   EPAPER_WAVEFORM_RISK,
@@ -160,6 +168,8 @@ import {
   frameSupportsHardwareSettings,
   frameSupportsInputSettings,
   frameSettingsRefusal,
+  picoMaxMessageBytes,
+  picoSettingsMaxBytes,
   triplePressMinVersion,
   screenLockMinVersion,
   toggleLightMinVersion,
@@ -1416,6 +1426,178 @@ describe("the cloud frame form diffs every key it can push", () => {
     }
     expect(diffKeys.has("scenes")).toBe(true);
     expect(diffKeys.has("schedule")).toBe(true);
+  });
+});
+
+// A Pico W / Pico 2 W on the cloud takes the contract's `pico` profile: ten
+// settings. `set_settings` refuses the WHOLE push on the first key a profile
+// does not take, so one ESP32 key in a Pico's save would lose its rename with
+// it. The list is the generated contract's, never one written by hand.
+describe("a Pico on the cloud is sent its profile's settings, and no other", () => {
+  const pico = (platform: string, frameosVersion?: string) =>
+    ({ hardware: { platform }, frameos_version: frameosVersion }) as never;
+
+  it("reads the key list off the generated contract", () => {
+    expect([...picoCloudFrameSettingKeys].sort()).toEqual([...contractSettingKeys("pico")].sort());
+    // What the profile is today (docs/cloud-frames-contract.json).
+    expect([...picoCloudFrameSettingKeys].sort()).toEqual(
+      [
+        "colors",
+        "debug",
+        "deep_sleep",
+        "deep_sleep_on_battery",
+        "event_map",
+        "name",
+        "palette",
+        "render_scale",
+        "rotate",
+        "timezone",
+      ].sort(),
+    );
+    for (const key of picoCloudFrameSettingKeys) {
+      expect(allowedFrameSettings.has(key), `${key} is not on the control plane's allowlist`).toBe(true);
+      expect(picoCloudFrameTakesSetting(key)).toBe(true);
+    }
+  });
+
+  it("takes nothing a board with a runtime, a schedule or a radio setting has", () => {
+    for (const key of [
+      "interval",
+      "scaling_mode",
+      "schedule",
+      "wake_check_seconds",
+      "battery_pin",
+      "render_mode",
+      "gpio_buttons",
+      "wifi_country",
+      "cpu_mode",
+      "frame_settings_on_screen",
+      "epaper_waveform",
+      "volume",
+      "metrics_interval",
+    ]) {
+      expect(picoCloudFrameTakesSetting(key), key).toBe(false);
+    }
+  });
+
+  it("is the list a save sends for a Pico, whatever the frame runs", () => {
+    for (const platform of ["pico-w", "pico-2w"]) {
+      for (const version of [undefined, "2026.12.11", "9999.0.0"]) {
+        const keys = cloudFrameSettingKeysToSend(pico(platform, version), "cloud");
+        for (const key of keys) {
+          expect(picoCloudFrameTakesSetting(key), `${key} sent to a ${platform} on ${version}`).toBe(true);
+        }
+        expect([...keys].sort()).toEqual([...picoCloudFrameSettingKeysForVersion(version)].sort());
+      }
+      // Every key the profile takes goes out once the firmware knows it.
+      expect([...cloudFrameSettingKeysToSend(pico(platform, "9999.0.0"), "cloud")].sort()).toEqual(
+        [...picoCloudFrameSettingKeys].sort(),
+      );
+    }
+  });
+
+  it("leaves the other two profiles the lists they had", () => {
+    expect(cloudFrameSettingKeysToSend({ hardware: { platform: "esp32-s3" }, frameos_version: "9999.0.0" } as never, "cloud")).toEqual(
+      esp32CloudFrameSettingKeysForVersion("9999.0.0"),
+    );
+    expect(
+      cloudFrameSettingKeysToSend({ hardware: { platform: "raspberry-pi-64" }, frameos_version: "9999.0.0" } as never, "cloud"),
+    ).toEqual(cloudFrameSettingKeysForVersion("9999.0.0"));
+  });
+
+  it("builds a payload of pico keys alone out of a form that holds everything", () => {
+    // The cloud form keeps every field any cloud frame has; what leaves for a
+    // Pico is cut by the key list, not by what the form happens to hold.
+    const form = {
+      name: "Hallway",
+      rotate: 90,
+      render_scale: 0,
+      timezone: "Europe/Brussels",
+      debug: true,
+      deep_sleep: true,
+      deep_sleep_on_battery: false,
+      // ESP32 and Linux fields a Pico's firmware would refuse.
+      interval: 300,
+      scaling_mode: "contain",
+      wake_check_seconds: 900,
+      battery_pin: 4,
+      render_mode: "remote",
+      cpu_mode: "performance",
+      metrics_interval: 60,
+      frame_settings_on_screen: true,
+      schedule: { events: [] },
+    } as never;
+    const keys = cloudFrameSettingKeysToSend(pico("pico-w", "9999.0.0"), "cloud");
+    const payload = cloudFrameSettingsPayload(form, keys);
+    expect(payload).toEqual({
+      name: "Hallway",
+      rotate: 90,
+      render_scale: 0,
+      timezone: "Europe/Brussels",
+      debug: true,
+      deep_sleep: true,
+      deep_sleep_on_battery: false,
+    });
+    for (const key of Object.keys(payload)) {
+      expect(allowedFrameSettings.get(key)?.((payload as Record<string, unknown>)[key]), key).toBe(true);
+    }
+  });
+
+  it("is diffed by the form: a change to any pico key offers Save", () => {
+    const diffKeys = new Set<string>(cloudFrameFormDiffKeys());
+    for (const key of picoCloudFrameSettingKeys) {
+      expect(diffKeys.has(key), `pico key ${key} is pushed but not diffed`).toBe(true);
+    }
+  });
+
+  it("refuses a push longer than the board's message buffer, before it is queued", () => {
+    // PK_CLOUD_MESSAGE_MAX: the firmware keeps one message of this many bytes.
+    const header = readFileSync(
+      join(__dirname, "../../../../../../embedded/pico/src/pk_cloud_session.h"),
+      "utf8",
+    );
+    expect(Number(/#define\s+PK_CLOUD_MESSAGE_MAX\s+(\d+)/.exec(header)?.[1])).toBe(picoMaxMessageBytes);
+    expect(picoSettingsMaxBytes).toBeLessThan(picoMaxMessageBytes);
+
+    const board = pico("pico-2w", "9999.0.0");
+    const rule = (label: string) => ({
+      event: "button",
+      match: { label, action: "longPress", note: "x".repeat(160) },
+      emit: "setCurrentScene",
+      as: { direction: "next" },
+    });
+    // Every value is within its rule (32 rules at most), and the whole is not.
+    const long = { event_map: Array.from({ length: 32 }, (_, i) => rule(`K${i}`)) };
+    expect(Buffer.byteLength(JSON.stringify(long))).toBeGreaterThan(picoSettingsMaxBytes);
+    expect(frameSettingsRefusal(board, long)).toEqual({ error: "settings_too_large_for_device" });
+    // The same map goes to a board that reads 512 KiB and to a Pi.
+    expect(frameSettingsRefusal({ frameosVersion: "9999.0.0", hardware: { platform: "linux" } }, long)).toBeNull();
+    // A preset's own map, a palette and the colors together are well inside.
+    const usual = {
+      name: "Hallway",
+      rotate: 90,
+      event_map: Array.from({ length: 10 }, (_, i) => ({
+        event: "button",
+        match: { label: "ABCDE"[i % 5], action: i < 5 ? "press" : "longPress" },
+        emit: "sceneSwitcher",
+        as: {},
+      })),
+      palette: { colors: ["#000000", "#ffffff", "#ffff00", "#ff0000", "#0000ff", "#00ff00"] },
+    };
+    expect(Buffer.byteLength(JSON.stringify(usual))).toBeLessThan(picoSettingsMaxBytes / 2);
+    expect(frameSettingsRefusal(board, usual)).toBeNull();
+  });
+
+  it("serves the verbs the workspace still offers it, and none of the ones it hides", () => {
+    // Why the Schedule panel is disabled, Assets hidden and no update, metric
+    // or log is ever asked for (workspace-surfaces.test.ts "a Pico on the
+    // cloud"): the profile does not serve them.
+    for (const verb of ["set_scenes", "set_current_scene", "set_settings", "render", "reboot", "restart_runtime"]) {
+      expect(contractProfileServes("pico", verb), verb).toBe(true);
+    }
+    for (const verb of ["set_schedule", "get_metrics", "get_logs", "notify_update_available", "set_display_power"]) {
+      expect(contractProfileServes("pico", verb), verb).toBe(false);
+    }
   });
 });
 

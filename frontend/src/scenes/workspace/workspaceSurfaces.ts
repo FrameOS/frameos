@@ -507,6 +507,17 @@ const allFrameCapabilities: readonly FrameCapability[] = ['schedule', 'settings'
  * firmware lags on gets a disabled-with-reason control, not a hidden one. */
 const esp32CloudCapabilities: readonly FrameCapability[] = ['logs', 'settings', 'schedule', 'metrics', 'updateNotify']
 
+/**
+ * What the pico cloud profile keeps (docs/cloud-frames-contract.json
+ * `thinProfiles`): a Pico W is a thin client, drawn by the cloud, and its
+ * firmware serves a handful of verbs when it checks in. Its log and its
+ * metrics are pushed at each check-in and read back from the cloud's store;
+ * settings ride set_settings (the profile's ten keys). It has no schedule
+ * (`set_schedule` is not served) and takes no update notification: its
+ * firmware is a .uf2 copied onto its BOOTSEL drive.
+ */
+const picoCloudCapabilities: readonly FrameCapability[] = ['logs', 'settings', 'metrics']
+
 /** `platform: "esp32"` today; prefix-matched so "esp32-s3" variants gate too. */
 function isEsp32Platform(platform: unknown): boolean {
   return typeof platform === 'string' && platform.toLowerCase().startsWith('esp32')
@@ -520,23 +531,87 @@ export function isPicoPlatform(platform: unknown): boolean {
 
 /**
  * A backend-managed Raspberry Pi Pico W / Pico 2 W thin client (the Pimoroni
- * Inky Frame family). Self-hosted only: FrameOS Cloud cannot render for a
- * thin client yet and publishes no pico firmware, so there is no cloud
- * counterpart of this probe (docs/convergence-todo.md §3).
+ * Inky Frame family): the backend's embedded platform says so. For what is
+ * the backend's alone (its provisioning plan, device_config's power keys).
  */
-export function isPicoFrame(frame?: FrameCapabilityInput | null): boolean {
+export function isPicoBackendFrame(frame?: FrameCapabilityInput | null): boolean {
   return isPicoPlatform(frame?.embedded?.platform)
+}
+
+/**
+ * A Pico enrolled into FrameOS Cloud: its hardware report says pico. The
+ * cloud draws its scenes (a thin client always is a cloud-rendered frame)
+ * and it speaks the contract's `pico` profile when it checks in.
+ */
+export function isPicoCloudFrame(frame?: FrameCapabilityInput | null, mode: WorkspaceMode = workspaceMode()): boolean {
+  return mode === 'cloud' && isPicoPlatform(frame?.hardware?.platform)
+}
+
+/**
+ * A Pico under either control plane. Callers that care about the DEVICE want
+ * this: what its USB console answers and how its firmware is written do not
+ * depend on who draws its scenes.
+ */
+export function isPicoFrame(frame?: FrameCapabilityInput | null, mode: WorkspaceMode = workspaceMode()): boolean {
+  return isPicoBackendFrame(frame) || isPicoCloudFrame(frame, mode)
+}
+
+
+/**
+ * What kind of device a cloud frame's deploy dialog is for. It decides what
+ * a deploy can BE there: a Linux frame takes a scene push and updates its own
+ * FrameOS release; an ESP32 takes both over the air and everything again over
+ * USB; a Pico takes the scene push and nothing else over the air, because its
+ * firmware is a .uf2 a person copies onto its BOOTSEL drive.
+ */
+export type CloudDeployDevice = 'linux' | 'esp32' | 'pico'
+
+export function cloudDeployDevice(
+  frame?: FrameCapabilityInput | null,
+  mode: WorkspaceMode = workspaceMode()
+): CloudDeployDevice {
+  if (isPicoCloudFrame(frame, mode)) {
+    return 'pico'
+  }
+  return isEsp32CloudFrame(frame, mode) ? 'esp32' : 'linux'
+}
+
+/**
+ * Which view of the cloud's deploy dialog shows, from the device, the view
+ * the URL asks for and whether a board ever enrolled as the frame.
+ *
+ * A frame no board enrolled as cannot be reached over the air at all (its
+ * command queue answers 409), so a board with a USB console lands on the USB
+ * view directly. A Linux frame has only the main view. A Pico never gets the
+ * over-the-air view: there is no update a cloud can send it, and its scene
+ * push stands on the main view.
+ */
+export function cloudDeployView(
+  device: CloudDeployDevice,
+  view: string | null | undefined,
+  enrolled: boolean
+): 'main' | 'cloudOta' | 'cloudUsb' {
+  if (device === 'linux') {
+    return 'main'
+  }
+  if (!enrolled || view === 'cloudUsb') {
+    return 'cloudUsb'
+  }
+  return device === 'esp32' && view === 'cloudOta' ? 'cloudOta' : 'main'
 }
 
 /**
  * Whether the board's USB console answers the verbs that belong to an
  * on-device renderer: `upload-scenes`, `scene-payload`, `image` readback. A
- * Pico renders nothing itself — the backend does — and answers all three
+ * Pico renders nothing itself (its control plane does) and answers all three
  * ESP_ERR_NOT_SUPPORTED, so callers with an open USB session skip the USB
- * shortcut and go straight to the backend instead of logging a refusal first.
+ * shortcut and go straight to the plane instead of logging a refusal first.
  */
-export function frameUsbConsoleHasRendererVerbs(frame?: FrameCapabilityInput | null): boolean {
-  return !isPicoFrame(frame)
+export function frameUsbConsoleHasRendererVerbs(
+  frame?: FrameCapabilityInput | null,
+  mode: WorkspaceMode = workspaceMode()
+): boolean {
+  return !isPicoFrame(frame, mode)
 }
 
 /** A cloud-managed frame whose enrollment hardware report says esp32. */
@@ -613,6 +688,16 @@ const virtualFrameHiddenMenuActions: readonly FrameMenuAction[] = [
 const virtualCloudFrameHiddenPanels: readonly WorkspaceUtilityPanel[] = ['assets']
 
 const virtualCloudFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateFirmware']
+
+/**
+ * What a Pico on the cloud hides: Assets. The board has nowhere to keep a
+ * file (no SD card the firmware reads, 2 MB of flash) and its profile serves
+ * no asset verb, so the concept is not there. Everything else a cloud frame
+ * has it keeps or shows disabled with a reason (picoCloudCapabilities):
+ * render, restart and reboot are verbs it serves at its next check-in, and
+ * the display switches go by the panel like on every frame (e-paper has none).
+ */
+const picoCloudFrameHiddenPanels: readonly WorkspaceUtilityPanel[] = ['assets']
 
 /**
  * The Android frame (docs/android-frame.md): its runtime travels inside the
@@ -805,6 +890,9 @@ export function frameCapabilities(
   if (isEsp32CloudFrame(frame, mode)) {
     return new Set(esp32CloudCapabilities)
   }
+  if (isPicoCloudFrame(frame, mode)) {
+    return new Set(picoCloudCapabilities)
+  }
   return new Set(allFrameCapabilities)
 }
 
@@ -844,6 +932,17 @@ function allows<T extends string>(list: Record<WorkspaceMode, readonly T[]>, mod
   return list[mode].includes(value)
 }
 
+/**
+ * The same, for a Pico on the cloud, where the reason is the board and not
+ * a firmware that lags: it keeps no clock for a schedule, and its firmware
+ * is a file a person copies onto it.
+ */
+const picoCapabilityDisabledReasons: Partial<Record<FrameCapability, string>> = {
+  schedule: 'A Pico has no schedule yet.',
+  updateNotify:
+    'A Pico cannot update itself. Download the new firmware under Deploy, Over USB, and copy it onto the board.',
+}
+
 function capabilityDisabledReason(
   capability: FrameCapability | undefined,
   mode: WorkspaceMode,
@@ -851,6 +950,9 @@ function capabilityDisabledReason(
 ): string | null {
   if (!capability || frameCapabilities(frame, mode).has(capability)) {
     return null
+  }
+  if (isPicoCloudFrame(frame, mode)) {
+    return picoCapabilityDisabledReasons[capability] ?? capabilityDisabledReasons[capability]
   }
   return capabilityDisabledReasons[capability]
 }
@@ -871,6 +973,9 @@ export function frameToolPanelIsAllowed(
     return false
   }
   if (isVirtualCloudFrame(frame, mode) && virtualCloudFrameHiddenPanels.includes(panel)) {
+    return false
+  }
+  if (isPicoCloudFrame(frame, mode) && picoCloudFrameHiddenPanels.includes(panel)) {
     return false
   }
   if (isEmbeddedHardwareFrame(frame) && embeddedHardwareHiddenPanels.includes(panel)) {
@@ -900,6 +1005,9 @@ export function sceneToolPanelIsAllowed(
     return false
   }
   if (isVirtualCloudFrame(frame, mode) && virtualCloudFrameHiddenPanels.includes(panel)) {
+    return false
+  }
+  if (isPicoCloudFrame(frame, mode) && picoCloudFrameHiddenPanels.includes(panel)) {
     return false
   }
   if (isEmbeddedHardwareFrame(frame) && embeddedHardwareHiddenPanels.includes(panel)) {
@@ -965,19 +1073,35 @@ export function frameMenuActionDisabledReason(
  * Whether the workspace should offer streaming this frame's USB serial
  * console into the Logs panel (WebSerial). True for cloud-managed ESP32
  * frames: a board that never joins WiFi can still be debugged from the
- * browser over its USB console. True as well for a Pico thin client on the
- * self-hosted backend — its firmware speaks the same `usb_api` console, and a
- * Pico is provisioned over that cable, so it is the log source that exists
- * before the board has ever been online. (Never on the cloud: there are no
- * pico frames there.) For ESP32 frames the backend/on-device planes have
- * their own probe (frame.mode === 'embedded' in Logs.tsx); callers must
- * additionally feature-detect WebSerial before showing anything.
+ * browser over its USB console. True as well for a Pico thin client, on the
+ * self-hosted backend and on the cloud: its firmware speaks the same
+ * `usb_api` console, and a Pico is provisioned over that cable, so it is the
+ * log source that exists before the board has ever been online. For ESP32
+ * frames the backend/on-device planes have their own probe
+ * (frame.mode === 'embedded' in Logs.tsx); callers must additionally
+ * feature-detect WebSerial before showing anything.
  */
 export function frameSupportsUsbSerialConsole(
   frame?: FrameCapabilityInput | null,
   mode: WorkspaceMode = workspaceMode()
 ): boolean {
-  return isEsp32CloudFrame(frame, mode) || (mode === 'backend' && isPicoFrame(frame))
+  return (
+    isEsp32CloudFrame(frame, mode) || isPicoCloudFrame(frame, mode) || (mode === 'backend' && isPicoBackendFrame(frame))
+  )
+}
+
+/**
+ * Whether asking this frame for something gets an answer now. A Pico on the
+ * cloud holds no connection open: it checks in after each picture and once a
+ * minute while it is awake, so a "request" is only queued. What it has to
+ * say (its metrics, its log) it sends by itself at each check-in. Used where
+ * a button asks a frame for a fresh sample.
+ */
+export function frameAnswersOnDemand(
+  frame?: FrameCapabilityInput | null,
+  mode: WorkspaceMode = workspaceMode()
+): boolean {
+  return !isPicoCloudFrame(frame, mode)
 }
 
 /**
@@ -999,6 +1123,25 @@ const esp32CloudFrameSettingsSections: readonly string[] = [
 ]
 
 /**
+ * What the settings nav offers for a Pico on the cloud: the headings the
+ * `cloudPico` surface draws (frameSettingsSurface.ts). Its form is the pico
+ * profile's ten keys and nothing else: the compact block (name, rotation,
+ * scale, time zone, debug logging; no nav entry, like the esp32's), Power
+ * cut down to deep sleep, Palette, Colors and Button actions, with Layouts
+ * and Log shipping, which are the cloud's own and not a device setting. No
+ * Sound (no buzzer), no Local network access (the board runs no scene, so
+ * there is nothing to keep off the LAN).
+ */
+const picoCloudFrameSettingsSections: readonly string[] = [
+  'frame-settings-layouts',
+  'frame-settings-telemetry',
+  'frame-settings-power',
+  'frame-settings-palette',
+  'frame-settings-colors',
+  'frame-settings-button-actions',
+]
+
+/**
  * Sections only the cloud esp32 profile renders under their own heading. A
  * cloud Pi has the same setting (palette) but edits it inside the Panel
  * fieldset, whose heading is `frame-settings-hardware`, so a Palette link
@@ -1016,9 +1159,9 @@ const esp32CloudOnlyFrameSettingsSections: readonly string[] = ['frame-settings-
  * PowerSettingsFields). Virtual frames are embedded mode too and have no
  * battery, so they are excluded.
  *
- * A self-hosted Pico thin client renders Power as well, cut down to the one
- * control its firmware implements (deep sleep: always / on battery / never —
- * see embeddedPowerProfileFor in frameSettingsSurface.ts).
+ * A Pico thin client renders Power as well, under either plane, cut down to
+ * the one control its firmware implements (deep sleep: always / on battery /
+ * never, see embeddedPowerProfileFor in frameSettingsSurface.ts).
  */
 const esp32OnlyFrameSettingsSections: readonly string[] = ['frame-settings-power']
 
@@ -1066,6 +1209,9 @@ export function frameSettingsSectionIsAllowed(
   if (isVirtualCloudFrame(frame, mode)) {
     return virtualCloudFrameSettingsSections.includes(sectionId)
   }
+  if (isPicoCloudFrame(frame, mode)) {
+    return picoCloudFrameSettingsSections.includes(sectionId) && allowedFrameSettingsSections[mode].includes(sectionId)
+  }
   if (isEsp32CloudFrame(frame, mode)) {
     if (!esp32CloudFrameSettingsSections.includes(sectionId)) {
       return false
@@ -1075,11 +1221,11 @@ export function frameSettingsSectionIsAllowed(
   } else if (
     esp32OnlyFrameSettingsSections.includes(sectionId) &&
     !isEsp32Platform(frame?.embedded?.platform) &&
-    !(mode === 'backend' && isPicoFrame(frame))
+    !(mode === 'backend' && isPicoBackendFrame(frame))
   ) {
     // A backend-managed ESP32 renders Power too — it just stores the values
-    // in device_config instead of pushing them as settings. So does a Pico,
-    // on the only plane that has them.
+    // in device_config instead of pushing them as settings. So does a
+    // backend's Pico (the cloud's returned above, with its own list).
     return false
   }
   if (

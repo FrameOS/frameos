@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  cloudFrameSettingsSurfaces,
   embeddedPowerProfileFor,
   frameSettingsNavAnchorsForMode,
   frameSettingsNavDrift,
   frameSettingsSectionRenders,
   frameSettingsSections,
   frameSettingsSurfaceFor,
+  isCloudFrameSettingsSurface,
   surfacesForWorkspaceMode,
   type FrameSettingsSurface,
 } from "../../../../../../frontend/src/scenes/frame/panels/FrameSettings/frameSettingsSurface";
 import {
   allowedFrameSettingsSections,
+  frameSettingsSectionIsAllowed,
   type WorkspaceMode,
 } from "../../../../../../frontend/src/scenes/workspace/workspaceSurfaces";
 
@@ -26,7 +29,14 @@ import {
 // against the nav list in workspaceSurfaces.ts, in both directions.
 
 const modes: WorkspaceMode[] = ["backend", "frameAdmin", "cloud"];
-const surfaces: FrameSettingsSurface[] = ["backend", "frameAdmin", "cloudLinux", "cloudEsp32", "cloudVirtual"];
+const surfaces: FrameSettingsSurface[] = [
+  "backend",
+  "frameAdmin",
+  "cloudLinux",
+  "cloudEsp32",
+  "cloudVirtual",
+  "cloudPico",
+];
 
 describe("the settings nav and the settings panel agree", () => {
   for (const mode of modes) {
@@ -108,6 +118,22 @@ describe("surfaces", () => {
     expect(frameSettingsSurfaceFor("backend", virtual as never)).toBe("backend");
   });
 
+  it("resolves a Pico on the cloud to its own surface", () => {
+    for (const platform of ["pico-w", "pico-2w"]) {
+      const pico = { managed_by: "cloud", hardware: { platform, localRenderSupported: false, renderMode: "remote" } };
+      expect(frameSettingsSurfaceFor("cloud", pico as never)).toBe("cloudPico");
+    }
+    // A backend's Pico is embedded mode on the backend's own surface, and the
+    // cloud's `hardware` report means nothing there.
+    expect(frameSettingsSurfaceFor("backend", { hardware: { platform: "pico-w" } } as never)).toBe("backend");
+    expect(frameSettingsSurfaceFor("backend", { embedded: { platform: "pico-w" } } as never)).toBe("backend");
+    // What the form calls "a cloud frame": every surface the cloud reaches.
+    expect([...cloudFrameSettingsSurfaces].sort()).toEqual([...surfacesForWorkspaceMode.cloud].sort());
+    for (const surface of surfaces) {
+      expect(isCloudFrameSettingsSurface(surface), surface).toBe(surface.startsWith("cloud"));
+    }
+  });
+
   it("covers every surface with the mode that reaches it", () => {
     const reachable = new Set(modes.flatMap((mode) => surfacesForWorkspaceMode[mode]));
     expect([...reachable].sort()).toEqual([...surfaces].sort());
@@ -127,6 +153,60 @@ describe("what each surface may render", () => {
     expect(frameSettingsSectionRenders("cloud-virtual", "backend")).toBe(false);
     expect(frameSettingsSectionRenders("virtual-frame", "backend")).toBe(true);
     expect(frameSettingsSectionRenders("virtual-frame", "cloudVirtual")).toBe(false);
+  });
+
+  it("gives a cloud Pico what its profile takes, and nothing a board with a runtime has", () => {
+    // The contract's `pico` profile: name, rotate, render_scale, timezone,
+    // debug, palette, colors, event_map, deep_sleep, deep_sleep_on_battery.
+    // The rest is the cloud's own (service keys, layouts, telemetry).
+    const rendered = frameSettingsSections
+      .filter((section) => frameSettingsSectionRenders(section.key, "cloudPico"))
+      .map((section) => section.key);
+    expect([...rendered].sort()).toEqual(
+      [
+        "cloud-pico-base",
+        "cloud-pico-power",
+        "cloud-pico-palette",
+        "cloud-service-settings",
+        "layouts",
+        "cloud-telemetry",
+        "colors",
+        "button-actions",
+      ].sort(),
+    );
+    // Its three own rows are its alone.
+    for (const key of ["cloud-pico-base", "cloud-pico-power", "cloud-pico-palette"]) {
+      for (const surface of surfaces) {
+        expect(frameSettingsSectionRenders(key, surface), `${key} on ${surface}`).toBe(surface === "cloudPico");
+      }
+    }
+    // Nothing of the other cloud surfaces' device sections: no ESP32 pins or
+    // power fields, no Linux hardware, no SSH keys, no Local network access.
+    for (const key of [
+      "cloud-base",
+      "cloud-esp32-power",
+      "cloud-ssh-keys",
+      "cloud-virtual",
+      "lan-access",
+      "embedded-power",
+      "palette",
+    ]) {
+      expect(frameSettingsSectionRenders(key, "cloudPico"), `${key} on cloudPico`).toBe(false);
+    }
+  });
+
+  it("links every section a cloud Pico's panel draws, and no other", () => {
+    // The nav is per frame (workspaceSurfaces.frameSettingsSectionIsAllowed);
+    // the panel is per surface (the table). For a Pico the two must name the
+    // same anchors, or the nav offers a link to nothing.
+    const pico = { hardware: { platform: "pico-w" } };
+    const linked = allowedFrameSettingsSections.cloud.filter((anchor) =>
+      frameSettingsSectionIsAllowed("cloud", anchor, pico),
+    );
+    const drawn = frameSettingsSections
+      .filter((section) => section.anchor && (section.nav ?? section.surfaces).includes("cloudPico"))
+      .map((section) => section.anchor as string);
+    expect([...new Set(linked)].sort()).toEqual([...new Set(drawn)].sort());
   });
 
   it("keeps SSH keys on a cloud Linux frame and off a cloud ESP32", () => {
@@ -163,6 +243,7 @@ describe("what each surface may render", () => {
     ]) {
       expect(frameSettingsSectionRenders(key, "cloudLinux"), `${key} on cloudLinux`).toBe(false);
       expect(frameSettingsSectionRenders(key, "cloudEsp32"), `${key} on cloudEsp32`).toBe(false);
+      expect(frameSettingsSectionRenders(key, "cloudPico"), `${key} on cloudPico`).toBe(false);
     }
   });
 
@@ -209,8 +290,11 @@ describe("which Power controls an embedded board gets", () => {
 
   it("is a backend-only section", () => {
     expect(frameSettingsSectionRenders("embedded-power", "backend")).toBe(true);
-    for (const surface of ["frameAdmin", "cloudLinux", "cloudEsp32"] as const) {
+    // A cloud Pico's Power block is a row of its own (cloud-pico-power): the
+    // same control over the cloud's keys, not the backend's device_config.
+    for (const surface of ["frameAdmin", "cloudLinux", "cloudEsp32", "cloudPico"] as const) {
       expect(frameSettingsSectionRenders("embedded-power", surface)).toBe(false);
     }
+    expect(frameSettingsSectionRenders("cloud-pico-power", "cloudPico")).toBe(true);
   });
 });

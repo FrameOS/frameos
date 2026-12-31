@@ -3,7 +3,7 @@
 // Everything the firmware says goes through pk_logf()/pk_log_event(): to the
 // USB console right away, and into a ring that outlives whoever was (not)
 // listening — `usb_api logs`, `GET /logs` and the batched upload to the
-// backend's /api/log all read it. The ESP32 thin client keeps its ring inside
+// backend's /api/log (or, at a check-in, to FrameOS Cloud) all read it. The ESP32 thin client keeps its ring inside
 // the Nim glue it does not link, so its log surfaces are all empty; the Pico
 // owns the ring so that mistake is not copied.
 //
@@ -46,6 +46,10 @@ void pk_log_dump(pk_log_write_fn write, void *arg);
 // pk_log_mark_uploaded() once the POST succeeded. Entries overwritten before
 // they were uploaded are reported once as a log:dropped event.
 size_t pk_log_build_batch(char *out, size_t cap, uint32_t *cursor);
+// The same entries as FrameOS Cloud's `log_batch` message
+// ({"type":"log_batch","logs":[{"timestamp":…,"payload":{…}}]}), with the
+// same cursor: a board's log goes to the one plane it has.
+size_t pk_log_build_cloud_batch(char *out, size_t cap, uint32_t *cursor);
 void pk_log_mark_uploaded(uint32_t cursor);
 bool pk_log_upload_pending(void);
 

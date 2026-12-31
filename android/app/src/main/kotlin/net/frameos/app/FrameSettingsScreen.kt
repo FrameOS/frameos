@@ -48,6 +48,7 @@ import net.frameos.kit.services.lanAccess
 import net.frameos.kit.services.microphoneChoice
 import net.frameos.kit.services.microphoneOff
 import net.frameos.kit.services.muted
+import net.frameos.kit.services.offersLanAccess
 import net.frameos.kit.services.renderMode
 import net.frameos.kit.services.renderOnServerChoice
 import net.frameos.kit.services.saveSettings
@@ -282,9 +283,11 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
 
         if (plane == PlaneKind.CLOUD) {
             section("link", "Link to FrameOS Cloud", "Changing what the frame sends restarts FrameOS on it.") {
-                val lan = service.lanAccess(frame)
-                LinkRow("Local network access", detail = lan?.let { if (it) "on" else "off" } ?: "not reported") {
-                    open(Screen.FramePart(frame.id, Screen.Part.LAN_ACCESS))
+                if (service.offersLanAccess(frame)) {
+                    val lan = service.lanAccess(frame)
+                    LinkRow("Local network access", detail = lan?.let { if (it) "on" else "off" } ?: "not reported") {
+                        open(Screen.FramePart(frame.id, Screen.Part.LAN_ACCESS))
+                    }
                 }
                 frame["service_settings_enabled"].strictBool?.let { enabled ->
                     SwitchRow("Scenes may use your API keys", enabled) { value ->

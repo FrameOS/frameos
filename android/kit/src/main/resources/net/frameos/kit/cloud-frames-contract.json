@@ -345,6 +345,38 @@
       "volume": {
         "since": "2026.12.7"
       }
+    },
+    "pico": {
+      "colors": {
+        "since": null
+      },
+      "debug": {
+        "since": null
+      },
+      "deep_sleep": {
+        "since": null
+      },
+      "deep_sleep_on_battery": {
+        "since": null
+      },
+      "event_map": {
+        "since": null
+      },
+      "name": {
+        "since": null
+      },
+      "palette": {
+        "since": null
+      },
+      "render_scale": {
+        "since": null
+      },
+      "rotate": {
+        "since": null
+      },
+      "timezone": {
+        "since": null
+      }
     }
   },
   "rules": {
@@ -1094,5 +1126,72 @@
       "min": 0,
       "type": "int"
     }
+  },
+  "verbs": {
+    "esp32": [
+      "set_scenes",
+      "scenes_patch",
+      "set_current_scene",
+      "set_settings",
+      "set_schedule",
+      "refresh_service_settings",
+      "get_state",
+      "get_logs",
+      "get_metrics",
+      "render",
+      "scene_event",
+      "reboot",
+      "restart_runtime",
+      "notify_update_available",
+      "assets_list",
+      "asset_get",
+      "asset_put",
+      "asset_put_chunk",
+      "asset_mkdir",
+      "asset_delete",
+      "asset_rename",
+      "image_get",
+      "lan_access_challenge",
+      "lan_access_set",
+      "scenes_get"
+    ],
+    "linux": [
+      "set_scenes",
+      "set_current_scene",
+      "set_settings",
+      "set_schedule",
+      "refresh_service_settings",
+      "get_state",
+      "get_logs",
+      "get_metrics",
+      "render",
+      "scene_event",
+      "reboot",
+      "restart_runtime",
+      "set_display_power",
+      "notify_update_available",
+      "assets_list",
+      "asset_get",
+      "asset_put",
+      "asset_put_chunk",
+      "asset_mkdir",
+      "asset_delete",
+      "asset_rename",
+      "image_get",
+      "lan_access_challenge",
+      "lan_access_set",
+      "scenes_get"
+    ],
+    "pico": [
+      "set_scenes",
+      "set_current_scene",
+      "set_settings",
+      "refresh_service_settings",
+      "get_state",
+      "render",
+      "scene_event",
+      "reboot",
+      "restart_runtime"
+    ]
   }
 }

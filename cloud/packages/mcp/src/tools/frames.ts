@@ -26,6 +26,11 @@ function isEsp32Platform(platform: unknown): boolean {
   return typeof platform === "string" && platform.toLowerCase().startsWith("esp32");
 }
 
+/** A Pico W / Pico 2 W thin client: its firmware is a .uf2 copied onto it, never sent over the air. */
+function isPicoPlatform(platform: unknown): boolean {
+  return typeof platform === "string" && platform.toLowerCase().startsWith("pico");
+}
+
 type FrameSummary = Record<string, unknown> & {
   assigned_checksum?: string | null;
   connected?: boolean;
@@ -1085,7 +1090,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        "The latest published FrameOS release and its firmware assets per platform; with frame_id, also that frame's current version, whether an update is available, and next_version: what frame_firmware_update installs now, the latest or a required upgrade stop on the way to it (upgrade_stops lists them with why; the next update goes on from there).",
+        "The latest published FrameOS release and its firmware assets per platform; with frame_id, also that frame's current version, whether an update is available, and next_version: what frame_firmware_update installs now, the latest or a required upgrade stop on the way to it (upgrade_stops lists them with why; the next update goes on from there). A Raspberry Pi Pico says over_the_air: false: its firmware is a .uf2 file its owner copies onto the board (the workspace's Deploy, Over USB), and frame_firmware_update answers unsupported_verb.",
       inputSchema: { frame_id: uuid().optional() },
     },
     async ({ frame_id }) =>
@@ -1105,13 +1110,19 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
         const latest = normalizeStopVersion(release.release);
         // What frame_firmware_update installs now (docs/upgrade-stops.md):
         // the latest, or a required stop on the way to it.
-        const ahead = upgradeStopsBetween(
-          running,
-          latest,
-          isEsp32Platform(detail.frame.hardware?.platform) ? "esp32" : "linux",
-          parseUpgradeStops({ stops: release.upgrade_stops }),
-        );
+        // A Pico migrates nothing on the board and no update reaches it over
+        // the air: no stop is its, and frame_firmware_update is refused.
+        const pico = isPicoPlatform(detail.frame.hardware?.platform);
+        const ahead = pico
+          ? []
+          : upgradeStopsBetween(
+              running,
+              latest,
+              isEsp32Platform(detail.frame.hardware?.platform) ? "esp32" : "linux",
+              parseUpgradeStops({ stops: release.upgrade_stops }),
+            );
         return text({
+          ...(pico ? { over_the_air: false } : {}),
           frame: {
             frameos_version: detail.frame.frameos_version ?? null,
             id: detail.frame.id,

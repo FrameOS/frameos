@@ -4,10 +4,14 @@ import {
   fetchLatestRelease,
   otaAssets,
   otaPlatformMatchesHardware,
+  picoReleasePlatforms,
+  provisioningAssets,
+  provisioningStreamablePlatforms,
   releaseFreshMs,
   releasePlatformChip,
   releaseRetryMs,
   resetReleaseCacheForTests,
+  streamablePlatforms,
 } from './firmware-release'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -145,5 +149,36 @@ describe('the ESP32-S31 image', () => {
   it('is published with its OTA image', () => {
     expect(esp32ReleasePlatforms).toContain('esp32-s31-generic')
     expect(otaAssets).toContainEqual({ platform: 'esp32-s31-generic', suffix: '-esp32-s31-generic-app.bin' })
+  })
+})
+
+describe("the Pico family's .uf2", () => {
+  // A Pico is set up from the cloud's Add frame panel: its image is a file a
+  // person saves and copies, listed and served like the ESP32 images.
+  it('is a provisioning asset, one a board', () => {
+    expect(provisioningAssets).toContainEqual({ format: 'uf2', platform: 'pico-w', suffix: '-pico-w.uf2' })
+    expect(provisioningAssets).toContainEqual({ format: 'uf2', platform: 'pico-2w', suffix: '-pico-2w.uf2' })
+    for (const platform of picoReleasePlatforms) {
+      expect(provisioningStreamablePlatforms.has(platform)).toBe(true)
+    }
+  })
+
+  it('is never an OTA image: a Pico has none', () => {
+    for (const platform of picoReleasePlatforms) {
+      expect(esp32ReleasePlatforms as readonly string[]).not.toContain(platform)
+      expect(otaAssets.map((asset): string => asset.platform)).not.toContain(platform)
+      // The OTA manifest and download routes gate on this set.
+      expect(streamablePlatforms.has(platform)).toBe(false)
+      expect(releasePlatformChip(platform)).toBeUndefined()
+      expect(otaPlatformMatchesHardware(platform, { platform })).toBe(false)
+    }
+  })
+
+  it('says what every listed file is for', () => {
+    // The self-hosted backend's PROVISIONING_ASSETS says the same of each.
+    for (const asset of provisioningAssets) {
+      const format = asset.suffix.endsWith('.img.gz') ? 'img.gz' : asset.suffix.endsWith('.uf2') ? 'uf2' : 'bin'
+      expect(asset.format).toBe(format)
+    }
   })
 })

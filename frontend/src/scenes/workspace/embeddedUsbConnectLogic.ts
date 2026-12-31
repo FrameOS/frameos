@@ -42,12 +42,14 @@ import {
 } from './picoFirmware'
 import {
   classifyUsbBoard,
+  cloudRelinkPanelQuoted,
   isUsbSilenceError,
   normalizedFirmwareVersion,
+  uf2DownloadIsAvailable,
   type UsbBoardIdentity,
 } from './usbBoardIdentity'
 import { workspaceLogic } from './workspaceLogic'
-import { isEsp32CloudFrame, workspaceMode, type WorkspaceMode } from './workspaceSurfaces'
+import { isEsp32CloudFrame, isPicoCloudFrame, workspaceMode, type WorkspaceMode } from './workspaceSurfaces'
 import { confirmDialog } from '../../utils/confirmDialogLogic'
 
 // The state behind the "Connect over USB" card (EmbeddedUsbConnect.tsx).
@@ -83,6 +85,7 @@ export interface embeddedUsbConnectLogicValues {
   busy: boolean
   canProvision: boolean
   cloudManaged: boolean
+  cloudRelinkPanel: string
   connected: boolean
   copied: boolean
   deviceVersion: string | null
@@ -268,6 +271,7 @@ export interface embeddedUsbConnectLogicMeta {
   key: FrameId
   __keaTypeGenInternalSelectorTypes: {
     cloudManaged: (frame: FrameType) => boolean
+    cloudRelinkPanel: (uf2: boolean) => string
     frameName: (frame: FrameType) => string
     canProvision: (cloudManaged: boolean, mode: WorkspaceMode) => boolean
     releaseAvailable: (mode: WorkspaceMode, frame: FrameType) => boolean
@@ -493,7 +497,17 @@ export const embeddedUsbConnectLogic = kea<embeddedUsbConnectLogicType>([
   }),
   selectors({
     mode: [() => [], (): WorkspaceMode => workspaceMode()],
-    cloudManaged: [(_, p) => [p.frame], (frame: FrameType): boolean => isEsp32CloudFrame(frame)],
+    // A board FrameOS Cloud holds, an ESP32 or a Pico: nothing here sets it
+    // up (no provisioning plan, a backend's route), the cloud's own panel
+    // under the card links it again.
+    cloudManaged: [
+      (_, p) => [p.frame],
+      (frame: FrameType): boolean => isEsp32CloudFrame(frame) || isPicoCloudFrame(frame),
+    ],
+    // What that panel is called, for the card's pointers to it: an ESP32's
+    // flashes the board again, a Pico's links it again (nothing in a browser
+    // writes a Pico's flash).
+    cloudRelinkPanel: [(s) => [s.uf2], (uf2: boolean): string => cloudRelinkPanelQuoted(uf2)],
     frameName: [(_, p) => [p.frame], (frame: FrameType): string => frame.name || frameHost(frame)],
     // The self-hosted backend knows what a stock image must be told to become
     // this frame; the cloud pushes its settings over the hub instead, and a
@@ -522,11 +536,12 @@ export const embeddedUsbConnectLogic = kea<embeddedUsbConnectLogicType>([
         isUf2Release(plan?.releaseFormat, framePlatform),
     ],
     affordances: [(s) => [s.uf2], (uf2: boolean): UsbCardAffordances => usbCardAffordances(uf2)],
-    // The Pico firmware card is a self-hosted affair: the cloud publishes no
-    // pico assets, and a device's own admin bundle serves no listing at all.
+    // The Pico firmware card: both planes list the .uf2 files and serve
+    // them (`/api/frames/firmware`); a device's own admin bundle serves no
+    // listing at all.
     uf2DownloadAvailable: [
       (s) => [s.uf2, s.mode],
-      (uf2: boolean, mode: WorkspaceMode): boolean => uf2 && mode === 'backend',
+      (uf2: boolean, mode: WorkspaceMode): boolean => uf2DownloadIsAvailable(uf2, mode),
     ],
     uf2Platform: [
       (s) => [s.plan, s.framePlatform],
@@ -898,7 +913,11 @@ export const embeddedUsbConnectLogic = kea<embeddedUsbConnectLogicType>([
         !(await confirmDialog({
           title: `Factory reset "${values.frameName}"?`,
           message: values.cloudManaged
-            ? 'This erases the board’s Wi-Fi, hardware settings and its link to this account. It will not come back as this frame until you use “Redeploy to this board”.\n\nTo install new firmware, use “Update firmware, keep settings” instead. This cannot be undone.'
+            ? `This erases the board’s Wi-Fi, hardware settings and its link to this account. It will not come back as this frame until you use ${values.cloudRelinkPanel}.\n\n${
+                values.uf2
+                  ? 'New firmware needs no reset: copy the .uf2 onto the board’s drive and it keeps its settings.'
+                  : 'To install new firmware, use “Update firmware, keep settings” instead.'
+              } This cannot be undone.`
             : 'This erases the board’s Wi-Fi, backend and hardware settings and restarts it. This cannot be undone.',
           confirmLabel: 'Factory reset',
           danger: true,

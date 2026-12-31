@@ -31,6 +31,7 @@ import {
   CloudEsp32Sections,
   CloudExtendedSettingsSections,
   CloudHardwareSection,
+  CloudPicoSections,
 } from './sections/cloudSections'
 import {
   BackendAccessSection,
@@ -62,9 +63,9 @@ import {
 export type { FrameSettingsProps }
 
 /**
- * The per-frame Settings panel: one form, rendered on four surfaces (the
- * self-hosted backend, the frame's own admin panel, and the two cloud
- * profiles).
+ * The per-frame Settings panel: one form, rendered on six surfaces (the
+ * self-hosted backend, the frame's own admin panel, and the four cloud
+ * profiles: Linux, ESP32, virtual and Pico).
  *
  * The list below is the whole panel. Which of these sections a surface
  * actually draws is declared in frameSettingsSurface.ts and enforced by
@@ -135,6 +136,7 @@ function FrameSettingsPanel(): JSX.Element {
         <CloudExtendedSettingsSections />
         <CloudHardwareSection />
         <CloudEsp32Sections />
+        <CloudPicoSections />
 
         {/* Service keys, above the fold on every surface: "why is my scene
             asking for an API key" is answered here, not on the account-wide

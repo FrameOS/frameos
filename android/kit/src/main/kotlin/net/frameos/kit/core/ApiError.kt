@@ -99,6 +99,8 @@ class ApiError(
             "invalid_password" -> "That password is not right."
             "second_factor_required" -> "Type the code from your authenticator instead of the password."
             "settings_not_supported_by_device" -> "This frame does not take these settings."
+            "settings_too_large_for_device" ->
+                "These settings are more than this board can take in one go. Shorten the button actions, or save them in smaller steps."
             "invalid_settings" -> "The frame did not take these values. Check them and try again."
             "scene_name_taken" -> "You already have a scene with that name."
             "too_many_turns" -> "The AI is busy with other messages. Try again in a moment."

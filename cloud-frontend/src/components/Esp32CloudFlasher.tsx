@@ -305,18 +305,27 @@ const boardChoices = [
   },
 ] as const
 
-/** The account's room for one more frame the cloud draws, from GET
- * /api/account/usage's `usage.cloud_rendered_frames`: what to say when there
- * is none, else undefined. A payload that says nothing is no refusal: the
- * enrollment still counts. */
-export function cloudRenderedRoomError(usage: unknown): string | undefined {
+/** The plan's number of frames drawn by FrameOS Cloud when every one of them
+ * is in use (0 on a plan with none), else undefined: there is room, or the
+ * payload does not say. Read here for every setup that adds such a frame
+ * (this flasher's C3 and classic boards, PicoCloudSetup.tsx). */
+export function cloudRenderedRoomFull(usage: unknown): number | undefined {
   const room =
     usage && typeof usage === 'object'
       ? (usage as { cloud_rendered_frames?: { count?: unknown; max_count?: unknown } }).cloud_rendered_frames
       : undefined
   const count = room?.count
   const max = room?.max_count
-  if (typeof count !== 'number' || typeof max !== 'number' || count < max) {
+  return typeof count !== 'number' || typeof max !== 'number' || count < max ? undefined : max
+}
+
+/** The account's room for one more frame the cloud draws, from GET
+ * /api/account/usage's `usage.cloud_rendered_frames`: what to say when there
+ * is none, else undefined. A payload that says nothing is no refusal: the
+ * enrollment still counts. */
+export function cloudRenderedRoomError(usage: unknown): string | undefined {
+  const max = cloudRenderedRoomFull(usage)
+  if (max === undefined) {
     return undefined
   }
   return max > 0
@@ -491,7 +500,7 @@ function hasControlCharacter(value: string): boolean {
 
 type FlashPhase = 'idle' | 'fetching' | 'connecting' | 'flashing' | 'provisioning' | 'done' | 'error'
 
-interface SerialPortLike {
+export interface SerialPortLike {
   // Absent before Chrome 117; `undefined` must count as possibly-connected.
   connected?: boolean
   getInfo?(): { usbProductId?: number; usbVendorId?: number }
@@ -501,7 +510,7 @@ interface SerialPortLike {
   writable: WritableStream<Uint8Array> | null
 }
 
-interface WebSerialLike {
+export interface WebSerialLike {
   getPorts?(): Promise<SerialPortLike[]>
   requestPort(): Promise<SerialPortLike>
 }
@@ -620,7 +629,7 @@ interface ConsoleCommand {
 // dropped, so nothing else may be emitted. Quoting the
 // whole value and escaping backslashes and quotes is exactly expressible, and
 // an SSID like `My Home WiFi` arrives as one argv entry.
-function quoteConsoleArgument(value: string): string {
+export function quoteConsoleArgument(value: string): string {
   return `"${value.replace(/[\\"]/g, '\\$&')}"`
 }
 
@@ -718,38 +727,34 @@ async function downloadFirmware(
   return bytes
 }
 
-// Send console commands over the freshly flashed firmware's serial REPL and
-// wait for its prompt output. The console echoes results; we scan for
-// substrings rather than parsing the esp_console framing. The port arrives
-// already opened (openConsolePort handles post-reset re-enumeration) and is
-// closed here on every path.
-async function provisionOverSerial(
-  port: SerialPortLike,
-  commands: ConsoleCommand[],
-  log: (line: string) => void,
-  bootTimeoutMs: number
-): Promise<void> {
-  const writer = port.writable?.getWriter()
-  const reader = port.readable?.getReader()
-  try {
-    if (!writer || !reader) {
-      throw new Error('Serial port has no readable/writable stream')
-    }
-    const decoder = new TextDecoder()
-    let buffer = ''
-    // Exactly one read() may be outstanding at a time. Racing a fresh read()
-    // against a timer and walking away leaves that read pending — it still
-    // resolves later, and its chunk (possibly the one carrying the prompt) is
-    // lost. So the pending promise is kept and re-awaited until it settles.
-    let pendingRead: Promise<{ result: ReadableStreamReadResult<Uint8Array>; tag: 'read' }> | undefined
-    // Set once read() reports done: the port closed under us (the board
-    // re-enumerated, the cable came out). No probe brings bytes back on a
-    // closed stream, so the boot wait must stop instead of poking it until
-    // its 90 s budget runs out.
-    let streamEnded = false
-    const readUntil = async (needle: string, timeoutMs: number): Promise<boolean> => {
+/** A console's bytes as text, for whoever waits for something in them. */
+export interface ConsoleReader {
+  /** What the port said since this was last emptied. */
+  buffer: string
+  /** read() reported done: the port closed under us (the board re-enumerated,
+   * the cable came out), and no further bytes will arrive. */
+  ended: boolean
+  /** Reads until `needle` is in the buffer (true) or the time is up. */
+  readUntil(needle: string | ((buffer: string) => boolean), timeoutMs: number): Promise<boolean>
+}
+
+// One reader for every console dialogue over Web Serial (the ESP32's prompts
+// below, a Pico's framed answers in PicoCloudSetup.tsx).
+//
+// Exactly one read() may be outstanding at a time. Racing a fresh read()
+// against a timer and walking away leaves that read pending — it still
+// resolves later, and its chunk (possibly the one carrying the prompt) is
+// lost. So the pending promise is kept and re-awaited until it settles.
+export function consoleReader(reader: ReadableStreamDefaultReader<Uint8Array>): ConsoleReader {
+  const decoder = new TextDecoder()
+  let pendingRead: Promise<{ result: ReadableStreamReadResult<Uint8Array>; tag: 'read' }> | undefined
+  const io: ConsoleReader = {
+    buffer: '',
+    ended: false,
+    readUntil: async (needle, timeoutMs) => {
+      const found = (): boolean => (typeof needle === 'string' ? io.buffer.includes(needle) : needle(io.buffer))
       const deadline = Date.now() + timeoutMs
-      if (buffer.includes(needle)) {
+      if (found()) {
         return true
       }
       for (;;) {
@@ -773,17 +778,43 @@ async function provisionOverSerial(
         pendingRead = undefined
         if (outcome.result.done) {
           // The device closed the stream; no further bytes will arrive.
-          streamEnded = true
-          return buffer.includes(needle)
+          io.ended = true
+          return found()
         }
         if (outcome.result.value) {
-          buffer += decoder.decode(outcome.result.value, { stream: true })
-          if (buffer.includes(needle)) {
+          io.buffer += decoder.decode(outcome.result.value, { stream: true })
+          if (found()) {
             return true
           }
         }
       }
+    },
+  }
+  return io
+}
+
+// Send console commands over the freshly flashed firmware's serial REPL and
+// wait for its prompt output. The console echoes results; we scan for
+// substrings rather than parsing the esp_console framing. The port arrives
+// already opened (openConsolePort handles post-reset re-enumeration) and is
+// closed here on every path.
+async function provisionOverSerial(
+  port: SerialPortLike,
+  commands: ConsoleCommand[],
+  log: (line: string) => void,
+  bootTimeoutMs: number
+): Promise<void> {
+  const writer = port.writable?.getWriter()
+  const reader = port.readable?.getReader()
+  try {
+    if (!writer || !reader) {
+      throw new Error('Serial port has no readable/writable stream')
     }
+    // Set once the port closed under us: no probe brings bytes back on a
+    // closed stream, so the boot wait must stop instead of poking it until
+    // its 90 s budget runs out (ConsoleReader.ended).
+    const io = consoleReader(reader)
+    const readUntil = io.readUntil
 
     // Wait for the console to come up after reset (boot logs then prompt),
     // poking it with an empty line every couple of seconds so a prompt the
@@ -805,7 +836,7 @@ async function provisionOverSerial(
       if (remaining <= 0) {
         break
       }
-      if (buffer.length === 0 && Date.now() - bootStarted >= bootSilenceTimeoutMs) {
+      if (io.buffer.length === 0 && Date.now() - bootStarted >= bootSilenceTimeoutMs) {
         break
       }
       if (Date.now() >= nextProgressAt) {
@@ -814,20 +845,20 @@ async function provisionOverSerial(
       }
       promptSeen = await readUntil(consolePrompt, Math.min(bootProbeIntervalMs, remaining))
       if (!bannerSeen) {
-        const banner = bootBannerPattern.exec(buffer)
+        const banner = bootBannerPattern.exec(io.buffer)
         if (banner) {
           bannerSeen = true
           log(`Board is up: FrameOS ${banner[1]} booting…`)
         }
       }
-      if (!formatSeen && buffer.includes(storageFormatMarker)) {
+      if (!formatSeen && io.buffer.includes(storageFormatMarker)) {
         formatSeen = true
         log('The board is formatting its storage. This takes a few minutes.')
       }
       if (promptSeen) {
         break
       }
-      if (streamEnded || buffer.includes(romDownloadModeMarker)) {
+      if (io.ended || io.buffer.includes(romDownloadModeMarker)) {
         // A closed stream never speaks again and the ROM will sit there
         // forever; no point in waiting out the budget either way.
         break
@@ -835,14 +866,14 @@ async function provisionOverSerial(
       await writeWithTimeout(writer, newline)
     }
     if (!promptSeen) {
-      throw new Error(bootWaitFailureMessage(buffer))
+      throw new Error(bootWaitFailureMessage(io.buffer))
     }
     // Drain the replies to any probes still in flight (readUntil with a
     // needle that cannot match just consumes bytes until the timer runs out).
     await readUntil(neverMatches, promptSettleMs)
     for (const command of commands) {
       log(`> ${command.display}`)
-      buffer = ''
+      io.buffer = ''
       await writeWithTimeout(writer, new TextEncoder().encode(command.text + '\n'))
       if (command.expect === undefined) {
         continue
@@ -891,7 +922,23 @@ async function provisionOverSerial(
   }
 }
 
-const controlClassName =
+/** Why POST /api/frames/claim-tokens minted no code, for a setup that mints
+ * one per board (this flasher, PicoCloudSetup.tsx). */
+export function claimTokenErrorMessage(code: string | undefined): string {
+  return code === 'frame_quota_exceeded'
+    ? "You've reached the frame limit for this account."
+    : code === 'cloud_rendered_frame_quota_exceeded'
+    ? 'Your plan has no room for another frame drawn by FrameOS Cloud.'
+    : code === 'frame_revoked'
+    ? 'This frame has been revoked — delete it and add the board as a new frame.'
+    : code === 'invalid_frame'
+    ? 'This frame no longer exists in your account.'
+    : code === 'invalid_scenes'
+    ? 'One of the picked scenes is no longer in the store. Open this page again and pick once more.'
+    : 'Could not prepare the enrollment — are you still signed in?'
+}
+
+export const controlClassName =
   'frameos-control block w-full rounded-lg border px-2.5 py-1.5 text-sm focus:border-blue-500 focus:ring-blue-500 disabled:opacity-50'
 
 export { browserTimeZone }
@@ -1120,19 +1167,7 @@ export function Esp32CloudFlasher({
       frame_id?: string
     }
     if (!response.ok || !data.claim_token) {
-      throw new Error(
-        data.error === 'frame_quota_exceeded'
-          ? "You've reached the frame limit for this account."
-          : data.error === 'cloud_rendered_frame_quota_exceeded'
-          ? 'Your plan has no room for another frame drawn by FrameOS Cloud.'
-          : data.error === 'frame_revoked'
-          ? 'This frame has been revoked — delete it and add the board as a new frame.'
-          : data.error === 'invalid_frame'
-          ? 'This frame no longer exists in your account.'
-          : data.error === 'invalid_scenes'
-          ? 'One of the picked scenes is no longer in the store. Open this page again and pick once more.'
-          : 'Could not prepare the enrollment — are you still signed in?'
-      )
+      throw new Error(claimTokenErrorMessage(data.error))
     }
     if (reenrollFrame && data.frame_id !== reenrollFrame.id) {
       throw new Error('The cloud issued an enrollment for a different frame; nothing was provisioned.')

@@ -143,11 +143,72 @@ static void test_escape(void)
     CHECK_STR(back, "say \"hi\"\\\n\t\x01");
 }
 
+static pk_json_slice_t slice(const char *text)
+{
+    pk_json_slice_t value = {text, strlen(text)};
+    return value;
+}
+
+// The members of a container, one at a time (the cloud's messages are walked
+// this way: pk_cloud_contract.c).
+static void test_iterate(void)
+{
+    pk_json_iter_t it;
+    pk_json_slice_t key, value;
+    long number = 0;
+    char text[16];
+
+    CHECK(pk_json_iter(slice("{ \"a\" : 1 , \"b\":[2,{\"c\":3}], \"d\\\"e\": \"x\" }"), &it));
+    CHECK(pk_json_next(&it, &key, &value) && pk_json_key_is(key, "a"));
+    CHECK(pk_json_as_long(value, &number) && number == 1);
+    CHECK(pk_json_next(&it, &key, &value) && pk_json_key_is(key, "b"));
+    CHECK(value.len == 11 && value.start[0] == '[');
+    pk_json_iter_t inner;
+    pk_json_slice_t item;
+    CHECK(pk_json_iter(value, &inner));
+    CHECK(pk_json_next(&inner, &key, &item) && key.start == NULL);
+    CHECK(pk_json_as_long(item, &number) && number == 2);
+    CHECK(pk_json_next(&inner, &key, &item) && item.start[0] == '{');
+    CHECK(!pk_json_next(&inner, &key, &item) && !inner.failed);
+    CHECK(!pk_json_next(&inner, &key, &item)); // and stays at the end
+    // A name with an escape in it is itself, never a match by its meaning.
+    CHECK(pk_json_next(&it, &key, &value) && !pk_json_key_is(key, "d\"e") && !pk_json_key_is(key, "d"));
+    CHECK(pk_json_as_string(value, text, sizeof(text)));
+    CHECK_STR(text, "x");
+    CHECK(!pk_json_next(&it, &key, &value) && !it.failed);
+
+    CHECK(pk_json_iter(slice("{}"), &it) && !pk_json_next(&it, &key, &value) && !it.failed);
+    CHECK(pk_json_iter(slice("[ ]"), &it) && !pk_json_next(&it, &key, &value) && !it.failed);
+    CHECK(!pk_json_iter(slice("12"), &it));
+    CHECK(!pk_json_iter(slice("\"[]\""), &it));
+    CHECK(!pk_json_key_is(slice("\"ab\""), "a") && !pk_json_key_is(slice("\"a\""), "ab"));
+
+    // What is not well-formed ends the walk as a failure, wherever it is.
+    static const char *const broken[] = {
+        "[1,]", "[,1]", "[1 2]", "{\"a\":1,}", "{\"a\" 1}", "{a:1}", "{\"a\":}", "[1", "{\"a\":1", "[1,2",
+    };
+    for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+        CHECK(pk_json_iter(slice(broken[i]), &it));
+        while (pk_json_next(&it, &key, &value)) {}
+        CHECK(it.failed);
+    }
+
+    double real = 0;
+    CHECK(pk_json_as_double(slice("-1.5e2"), &real) && real == -150.0);
+    CHECK(pk_json_as_double(slice("0"), &real) && real == 0.0);
+    CHECK(pk_json_as_double(slice("9007199254740993"), &real) && real > 9.0e15);
+    CHECK(!pk_json_as_double(slice("true"), &real));
+    CHECK(!pk_json_as_double(slice("1x"), &real));
+    CHECK(!pk_json_as_double(slice("\"1\""), &real));
+    CHECK(!pk_json_as_double(slice(""), &real));
+}
+
 int main(void)
 {
     test_find();
     test_types();
     test_malformed();
     test_escape();
+    test_iterate();
     return pk_test_result("test_pk_json");
 }

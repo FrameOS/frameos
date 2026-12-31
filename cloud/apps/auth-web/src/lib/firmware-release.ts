@@ -53,34 +53,62 @@ export const esp32ReleasePlatforms = [
   "esp32-32mb",
 ] as const;
 
+// The Pico family's images (the release's `build-pico-firmware` job): one
+// .uf2 a board, signed like every other image. No browser writes one: a
+// person saves the file and drops it onto the board's BOOTSEL drive, and the
+// cloud's Add frame panel then links the board over its USB console
+// (cloud-frontend/src/components/PicoCloudSetup.tsx). Never an OTA image and
+// never in esp32ReleasePlatforms: a Pico has no OTA.
+export const picoReleasePlatforms = ["pico-w", "pico-2w"] as const;
+
 // Explicit allow-list of platform -> exact asset suffix. The upstream host and
 // path are never taken from user input, so this cannot be steered into an SSRF.
 // esp32-s3-epd7in5v2 is the older single-panel build kept so deployments
 // running this code against an old release still flash something.
 //
-// Deliberately absent: the release's `-pico-w.uf2` / `-pico-2w.uf2`, which
-// the self-hosted backend does list (PROVISIONING_ASSETS in
-// backend/app/api/firmware_release.py). A Pico is a thin client with no
-// cloud link — the hub does not render for thin clients yet
-// (docs/convergence-todo.md §3) — so offering its firmware here would hand
-// people a board the cloud cannot put a picture on. It joins this list with
-// that renderer, as the ESP32-C3 rejoins the cloud flasher.
-export const provisioningAssets = [
-  ...esp32ReleasePlatforms.map((platform) => ({ platform, suffix: `-${platform}.bin` })),
-  { platform: "esp32-s3-epd7in5v2", suffix: "-esp32-s3-epd7in5v2.bin" },
+// `format` says what to do with the file and rides the listing, as the
+// self-hosted backend's does (PROVISIONING_ASSETS in
+// backend/app/api/firmware_release.py; keep the two alike): "bin" is
+// esptool-flashed from the browser, "uf2" is saved and dropped onto a Pico's
+// BOOTSEL drive, "img.gz" is an SD card image.
+export type ProvisioningAssetFormat = "bin" | "uf2" | "img.gz";
+
+export const provisioningAssets: readonly {
+  format: ProvisioningAssetFormat;
+  platform: string;
+  suffix: string;
+}[] = [
+  ...esp32ReleasePlatforms.map((platform) => ({
+    format: "bin" as const,
+    platform,
+    suffix: `-${platform}.bin`,
+  })),
   {
+    format: "bin",
+    platform: "esp32-s3-epd7in5v2",
+    suffix: "-esp32-s3-epd7in5v2.bin",
+  },
+  ...picoReleasePlatforms.map((platform) => ({
+    format: "uf2" as const,
+    platform,
+    suffix: `-${platform}.uf2`,
+  })),
+  {
+    format: "img.gz",
     platform: "raspberry-pi-32",
     suffix: "-raspberry-pi-32-buildroot.img.gz",
   },
   {
+    format: "img.gz",
     platform: "raspberry-pi-64",
     suffix: "-raspberry-pi-64-buildroot.img.gz",
   },
   {
+    format: "img.gz",
     platform: "raspberry-pi-5",
     suffix: "-raspberry-pi-5-buildroot.img.gz",
   },
-] as const;
+];
 
 // OTA images. NOT the same file as above, and the difference is the whole
 // reason this list exists: `provisioningAssets` points at the MERGED image
@@ -168,10 +196,17 @@ export function findOtaAsset(release: Release, platform: string) {
 
 // Only the ESP32 firmware (a few MB) is ever streamed from here; the
 // gigabyte-sized SD images go through app/api/frames/sd-image with its own
-// much tighter budget.
+// much tighter budget. This is the OTA routes' gate too, so no Pico is in it.
 export const streamablePlatforms = new Set<string>([
   ...esp32ReleasePlatforms,
   "esp32-s3-epd7in5v2",
+]);
+
+// What the provisioning route (app/api/frames/firmware) hands a browser: the
+// ESP32 images above and the Pico family's .uf2, which is a megabyte.
+export const provisioningStreamablePlatforms = new Set<string>([
+  ...streamablePlatforms,
+  ...picoReleasePlatforms,
 ]);
 
 export interface ReleaseAsset {
@@ -451,10 +486,19 @@ export function resumeRangeStart(header: string | null): number | undefined {
  * Returns the streaming 200 (206 from `rangeStart` on, when GitHub serves
  * the range) or the appropriate jsonError response.
  */
+/** The asset's own name, reduced to what is safe inside a quoted header
+ * value: it comes from the GitHub API, not from us. */
+export function attachmentFileName(name: string): string {
+  return name.replace(/[^A-Za-z0-9._-]/g, "_") || "firmware";
+}
+
 export async function streamReleaseAssetResponse(
   asset: ReleaseAsset,
   releaseTag: string,
   rangeStart?: number,
+  // Names the download for a browser that saves it to disk (the Pico's
+  // .uf2); a flasher's fetch() reads x-frameos-image-name.
+  attachment = false,
 ): Promise<NextResponse> {
   const assetUrl = pinnedAssetUrl(asset);
   if (!assetUrl) {
@@ -483,6 +527,12 @@ export async function streamReleaseAssetResponse(
     "x-frameos-image-name": asset.name,
     "x-frameos-release": releaseTag,
   });
+  if (attachment) {
+    headers.set(
+      "content-disposition",
+      `attachment; filename="${attachmentFileName(asset.name)}"`,
+    );
+  }
   const contentLength = upstream.headers.get("content-length");
   if (contentLength) {
     headers.set("content-length", contentLength);

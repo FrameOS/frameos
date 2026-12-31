@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pk_cloud_store.h"
+
 // Inky Frame wiring from Pimoroni's own sources (pimoroni-pico
 // libraries/inky_frame/inky_frame.hpp, identical across all sizes): SPI0 on
 // SCK18/MOSI19, CS17, DC28, RST27; BUSY + buttons through the shift register
@@ -31,7 +33,7 @@ static const pk_preset_t s_presets[] = {
 // renderer, SD assets, an ADC battery divider or a TLS listener. The shared
 // provisioning plan sends several of them to every embedded board.
 static const char *const s_ignored_keys[] = {
-    "rotate", "scaling_mode", "scaling", "render_scale", "max_http_response_bytes", "max_http",
+    "scaling_mode", "scaling", "render_scale", "max_http_response_bytes", "max_http",
     "gpio_buttons", "assets_sd", "assets_sd_pins", "assets_sd_freq", "assets_sd_autoformat",
     "assets_path", "wake_schedule", "wake_check", "battery_pin", "battery_divider",
     "battery_enable_pin", "time_zone", "fusion", "allow_lan", "spill_force",
@@ -309,9 +311,15 @@ pk_set_result_t pk_config_set(pk_config_t *config, const char *key, const char *
                          "this board has no on-device renderer; render_mode is always remote");
         }
         return reply(PK_SET_IGNORED, message, message_cap, "always remote on this board");
+    } else if (strcmp(key, "rotate") == 0) {
+        unsigned long degrees = 0;
+        if (!parse_unsigned(value, &degrees) || degrees > 270 || degrees % 90 != 0) {
+            return reply(PK_SET_INVALID, message, message_cap, "rotate is 0, 90, 180 or 270");
+        }
+        config->rotate_quarters = (uint8_t)(degrees / 90);
     } else if (strcmp(key, "cloud_url") == 0 || strcmp(key, "claim_token") == 0) {
-        return reply(PK_SET_INVALID, message, message_cap,
-                     "this firmware has no FrameOS Cloud link yet; use a self-hosted backend");
+        // The link is stored beside the config (pk_cloud_store.h).
+        return pk_cloud_link_set(pk_cloud_link(), key, value, message, message_cap);
     } else {
         for (size_t i = 0; i < sizeof(s_ignored_keys) / sizeof(s_ignored_keys[0]); i++) {
             if (strcmp(key, s_ignored_keys[i]) == 0) {
