@@ -19,6 +19,8 @@ import std/atomics
 import strutils
 import times
 
+import ./link_rules
+
 const
   CLOUD_LINK_STATE_PATH* = "./state/cloud_link.json"
   DEFAULT_CLOUD_PROVIDER_URL* = "https://cloud.frameos.net"
@@ -105,27 +107,9 @@ proc normalizeProviderUrl*(value: string): string =
 proc providerHostIsLocal*(host: string): bool =
   ## A host with no third party on the path in any meaningful sense: the
   ## machine itself, an mDNS name, a private, link-local or CGNAT address.
-  ## The ESP32's rule (embedded/esp32/main/fos_url_guard.c
-  ## `fos_url_host_is_local`), on a bare host: no port, no brackets.
-  let name = host.toLowerAscii()
-  if name.len == 0:
-    return false
-  if name == "localhost" or name.endsWith(".localhost") or name.endsWith(".local"):
-    return true
-  if ':' in name:
-    return name == "::1" or name.startsWith("fe80:") or name.startsWith("fc") or name.startsWith("fd")
-  let parts = name.split('.')
-  if parts.len != 4:
-    return false
-  var b: array[4, int]
-  for index, part in parts:
-    if part.len == 0 or part.len > 3 or not part.allCharsInSet(Digits):
-      return false
-    b[index] = parseInt(part)
-    if b[index] > 255:
-      return false
-  b[0] == 127 or b[0] == 10 or (b[0] == 172 and b[1] in 16 .. 31) or (b[0] == 192 and b[1] == 168) or
-    (b[0] == 169 and b[1] == 254) or (b[0] == 100 and b[1] in 64 .. 127)
+  ## On a bare host: no port, no brackets. The rule is the one every host has
+  ## (cloud/fos_url_guard.c `fos_url_host_is_local`, through link_rules.nim).
+  hostIsLocal(host)
 
 proc providerTransportProblem*(providerUrl: string): string =
   ## "" when `providerUrl` may carry a cloud link, else why not. Everything
@@ -133,30 +117,17 @@ proc providerTransportProblem*(providerUrl: string): string =
   ## identity a cloud login is minted from) is readable and forgeable by
   ## whoever sits on the path of plain HTTP, so `http://` is taken only for a
   ## local host (docs/cloud-link.md; the backend's
-  ## `normalize_cloud_provider_url` and the ESP32's `fos_url_transport_ok`
-  ## say the same).
-  let lower = providerUrl.toLowerAscii()
-  if lower.startsWith("https://"):
+  ## `normalize_cloud_provider_url` says the same). The rule is the ESP32's
+  ## own, one C file for both (`fos_url_transport_ok`): until 2026.12.10 this
+  ## was a second copy of it, which read "010.0.0.1" as a private address
+  ## (the resolver reads it as 8.0.0.1) and a name beginning "fd" with two
+  ## colons after it as a private IPv6 literal.
+  if transportOk(providerUrl):
     return ""
-  if not lower.startsWith("http://"):
-    return "The FrameOS Cloud server must be an http(s) URL"
-  var hostPort = providerUrl[7 .. ^1]
-  for index, c in hostPort:
-    if c in {'/', '?', '#'}:
-      hostPort.setLen(index)
-      break
-  var host = hostPort
-  if '@' in hostPort:
-    host = "" # userinfo: not a bare host[:port], never guessed at
-  elif hostPort.startsWith("["):
-    let close = hostPort.find(']')
-    host = if close > 0: hostPort[1 ..< close] else: ""
-  elif hostPort.count(':') == 1:
-    host = hostPort[0 ..< hostPort.find(':')]
-  if providerHostIsLocal(host):
-    return ""
-  "The FrameOS Cloud server must use https (http is allowed only for localhost, .local and " &
-    "private-network hosts)"
+  if providerUrl.toLowerAscii().startsWith("http://"):
+    return "The FrameOS Cloud server must use https (http is allowed only for localhost, .local and " &
+      "private-network hosts)"
+  "The FrameOS Cloud server must be an http(s) URL"
 
 proc requireProviderTransport*(providerUrl: string) =
   ## Before anything is sent to a provider: a link that was stored for a

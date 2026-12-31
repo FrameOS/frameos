@@ -142,6 +142,47 @@ suite "device flow poll":
     check linkStateNow(){"status"}.getStr("") == "connecting"
     check activeLinkCode().active
 
+  test "a rate limit or a server in trouble keeps the code up":
+    # Nothing was said about the code: a 429 (two installs polling behind one
+    # address) or a deploy's 502 leaves it up, and its window decides. The
+    # rule is the ESP32's too (fos_cloud_poll_answer). Until 2026.12.10 either
+    # one ended the link here.
+    for (code, body, shown) in [
+      (429, %*{"error": "rate_limited"}, "rate_limited"),
+      (502, %*{}, "unexpected status 502"),
+      (503, %*{"error": "unavailable"}, "unavailable"),
+    ]:
+      setStubResponse("/api/device/poll", code, body)
+      let poll = pollDeviceFlow(standaloneConfig())
+      check poll.polled
+      check not poll.changed
+      let state = linkStateNow()
+      check state{"status"}.getStr("") == "connecting"
+      check state{"device_code"}.getStr("") == "dev-code-1"
+      check state{"poll_error"}.getStr("") == shown
+      check activeLinkCode().active
+    # The next pending answer clears the note, and an approval still lands.
+    setStubResponse("/api/device/poll", 428, %*{"error": "authorization_pending"})
+    discard pollDeviceFlow(standaloneConfig())
+    check not linkStateNow().hasKey("poll_error")
+
+  test "an answer that is neither pending nor a token still ends the link":
+    setStubResponse("/api/device/poll", 200, %*{"hello": "world"})
+    let poll = pollDeviceFlow(standaloneConfig())
+    check poll.changed
+    check linkStateNow(){"status"}.getStr("") == "disconnected"
+    check not activeLinkCode().active
+
+  test "the poll interval is the provider's where it is 1 to 60 seconds":
+    check linkStateNow(){"interval_seconds"}.getInt(0) == 1
+    for (asked, kept) in [(5, 5), (60, 60), (0, 5), (3600, 5), (-2, 5)]:
+      clearLinkState()
+      var start = startResponse()
+      start["interval"] = %asked
+      setStubResponse("/api/device/start", 200, start)
+      discard startDeviceFlow(providerUrl, "Test frame", "http://test.local:8787", @["frame:link"])
+      check linkStateNow(){"interval_seconds"}.getInt(0) == kept
+
   test "approval connects the link and takes the code down":
     setStubResponse("/api/device/poll", 200, %*{
       "access_token": "link-token-1",

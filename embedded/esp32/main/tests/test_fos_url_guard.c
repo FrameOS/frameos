@@ -4,10 +4,14 @@
  * comparison that keeps the frame's bearer on its own control plane. No
  * IDF, no mocks.
  *
- * Build and run (from embedded/esp32/):
+ * The rules are one file for every host, frameos/src/frameos/cloud, which
+ * the Linux runtime's cloud client compiles too.
  *
- *   cc -std=c11 -Wall -Wextra -Werror -O2 -Imain \
- *      main/fos_url_guard.c main/tests/test_fos_url_guard.c \
+ * Build and run (from the repository's root):
+ *
+ *   cc -std=c11 -Wall -Wextra -Werror -O2 -Iframeos/src/frameos/cloud \
+ *      frameos/src/frameos/cloud/fos_url_guard.c \
+ *      embedded/esp32/main/tests/test_fos_url_guard.c \
  *      -o /tmp/test_fos_url_guard && /tmp/test_fos_url_guard
  *
  * (.github/workflows/e2e-docker.yml runs exactly that in CI.)
@@ -174,6 +178,14 @@ static void test_local_ipv6(void)
     expect_public("[::1]");             /* brackets must be stripped by the caller */
     expect_public("fb00::1");
     expect_public("fe00::1");
+    /* A name is no literal, whatever letters it begins with. */
+    expect_public("fd.example.com::");
+    expect_public("fc.example.com:80:1");
+    expect_public("fe80:example.com:1");
+    expect_public("fdevil.example:1:");
+    expect_public("::1.example.com");
+    expect_public("fd00::1example.com");
+    expect_public("fe80::1%eth0");      /* a zone is not classified */
 }
 
 static void test_overlong_names_are_public(void)
@@ -240,12 +252,138 @@ static void test_host_only(void)
     CHECK(strcmp(out, "::1") == 0, "\"%s\"", out);
     fos_url_host_only("[fe80::1]", out, sizeof(out));
     CHECK(strcmp(out, "fe80::1") == 0, "\"%s\"", out);
-    fos_url_host_only("2001:db8::1", out, sizeof(out)); /* bare v6: no :port stripping */
-    CHECK(strcmp(out, "2001:db8::1") == 0, "\"%s\"", out);
+    /* Two colons without brackets are nothing a URL holds: to one client a
+     * literal, to another a name and a port. */
+    fos_url_host_only("2001:db8::1", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("fd.example.com::", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("fc.example.com:80:1", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
     fos_url_host_only("10.0.0.1:80", out, sizeof(out));
     CHECK(strcmp(out, "10.0.0.1") == 0, "\"%s\"", out);
-    fos_url_host_only("[::1", out, sizeof(out)); /* unterminated bracket */
-    CHECK(strcmp(out, "::1") == 0, "\"%s\"", out);
+    /* Brackets that do not close, or with more than a :port after them. */
+    fos_url_host_only("[::1", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[::1].example.com", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[fd00::1]example.com:80", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    /* Only what a host is written in. */
+    fos_url_host_only("10.0.0.1fd]fc.local", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("frame\\.local", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("frame .local", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("frame%2elocal", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[fe80::1%eth0]", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[]", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only(":80", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("my_frame-2.local:80", out, sizeof(out));
+    CHECK(strcmp(out, "my_frame-2.local") == 0, "\"%s\"", out);
+    fos_url_host_only("[::ffff:10.0.0.1]:80", out, sizeof(out));
+    CHECK(strcmp(out, "::ffff:10.0.0.1") == 0, "\"%s\"", out);
+    /* After the host the end, or a colon and digits. */
+    fos_url_host_only("frame.local:", out, sizeof(out));
+    CHECK(strcmp(out, "frame.local") == 0, "\"%s\"", out);
+    fos_url_host_only("frame.local:80x", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("frame.local:abc", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[::1]:80:90", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[::1]:-1", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    /* Every byte there is, alone as a host and in brackets, against the two
+     * sets the header names. */
+    for (int byte = 1; byte < 256; byte++) {
+        const char c = (char)byte;
+        const bool digit = c >= '0' && c <= '9';
+        const bool lower = c >= 'a' && c <= 'z', upper = c >= 'A' && c <= 'Z';
+        const bool hex = digit || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        const bool in_name = digit || lower || upper || c == '.' || c == '-' || c == '_';
+        const bool in_literal = hex || c == ':' || c == '.';
+        char name[4] = { 'a', c, 'b', '\0' };
+        fos_url_host_only(name, out, sizeof(out));
+        CHECK((strcmp(out, name) == 0) == in_name, "byte 0x%02X in a name: \"%s\"", byte, out);
+        char literal[6] = { '[', '1', c, '2', ']', '\0' };
+        char inside[4] = { '1', c, '2', '\0' };
+        fos_url_host_only(literal, out, sizeof(out));
+        CHECK((strcmp(out, inside) == 0) == in_literal, "byte 0x%02X in a literal: \"%s\"", byte, out);
+    }
+    /* Bounded, never overrun. */
+    char small[6];
+    fos_url_host_only("frame.local:8989", small, sizeof(small));
+    CHECK(strcmp(small, "frame") == 0, "\"%s\"", small);
+    fos_url_host_only("[fe80::1234]:80", small, sizeof(small));
+    CHECK(strcmp(small, "fe80:") == 0, "\"%s\"", small);
+    /* Userinfo is never a host, whatever stands before the @. */
+    fos_url_host_only("user@10.0.0.1", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[::1]@evil.example", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+    fos_url_host_only("[::1]:80@evil.example", out, sizeof(out));
+    CHECK(out[0] == '\0', "\"%s\"", out);
+}
+
+static void expect_host_port(const char *url, bool ws, const char *want_host, int want_port)
+{
+    char host[FOS_URL_GUARD_LEN] = "unset";
+    int port = -1;
+    bool ok = fos_url_host_port(url, ws, host, sizeof(host), &port);
+    g_checks++;
+    if (want_host == NULL) {
+        if (ok) {
+            g_failures++;
+            printf("FAIL host_port %-36s -> %s:%d, want refused\n", url ? url : "(null)", host, port);
+        }
+    } else if (!ok || strcmp(host, want_host) != 0 || port != want_port) {
+        g_failures++;
+        printf("FAIL host_port %-36s -> %s %s:%d, want %s:%d\n", url, ok ? "ok" : "refused", host,
+               port, want_host, want_port);
+    }
+}
+
+static void test_host_port(void)
+{
+    expect_host_port("https://cloud.frameos.net", false, "cloud.frameos.net", 443);
+    expect_host_port("https://cloud.frameos.net/api?x=1", false, "cloud.frameos.net", 443);
+    expect_host_port("http://frame.local", false, "frame.local", 80);
+    expect_host_port("http://10.0.0.5:3000/", false, "10.0.0.5", 3000);
+    expect_host_port("HTTP://Dev.Local:8989", false, "Dev.Local", 8989);
+    expect_host_port("http://[::1]:3000", false, "::1", 3000);
+    expect_host_port("https://[fd12:3456::1]", false, "fd12:3456::1", 443);
+    expect_host_port("wss://hub.frameos.net/ws", true, "hub.frameos.net", 443);
+    expect_host_port("ws://10.0.0.5:3100/api/frames/ws", true, "10.0.0.5", 3100);
+    expect_host_port("ws://localhost", true, "localhost", 80);
+
+    /* Nothing guessed: no exemption for what is no plain host and port. */
+    expect_host_port(NULL, false, NULL, 0);
+    expect_host_port("", false, NULL, 0);
+    expect_host_port("ftp://host", false, NULL, 0);
+    expect_host_port("ws://host", false, NULL, 0);          /* wrong wire shape */
+    expect_host_port("https://host", true, NULL, 0);
+    expect_host_port("http://user@10.0.0.5:3000", false, NULL, 0);
+    expect_host_port("http://[::1]@evil.example", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:0", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:65536", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:99999999999", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:30a0", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:-80", false, NULL, 0);
+    expect_host_port("http://[::1]:", false, NULL, 0);
+    expect_host_port("http://fd.example.com::", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:00080", false, "10.0.0.5", 80);
+    expect_host_port("http://10.0.0.5:99999999999999999999", false, NULL, 0);
+    expect_host_port("http://10.0.0.5:+80", false, NULL, 0);
+    expect_host_port("http://10.0.0.5: 80", false, NULL, 0);
+    expect_host_port("http://[::1].example.com:80", false, NULL, 0);
+    expect_host_port("http://::1", false, NULL, 0);
 }
 
 /* --------------------------------------------------------------------- */
@@ -270,6 +408,25 @@ static void test_http_transport_rule(void)
     expect_transport("http://localhost.evil.com", false, false);
     expect_transport("http://user@10.0.0.1", false, false);   /* userinfo never local */
     expect_transport("http://10.0.0.1@evil.com", false, false);
+    expect_transport("http://[::1]@evil.com", false, false);   /* brackets before an @ are userinfo */
+    expect_transport("http://[::1]:80@evil.com/", false, false);
+    expect_transport("http://[fd00::1]@cloud.frameos.net", false, false);
+    /* What one client reads as a private literal and another as a public
+     * name with a port (Nim's parseUri: host fd.example.com). */
+    expect_transport("http://fd.example.com::/", false, false);
+    expect_transport("http://fc.example.com:80:1/", false, false);
+    expect_transport("http://fdevil.example:1:/x", false, false);
+    expect_transport("http://fe80:example.com:1/", false, false);
+    expect_transport("http://[::1].example.com:80/", false, false);
+    expect_transport("http://[fd00::1]example.com/", false, false);
+    expect_transport("http://[::1", false, false);
+    expect_transport("http://::1", false, false);              /* a literal needs its brackets */
+    expect_transport("http://localhost:abc", false, false);    /* a port is digits */
+    expect_transport("http://localhost:80x/", false, false);
+    expect_transport("http://notlocalhost", false, false);
+    expect_transport("http://.localhost", false, false);
+    expect_transport("http://a.LocalHost:8989/", false, true);
+    expect_transport("http://fe80::1", false, false);
     expect_transport("http://[2001:db8::1]", false, false);
     expect_transport("ws://localhost", false, false);         /* wrong wire shape */
     expect_transport("wss://cloud.frameos.net", false, false);
@@ -292,6 +449,7 @@ static void test_ws_transport_rule(void)
 
     expect_transport("ws://cloud.frameos.net", true, false);
     expect_transport("ws://8.8.8.8:3100", true, false);
+    expect_transport("ws://[::1]@evil.com:3100", true, false);
     expect_transport("https://cloud.frameos.net", true, false);  /* wrong wire shape */
     expect_transport("http://localhost:3100", true, false);
     expect_transport("", true, false);
@@ -454,6 +612,7 @@ int main(void)
     test_overlong_names_are_public();
     test_split_scheme();
     test_host_only();
+    test_host_port();
     test_http_transport_rule();
     test_ws_transport_rule();
     test_reason_strings_name_the_shape();

@@ -2537,6 +2537,67 @@ traces: init, clear, display and sleep, and the partial waveforms), as
 written and as the ESP32 build copies them. Breaking the delay's high byte,
 sending commands as data and dropping the busy wait each fail it.
 
+## The cloud link's rules, one file with the Linux runtime: −16 (2026-12-30)
+
+Greenfield step 5.4's first cut (`cloud/docs/cloud-frames.md` "One set of
+rules for both clients"): what the protocol says of a link (the redial
+window, what a rejection is and the three that demote, a nonce's bounds, the
+`id` of a message that does not parse, what a status of the enroll and poll
+routes means) left `main/fos_cloud.c` for `frameos/src/frameos/cloud/
+fos_cloud_link.h`, and `fos_url_guard.c` moved there beside it, so the Linux
+runtime's client compiles the same two. The step is for the runtime's Nim and
+for one copy of each rule; the firmware's job was to not pay for it. Against
+main 3bd850bf4 on the S3 generic image: 3,261,232 → 3,261,216 B.
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,261,232 | |
+| the rules as a C file of their own, the guard reading a host strictly | 3,261,552 | +320 |
+| the guard's host read in one pass (`host_span`), the reader's two id loops as one | 3,261,376 | +144 |
+| a host's characters as a bitmap, the redial delay in the header | 3,261,312 | +80 |
+| the local networks as a table of six, `::1` and `fe80:` by `strcmp` | 3,261,280 | +48 |
+| the rules as a header and nothing else, as shipped | 3,261,216 | −16 |
+
+By object, as shipped: `fos_cloud.c` −213 (28,258 → 28,045), `fos_url_guard.c`
++159 (1,656 → 1,815). The sections are 53 bytes smaller and the image 16: the
+rest is where the segments' alignment fell.
+
+| | bytes |
+|---|---:|
+| an id read off the bytes: `fos_cloud_message_id` and its `skip_space` (550) for `ws_raw_message_id` and `raw_skip_value` (625) | −75 |
+| the provider's host and port for the net guard: `fos_url_host_port` (180) for what `netguard_exempt_provider_url` did itself (137) | +43 |
+| `host_span`, new: a host is its characters, a literal's `]`, then the end or a colon and digits | +124 |
+| `k_written_in`: which characters a name and a literal are written in | +24 |
+| `fos_url_host_is_local` (480 → 366) and its table of networks (24) | −90 |
+| `fos_url_host_only` (76 → 46) without `copy_bounded` (33) | −63 |
+| `fos_ws_url_matches_provider` (102 → 27) over `names_loopback` (55) | −20 |
+| `fos_url_split_scheme` and `fos_url_transport_ok` | +5 |
+| the redial state as one struct, and the handlers that ask the rules | +12 |
+| strings | −14 |
+
+What the +159 in the guard buys is a host read one way: `http://[::1]@evil.com`
+counted as a local host there (the bracket read first, then the name dialed),
+and the runtime's own Nim rule took `http://010.0.0.1` and
+`http://fd.example.com::/` for local. A host is now a fixed set of characters
+with nothing after it but a port of digits, and what is checked is what
+`fos_url_host_port` hands the net guard and the dial.
+
+Two things to keep for the next shared file:
+
+- **A file of rules this small costs more as an object than its code.** The
+  same rules as `fos_cloud_link.c` were 64 bytes more than as a header whose
+  functions are `static inline`: each call from `fos_cloud.c` became a
+  `CALL8` through a literal, and the object stood by itself (not in
+  `link_order.txt`, which a step may not edit). In the header, the compiler
+  keeps the reader as one function beside its two callers and folds the
+  one-line rules into theirs. `schedule/fos_schedule_due.h` is the same shape.
+- **A chain of range compares is bigger than a table of them on Xtensa.**
+  Six `v[0] == a && (v[1] & mask) == b` were 69 bytes of code more than a loop
+  over six pairs of 16-bit numbers, which are 24 bytes. A `strcasecmp` call
+  for each of three names was smaller than one call over a joined name (16
+  bytes: the join is code), so a rewrite of this kind is compiled alone and
+  read with `nm` before it is believed.
+
 ## TLS 1.3, for a client alone: +27,776 (2026-12-15)
 
 Garmin's Personal API speaks nothing else (`embedded/esp32/README.md`, "A host

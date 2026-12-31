@@ -32,6 +32,7 @@ import frameos/types
 import frameos/upgrade
 import frameos/utils/http_client
 import frameos/cloud/enrollment
+import frameos/cloud/link_rules
 import frameos/cloud/link_state
 
 const
@@ -178,7 +179,7 @@ proc startDeviceFlow*(providerUrl, displayName, localOrigin: string,
       state["user_code"] = jsonOrNull(startResponse{"user_code"})
       state["verification_uri"] = jsonOrNull(startResponse{"verification_uri"})
       state["verification_uri_complete"] = jsonOrNull(startResponse{"verification_uri_complete"})
-      state["interval_seconds"] = %startResponse{"interval"}.getInt(5)
+      state["interval_seconds"] = %pollIntervalSeconds(startResponse{"interval"}.getBiggestInt(5))
       state["scope"] = %scopes.join(" ")
       # Remember what THIS device asked for. The poll response reports what
       # the provider says it granted, and managed mode — the one scope that
@@ -246,6 +247,16 @@ proc pollDeviceFlow*(frameConfig: FrameConfig): DeviceFlowPoll {.gcsafe.} =
       if error == "authorization_pending":
         if state.hasKey("poll_error"):
           state.delete("poll_error")
+          saveCloudLinkState(state)
+        return
+      if pollAnswer(pollCode) == paAgain:
+        # Told to slow down (429) or a server in trouble (a deploy's 502):
+        # nothing was said about the code, so it stays up and its window
+        # decides, as on the ESP32 (`fos_cloud_poll_answer`). Until 2026.12.10
+        # any answer without the word "authorization_pending" ended the link.
+        let detail = if error.len > 0: error else: "unexpected status " & $pollCode
+        if state{"poll_error"}.getStr("") != detail:
+          state["poll_error"] = %detail
           saveCloudLinkState(state)
         return
       if pollCode == 200 and pollResponse{"access_token"}.getStr("") != "":
@@ -459,7 +470,7 @@ proc deviceFlowTick*(frameConfig: FrameConfig): bool {.gcsafe.} =
         requestRender()
       status = state{"status"}.getStr("disconnected")
       mode = state{"mode"}.getStr("")
-      intervalSeconds = max(1, state{"interval_seconds"}.getInt(5))
+      intervalSeconds = pollIntervalSeconds(state{"interval_seconds"}.getBiggestInt(5))
     let now = epochTime()
     if pendingLinkCodeQueued():
       # The frame page's link has had its time (PANEL_LINK_SECONDS): it stops
