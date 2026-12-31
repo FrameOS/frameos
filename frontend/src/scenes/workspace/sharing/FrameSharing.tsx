@@ -43,8 +43,8 @@ export function PendingLinkRow({
           <span className="truncate">
             {invitation.kind === 'member'
               ? 'Member link'
-              : invitation.frames.length > 1
-                ? `Link for ${invitation.frames.map((frame) => frame.name).join(', ')}`
+              : invitation.frames.length > 0
+                ? `Invite link for ${invitation.frames.map((frame) => frame.name).join(', ')}`
                 : 'Invite link'}
           </span>
         </div>
