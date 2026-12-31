@@ -12,8 +12,9 @@ const TEAL = '#1c7c66'
 const GREEN = '#8baa3a'
 const GOLD = '#c8a247'
 
-// The layouts to pick from: the desktops alone. In a layout that shows one app
-// at a time, an app that takes the full screen hides the way back here.
+// The layouts to pick from: the desktops, one that shows a scene at a time and
+// lists the rest as a book's contents, and none: a scene is the whole frame.
+// 'none' is the runtime's own word for it (layout_choice.nim).
 const LAYOUTS = [
   ['layout-windows-98', 'Windows 98'],
   ['layout-macos', 'macOS'],
@@ -24,6 +25,8 @@ const LAYOUTS = [
   ['layout-omarchy', 'Omarchy'],
   ['layout-tiling', 'Tiling'],
   ['layout-commander', 'Commander'],
+  ['layout-contents', 'Table of Contents'],
+  ['none', 'No layout'],
 ]
 
 const openScene = (id) => frameos.dispatch('setCurrentScene', { sceneId: id })
@@ -197,14 +200,14 @@ const USES = [
     ],
   },
   {
-    title: 'Fleet management',
+    title: 'Management',
     text: 'One frame or many, from FrameOS Cloud or your own server. On each frame:',
     art: FleetArt,
     apps: [
       ['control-panel', 'Control Panel'],
       ['scene-store', 'Scene store'],
-      ['terminal-app', 'Terminal'],
-      ['code-editor', 'Code editor'],
+      ['asset-browser', 'Files'],
+      ['upload-to-frame', 'Upload to frame'],
     ],
   },
 ]
@@ -231,9 +234,10 @@ const Button = ({ onClick, children }) => (
   </div>
 )
 
+// A long label takes some of its neighbour's width instead of being cut off.
 const AppButton = ({ label, icon, onClick }) => (
   <div
-    className={`flex-1 min-w-0 h-[34px] flex items-center gap-2 px-2 rounded-md bg-[#f1efe8] text-[#111418] hover:bg-[#dcebe6] active:bg-[#c4ded6]`}
+    className={`flex-1 ${label.length > 14 ? 'min-w-[148px]' : 'min-w-0'} h-[34px] flex items-center gap-2 px-2 rounded-md bg-[#f1efe8] text-[#111418] hover:bg-[#dcebe6] active:bg-[#c4ded6]`}
     onClick={onClick}
   >
     <svg viewBox="0 0 24 24" className={`flex-none w-[18px] h-[18px] text-[${TEAL}]`}>

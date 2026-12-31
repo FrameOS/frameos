@@ -40,8 +40,8 @@ visitor's own browser.
   with four apps that open at a press, a select of the frame's layout, and an
   About page. The select is the frame's own choice, the one the Control Panel
   makes (`frameos.storeAction('layout')`, docs/scene-store.md "Trying a
-  layout"), so the two agree. It lists the desktops alone: in a layout of one
-  app at a time, an app that takes the full screen hides the way back. An app
+  layout"), so the two agree. It lists the desktops, Table of Contents and
+  *No layout* (`none`), where a scene is the whole frame. An app
   offered there has to show something in a browser nobody configured: look at
   it in the playground first. When the front page's uses change, change these.
   It is the playground's alone, kept beside this page and not in

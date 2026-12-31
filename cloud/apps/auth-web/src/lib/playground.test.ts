@@ -188,7 +188,7 @@ describe("the playground's scenes", () => {
 
   it("has every app and layout the Welcome offers", () => {
     // Its app.tsx names them by id: one the playground lost would leave a hole
-    // in a card, and a layout of one app at a time can leave no way back.
+    // in a card or a layout that does nothing.
     const source = readFileSync(
       new URL("../../playground-scenes/Welcome/Welcome/app.tsx", import.meta.url),
       "utf8",
@@ -206,9 +206,11 @@ describe("the playground's scenes", () => {
     }
     const layouts = idsIn("LAYOUTS");
     expect(layouts[0]).toBe(playgroundLayoutId);
-    expect(layouts).toHaveLength(9);
-    for (const id of layouts) {
-      expect(byId.get(id)?.settings, id).toMatchObject({ desktop: true, isLayout: true });
+    expect(layouts).toHaveLength(11);
+    // "none" is the runtime's choice of no layout (layout_choice.nim), not a scene.
+    expect(layouts).toContain("none");
+    for (const id of layouts.filter((id) => id !== "none")) {
+      expect(byId.get(id)?.settings, id).toMatchObject({ isLayout: true });
     }
   });
 
