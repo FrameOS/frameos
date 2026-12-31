@@ -4200,6 +4200,140 @@ payload is values and a native's arguments are read by a typed bridge, not
 by a port of the module as it is. Nothing else in the map was found that a
 port makes 1.5 KB smaller.
 
+## A photo's EXIF read in C: −1,936 (2026-12-30)
+
+`frameos.fetchImage(url, {exif: true})`, `loadAssetImage`'s `exif` and
+Local Image read what a JPEG says of its photo with `utils/exif.nim`: the
+APP1 segment found, three TIFF directories walked, thirteen fields into
+JSON. The reading was 4,081 bytes of Nim: a reader object that held the
+bytes as a string, every byte asked of a `byteAt` that answered −1 past the
+end, each two or four of them put together by callers that tested for that
+−1, and offsets worked out in 64 bits. The reading is C now,
+`utils/fos_exif.c`, one file for every host: one function (`number`) reads
+one, two or four bytes of a block and refuses what is not all inside it, and
+every byte of the photo is read through it first, the segments before the
+block too. It hands back which fields it found, in the order they were
+first found, a text where it lies in the bytes. `parseExif` keeps its name
+and its tests and makes the JSON of them; the summary and the merge into an
+app's metadata are the Nim they were.
+
+Local builds of the 8 MB S3 image, against main f3035eb00:
+
+| | Bytes | |
+|---|---:|---:|
+| main | 3,261,232 | 90.48 % |
+| The reading in C | 3,259,296 | **−1,936**, 90.42 % |
+
+CI's S3 image is the same to the byte. Its ESP32-S31 image: 3,648,720 on
+main, 3,646,368 with the reading in C, −2,352.
+
+By object: `utils/exif.nim` −3,738 (7,096 → 3,358), `fos_exif.c.obj`
++1,800. Where the bytes were:
+
+| | Before | After |
+|---|---:|---:|
+| the three directories (`parseIfd0`, `parseExifIfd`, `parseGpsIfd`) | 1,373 | 826 (`ifd`) |
+| the segment found, the TIFF header (`parseExif`, `parseTiff`, `hasExifHeader`, `byteAtRaw`) | 751 | 373 (`fos_exif_read`) |
+| an entry's value (`entryValueOffset`, `asciiValue`, `uintValue`, `rationalValue`, `dmsValue`, `pointerValue`, `setAscii`, `setRationalFloat`, `typeSize`, the entry's type and count) | 1,492 | 538 |
+| bytes into numbers (`byteAt`, `readU16`, `readU32`) | 465 | 63 (`number`) |
+| the fields into JSON | in the above | 342 (`parseExif`, the keys' names as a table) |
+
+The draft compiled for the Xtensa before anything was wired in was 1,917 B
+of object code, and its glue was put at 450: an estimate of −1.7 KB. That
+draft checked the segments' bytes where it read them. With every read
+through the one function it is 99 B more as an object and 47 more linked,
+and the image with the first form was 3,259,248.
+
+**The same fields.** Before the Nim went, a differential test ran main's
+`parseExif` (its Nim, verbatim) and the new one on the same bytes and
+compared the JSON as text, the order of the keys with it (the oracle is a
+copy of main's module, so the test is not in the tree): 24,493,514 inputs,
+none different, 4,246,757 of them under AddressSanitizer and UBSan, and
+6,061,740 read a second time from a block of exactly their size with
+nothing after it, where a read one byte past the end is the sanitizer's to
+find. 11,042,790 of the inputs gave fields, 42 million fields in all, each
+of the thirteen between 1.2 and 4.6 million times. (As many again, from
+other seeds, on the form that checked the segments' bytes where it read
+them.) What was fed: whole
+blocks of both byte orders with up to twelve entries a directory, every tag
+that is read and any other, values of the type a field is read as and of
+any of the fourteen, in an entry's own four bytes and behind an offset;
+counts, offsets and numbers at both ends of 16, 31 and 32 bits, and at the
+counts whose size times count wraps 32 bits; texts of any bytes, with and
+without a NUL, up to and past the 1024 that are read; a field twice;
+directories that point at one another, at themselves, and past the block;
+entry counts past the 512 that are walked; segments that say more or less
+than they hold; other segments, fill bytes and markers before the EXIF; a
+block that straddles the 256 KiB that are scanned; every prefix and every
+byte of forty blocks set to seven values; and blocks cut and changed at
+random. Nothing here turns on the width of an `int` (the Nim worked its
+offsets in `int64`, the C in 32 bits behind a count held to the block's
+size), and the test was run with a board's all the same, built for wasm32
+with emscripten: 12,246,757 inputs more, none different.
+
+**A fuzzer that stays.** That test went with its oracle, so what holds the
+reader from here on is `utils/tests/fuzz_fos_exif.c`: the same blocks (the
+generator above, written in C) and no second reader. Each block is read
+from an allocation of exactly its size under AddressSanitizer and UBSan,
+and what comes back is held to it: every text inside the block, 1 to 1024
+bytes, with no NUL in it and no white space at its ends; every number one
+the format can say; no field twice; and the same answer for the same bytes
+among other bytes, which finds a read outside the block in a build without
+the sanitizer too. The backend suite builds and runs it on every pull
+request (`test_fos_exif_fuzz.py`: 381,104 blocks plain and 231,104 under
+the sanitizers, 8 s), and where CI has no sanitizer it fails, it does not
+skip. By hand before this went up: 6,618,995 blocks under the sanitizers
+and 22,021,458 plain, 13.8 million of them with fields, none failing.
+
+Whether it finds anything was asked with sixteen faults put into the reader
+one at a time. Both builds caught thirteen: a read one byte past the block,
+a TIFF block past the end of the file, a text scanned without `number`, the
+header not checked to be all there, the scan with no end, a field counted
+twice, and seven that hand back what the format cannot say (a text past
+1024 or with white space left on, an ISO or an exposure of 0, any
+orientation, degrees over 0). The three it let through are no faults of
+memory: with `value_at`'s own bounds, the cap on entries or the block's
+least size taken out, `number` still refuses every read outside the block,
+which is what one door is for. What the fields say stays `test_exif.nim`'s.
+
+**A copy of the photo, gone.** The Nim's reader was an object with the
+bytes in it (`TiffReader(data: data, ...)`), and Nim made that a copy of the
+string: every JPEG with an EXIF block was copied whole to read a few
+hundred bytes of it. From a file that is the first 256 KiB, on a board
+too (`loadAssetImage`'s `exif`). From `fetchImage` it is the download
+(`mergeParsedExif(metadata, downloaded.data)`), megabytes of it, where the
+download is kept: on a Pi. A board decodes the picture off the socket and
+keeps none of its bytes, so `fetchImage` answers no `exif` there and nothing
+was copied, on main as with this. The C reads the bytes where they lie.
+
+**What it caps.** Nothing new: the three bounds are the Nim's (the first
+256 KiB of a file, 512 entries a directory, 1024 bytes a text), and no
+input was found on which the two differ.
+
+**Faster, where a render may wait for it.** On x86-64 (GCC -O3, the best of
+three runs), a photo with all thirteen fields:
+
+| | main | C |
+|---|---:|---:|
+| the EXIF block alone (408 bytes) | 2.0 µs | 1.1 µs |
+| with 256 KiB of photo after it | 6.2 µs | 1.1 µs |
+| with 2 MiB of photo after it | 80 µs | 1.1 µs |
+
+What is left of the 1.1 µs is the JSON of thirteen fields. No board was
+timed.
+
+**On the bench** (2026-12-31, main's image and this one in turn). A SenseCAP
+Indicator read eight photos from its storage with `loadAssetImage(path,
+{exif: true})`, seven cameras' and one with all thirteen fields: the same
+`exif` and `exifSummary` on both images, and what a host reads. The files
+that fit its storage are 33 KB at most, a copy too small to see in PSRAM's
+low-water mark (2,663,204 bytes free at the least on main, 2,679,236 with
+this). On that board and a 4.2" CrowPanel, `fetchImage(url, {exif: true})`
+of eleven photos, one of 2.7 MB, drew each and answered no `exif` on either
+image, the low-water marks within a few KB of main's. A Pi Zero W read the
+eleven as files and ten of them as downloads, the same 21 answers on release
+2026.12.10 and with this.
+
 ## A color profile's arithmetic in C: −3,104 (2026-12-26)
 
 What a photo's sidecar and the frame's own fit do to a pixel is arithmetic on
