@@ -297,6 +297,14 @@
         "settings": ["openAI"],
         "fields": [
           {
+            "name": "apiKey",
+            "type": "string",
+            "secret": true,
+            "value": "",
+            "label": "API key",
+            "settingsKey": "openAI.apiKey"
+          },
+          {
             "name": "system",
             "type": "text",
             "rows": 6,

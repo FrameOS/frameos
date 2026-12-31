@@ -261,6 +261,21 @@
         "settings": ["immich"],
         "fields": [
           {
+            "name": "url",
+            "type": "string",
+            "value": "",
+            "label": "Server URL",
+            "settingsKey": "immich.url"
+          },
+          {
+            "name": "apiKey",
+            "type": "string",
+            "secret": true,
+            "value": "",
+            "label": "API key",
+            "settingsKey": "immich.apiKey"
+          },
+          {
             "name": "mode",
             "type": "select",
             "value": "random",

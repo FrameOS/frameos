@@ -487,6 +487,14 @@
         "settings": ["openAI"],
         "fields": [
           {
+            "name": "apiKey",
+            "type": "string",
+            "secret": true,
+            "value": "",
+            "label": "API key",
+            "settingsKey": "openAI.apiKey"
+          },
+          {
             "name": "prompt",
             "type": "text",
             "rows": 4,
