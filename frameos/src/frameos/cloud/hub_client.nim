@@ -1560,6 +1560,15 @@ proc handleCloudVerb*(ctx: CloudVerbContext, msg: JsonNode): CloudVerbReply {.gc
     log(notice)
     result = CloudVerbReply(ack: ackOk(id))
     ctx.requestUpgradeFn()
+  of "ack", "error":
+    # The provider's own notices, never a verb: its answer to a message of
+    # ours it would not take (`frame_not_confirmed` for every log batch of a
+    # frame that waits to be confirmed). Nothing to do and nothing to say, as
+    # on the ESP32 (fos_cloud.c). Until 2026.12.10 one was refused as an
+    # unknown verb, and the audit line of that refusal was the next log batch
+    # the provider would not take: an answer and a log line every two seconds
+    # for as long as the frame was pending (a Pi Zero W, 2026-12-31).
+    result = CloudVerbReply()
   else:
     let label = if verb.len > 0: verb else: "(missing type)"
     ctx.audit(label, false, "unknown_verb")

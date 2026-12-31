@@ -562,7 +562,10 @@ to tell "this device is smaller" from "you sent something that is not in the
 protocol". A device answers `"error": "unsupported_verb"` for a verb that is
 in the table but outside its profile, and `"error": "unknown_verb"` for
 anything else. Both are ordinary `ok: false` acks, so a durable command queue
-drains either way.
+drains either way. The provider's own `ack` and `error` (its answer to a
+message it would not take, `frame_not_confirmed` while a frame waits to be
+confirmed) are notices and no verbs: a device answers them nothing and logs
+nothing, on every profile.
 
 **What never becomes a setting.** Everything a provider can change is in the
 table above; the rest of `frame.json` is the device's, whatever else moves
