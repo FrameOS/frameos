@@ -147,6 +147,7 @@ describe("the flasher and a FrameOS Cloud account", () => {
     await renderFlasher();
     const box = await screen.findByTestId("flasher-cloud");
     expect(box.textContent).toContain("does not show up in FrameOS Cloud");
+    expect(screen.getByRole("heading", { name: "Set up a standalone frame" })).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: /Add this frame to my FrameOS Cloud account/ })).toBeNull();
     // Nobody's frame: flashed as it always was.
     expect(mainButton().textContent).toBe("Flash FrameOS & set it up");
@@ -164,6 +165,10 @@ describe("the flasher and a FrameOS Cloud account", () => {
     });
     expect(tick.checked).toBe(true);
     expect(mainButton().textContent).toBe("Approve in FrameOS Cloud");
+    // The card says what it now sets up, and says the other again when unticked.
+    expect(screen.getByRole("heading", { name: "Set up a frame for your FrameOS Cloud account" })).toBeTruthy();
+    fireEvent.click(tick);
+    expect(screen.getByRole("heading", { name: "Set up a standalone frame" })).toBeTruthy();
   });
 
   it("has the frame approved in the cloud's window, then sends the board the link and no scenes", async () => {

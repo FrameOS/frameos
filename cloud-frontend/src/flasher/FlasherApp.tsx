@@ -541,12 +541,11 @@ function StandaloneCard(): JSX.Element {
   // cloud's own: a browser gives one click one prompt, and the port is the next.
   const approveFirst = cloudWanted && !cloudApproved
   return (
-    <Card title="Set up a standalone frame">
+    <Card title={cloudWanted ? 'Set up a frame for your FrameOS Cloud account' : 'Set up a standalone frame'}>
       <div className={mutedClass}>
-        For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick
-        below and works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug
-        it in and come back to this page. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark
-        it or send it to someone.
+        {cloudWanted
+          ? 'For an ESP32-S3 or ESP32-S31 frame. It is added to your FrameOS Cloud account as it is flashed, with the scenes you pick below, and you manage it there. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark it or send it to someone.'
+          : 'For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick below and works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug it in and come back to this page. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark it or send it to someone.'}
       </div>
       <CloudChoice />
       <Field

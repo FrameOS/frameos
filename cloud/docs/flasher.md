@@ -97,7 +97,9 @@ link code without a walk through its frame page). So the standalone form
 offers it (`CloudChoice` in `FlasherApp.tsx`):
 
 - **Signed in**: "Add this frame to my FrameOS Cloud account", ticked unless
-  the person unticks it (the address then keeps `cloud=0`).
+  the person unticks it (the address then keeps `cloud=0`). While it is
+  ticked the card says what it sets up: a frame for the account, not a
+  standalone one.
 - **Not signed in**: a line saying the frame will have no account and will
   not show up in FrameOS Cloud, and "Sign in to FrameOS Cloud".
 - A bridge job or a setup file is never offered it: those frames have a plane.
