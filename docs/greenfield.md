@@ -1526,7 +1526,8 @@ The owner asked for the whole step as an experiment with numbers: every
 open sub-step as pull requests, to see what each wins and loses. Thirteen
 came of it. Four were merged the same day (#1666, #1667, #1670 and #1671,
 marked in the table) and nine are open. Each of those stands by itself but
-two that sit on another (#1665 on #1661, #1669 on #1664). The image is the
+two that sit on another (#1665 on #1661, #1669 on #1664). A fourteenth,
+#1674, came the day after out of #1664's test on hardware. The image is the
 ESP32-S3's, and "main" in all that follows is main at f3035eb00, before any
 of the thirteen (3,261,232 B, 90.48 % of the slot).
 
@@ -1603,14 +1604,66 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
   first line of the runtime at 1.74 s for 1.11, its first picture at 6.01 s
   for 5.58, medians of three). Not seen on it: a settings step through the
   agent, an update started, the hub's `get_metrics`, a frame enrolling.
+- **One pull request at a time (2026-12-31).** The owner asked for #1664
+  and #1672 to be tested as they would merge, then #1660 and #1663.
+  - **#1664, a board and a Pi linking to a cloud.** A local cloud of the
+    branch at a plain-http address on the LAN, behind a proxy that refuses
+    an upgrade, closes a session with a code and changes an answer or a
+    message on its way down; an AMOLED 1.75" and the Pi Zero W. Both link;
+    a claim token is kept through a full account's 403 and enrolls once a
+    slot is free; two rejections and a good session keep the link, three
+    in a row demote (on the board a close with 4401 and an upgrade's 401
+    counted together); a nonce of 16 bytes is not signed; a whole message
+    that is no JSON is answered `invalid_json` under its id (a set of
+    254 KB in 1.3 s on the board, 1.6 s on the Pi); a link code stays up
+    through 429s and 503s and a poll interval of 600 s is held to seconds;
+    plain http is refused for every host that is not local. Nothing
+    failed. A message cut short before its id gets no answer, as the
+    reader says: the hub writes `id` last, and a WebSocket hands a message
+    over whole or not at all.
+  - **What that run found on main: #1674.** A Pi answered the hub's own
+    `ack` (its refusal of a message, `frame_not_confirmed` while a frame
+    waits to be confirmed) as an unknown verb, and the audit line of that
+    went out in the next log batch, which the hub refused again: 50
+    answers in 103 s. The ESP32's client and the cloud's virtual device
+    answer such a notice nothing, and the Pi's does now.
+  - **#1672 against main on two boards**, two rounds in turn (the Advance
+    7.0" and the SenseCAP). A UI's frame is 5 and 7 % shorter, a dragged
+    page 15 % more pictures a second on the SenseCAP (17.5 and 18.0 to
+    20.2 and 20.5) and 5 % on the Advance, the scene list's drag 35.8 and
+    36.2 to 37.6 and 37.3 on the Advance; raster, CPU and JPEG as they
+    were. Two numbers went the other way and are the bench scene's: on the
+    SenseCAP its short flick ends at 1041 to 1048 px on main and at 1046
+    to 1093 px with #1672, and past 1084 px the scene builds its rows
+    again, one frame of 430 to 520 ms on either build. About half the
+    rounds cross that line with #1672 and none did on main; the rounds
+    that do not are faster than main's (39 to 40 ms a frame for 44 to 48).
+    The SVG animation is the same (3.21 and 3.18 pictures a second over
+    125 s each). A window's drag was not measured: the Advance runs its
+    desktop one scene at a time.
+  - **#1660 on a board.** The SenseCAP on main's image and on #1660's, its
+    zone pushed from a backend: the same rule on both for Tokyo, Kolkata
+    (`IST-5:30`), St John's, Lord Howe (`<+1030>-10:30<+11>-11,M10.1.0,M4.1.0`)
+    and Brussels, and after a boot.
+  - **#1663 on the Pi Zero W**, against the release it runs: five
+    switches, next twice 100 ms apart, the scene list and the settings
+    over a scene and back, the screen lock with a switch under it, a scene
+    put beside the frame's own, a scene whose app does not compile, a
+    restart. Every switch is one `event:close`, one `event:open` and one
+    `render:sceneChange` on both, the open first with #1663; the same
+    scenes, the same pictures, no error; the runtime's resident set after
+    the same steps 39.6 MB for 39.8. A switch sent 70 ms after an upload
+    went straight to its scene with #1663, where the release (given
+    370 ms) had started the scene showing again first: one start less, the
+    same end, and with time between the two both do the same.
 - **Not run.** None of the 20 rules of #1671 was looked for on glass: they
   are a fuzzer's findings, read back to what a person would have seen. The
   free PSRAM a board said at its status, before any suite, was lower with
   everything on the e-paper (116 KB) and the Advance 7.0" (211 KB) and
   higher on the AMOLED (17 KB), one reading each; during warm renders it
   was the same. Not looked into. No
-  board has linked to a cloud with #1664 or been sent an update through
-  #1665. The S31 was built by CI alone.
+  board has been sent an update through #1665. The S31 was built by CI
+  alone.
 
 **What the build-out says.**
 
@@ -1618,10 +1671,10 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
   ports give 4.3 KB, as the ones before them did for what they are (5.5),
   and nothing else in the step touches the image: 5.1, 5.2 and 5.4 are a
   Pi's, 5.7 a plane's. What 0.1 decided on a pilot holds on the whole step.
-- **What it found is bugs.** 33 on main, none of them looked for: three
-  only a Pi had and one on a desktop (5.1), eight in the cloud link (5.4),
-  20 in the damage repaint and one in the zone rule on a board's 32-bit
-  `int` (5.5). They came out of three things: writing one host's rules down
+- **What it found is bugs.** 34 on main, none of them looked for: three
+  only a Pi had and one on a desktop (5.1), eight in the cloud link and a
+  ninth when a Pi was linked to a cloud on a bench (5.4), 20 in the damage
+  repaint and one in the zone rule on a board's 32-bit `int` (5.5). They came out of three things: writing one host's rules down
   beside the other's, holding a fast path to the slow one it stands for,
   and running the old code against the new on a board's width of `int`.
   All three can be had without a port. The corpus of the link's rules and
