@@ -1,7 +1,8 @@
 ## Management hub client for cloud-managed frames (docs/cloud-frames.md).
 ##
 ## When ./state/cloud_link.json says `"mode": "managed"`, a background thread
-## dials `wss://{provider}{ws_path}` with the link Bearer token, proves
+## dials `wss://{provider}{ws_path}` (or the enrollment's `ws_url`, where it
+## gave one that holds: `managementSocketUrl`) with the link Bearer token, proves
 ## possession of the device Ed25519 key (hello → challenge → auth → ready) and
 ## then serves the restricted verb set.
 ##
@@ -286,6 +287,7 @@ type
     managed: bool
     providerUrl: string
     wsPath: string
+    wsUrl: string ## the enrollment's `ws_url`, "" for the `ws_path` flow
     accessToken: string
     scopes: seq[string]
     scenesChecksum: string
@@ -315,6 +317,7 @@ proc snapshotLink(): HubLinkSnapshot {.gcsafe.} =
         managed: isManagedLink(state),
         providerUrl: providerUrlFromState(state),
         wsPath: state{"ws_path"}.getStr(DEFAULT_MANAGED_WS_PATH),
+        wsUrl: state{"ws_url"}.getStr(""),
         accessToken: state{"access_token"}.getStr(""),
         # Minus the telemetry scopes while the admin page's "ship logs and
         # metrics" switch is off: the push loops gate on this list.
@@ -421,6 +424,12 @@ proc refreshLocalNetworkPolicy*(frameConfig: FrameConfig) {.gcsafe.} =
           let hostPort = providerExemptHostPort(link.providerUrl)
           if hostPort.len > 0:
             policyCacheExempt.add(hostPort)
+          # The socket's own endpoint where the enrollment named one
+          # (`ws_url`), as the ESP32 exempts both.
+          if wsUrlOk(link.wsUrl, link.providerUrl):
+            let socketHostPort = providerHostPort(link.wsUrl, ws = true)
+            if socketHostPort.len > 0 and socketHostPort != hostPort:
+              policyCacheExempt.add(socketHostPort)
         policyCacheGeneration = generation
       managed = policyCacheManaged
       exempt = policyCacheExempt
@@ -1749,8 +1758,16 @@ proc requireCertificateFor(socket: AsyncSocket, hostname: string) =
     raise newException(WebSocketFailedUpgradeError,
       "This build cannot check a provider's certificate")
 
+proc managementSocketUrl*(providerUrl, wsPath, wsUrl: string): string =
+  ## Where the management socket is dialed, as the http(s) URL the upgrade is
+  ## made on: the enrollment's `ws_url` verbatim where it gave one that holds
+  ## (`wsUrlOk`, checked again here because the state file is the frame's to
+  ## edit), else `{provider}{ws_path}` (docs/cloud-frames.md "Session start").
+  if wsUrlOk(wsUrl, providerUrl): wsDialUrl(wsUrl)
+  else: providerUrl & wsPath
+
 proc dialManagementSocket*(providerUrl, wsPath, accessToken: string,
-                           handle: DialHandle): Future[WebSocket] {.async.} =
+                           handle: DialHandle, wsUrl = ""): Future[WebSocket] {.async.} =
   ## Opens the management socket with an Authorization header. The `ws`
   ## package's client cannot send custom headers, and std/httpclient's async
   ## TLS cannot be asked who it is talking to before it sends them, so this
@@ -1767,7 +1784,7 @@ proc dialManagementSocket*(providerUrl, wsPath, accessToken: string,
   ## Redirects are NOT followed: a 3xx is a failed dial with the location
   ## logged. And the upgrade is accepted only when the reply is a 101 whose
   ## `Sec-WebSocket-Accept` matches the key sent.
-  let uri = parseUri(providerUrl & wsPath)
+  let uri = parseUri(managementSocketUrl(providerUrl, wsPath, wsUrl))
   let secure = uri.scheme == "https"
   if not secure and uri.scheme != "http":
     raise newException(WebSocketFailedUpgradeError,
@@ -2128,7 +2145,7 @@ proc runHubSession(link: HubLinkSnapshot): Future[SessionEndReason] {.async.} =
     # the open internet (link_state.providerTransportProblem).
     requireProviderTransport(link.providerUrl)
     let dialFut = dialManagementSocket(link.providerUrl, link.wsPath,
-                                       link.accessToken, handle)
+                                       link.accessToken, handle, link.wsUrl)
     if not await withTimeout(dialFut, HubHandshakeTimeoutMs):
       # Close the client we are walking away from, and again if the dial ever
       # finishes: either way the socket it opened does not outlive this call.

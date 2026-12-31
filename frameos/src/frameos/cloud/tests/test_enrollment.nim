@@ -125,6 +125,29 @@ suite "cloud enrollment":
       for other in [fpGroupRead, fpOthersRead]:
         check other notin permissions
 
+  test "a ws_url that holds is kept, and any other is dropped":
+    # docs/cloud-frames.md "Enrollment": the device dials `ws_url` in place of
+    # `{cloud_url}{ws_path}`, and ignores a value that fails the transport
+    # rule. Until 2026.12.10 the runtime ignored them all.
+    clearLinkState()
+    setStubResponse(200, %*{"access_token": "t", "frame_id": "f", "ws_path": "/api/frames/ws",
+                            "ws_url": "wss://hub.example.com/api/frames/ws"})
+    check enrollManagedFrame(providerUrl, "FRCT-ws-1", "", "Kitchen", standaloneConfig()).ok
+    check linkState(){"ws_url"}.getStr("") == "wss://hub.example.com/api/frames/ws"
+    check linkState(){"ws_path"}.getStr("") == "/api/frames/ws"
+
+    # Plain ws to the open internet: ignored, and the one kept before goes.
+    setStubResponse(200, %*{"access_token": "t", "frame_id": "f", "ws_path": "/api/frames/ws",
+                            "ws_url": "ws://hub.example.com/api/frames/ws"})
+    check enrollManagedFrame(providerUrl, "FRCT-ws-2", "", "Kitchen", standaloneConfig()).ok
+    check not linkState().hasKey("ws_url")
+    check linkState(){"mode"}.getStr("") == "managed"
+
+    # None in the answer: the ws_path flow, as before.
+    setStubResponse(200, %*{"access_token": "t", "frame_id": "f", "ws_path": "/api/frames/ws"})
+    check enrollManagedFrame(providerUrl, "FRCT-ws-3", "", "Kitchen", standaloneConfig()).ok
+    check not linkState().hasKey("ws_url")
+
   test "enrollment is refused while a backend manages this frame":
     clearLinkState()
     setStubResponse(200, %*{"access_token": "x", "frame_id": "y"})

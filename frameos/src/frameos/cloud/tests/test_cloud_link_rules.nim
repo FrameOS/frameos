@@ -193,6 +193,31 @@ suite "the provider's address":
     # The fuzz has to get past the rule often enough to say something.
     check accepted > 1000
 
+suite "the socket's own address":
+  test "a ws_url is held to the provider URL's transport rule":
+    check wsUrlOk("wss://hub.example.com/api/frames/ws", "https://cloud.example.com")
+    check wsUrlOk("ws://10.0.0.5:3100/api/frames/ws", "http://10.0.0.5:3000")
+    check wsUrlOk("ws://frame-dev.local:3100/ws", "https://cloud.example.com")
+    # Plain ws to the open internet, a scheme that is no socket's, nothing.
+    check not wsUrlOk("ws://hub.example.com/api/frames/ws", "https://cloud.example.com")
+    check not wsUrlOk("https://hub.example.com/api/frames/ws", "https://cloud.example.com")
+    check not wsUrlOk("ws://[::1]@hub.example.com/ws", "http://localhost:3000")
+    check not wsUrlOk("", "https://cloud.example.com")
+
+  test "one that names this machine counts only while the provider does":
+    check wsUrlOk("ws://localhost:3100/api/frames/ws", "http://localhost:3000")
+    check wsUrlOk("ws://127.0.0.1:3100/api/frames/ws", "http://localhost:3000")
+    check not wsUrlOk("ws://localhost:3100/api/frames/ws", "https://cloud.example.com")
+    check not wsUrlOk("ws://127.0.0.1:3100/api/frames/ws", "http://10.0.0.5:3000")
+    check not wsUrlOk("wss://localhost/api/frames/ws", "https://cloud.example.com")
+
+  test "the upgrade is made on the http form of it":
+    check wsDialUrl("wss://hub.example.com/api/frames/ws") == "https://hub.example.com/api/frames/ws"
+    check wsDialUrl("ws://10.0.0.5:3100/ws?x=1") == "http://10.0.0.5:3100/ws?x=1"
+    check wsDialUrl("WSS://Hub.example.com/ws") == "https://Hub.example.com/ws"
+    check wsDialUrl("https://hub.example.com/ws") == ""
+    check wsDialUrl("") == ""
+
 suite "a message that is no JSON":
   test "is answered invalid_json under its id":
     # hub_client.unparseableReply is tested with the verbs (test_hub_verbs);

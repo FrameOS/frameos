@@ -108,7 +108,11 @@ the same origin leaves the variable unset and the field off the wire.
 Devices hold `ws_url` to the same transport rule as `cloud_url`
 (`wss://` anywhere; plain `ws://` only for localhost, `.local`/`.localhost`
 and private-network hosts) and ignore a value that fails it, falling back to
-the `ws_path` flow.
+the `ws_path` flow. A loopback `ws_url` counts only while `cloud_url` is
+loopback too. The Linux runtime does this from FrameOS **2026.12.11**: before
+that it dialed `{cloud_url}{ws_path}` whatever the answer said. It keeps the
+value in `cloud_link.json` as `ws_url`, beside `ws_path`, and its endpoint is
+exempt from the private-network deny like the provider's own.
 
 Errors: `400 invalid_claim_token` (unknown/expired/budget spent), `400
 invalid_public_key`, `429` on abuse, `403 frame_quota_exceeded` when the
