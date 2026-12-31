@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { FrameOSPreviewOptions, PreviewFileRequest } from "frameos-wasm";
 import {
@@ -183,6 +184,32 @@ describe("the playground's scenes", () => {
     expect(bundledLayoutId).toBe(playgroundLayoutId);
     expect(scenes.some((scene) => scene.id === playgroundLayoutId)).toBe(true);
     expect(scenes.length).toBeGreaterThan(30);
+  });
+
+  it("has every app and layout the Welcome offers", () => {
+    // Its app.tsx names them by id: one the playground lost would leave a hole
+    // in a card, and a layout of one app at a time can leave no way back.
+    const source = readFileSync(
+      new URL("../../playground-scenes/Welcome/Welcome/app.tsx", import.meta.url),
+      "utf8",
+    );
+    const idsIn = (name: string) => {
+      const start = source.indexOf(`const ${name} = [`);
+      const block = source.slice(start, source.indexOf("\n]\n", start));
+      return [...block.matchAll(/\['([^']+)', '[^']+'\]/g)].map((match) => match[1]!);
+    };
+    const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+    const apps = idsIn("USES").filter((id) => id !== "control-panel");
+    expect(apps).toHaveLength(23);
+    for (const id of apps) {
+      expect(byId.has(id), id).toBe(true);
+    }
+    const layouts = idsIn("LAYOUTS");
+    expect(layouts[0]).toBe(playgroundLayoutId);
+    expect(layouts).toHaveLength(9);
+    for (const id of layouts) {
+      expect(byId.get(id)?.settings, id).toMatchObject({ desktop: true, isLayout: true });
+    }
   });
 
   it("hold every real-time and interactive sample", () => {
