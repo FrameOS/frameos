@@ -153,6 +153,16 @@ proc q4*(v: float32): float32 =
   let r = float64(scaled) / 10000.0
   float32(if v < 0: -r else: r)
 
+iterator lying[T](held: openArray[T]): lent T {.inline.} =
+  ## What an item holds (a text's glyphs, a layer's pictures), read where it
+  ## lies. `for g in item.glyphs` walks a copy: Nim copies a seq that is a
+  ## ref's field before it walks it, so every draw of a text, and every
+  ## question whether it moves, made a block of its run with a count on each
+  ## glyph's path and let it go again. Only where nothing in the loop can
+  ## change the item.
+  for i in 0 ..< held.len:
+    yield held[i]
+
 proc isLeaf*(item: DlItem): bool {.inline.} =
   item.kind notin {dlOpen, dlClose}
 
@@ -229,7 +239,7 @@ proc place*(list: DisplayList, width, height: int, into: var Placed) =
   var stack = newSeqOfCap[int32](16)
   stack.add 0
   for i in 0 ..< list.items.len:
-    let item = list.items[i]
+    let item {.cursor.} = list.items[i]
     case item.kind
     of dlOpen:
       let parent = into.groups[stack[^1]]
@@ -378,7 +388,7 @@ proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
       b.h += grow * 2
   of dlText:
     b = rect(0, 0, 0, 0)
-    for g in item.glyphs:
+    for g in item.glyphs.lying:
       b = b.join(item.glyphBounds(g, m, rect(0, 0, -1, -1)))
   of dlPicture:
     if item.image.isNil or item.image.width <= 0 or item.image.height <= 0 or item.w <= 0 or item.h <= 0:
@@ -488,10 +498,10 @@ proc drawLeaf(target: Image, item: DlItem, m, shift: Mat3) {.raises: [PixieError
   of dlText:
     if item.outlineWidth > 0:
       let paint = solidPaint(item.outline, item.opacity)
-      for g in item.glyphs:
+      for g in item.glyphs.lying:
         if not g.path.isNil:
           target.fillStamped(g.path, paint, shift * (m * translate(vec2(g.x, g.y))), item.outlineWidth, NonZero)
-    for g in item.glyphs:
+    for g in item.glyphs.lying:
       if not g.image.isNil:
         target.drawPicture(g.image, rect(g.x, g.y, g.image.width.float32, g.image.height.float32),
           rect(0, 0, -1, -1), m, (if item.opacity < 1: q4(max(item.opacity, 0)) else: 1'f32), false, false,
@@ -619,7 +629,7 @@ proc hiddenUnder(list: DisplayList, placed: Placed, window: Rect): int =
         if reach >= window.y + window.h:
           return i
   for i in countdown(list.items.high, 0):
-    let item = list.items[i]
+    let item {.cursor.} = list.items[i]
     if item.kind == dlOpen:
       if item.layer.len > 0:
         # A layer's pictures, drawn for all it holds.
@@ -666,7 +676,7 @@ proc renderPlaced(list: DisplayList, placed: Placed, target: Image, originX, ori
   var group = 0'i32 # the group open at i, for a skipped one's span
   var drawn = 0
   while i < list.items.len:
-    let item = list.items[i]
+    let item {.cursor.} = list.items[i]
     case item.kind
     of dlOpen:
       # The group placed after it, numbered in order (place).
@@ -684,7 +694,7 @@ proc renderPlaced(list: DisplayList, placed: Placed, target: Image, originX, ori
         # Its pictures, for all it holds.
         let at = placed.groupAt(i)[].layerPlace(item)
         if i >= first:
-          for picture in item.layer:
+          for picture in item.layer.lying:
             if windowed and not picture.boundsUnder(at.m, at.clip).meets(window):
               continue
             dropCheck(drawn)
@@ -818,10 +828,10 @@ proc paintedBounds*(list: DisplayList, width, height: int): Rect =
   list.place(width, height, placed)
   var i = 0
   while i < list.items.len:
-    let item = list.items[i]
+    let item {.cursor.} = list.items[i]
     if item.kind == dlOpen and item.layer.len > 0:
       let g = placed.groupAt(i)[].layerPlace(item)
-      for picture in item.layer:
+      for picture in item.layer.lying:
         result = result.join(picture.boundsUnder(g.m, g.clip))
       i += item.span.int + 2
       continue
@@ -981,6 +991,17 @@ proc stateIn(item: DlItem, versions: openArray[(DlItem, int32)]): int32 =
       return n
   -1
 
+proc keyed(items: openArray[DlItem], mask: int, key: int32): int =
+  ## Where `keySlots` has the item of `key` (diffLists), -1 for none. A proc
+  ## of its own and no closure of diffLists: that one took the list and the
+  ## mask along in an object made on the heap at every compare.
+  var h = int(cast[uint32](key) * 2654435761'u32) and mask
+  while keySlots[h] != 0:
+    if items[keySlots[h] - 1].key == key:
+      return keySlots[h] - 1
+    h = (h + 1) and mask
+  -1
+
 proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlItem, int32)],
     next: DisplayList, placedB: Placed, versionsB: openArray[(DlItem, int32)] = [], kept = false,
     maxBoxes = 64): DlDamage =
@@ -1000,7 +1021,9 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       previous.items[0].whole and next.items[0].kind == dlSvg and next.items[0].whole:
     # Two frames of a drawing: element by element, as pixie compares two
     # parses of a document (its kept parse, this frame's).
-    let (was, now) = (previous.items[0], next.items[0])
+    let
+      was {.cursor.} = previous.items[0]
+      now {.cursor.} = next.items[0]
     if placedA.groups[0].m != mat3() or placedB.groups[0].m != mat3() or was.units != now.units:
       return DlDamage(full: true)
     if was == now:
@@ -1029,7 +1052,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   # The leaves of the frame before (and its groups drawn as layers), where they were.
   var i = 0
   while i < a.len:
-    let item = a[i]
+    let item {.cursor.} = a[i]
     if item.kind == dlOpen:
       let state = item.stateIn(versions)
       if state >= 0 and (state and 1) == 1:
@@ -1056,13 +1079,6 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       while keySlots[h] != 0 and a[keySlots[h] - 1].key != a[k].key:
         h = (h + 1) and mask
       keySlots[h] = int32(k + 1) # a later one of the same key replaces it
-  proc keyed(key: int32): int =
-    var h = int(cast[uint32](key) * 2654435761'u32) and mask
-    while keySlots[h] != 0:
-      if a[keySlots[h] - 1].key == key:
-        return keySlots[h] - 1
-      h = (h + 1) and mask
-    -1
   var
     boxes: seq[Rect]
     last = -1
@@ -1076,7 +1092,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   # This frame's leaves: each the same item where it was, or damage.
   i = 0
   while i < b.len:
-    let item = b[i]
+    let item {.cursor.} = b[i]
     if item.kind == dlOpen and item.layeredB:
       let parent = placedB.groupAt(i)
       var same = false
@@ -1105,7 +1121,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       if not same and item.key != 0 and item.kind != dlPicture:
         # Another item of the same element and place that draws the same (a
         # card put out again since a frame from further back), in order.
-        let at = keyed(item.key)
+        let at = a.keyed(mask, item.key)
         if at > last and not scratchMatched[at] and a[at].kind == item.kind and
             samePlace(placedA.groupAt(at)[], gb[]) and sameItem(a[at], item):
           same = true
@@ -1138,7 +1154,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     let
       j = later[n]
       first = max(later[n + 1], paired) + 1
-      item = b[j]
+      item {.cursor.} = b[j]
       gb = placedB.groupAt(j)
     n += 2
     if stop < first:
@@ -1147,7 +1163,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       inc stop
     # The same element's: found by its key, or looked for where the element
     # put out another item after it (the last of a key is the one kept).
-    var k = keyed(item.key)
+    var k = a.keyed(mask, item.key)
     if k >= 0 and a[k].kind != item.kind:
       k = first
       while k < stop and (a[k].kind != item.kind or a[k].key != item.key):
@@ -1185,7 +1201,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   # What the frame before drew that this one does not, where it was.
   i = 0
   while i < a.len:
-    let item = a[i]
+    let item {.cursor.} = a[i]
     if item.kind == dlOpen and item.mark == epoch and item.markAt.int == i:
       if not scratchMatched[i]:
         boxes.addBox(snappedBox(placedA.groupAt(i)[], item))
@@ -1261,7 +1277,7 @@ proc repaint(list: DisplayList, placed: Placed, first, last: int, d: Vec2, windo
 proc strays(list: DisplayList, placed: Placed, first, last: int, box: Rect): bool =
   ## Whether an item of [first, last) can touch a pixel outside `box`.
   for k in first ..< last:
-    let item = list.items[k]
+    let item {.cursor.} = list.items[k]
     if item.isLeaf:
       let g = placed.groupAt(k)
       var touches = item.exactBounds(g.m)
@@ -1298,7 +1314,7 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
   of dlText:
     if item.outlineWidth > 0:
       return false
-    for g in item.glyphs:
+    for g in item.glyphs.lying:
       if g.path.isNil:
         return false
       for strike in [0'f32, g.strike]:
@@ -1360,14 +1376,14 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
   block finding:
     var i = 0
     while i < b.len:
-      let open = b[i]
+      let open {.cursor.} = b[i]
       if open.kind == dlOpen and open.scroller > 0 and open.layer.len == 0 and open.clip.w > 0:
         let gb = placedB.groupAt(i + 1)
         let box = groupBox(placedB.groupAt(i)[], open)
         if box.w > 0 and box.h > 0 and box.x == round(box.x) and box.y == round(box.y) and
             box.w == round(box.w) and box.h == round(box.h):
           for k in 0 ..< a.len:
-            let was = a[k]
+            let was {.cursor.} = a[k]
             if was.kind != dlOpen or was.scroller != open.scroller or was.layer.len > 0:
               continue
             let st = was.stateIn(versions)
@@ -1407,7 +1423,7 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
   # repainted.
   proc under(list: DisplayList, placed: Placed, first: int, d: Vec2, window: Rect, boxes: var seq[Rect]): int =
     for k in countdown(first - 1, 0):
-      let item = list.items[k]
+      let item {.cursor.} = list.items[k]
       if not item.isLeaf:
         continue
       let g = placed.groupAt(k)
@@ -1435,7 +1451,7 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
     j = a0
     misses = 0
   for i in b0 ..< b1:
-    let item = b[i]
+    let item {.cursor.} = b[i]
     if not item.isLeaf:
       continue
     let gb = placedB.groupAt(i)
@@ -1548,7 +1564,7 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   template b: untyped = next.items
   var i = 0
   while i < b.len:
-    let open = b[i]
+    let open {.cursor.} = b[i]
     if open.kind != dlOpen or open.mover <= 0 or open.layer.len > 0 or open.span <= 0:
       inc i
       continue
@@ -1635,7 +1651,7 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     # What it holds, matched in order: the same item moved, drawn the same moved.
     var j = a0
     for k in b0 ..< b1:
-      let item = b[k]
+      let item {.cursor.} = b[k]
       if not item.isLeaf:
         continue
       let g = placedB.groupAt(k)
@@ -1806,7 +1822,7 @@ when defined(testing):
   proc svgNodes(items: openArray[DlItem], first, last: int, into: var seq[ShownNode]) =
     var i = first
     while i < last:
-      let item = items[i]
+      let item {.cursor.} = items[i]
       case item.kind
       of dlRect:
         let n = filledNodeOf("rect", item.color, item.opacity)

@@ -1723,7 +1723,12 @@
   render"; a few seconds of it are `test_damage_repaint.nim`): run it for
   long after a change to the compare, the moves, the layers or what the
   layout takes back of its last pass, and give a rule it finds wrong a
-  sequence in that test. pixie's SVG input
+  sequence in that test. A loop in `display_list.nim` reads a list's item
+  through `{.cursor.}` and a text's glyphs or a layer's pictures through
+  `lying`, unless its body can change the list: a `let item = list.items[i]`
+  keeps a count and `for g in item.glyphs` walks a copy of the run, bytes
+  and heap calls at every draw (docs/esp32-image-size.md "The display list
+  reads its items where they lie"). pixie's SVG input
   is the `SvgNode` tree, markup included (`parseSvgNodes`), for an `<svg>` an
   app draws.
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`

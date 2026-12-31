@@ -3144,6 +3144,85 @@ the Nim alone, worth perhaps 1 to 2 KB. Motion's arithmetic (2.1 KB) and a
 page turn's (1.3 KB) are the same story at a smaller size: under 0.5 KB
 each.
 
+## The display list reads its items where they lie: −1,248 (2026-12-30)
+
+The paragraph above left the display list's compare as the next port to C
+and guessed 2 to 3 KB. Greenfield 5.5 took it up: first a test that sees a
+stale pixel (`frameos/tools/damage_fuzz.sh`, docs/jsx-ui.md "A repaint is
+held to the whole render"; it found twenty rules wrong on main, fixed
+before this), then the port measured before it was made.
+
+**The port in C: 115 bytes, not made.** `diffLists`' walk was written in C
+the way the layout's was (one file, the item's plain head read where it
+lies, a callback for what holds a ref: two items draw the same, a text's
+glyphs compared, an `<svg>`'s elements compared, a box added), compiled with
+`fos_layout.c`'s flags. The C is 1,303 bytes, and the module is 1,418
+smaller with the walk out of it (`diffLists` 3,526 → 1,149, its setup, and
+1,040 bytes of what it did kept as the four callbacks): net −115 bytes in
+objects (the draft was never linked), for a second copy of the item's
+layout to keep in step. The walk is not
+arithmetic over plain values: nearly every step of it asks something of a
+ref (a group's placement, a picture's version, a text's run), and those
+questions stay Nim on either side. The moves (`groupMove` 3.8 KB,
+`scrollMove` 2.9 KB) are the same shape, calls into procs over seqs, and
+were not drafted.
+
+**What the guess was made of is the Nim's own.** The bytes a port would
+have saved were copies, and they go without one:
+
+- A loop's `let item = list.items[i]` kept a count of the item: a `=copy`
+  at the top, a `=destroy` at every way out of the body, and the body
+  wrapped so a raise lets it go. The list holds the item for as long as the
+  loop runs, so the loops read it through `{.cursor.}` (18 of them; the
+  `pictures` iterator, whose item goes out to a caller's loop, keeps its
+  count).
+- `diffLists`' `keyed` was a closure over the list and the mask: an object
+  made on the heap at every compare, and its type's table in the image. It
+  is a proc of its own.
+- `for g in item.glyphs` walks a copy: Nim copies a seq that is a ref's
+  field before it walks it. Every draw of a text, every question whether it
+  moves and every box asked of it made a block of its run, with a count on
+  each glyph's path, and let it go. The same for a layer's pictures. They
+  are walked where they lie (`lying`), in the five procs whose loop cannot
+  change the item.
+
+**The image: 3,262,080 → 3,260,832, −1,248 bytes** (CI's builds of the
+change before and of this; the map has `display_list.nim` at 32,298 →
+31,052), and −1,040 on the S31 (3,649,312 → 3,648,272).
+`display_list.nim`'s object alone, compiled with the firmware's own command
+line before the build's passes and the link, is 39,601 → 37,701, −1,900: the
+image keeps two thirds of an object's bytes here, and the draft in C above
+was measured in objects. By function, in the object: `diffLists` −390,
+`scrollMove` −162, `groupMove` −154, `drawLeaf` −129, `renderPlaced` −113,
+`paintedBounds` −104, `movable` −90, `boundsUnder` −65, the item's
+`=destroy` −56, `under` −53, `hiddenUnder` −52, `strays` −46, `place` −40,
+type tables −28.
+
+**Time and the heap, on a host** (x86-64, `--opt:speed`; a 480×480 dithered
+RGB565 panel with two buffers, as a SenseCAP Indicator's; µs a frame, the
+least of six rounds of 600 frames; the heap calls are `renderListFrame`'s,
+counted by wrapping `malloc`, `calloc` and `realloc`):
+
+| | compare, before | after | heap calls, before | after |
+|---|---:|---:|---:|---:|
+| a list of 40 rows scrolled, its box a layer | 6.1 | 3.9 | 92.6 | 88.7 |
+| the same with no layer, text that does not move exactly | 45.4 | 39.7 | 747.4 | 663.2 |
+| a window dragged over a desktop of icons | 5.6 | 4.8 | 97.7 | 91.4 |
+| a clock ticking over a page of cards | 3.6 | 3.0 | 54.6 | 51.4 |
+| a tap on one of twelve buttons | 2.2 | 1.7 | 35.3 | 33.0 |
+
+The raster, the copy and the layout are as they were. `display_list.nim` is
+not one of `FRAMEOS_NIM_HOT_MODULES`: it is built for size with the five
+passes off like every cold module, and so was the C draft, as `fos_layout.c`
+is. Not measured on a board.
+
+**What holds it.** A cursor is a pointer the compiler no longer counts, so a
+loop that let its list go would read freed memory, and nothing in a type
+says so. `frameos/tools/damage_fuzz.sh` with `DAMAGE_FUZZ_ASAN=1` runs the
+module's every path under AddressSanitizer: run it after a change to one of
+these loops. A new loop in the module reads its item the same way, unless
+its body can change the list.
+
 ## Looked at with it, not built
 
 - **The bytecode's names shortened** by a minifier before
