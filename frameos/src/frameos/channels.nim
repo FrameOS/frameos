@@ -302,15 +302,37 @@ else:
   # reports and resets this alongside its batches.
   var cloudLogsDroppedCounter*: Atomic[int]
 
-  proc log*(eventPayload: JsonNode) {.gcsafe.} =
-    let eventName = if eventPayload.kind == JObject: eventPayload{"event"}.getStr("log") else: "log"
-    let payload = SerializedLog(timestamp: epochTime(), event: eventName, line: $eventPayload)
+  proc queueLog(payload: SerializedLog) {.gcsafe.} =
     if not logChannel.trySend(payload):
       atomicInc(logsDroppedCounter)
     discard logBroadcastChannel.trySend(payload)
     if cloudLogForwardingEnabled.load(moRelaxed):
       if not cloudLogChannel.trySend(payload):
         atomicInc(cloudLogsDroppedCounter)
+
+  # The system agent (frameos/system_agent) is a process with no logger thread: what
+  # its work logs goes to the engine as the line it is, and the engine's
+  # logger sends it where every other line goes. Set once, before the
+  # agent's first thread, and nil in the engine's own process.
+  type ProcessLogSink* = proc(payload: SerializedLog) {.gcsafe, nimcall, raises: [].}
+  var processLogSink: ProcessLogSink
+
+  proc setProcessLogSink*(sink: ProcessLogSink) =
+    processLogSink = sink
+
+  proc relayLog*(timestamp: float, event, line: string) {.gcsafe.} =
+    ## A line the agent logged, queued as if it had been logged here, with
+    ## the time the agent gave it.
+    queueLog(SerializedLog(timestamp: timestamp, event: event, line: line))
+
+  proc log*(eventPayload: JsonNode) {.gcsafe.} =
+    let eventName = if eventPayload.kind == JObject: eventPayload{"event"}.getStr("log") else: "log"
+    let payload = SerializedLog(timestamp: epochTime(), event: eventName, line: $eventPayload)
+    {.cast(gcsafe).}:
+      if not processLogSink.isNil:
+        processLogSink(payload)
+        return
+    queueLog(payload)
 
   proc debug*(message: string) =
     log(%*{"event": "debug", "message": message})

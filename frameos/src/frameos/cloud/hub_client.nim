@@ -71,7 +71,6 @@ import frameos/scenes
 from frameos/utils/tls_client import clientTlsContext
 import frameos/server/api
 import frameos/server/settings_apply
-import frameos/setup as frameSetup
 import frameos/server/routes/admin_api_assets_routes
 import frameos/server/state
 import frameos/types
@@ -873,8 +872,13 @@ proc applySystemTimeZone(timeZone: string) {.gcsafe.} =
       if not isIanaZone(timeZone.strip()):
         log(%*{"event": "cloud:timezone:system:invalid", "timeZone": timeZone})
         return
-      discard frameSetup.setupTimezone(timeZone)
-      log(%*{"event": "cloud:timezone:system", "timeZone": timeZone})
+      # The system agent sets it (docs/system-agent.md): this thread asks
+      # and waits, and no thread of the engine calls `timedatectl`.
+      let problem = applyTimeZoneToSystem(timeZone)
+      if problem.len > 0:
+        log(%*{"event": "cloud:timezone:system:error", "timeZone": timeZone, "error": problem})
+      else:
+        log(%*{"event": "cloud:timezone:system", "timeZone": timeZone})
     except CatchableError as error:
       log(%*{"event": "cloud:timezone:system:error", "timeZone": timeZone, "error": error.msg})
 
