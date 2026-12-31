@@ -22,8 +22,9 @@ const RETRY_MS = 30 * 60000
 // every plane (a frame with no plane has Settings of its own).
 const NO_KEY = 'Add an OpenAI API key in Settings.'
 
-export function apiKey() {
-  const key = frameos.getSetting('openAI', 'apiKey')
+// The key typed into the scene's settings, else the owner's saved one.
+export function apiKey(app: any) {
+  const key = app.state.apiKey || frameos.getSetting('openAI', 'apiKey')
   if (!key) throw new Error(NO_KEY)
   return key
 }

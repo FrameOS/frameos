@@ -87,18 +87,23 @@ function metadata(photo) {
 
 export function get(app, context) {
   const c = app.config
-  const server = String(c.url || '')
+  // getSetting: a field fed by an empty scene field is empty, settingsKey or not.
+  const saved = frameos.getSetting('photoprism', 'url')
+  const server = String(c.url || saved || '')
     .trim()
     .replace(/\/+$/, '')
   if (!server) {
     throw new Error(
-      "Please provide your PhotoPrism server's address: save it as the service key photoprism.url, or type it into the app's Server URL."
+      "Please provide your PhotoPrism server's address: save it as the service key photoprism.url, or type it into the settings."
     )
   }
   // (The address is a service key: it is not repeated in an error, which a log keeps.)
   if (!/^https?:\/\//i.test(server))
     throw new Error('The PhotoPrism server address must start with http:// or https://.')
-  const password = String(c.appPassword || '').trim()
+  // The saved key goes to the saved address alone, never to one typed here.
+  const password = String(
+    c.appPassword || (!c.url || c.url === saved ? frameos.getSetting('photoprism', 'appPassword') : '') || ''
+  ).trim()
   const query = String(c.query || '').trim()
 
   const order = c.order === 'newest' ? 'newest' : 'random'

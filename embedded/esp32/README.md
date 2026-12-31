@@ -32,9 +32,18 @@ main/                     boot orchestration + platform modules
   fos_cloud.c             cloud-managed frames: claim-token enrollment + management WS
   fos_checkin.c           a board without PSRAM's cloud check-in between pulls: when one is due,
                           when it is through, its memory floors (host-tested)
-  fos_url_guard.c         provider URL rules: local-host exception for plain http/ws, ws_url
-                          override guard, origin comparison for the OTA bearer, and "is this
-                          request's Origin its own Host" for the HTTP server (host-tested)
+  ../../../frameos/src/frameos/cloud/  what the cloud link's protocol says, one C file for this
+                          firmware and the Linux runtime (cloud/docs/cloud-frames.md "One set
+                          of rules for both clients"; fos_cloud.c is the host under it):
+    fos_cloud_link.h      the redial window, the rejections that demote, the nonce's bounds,
+                          the id of a message that does not parse, what a status of the
+                          enroll and poll routes means: a header (host-tested, with a fuzz
+                          of the reader). fos_cloud_link.c beside it is the Linux
+                          runtime's alone and is not listed here
+    fos_url_guard.c       provider URL rules: local-host exception for plain http/ws, the
+                          endpoint the network deny exempts, ws_url override guard, origin
+                          comparison for the OTA bearer, and "is this request's Origin its own
+                          Host" for the HTTP server (host-tested)
   fos_tls.c               certificate validity dates for every TLS client (the bundle's attach,
                           taken at the link); fos_tls_dates.c is the rule, what a frame
                           without the time does included (host-tested)

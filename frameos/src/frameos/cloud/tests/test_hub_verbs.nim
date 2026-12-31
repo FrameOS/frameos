@@ -138,11 +138,47 @@ suite "cloud hub verb dispatcher":
       check audit{"event"}.getStr("") == "cloud:audit"
       check audit{"error"}.getStr("") == "unknown_verb"
 
+  test "the provider's notices are no verbs":
+    # What the hub says to a message of ours it refused. An answer to one is
+    # a message it refuses again, and an audit line of it the next log batch.
+    let recorded = Recorded()
+    let ctx = makeContext(recorded)
+    for notice in [%*{"type": "ack", "ok": false, "error": "frame_not_confirmed"},
+                   %*{"type": "ack", "ok": true, "id": "7"},
+                   %*{"type": "error", "error": "rate_limited"}]:
+      let reply = handleCloudVerb(ctx, notice)
+      check reply.ack == nil
+      check reply.extra.len == 0
+    check recorded.audits.len == 0
+    check recorded.events.len == 0
+
   test "a message without a type is refused":
     let recorded = Recorded()
     let reply = handleCloudVerb(makeContext(recorded), %*{"id": "9"})
     check reply.ack{"error"}.getStr("") == "unknown_verb"
     check handleCloudVerb(makeContext(recorded), nil).ack{"error"}.getStr("") == "invalid_message"
+
+  test "a message that is no JSON is answered under its id":
+    # The id is read off the bytes (link_rules.messageId, the ESP32's reader):
+    # the provider's durable command fails now, not at its timeout. Until
+    # 2026.12.10 the answer was `invalid_message` with no id, which the hub
+    # matches to nothing.
+    let cut = unparseableReply(
+      """{"id":"7f3c2e1a-0000-4000-8000-000000000001","type":"set_scenes","scenes":[{"id":"s1","nodes":[{"da""")
+    check cut.ack == %*{"type": "ack", "ok": false, "error": "invalid_json",
+                        "id": "7f3c2e1a-0000-4000-8000-000000000001"}
+    check cut.extra.len == 0
+    # A number stays a number.
+    let numbered = unparseableReply("""{"id": 12, "type": "render", oops}""")
+    check numbered.ack{"id"}.kind == JInt
+    check numbered.ack{"id"}.getInt() == 12
+    check numbered.ack{"error"}.getStr("") == "invalid_json"
+    # An id inside a scene is not the message's, and no id is no answer.
+    check unparseableReply("""{"type":"set_scenes","scenes":[{"id":"inner"}],""").ack == nil
+    check unparseableReply("not json").ack == nil
+    check unparseableReply("").ack == nil
+    check unparseableReply("""{"id":"a\"b","type":""").ack == nil
+    check unparseableReply("""{"id": 1e999999, "type": """).ack{"id"}.kind in {JFloat, JInt}
 
   test "set_settings refuses the whole verb on one disallowed key":
     let recorded = Recorded()
@@ -1401,6 +1437,20 @@ suite "interpreted scene payload validation":
     ]).ok
 
 suite "cloud hub helpers":
+  test "the management socket is dialed at ws_url where the enrollment gave one":
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws", "") ==
+      "https://cloud.example.com/api/frames/ws"
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws",
+                              "wss://hub.example.com/socket") == "https://hub.example.com/socket"
+    check managementSocketUrl("http://localhost:3000", "/api/frames/ws",
+                              "ws://localhost:3100/api/frames/ws") == "http://localhost:3100/api/frames/ws"
+    # One that fails the rule (the state file is the frame's to edit) is not
+    # dialed: the ws_path flow.
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws",
+                              "ws://hub.example.com/socket") == "https://cloud.example.com/api/frames/ws"
+    check managementSocketUrl("https://cloud.example.com", "/api/frames/ws",
+                              "ws://localhost:3100/socket") == "https://cloud.example.com/api/frames/ws"
+
   test "Sec-WebSocket-Accept is computed per RFC 6455":
     # The worked example from RFC 6455 §1.3.
     check webSocketAcceptFor("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="

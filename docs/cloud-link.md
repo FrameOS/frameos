@@ -179,6 +179,12 @@ POST {provider}/api/device/poll
 - Pending: `{"error": "authorization_pending", "interval": 5}` (HTTP 428)
 - Denied: `{"error": "access_denied"}` (HTTP 403)
 - Expired: `{"error": "expired_token"}` (HTTP 400)
+- Anything that says nothing about the code (no answer, a `429`, a `5xx`)
+  leaves it pending: a frame polls again at its interval until the code's own
+  expiry (`fos_cloud_poll_answer`, one rule for the ESP32 and the Linux
+  runtime; the latter ended the link on a `429` or a `5xx` before
+  **2026.12.11**). The interval a frame keeps is the provider's where that
+  is 1 to 60 seconds, else 5.
 - Approved (once — the device code is single-use):
 
 ```json

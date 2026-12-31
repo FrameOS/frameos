@@ -119,7 +119,7 @@ interface FrameOSCanvasRef extends FrameOSImageRef {
 }
 /**
  * What frameos.video returns: an image ref an img's src takes, its picture the frame due now (docs/video.md). Its
- * id is 0 when it cannot play (an ESP32, the preview, a missing file): error says why, and an img of it draws nothing.
+ * id is 0 when it cannot play (an ESP32, a preview of one, a missing file): error says why, and an img of it draws nothing.
  */
 interface FrameOSVideoRef extends FrameOSImageRef {
   video: string;

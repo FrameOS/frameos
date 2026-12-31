@@ -2,7 +2,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 from arq import ArqRedis as Redis
 
-from app.models.frame import Frame, frame_has_shell_access, is_android_frame
+from app.models.frame import Frame, frame_has_shell_access, is_android_frame, is_linked_frame
 from app.models.log import new_log as log
 from app.models.frame import update_frame
 from app.tasks.utils import advance_deploy_progress, get_fresh_frame, record_task_failure
@@ -117,6 +117,29 @@ async def _shell_less_control_event(
     )
 
 
+async def _linked_control_verb(
+    db: Session, redis: Redis, frame: Frame, *, verb: str, final_status: str | None, action_label: str
+) -> None:
+    """Restart / reboot over the frame's link: a row of its queue. One that is
+    away keeps its status and takes the verb if it is back within its TTL."""
+    from app.utils.frame_link_queue import queue_link_command
+
+    try:
+        outcome = await queue_link_command(db, redis, frame, verb, wait_seconds=10.0)
+        if outcome["status"] == "failed":
+            raise RuntimeError(f"The frame refused to {action_label}: {outcome['error']}")
+        if not outcome["applied"]:
+            await log(db, redis, int(frame.id), "stdout", f"The {action_label} waits for the frame to connect")
+            return
+        db.refresh(frame)
+        if final_status is not None:
+            frame.status = final_status
+            await update_frame(db, redis, frame)
+    except Exception as e:
+        await record_task_failure(db, redis, int(frame.id), e, frame=frame)
+        raise
+
+
 async def _device_http_action(
     db: Session,
     redis: Redis,
@@ -175,6 +198,12 @@ async def restart_frame_task(ctx: dict[str, Any], id: int):
             pending_status="restarting",
             final_status="starting",
             action_label="restart",
+        )
+        return
+
+    if is_linked_frame(frame):
+        await _linked_control_verb(
+            db, redis, frame, verb="restart_runtime", final_status="starting", action_label="restart"
         )
         return
 
@@ -241,6 +270,10 @@ async def reboot_frame_task(ctx: dict[str, Any], id: int):
 
     if is_android_frame(frame):
         await record_task_failure(db, redis, id, Exception(ANDROID_REBOOT_REASON), frame=frame)
+        return
+
+    if is_linked_frame(frame):
+        await _linked_control_verb(db, redis, frame, verb="reboot", final_status=None, action_label="reboot")
         return
 
     if not frame_has_shell_access(frame):

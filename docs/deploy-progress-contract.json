@@ -178,8 +178,8 @@
     },
     "cloud_scenes": {
       "label": "Push scenes",
-      "planes": ["cloud"],
-      "frames": "Every cloud frame: the set_scenes verb from queued through the device's scene_ack to its first render announce, or to the scene_ack alone for a push that changes nothing on the panel (an install without activate on an ESP32).",
+      "planes": ["backend", "cloud"],
+      "frames": "Every cloud frame, and a self-hosted backend's frame on the same protocol (docs/convergence-todo.md item 7): the set_scenes verb from queued through the device's scene_ack to its first render announce, or to the scene_ack alone for a push that changes nothing on the panel (an install without activate on an ESP32).",
       "stages": [
         { "stage": "queued", "on": { "command:sent:set_scenes": "sending", "command:acked:set_scenes": "loading", "scene_ack": "rendering", "scene_ack:unshown": "done" } },
         { "stage": "sending", "on": { "command:acked:set_scenes": "loading", "command:failed:set_scenes": "error", "scene_ack": "rendering", "scene_ack:unshown": "done" } },

@@ -36,6 +36,17 @@ Never list a service, or a field of one, by hand.
 3. A scene from the store gets it only once the owner allows `todoist`, as with
    any other service. A value typed into the field wins.
 
+### A sample's own field
+
+The settings form of a scene, on the frame and in the workspace, shows the
+scene's fields and no app's. So a sample that reads a service key has a public
+`secret` field for it among the scene's own (`repo_scenes.py check` asks for
+one). In a scene of nodes a state node hands it to the app, which reads
+`app.config.key || frameos.getSetting(...)`: a field fed by an empty one is
+empty, `settingsKey` or not. Where a service has an address too, the saved key
+goes to the saved address alone, never to one typed into the scene: such a pair
+is read in the app's code, with no `settingsKey` on the scene's fields.
+
 A name is `service.key`: letters, digits and `_`, starting with a letter, 41
 characters each at most, and neither a known service nor one of `otherGroups`
 (`docs/service-key-fixtures.json`, replayed by the backend, the SPA and both

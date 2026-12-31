@@ -546,10 +546,24 @@ jobs:
             embedded/esp32/main/fos_assets_path.c embedded/esp32/main/tests/test_fos_assets_path.c \
             -o /tmp/test_fos_assets_path
           /tmp/test_fos_assets_path
-          cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
-            embedded/esp32/main/fos_url_guard.c embedded/esp32/main/tests/test_fos_url_guard.c \
+          # The provider URL rules and the cloud link's rules are one file
+          # each for the firmware and the Linux runtime
+          # (frameos/src/frameos/cloud, fos_url_guard.c and the header
+          # fos_cloud_link.h). The second one reads bytes the frame did not
+          # make, and its test ends in a fuzz against the reader the firmware
+          # had. Plain builds here, like their neighbours: the sanitizers
+          # run the same two programs in the backend suite
+          # (test_esp32_cloud_link.py). Built with -fsanitize=address in
+          # this image, they did not finish on the runners (this step ran
+          # for half an hour, twice, where it takes a minute).
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iframeos/src/frameos/cloud \
+            frameos/src/frameos/cloud/fos_url_guard.c embedded/esp32/main/tests/test_fos_url_guard.c \
             -o /tmp/test_fos_url_guard
           /tmp/test_fos_url_guard
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iframeos/src/frameos/cloud \
+            embedded/esp32/main/tests/test_fos_cloud_link.c \
+            -o /tmp/test_fos_cloud_link
+          /tmp/test_fos_cloud_link
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
             -Iembedded/esp32/components/monocypher \
             embedded/esp32/main/fos_minisig.c embedded/esp32/main/tests/test_fos_minisig.c \

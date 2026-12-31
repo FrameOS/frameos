@@ -7,6 +7,7 @@
 ## Cloud/backend parity (working rule)
 - There are TWO control planes for frames: the self-hosted backend (`backend/` + `frontend/`) and FrameOS Cloud (`cloud/` + `cloud-frontend/`). **Any frame-facing feature or fix must land on both, or explicitly note why it's one-sided** — unless the task says otherwise. When you touch frame panels, frame APIs, device verbs, or provisioning/flashing, check the other control plane before calling the work done. Neither plane builds ESP32 firmware: both flash the signed generic release image, provision over the USB console, and offer the release OTA (`docs/todo.md`, `embedded/esp32/README.md`).
 - The frame workspace UI is SHARED code (`frontend/src`), wrapped for cloud by `cloud-frontend/`. A fix that "doesn't show on cloud" is usually NOT a fork — check the `workspaceSurfaces` gating (`frontend/src/scenes/workspace/`) and remember the cloud serves a PREBUILT bundle: auth-web's predev rebuilds it via turbo (`scripts/build-frames-app.mjs`), but a long-running `pnpm dev` session keeps serving the bundle from its start.
+- **Two device clients speak to the cloud, and what the protocol says is one C file for both** (`cloud/docs/cloud-frames.md` "One set of rules for both clients"): the ESP32's `embedded/esp32/main/fos_cloud.c` and the Linux runtime's `frameos/src/frameos/cloud/*.nim` each keep their transport, JSON, storage and verbs, and ask `frameos/src/frameos/cloud/fos_cloud_link.h` (a header: the redial window, what a rejection is and the three that demote, a nonce's bounds, the `id` of a message that does not parse, what a status of the enroll and poll routes means) and `fos_url_guard.c` beside it (plain http only to a local host, and the host checked is the host dialed), the runtime through `cloud/link_rules.nim`. A rule both follow is a function there with a case in `main/tests/test_fos_cloud_link.c` and `cloud/tests/test_cloud_link_rules.nim`, never a status or a close code compared in a client (`test_esp32_cloud_link.py` reads both for one); a number that differs by host (how long a redial waits, when its window starts over) is the caller's argument. Written apart, the two had drifted: the runtime dropped a claim at a full account's 403 and ended a link code at a 429.
 
 ## Where the runtime is going: `docs/greenfield.md`
 
@@ -342,10 +343,8 @@
   default origin on purpose: the producer's entry point says who is talking
   (`eoHttpWrite`, `eoSchedule`, `eoCloud`, `eoScene`, …), never the payload. Do
   not add a `case event` to a host — add a contract column, or a callback to
-  `EventHost`. The ESP32 runtime and the wasm preview share their host
-  (`frameos/single_scene_host.nim`: scene lifetime, lifecycle events, the
-  EventHost): a fix there is a fix for both, and a copy in either file is how
-  the two drift. wasm does not trap on a nil dereference (address 1 is
+  `EventHost`. The `EventHost` is the scene host's (the next bullet), on every
+  host. wasm does not trap on a nil dereference (address 1 is
   readable) — a green preview check says nothing about one. On the ESP32 the C edge is `embedded/esp32/main/fos_events.c`
   (one function for HTTP, schedule, cloud, console and buttons), and scene
   code runs on the render task alone: what reaches the Nim dispatcher from
@@ -380,6 +379,21 @@
   A JS app subscribes in its `config.json` (`events`, `"*"` per the contract's
   `heardByAll`) and hears through `onEvent`: `appsHear` beside `eventListeners`,
   so `sceneListensTo` stays a question no JavaScript answers.
+
+- **One scene host, `frameos/src/frameos/single_scene_host.nim`, for a Pi's
+  runner, the ESP32 and the wasm preview** (docs/scene-layouts.md "One host";
+  greenfield step 5.1): the scene in front, the others in their windows, the
+  layout parked between two scenes, `open` and `close`, a window's start, the
+  switch and the `EventHost`. A fix there is a fix for the three, and a rule of
+  scenes, windows or their lifetime is never written in `runner.nim`,
+  `embedded_runtime.nim` or `wasm_main.nim`. A Pi's runner holds one on its
+  thread and hands it what is a Pi's own: callbacks (`definitionOf` its
+  registry, `runScene`, `failed`, `tellsEverySwitch`) and four of the
+  dispatcher's answers replaced after `start()` (`sceneFor`, `selectScene`,
+  `secretFields`, `holdsScene`). What only a Pi needs there is under `when not
+  defined(frameosEmbedded)`, or a proc no ESP32 code calls, and the image has
+  no byte of it. Still each host's own: its render pass, and with it the
+  locked frame's (`runner.nim` `renderSceneImage`, the host's `renderScene`).
 
 - **Two event maps, one rule shape** (`docs/events.md` "Event map";
   `event_map.nim`, applied by `event_loop.nim` on every host). The
@@ -956,6 +970,20 @@
   `fos_log_event(event, fields, ...)` (`main/fos_json_guard.h`), which writes
   `{"event":...,"source":"esp32"` and the closing brace: never a buffer and a
   `snprintf` of the whole line where it is logged (28 bytes of text a line).
+- **The POSIX TZ rule an ESP32 hands newlib is C**
+  (`frameos/src/lib/fos_tz_rule.c`; `lib/tz.nim` `posixTzRule` finds the
+  zone's change in force and the two after it, and is its Nim side, in the
+  firmware's build and the tests' alone: `hasPosixRule`). What a zone's
+  changes give is changed there, with a case in `test_tz_slice.nim`.
+  It writes the date chrono's `calendar` gives a time, with arithmetic of its
+  own (the image links none of chrono's calendar now: nothing in the
+  firmware's Nim should start to). A rule ends at 63 characters, and what
+  has none (an offset or a time out of range) is the empty rule, never a
+  raise. The names and numbers are what a plane sent, so it has a fuzzer,
+  `lib/tests/fuzz_fos_tz_rule.c` (the rule and every name in an allocation
+  of exactly its size, every rule held to POSIX's form), which the backend
+  suite builds under AddressSanitizer and UBSan and runs for seconds
+  (`test_fos_tz_rule_fuzz.py`): run it for longer by hand after a change.
 - newlib's formatter, scanner and `strtod` are not in the image: the
   `printf` family is `fos_printf.c` (doubles through QuickJS's `js_dtoa`),
   `strtod` is `fos_strtod.c` (QuickJS's `js_atod`,
@@ -1621,18 +1649,18 @@
 - **Windows** (`docs/scene-layouts.md` "Windows"; the `Windows 98`, `Tiling`,
   `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy` and `Commander` samples): on a Pi, an ESP32 and in the browser when the
   page turns it on (`frameos_wasm_set_windowed`; the windowed
-  `single_scene_host` is the ESP32's and the browser's), a layout can run the
+  `single_scene_host` is every host's), a layout can run the
   frame's scenes side by side. The runtime adds three things and no
   window manager: `app.frame.scenes` / `sceneId` (each scene with its own
   `settings.windowSize`, which a new window opens at: the ESP32's scene index
   carries it, so keep the three hosts' listings alike), a layout's bare `<Scene id>`
   resolving to the host's own instance (`hostSceneFor`; one with props stays a
   copy), and one layout instance carried across switches and put on at the
-  switch (`carryLayout`, `wearLayout`; `carryLayoutState` across a push or
+  switch (`parkLayoutOf`, `wearLayout`; `carryLayoutState` across a push or
   reload); the focus is the frame's current scene. The built-in scenes are
   windows too: a host that runs scenes side by side keeps one the focus leaves
-  (`builtInScenesStay`, `away`), and the two hosts keep the same rules, so a
-  change to one host's windows is a change to the other's. UI drawn over a
+  (`builtInScenesStay`, `away`), one rule for every host
+  (`single_scene_host.nim`). UI drawn over a
   scene takes the pointer there, its tap included (`uiOverScene`,
   `UiRegion.scene`), and windows pace the frame (`windowsOf` in
   scene_rhythm.nim). Windows, positions and z-order are the layout's own state;
@@ -1695,7 +1723,12 @@
   render"; a few seconds of it are `test_damage_repaint.nim`): run it for
   long after a change to the compare, the moves, the layers or what the
   layout takes back of its last pass, and give a rule it finds wrong a
-  sequence in that test. pixie's SVG input
+  sequence in that test. A loop in `display_list.nim` reads a list's item
+  through `{.cursor.}` and a text's glyphs or a layer's pictures through
+  `lying`, unless its body can change the list: a `let item = list.items[i]`
+  keeps a count and `for g in item.glyphs` walks a copy of the run, bytes
+  and heap calls at every draw (docs/esp32-image-size.md "The display list
+  reads its items where they lie"). pixie's SVG input
   is the `SvgNode` tree, markup included (`parseSvgNodes`), for an `<svg>` an
   app draws.
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`
@@ -2488,6 +2521,28 @@
   frame`. The SPA's logs panel matches that prefix, so keep it on both
   runtimes.
 
+## The backend speaks the cloud's protocol: `docs/api-triality.md` "Linked frames"
+
+- A frame with `linked` set (`is_linked_frame`) enrolled with a claim token and
+  holds the cloud's management WebSocket to this backend
+  (`backend/app/ws/frame_hub.py`, the port of `cloud/apps/frame-hub`; Linux
+  frames only). It has no address and no shell. **A change to the wire lands in
+  both hubs**, contract and fixtures first (`docs/cloud-frames-contract.json`,
+  `generate_cloud_contract.py`; the backend's walker is
+  `app/utils/cloud_frames_contract.py`).
+- What changes the frame is a queue row (`queue_link_command`,
+  `queue_link_deploy`); a question to it is `link_request`, never a row. A new
+  frame setting on the backend is a line in `_row_settings`
+  (`frame_link_deploy.py`; a test holds it to the contract's Linux keys), and a
+  route that calls the frame's HTTP API works for a linked frame once
+  `frame_link_transport.py` answers its path.
+- Service keys are pulled by the frame and stand in no queue row or log line.
+- **Nothing is awaited with SQLite's write lock held**: the hub and the routes
+  share a process, and the frame's next message would wait for the lock on the
+  thread that has to let go of it (30 s, found with a real frame). Commit first.
+- Redis channels are shared by every database of a Redis, so a message on one
+  says where to look and the key or the row says whether it is so.
+
 ## Virtual frames: both planes, two shapes, `docs/cloud-frames.md` "Virtual frames"
 
 - A virtual frame has no hardware: the control plane renders its scenes and
@@ -2777,6 +2832,20 @@
   `requestFrameConfig()` anywhere else, and a thread it spawns gets values.
 - `frameos/src` houses the on-device runtime written in Nim with asyncdispatch (`frameos/frameos` and `frameos/build` are untracked build outputs, not sources).
 - **pixie is in the tree** (`frameos/pixie`, a squashed subtree of the FrameOS fork since 2026-11-07; `config.nims` puts its `src/` on the path, `FRAMEOS_PIXIE_PATH` points at another checkout). A change to the rasterizer, the SVG reader or the codecs is an ordinary change here: run `make test-pixie` (its own image tests) next to the FrameOS tests. A change to a decoder, a font reader or the inflater also gets `make fuzz-pixie` (every fuzzer in `pixie/tests` with the checks a release turns off left on, under AddressSanitizer; the **pixie fuzzers** workflow runs it on such a change and nightly): a fuzzer's open finding is fenced off in the open (`tools/run_pixie_fuzzers.sh`), and the fix takes the fence away. Interactive render performance is `docs/perf-todo.md`; the device's `set debug 1` puts a per-phase split on every render line (`frameos/render_probe.nim`).
+- **A photo's EXIF is read in C**, one file for every host
+  (`frameos/src/frameos/utils/fos_exif.c`; `utils/exif.nim` makes the JSON
+  and the summary of what it found): bytes the frame did not make, so one
+  function (`number`) reads the block and refuses what is not all inside it,
+  and nothing else does. It copies nothing: a text is handed back where it
+  lies in the bytes, which the caller keeps alive. A new field is a key in
+  `fos_exif.h` (among its kind: text, whole number, number), its name in
+  `ExifKeys` and a case in `test_exif.nim`. Its fuzzer is
+  `utils/tests/fuzz_fos_exif.c` (no second reader: blocks made right and
+  wrong, each in an allocation of exactly its size, every text and number
+  held to its block), which the backend suite builds under AddressSanitizer
+  and UBSan and runs for seconds (`test_fos_exif_fuzz.py`): after a change
+  to the reading, run it for longer by hand, and give a new way to read the
+  bytes a block that reaches it.
 - **No app names a system package.** A config.json has no `apt` field (removed 2026-12-27) and gets none back: a scene that needs a Linux tool runs on one kind of frame alone, and the install runs as root. The one program scenes lean on is ffmpeg, through `frameos.video` / `frameos.audio` and the RTSP Snapshot app: Buildroot images have it, and on Raspberry Pi OS the backend installs it when a scene needs it (`scenes_use_ffmpeg`: a full deploy, a fast one and the install script).
 - Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `net-guard` runs a program held to the frame's Local network access (the runtime starts ffmpeg through itself with it, `frameos/net_guard.nim`); `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
 - JavaScript repo apps under `repo/apps/<image|text|json|logic>/<app>` are catalog templates for custom code apps; a scene copies one into its own `apps` map, with `origin` naming the template (until 2026.10.13 they all sat under `repo/apps/code`, and readers match an old origin by the app's name). Do not generate or commit Nim wrappers inside `repo/apps`.

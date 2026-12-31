@@ -12,6 +12,9 @@
 const ARCHIVE = 'https://archive.org'
 const POPULAR_PAGES = 20 // of 50: a film from the collection's 1,000 most downloaded
 const FORMATS = ['h.264', 'MPEG4', 'h.264 IA', '512Kb MPEG4']
+// In the browser's preview a film comes from its first byte to its last, no
+// seeking: the Archive's own copies start that way, an uploader's file may not.
+const BROWSER_FORMATS = ['512Kb MPEG4', 'h.264', 'h.264 IA']
 const TITLE_MS = 7000
 const RETRY_MS = 60000
 const CONTROLS_MS = 4000
@@ -53,7 +56,7 @@ function fetchJson(url) {
   return JSON.parse(r.body ?? 'null')
 }
 
-function pickFilm(name) {
+function pickFilm(name, formats) {
   const q = encodeURIComponent(`collection:(${name}) AND mediatype:(movies)`)
   const page = 1 + Math.floor(Math.random() * POPULAR_PAGES)
   const found = fetchJson(`${ARCHIVE}/advancedsearch.php?q=${q}&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=year&sort%5B%5D=downloads+desc&rows=50&page=${page}&output=json`)
@@ -61,11 +64,11 @@ function pickFilm(name) {
   if (!docs.length) throw new Error(`Nothing found in the collection “${name}”.`)
   const doc = docs[Math.floor(Math.random() * docs.length)]
   const id = String(doc.identifier)
-  // Its files: the first video in a format a Pi plays well.
+  // Its files: the first video in a format that plays well here.
   const meta = fetchJson(`${ARCHIVE}/metadata/${encodeURIComponent(id)}`)
   const files = Array.isArray(meta?.files) ? meta.files : []
   let file = null
-  for (const format of FORMATS) {
+  for (const format of formats) {
     file = files.find((f) => f?.format === format && typeof f.name === 'string')
     if (file) break
   }
@@ -96,15 +99,15 @@ function leave() {
   current = null
 }
 
-function next(name) {
+function next(name, formats) {
   leave()
   if (after.length) {
     show(after.pop())
     return
   }
-  // A film with no video file a Pi plays is skipped (a few tries).
+  // A film with no video file that plays here is skipped (a few tries).
   for (let i = 0; i < 4; i++) {
-    const film = pickFilm(name)
+    const film = pickFilm(name, formats)
     if (film) {
       show(film)
       return
@@ -299,6 +302,7 @@ export function get(app, context) {
     before = []
     after = []
   }
+  const formats = app.frame.sound?.media === 'browser' ? BROWSER_FORMATS : FORMATS
   // A tap on the note asks again at once.
   const retry = () => { problem = ''; problemAt = 0 }
   if (problem && Date.now() - problemAt < RETRY_MS) {
@@ -309,7 +313,7 @@ export function get(app, context) {
   const play = () => frameos.video('film', { src: current.url, start: current.time || 0, paused, fit, fps: Number(app.state.fps) || 30 })
   try {
     if (want === 'prev' && !previous()) want = null
-    if (want === 'next' || !current) next(name)
+    if (want === 'next' || !current) next(name, formats)
     want = null
     video = play()
     if (video.state === 'ended' || (video.state === 'error' && video.id !== 0)) {
@@ -319,7 +323,7 @@ export function get(app, context) {
       // An ended film starts from its start if it is ever shown again.
       current.time = 0
       const was = current.url
-      next(name)
+      next(name, formats)
       if (current.url === was) frameos.releaseVideo(video)
       video = play()
     }

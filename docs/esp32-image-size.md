@@ -1514,6 +1514,19 @@ through std). The XML to JSON app is the same tokenizer in TypeScript
 their positions included); its error text says `line 1, column 6:` where
 std said `unknown_xml_doc(1, 6) Error:`.
 
+## One scene host, a Pi's too: 0 (2026-12-30)
+
+Greenfield step 5.1. A Pi's runner holds the `SingleSceneHost` an ESP32 and
+the preview hold (docs/scene-layouts.md "One host"), and the module took what
+a Pi asks of it: four callbacks and five procs. The ESP32-S3 image is
+3,261,232 bytes before and after (main 3bd850bf4). A Pi's fields and branches
+are under `when not defined(frameosEmbedded)`, and no ESP32 code calls its
+procs, so Nim writes no C for them. The one lookup the hosts share (how a
+scene id runs, `definition`) is a template that is the ESP32's two calls and
+nothing else when compiled for it. Written first as an inline proc with a
+branch for the Pi's registry, it was 12 bytes in three functions
+(`ensureScene`, `windowScene`, `takeWindow`), 16 in the image.
+
 ## The scene switcher as a system app: −3,120 (2026-12-04)
 
 The switcher left Nim for a JSX app in the system runtime (docs/system-apps.md),
@@ -2524,6 +2537,67 @@ traces: init, clear, display and sleep, and the partial waveforms), as
 written and as the ESP32 build copies them. Breaking the delay's high byte,
 sending commands as data and dropping the busy wait each fail it.
 
+## The cloud link's rules, one file with the Linux runtime: −16 (2026-12-30)
+
+Greenfield step 5.4's first cut (`cloud/docs/cloud-frames.md` "One set of
+rules for both clients"): what the protocol says of a link (the redial
+window, what a rejection is and the three that demote, a nonce's bounds, the
+`id` of a message that does not parse, what a status of the enroll and poll
+routes means) left `main/fos_cloud.c` for `frameos/src/frameos/cloud/
+fos_cloud_link.h`, and `fos_url_guard.c` moved there beside it, so the Linux
+runtime's client compiles the same two. The step is for the runtime's Nim and
+for one copy of each rule; the firmware's job was to not pay for it. Against
+main 3bd850bf4 on the S3 generic image: 3,261,232 → 3,261,216 B.
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,261,232 | |
+| the rules as a C file of their own, the guard reading a host strictly | 3,261,552 | +320 |
+| the guard's host read in one pass (`host_span`), the reader's two id loops as one | 3,261,376 | +144 |
+| a host's characters as a bitmap, the redial delay in the header | 3,261,312 | +80 |
+| the local networks as a table of six, `::1` and `fe80:` by `strcmp` | 3,261,280 | +48 |
+| the rules as a header and nothing else, as shipped | 3,261,216 | −16 |
+
+By object, as shipped: `fos_cloud.c` −213 (28,258 → 28,045), `fos_url_guard.c`
++159 (1,656 → 1,815). The sections are 53 bytes smaller and the image 16: the
+rest is where the segments' alignment fell.
+
+| | bytes |
+|---|---:|
+| an id read off the bytes: `fos_cloud_message_id` and its `skip_space` (550) for `ws_raw_message_id` and `raw_skip_value` (625) | −75 |
+| the provider's host and port for the net guard: `fos_url_host_port` (180) for what `netguard_exempt_provider_url` did itself (137) | +43 |
+| `host_span`, new: a host is its characters, a literal's `]`, then the end or a colon and digits | +124 |
+| `k_written_in`: which characters a name and a literal are written in | +24 |
+| `fos_url_host_is_local` (480 → 366) and its table of networks (24) | −90 |
+| `fos_url_host_only` (76 → 46) without `copy_bounded` (33) | −63 |
+| `fos_ws_url_matches_provider` (102 → 27) over `names_loopback` (55) | −20 |
+| `fos_url_split_scheme` and `fos_url_transport_ok` | +5 |
+| the redial state as one struct, and the handlers that ask the rules | +12 |
+| strings | −14 |
+
+What the +159 in the guard buys is a host read one way: `http://[::1]@evil.com`
+counted as a local host there (the bracket read first, then the name dialed),
+and the runtime's own Nim rule took `http://010.0.0.1` and
+`http://fd.example.com::/` for local. A host is now a fixed set of characters
+with nothing after it but a port of digits, and what is checked is what
+`fos_url_host_port` hands the net guard and the dial.
+
+Two things to keep for the next shared file:
+
+- **A file of rules this small costs more as an object than its code.** The
+  same rules as `fos_cloud_link.c` were 64 bytes more than as a header whose
+  functions are `static inline`: each call from `fos_cloud.c` became a
+  `CALL8` through a literal, and the object stood by itself (not in
+  `link_order.txt`, which a step may not edit). In the header, the compiler
+  keeps the reader as one function beside its two callers and folds the
+  one-line rules into theirs. `schedule/fos_schedule_due.h` is the same shape.
+- **A chain of range compares is bigger than a table of them on Xtensa.**
+  Six `v[0] == a && (v[1] & mask) == b` were 69 bytes of code more than a loop
+  over six pairs of 16-bit numbers, which are 24 bytes. A `strcasecmp` call
+  for each of three names was smaller than one call over a joined name (16
+  bytes: the join is code), so a rewrite of this kind is compiled alone and
+  read with `nm` before it is believed.
+
 ## TLS 1.3, for a client alone: +27,776 (2026-12-15)
 
 Garmin's Personal API speaks nothing else (`embedded/esp32/README.md`, "A host
@@ -3069,6 +3143,85 @@ value (64 `=destroy` and 8 `=copy` calls, 19 block zeroings and copies in
 the Nim alone, worth perhaps 1 to 2 KB. Motion's arithmetic (2.1 KB) and a
 page turn's (1.3 KB) are the same story at a smaller size: under 0.5 KB
 each.
+
+## The display list reads its items where they lie: −1,248 (2026-12-30)
+
+The paragraph above left the display list's compare as the next port to C
+and guessed 2 to 3 KB. Greenfield 5.5 took it up: first a test that sees a
+stale pixel (`frameos/tools/damage_fuzz.sh`, docs/jsx-ui.md "A repaint is
+held to the whole render"; it found twenty rules wrong on main, fixed
+before this), then the port measured before it was made.
+
+**The port in C: 115 bytes, not made.** `diffLists`' walk was written in C
+the way the layout's was (one file, the item's plain head read where it
+lies, a callback for what holds a ref: two items draw the same, a text's
+glyphs compared, an `<svg>`'s elements compared, a box added), compiled with
+`fos_layout.c`'s flags. The C is 1,303 bytes, and the module is 1,418
+smaller with the walk out of it (`diffLists` 3,526 → 1,149, its setup, and
+1,040 bytes of what it did kept as the four callbacks): net −115 bytes in
+objects (the draft was never linked), for a second copy of the item's
+layout to keep in step. The walk is not
+arithmetic over plain values: nearly every step of it asks something of a
+ref (a group's placement, a picture's version, a text's run), and those
+questions stay Nim on either side. The moves (`groupMove` 3.8 KB,
+`scrollMove` 2.9 KB) are the same shape, calls into procs over seqs, and
+were not drafted.
+
+**What the guess was made of is the Nim's own.** The bytes a port would
+have saved were copies, and they go without one:
+
+- A loop's `let item = list.items[i]` kept a count of the item: a `=copy`
+  at the top, a `=destroy` at every way out of the body, and the body
+  wrapped so a raise lets it go. The list holds the item for as long as the
+  loop runs, so the loops read it through `{.cursor.}` (18 of them; the
+  `pictures` iterator, whose item goes out to a caller's loop, keeps its
+  count).
+- `diffLists`' `keyed` was a closure over the list and the mask: an object
+  made on the heap at every compare, and its type's table in the image. It
+  is a proc of its own.
+- `for g in item.glyphs` walks a copy: Nim copies a seq that is a ref's
+  field before it walks it. Every draw of a text, every question whether it
+  moves and every box asked of it made a block of its run, with a count on
+  each glyph's path, and let it go. The same for a layer's pictures. They
+  are walked where they lie (`lying`), in the five procs whose loop cannot
+  change the item.
+
+**The image: 3,262,080 → 3,260,832, −1,248 bytes** (CI's builds of the
+change before and of this; the map has `display_list.nim` at 32,298 →
+31,052), and −1,040 on the S31 (3,649,312 → 3,648,272).
+`display_list.nim`'s object alone, compiled with the firmware's own command
+line before the build's passes and the link, is 39,601 → 37,701, −1,900: the
+image keeps two thirds of an object's bytes here, and the draft in C above
+was measured in objects. By function, in the object: `diffLists` −390,
+`scrollMove` −162, `groupMove` −154, `drawLeaf` −129, `renderPlaced` −113,
+`paintedBounds` −104, `movable` −90, `boundsUnder` −65, the item's
+`=destroy` −56, `under` −53, `hiddenUnder` −52, `strays` −46, `place` −40,
+type tables −28.
+
+**Time and the heap, on a host** (x86-64, `--opt:speed`; a 480×480 dithered
+RGB565 panel with two buffers, as a SenseCAP Indicator's; µs a frame, the
+least of six rounds of 600 frames; the heap calls are `renderListFrame`'s,
+counted by wrapping `malloc`, `calloc` and `realloc`):
+
+| | compare, before | after | heap calls, before | after |
+|---|---:|---:|---:|---:|
+| a list of 40 rows scrolled, its box a layer | 6.1 | 3.9 | 92.6 | 88.7 |
+| the same with no layer, text that does not move exactly | 45.4 | 39.7 | 747.4 | 663.2 |
+| a window dragged over a desktop of icons | 5.6 | 4.8 | 97.7 | 91.4 |
+| a clock ticking over a page of cards | 3.6 | 3.0 | 54.6 | 51.4 |
+| a tap on one of twelve buttons | 2.2 | 1.7 | 35.3 | 33.0 |
+
+The raster, the copy and the layout are as they were. `display_list.nim` is
+not one of `FRAMEOS_NIM_HOT_MODULES`: it is built for size with the five
+passes off like every cold module, and so was the C draft, as `fos_layout.c`
+is. Not measured on a board.
+
+**What holds it.** A cursor is a pointer the compiler no longer counts, so a
+loop that let its list go would read freed memory, and nothing in a type
+says so. `frameos/tools/damage_fuzz.sh` with `DAMAGE_FUZZ_ASAN=1` runs the
+module's every path under AddressSanitizer: run it after a change to one of
+these loops. A new loop in the module reads its item the same way, unless
+its body can change the list.
 
 ## Looked at with it, not built
 
@@ -3877,6 +4030,309 @@ tool would change) and have no call left long in the image. The classic
 ESP32's image links the same two sets of libraries for its chip. And the
 libraries built with `-gdwarf-4` upstream would make this step print
 `0 objects unmarked` and cost nothing.
+
+## The POSIX time zone rule in C: −2,384 (2026-12-30)
+
+An ESP32 is sent its zone's changes (a slice of tzdata, `lib/tz.nim`) and
+hands newlib the POSIX rule they give ("CET-1CEST,M3.5.0,M10.5.0/3"), so
+that QuickJS's `Date` and the schedule agree with them. Making that rule was
+2,817 bytes of Nim strings joined with `&`, `$` and `align`, and it was the
+only caller of chrono's `calendar`, `weekday` and `daysInMonth` in the
+image, 1,267 more. The rule is C now, `lib/fos_tz_rule.c`: the names, the
+offsets, the two dates and which of the changes is standard time, written
+into a buffer of 64 bytes. `posixTzRule` keeps its name and its tests and is
+the Nim side: it finds the change in force and the two after it and hands
+them over as values. Only an ESP32 asks for a rule, so the proc and the C
+are in its build and the tests' (`hasPosixRule`): a Pi's binary, which had
+none of the Nim, links none of the C.
+
+Local builds of the 8 MB S3 image, against main f3035eb00:
+
+| | Bytes | |
+|---|---:|---:|
+| main | 3,261,232 | 90.48 % |
+| The rule in C | 3,258,848 | **−2,384**, 90.41 % |
+
+CI's S3 image is the same to the byte. Its ESP32-S31 image: 3,648,720 on
+main, 3,646,320 with the rule in C, −2,400.
+
+By object: `lib/tz.nim` −2,463 (8,222 → 5,759), chrono −1,267 (2,167 →
+900), `strutils.nim` −183 (`align`, which nothing else called),
+`fos_tz_rule.c.obj` +1,534. Where the bytes were:
+
+| | Before | After |
+|---|---:|---:|
+| `posixTzRule`: the changes kept in a seq, then the rule | 1,744 | 380 (the changes found) |
+| `posixRuleDate`, `tzAbbreviation`, `posixOffset` | 1,073 | 1,534 (the C, all of the rule) |
+| chrono's `calendar`, `weekday`, `daysInMonth`, `leapYear`, its `div` | 1,267 | 0 |
+| `strutils.align` | 183 | 0 |
+
+The draft compiled for the Xtensa before anything was wired in was 1,754 B
+of object code against 4,069 B of Nim it would replace, less a glue put at
+500: an estimate of −1.8 KB. The linker's relaxation took the C to 1,534.
+
+**The same rule.** Before the Nim went, a differential test ran main's
+`posixTzRule` (its Nim, verbatim) and the new one on the same tables (the
+oracle is a copy of main's module, so the test is not in the tree):
+57,492,290 comparisons, none different, 14,746,145 of them under
+AddressSanitizer and UBSan, and 20,638,168 more with a board's 32-bit `int`
+(the same test built for wasm32 with emscripten and run under node), none
+different. Every day from 1970 to 2241 and every third day
+from before the year 0 to 1970 as a change's wall clock, both ways round;
+every minute of a day; the seconds about a midnight with fractions down to
+1e-12; names of letters, digits, other bytes, none, and up to 78 long; offsets
+at a quarter of an hour, at random and at both ends of 32 bits; times at
+both ends of a 32-bit and a 64-bit `int`, NaN and the infinities; tables of
+one zone, of three, and in no order. chrono's date for a time is kept with
+its oddities: its first steps are on doubles (a time 1e-9 s under a midnight
+is the next day's 23:59 there), a time before 1970 is counted from the year
+0 as if that were 1970, and one before the year 0 is the month 0.
+
+**A fuzzer that stays.** That test went with its oracle, and the names and
+numbers of a zone are what a plane sent, so `lib/tests/fuzz_fos_tz_rule.c`
+holds the C from here on, with no second rule beside it: changes of any
+names, offsets and times, the rule and every name each in an allocation of
+exactly its size under AddressSanitizer and UBSan (with the check of a
+float's cast, which a day number past 32 bits would be). What is held: the
+rule ends inside its 64 bytes, is made of the characters a POSIX rule has
+and, where it was not cut at 63, has POSIX's form (the names, the offsets,
+a month, a week of 1 to 5, a weekday of 0 to 6, a time of day); no change
+gives no rule; and the same changes among other bytes give the same rule.
+The backend suite builds and runs it on every pull request
+(`test_fos_tz_rule_fuzz.py`: a million sets of changes plain and a million
+under the sanitizers, 6 s), and where CI has no sanitizer it fails, it does
+not skip. By hand before this went up: 30,000,000 sets under the sanitizers
+and 200,000,000 plain, none failing (124 million rules of one name, 48
+million with daylight time, 19 million cut at 63, 39 million none).
+
+Eleven faults were put into the C one at a time to see what it finds. The
+sanitizer build caught ten: a write with no end, the NUL at the 65th byte,
+a name read one byte past, changes read that are not there, a refused rule
+left half written, a weekday past 6, minutes past 59, a name with a mark in
+it or of two letters, and the days with no end (the float's cast). The
+plain build caught nine of those, all but the last. Neither catches the
+smallest offset given a magnitude: its rule has POSIX's form, and what it
+should be is `test_tz_slice.nim`'s to say, which it does.
+
+**What it caps that the Nim let grow.** Four things, each where the two
+were not held to be the same:
+
+- A rule ends at 63 characters. The Nim's had no end (a name is as long as
+  the slice says), and the firmware's glue cut it at 63 on its way to
+  `setenv`.
+- A change whose wall clock is 100,000,000 days or more after 1970 (where a
+  JavaScript `Date` ends), or no number, gives no rule. The Nim went on for
+  as long as its `int` held the day number (to the year 5,874,689 with a
+  board's, further on a 64-bit host), then raised an `OverflowDefect`, and
+  converted a NaN to an `int`, which C leaves undefined.
+- Two offsets further apart than 32 bits hold give no rule. The Nim raised
+  an `OverflowDefect` for them on a board, which the firmware took for no
+  rule.
+- An offset of −2,147,483,648 s gives no rule. On a 64-bit host the Nim
+  wrote "<-59652314>" for it. On a board it raised an `OverflowDefect`:
+  where the zone's name is not three letters, one the firmware took for no
+  rule, and where it is, what the next paragraph says.
+
+**A free of what nobody allocated, gone.** Found by the run with a 32-bit
+`int`, where emscripten's `free` aborted. `posixOffset` began with `abs()`
+of the offset, and for −2,147,483,648 that raises an `OverflowDefect` on a
+board. Nim writes no first value into a proc's `result` where it sees the
+proc write it before reading it, and it does not count a failed overflow
+check as a way out: the generated C is `NimStringV2 result;`, the check,
+`raiseOverflow(); goto BeforeRet_;` and `return result;`. In the S3 image
+that is the two words of the proc's stack frame as they lay
+(`call8 raiseOverflow`, `l32i a2, a7, 0`, `l32i a3, a7, 4`, `retw`). Its
+caller, on its own way out of the error, let go of every string it held,
+that one among them (`fosNimFree(colontmpD__9.p)`): a read of that address,
+and a free of it unless the word there had a literal's bit. The `try` /
+`except Exception` around the rule (`fos_nim_load_tz_data_impl`) was there
+to make such a slice "no rule". It needs a zone whose name is three letters
+or more and whose offset is that number: no tzdata has one, so a plane
+would have to send it.
+
+The firmware's generated C was read for the same shape. 1,239 functions
+return a string, a seq, a ref or a place in one through a local with no
+first value, and in 28 a failed check can leave before the first write. 24
+are `s[^i]`, which hands back a place and owns nothing. Four return what
+the caller lets go of: this one, `strutils.strip` and two of `pop`, and in
+those three the check is `len - 1`, which cannot fail. So this was the one.
+The 107,977 inputs of the 32-bit run that had that offset were run on the C
+alone.
+
+**Faster, where nothing waits for it.** The rule is made when a slice is
+loaded: at boot, and when a plane sends a zone. On x86-64 (GCC -O3, the best
+of three runs of 2,000,000): 657 ns a rule before, 145 after. The Nim copied
+every change of the zone into a seq and made about twenty strings; its Nim
+side now copies three changes and makes one string. No board was timed.
+
+**Looked at for the same step** (greenfield 5.5: the next modules whose
+port makes the image smaller). Each was read by function in the map for
+what works on plain values, and where that came to enough, the C was
+written for the Xtensa alone and compiled with the firmware's flags before
+anything was wired in. A port that does not come out about 1.5 KB smaller,
+net of its glue, was not made:
+
+| Module | In the image | On plain values | The C, drafted | Net | |
+|---|---:|---:|---:|---:|---|
+| the POSIX rule (`lib/tz.nim`, chrono's calendar) | 10,389 | 4,267 | 1,754 | −2,384 measured | this section |
+| the EXIF reader (`utils/exif.nim`) | 7,096 | 4,081 | 1,917 | −1,936 measured | a port of its own, "A photo's EXIF read in C" |
+| the Split app's cells (`utils/split_cells.nim`) | 2,685 | 2,685 | 1,629 | about −0.75 KB | left |
+| the render probe's line (`render_probe.nim`) | 3,526 | 2,274 | 1,685 | about −0.3 KB | left: the phases' names are a third of it and stay |
+| the HTML slimmer (`utils/html_slim.nim`) | 3,908 | 3,400 | not written | about −0.5 KB | left: its checks are off already and it finds its way with `memchr`, its output is a string, and its bytes come off the network |
+| a file's raw pixels (`utils/file_slice.nim` `emitRow`, `sample`) | 5,314 | 1,694 | not written | about −0.5 KB | left |
+| the QR code (`utils/qr.nim`) | 5,161 | 3,100 | not written | about −0.5 KB | left: its loops are unchecked already, and five seqs |
+| the keyboard tables' lookups (`keyboard_tables.nim`) | 4,479 | 1,456 | not written | about −0.6 KB | left: every lookup returns a string |
+| a UI's motion (`ui/layout.nim` `motionValues`, `startMotion`, `bezier`, `mixed`) | 51,392 | 1,956 | not written | about −0.4 KB | left |
+| the zip directory (`utils/zip_entry.nim`) | 4,488 | 1,900 | not written | about −0.5 KB | left: members are strings and a seq |
+| the events' tables (`events_gen.nim`) | 3,382 | 2,364 of tables | not written | −0.5 to −0.8 KB | left: a change to the generator, and the names are read as Nim strings |
+| `cursor_sprite.nim`, `panel_shape.nim`, `loading_mark.nim`, `refresh_interval.nim`, `render_scale.nim` | 7,339 | most | | | left: 1.2 to 2.0 KB each, none can gain 1.5 KB |
+| chroma's color texts (`parseHtmlColor` and the rest of the package's parsers) | 4,353 | 3,300 | not written | about −1.2 KB | left: a package's, and pixie's SVG reader calls it |
+| the panel packers (`embedded_main.nim`), `utils/text.nim`'s coverage loops, `utils/ink_light.nim`, `typed_ops.nim` | about 23,800 | all | | 0 | unchecked or -O2 loops: the dithers' finding |
+| `utils/resample.nim`, `utils/dither_rows.nim`, `utils/panel_damage.nim`, `utils/palette_pack.nim` | 11,834 | all | | 0 | the same: every loop of theirs is unchecked, a `hotLoop` or -O2 |
+| `scene_rhythm.nim`, `ui/keyboard.nim`, `ui/theme.nim`, `sound_embedded.nim`, `screen_lock.nim`, `event_log.nim`, `frame_page.nim`, `tones.nim`, `json_text.nim` | 39,265 | about 0 | | 0 | refs, seqs, strings and JSON in every proc |
+
+What is left of the engine's Nim after these is what the ports before
+found does not shrink: payloads as `JsonNode`s (`event_loop.nim` 19.4 KB,
+the rest of `input_state.nim` 6.5 KB, `ui/events.nim` 9.7 KB,
+`embedded_runtime.nim` 20.2 KB), the natives of `app_runtime.nim` (147.8 KB)
+and the interpreter's scene tree (39.3 KB). Those move when an event's
+payload is values and a native's arguments are read by a typed bridge, not
+by a port of the module as it is. Nothing else in the map was found that a
+port makes 1.5 KB smaller.
+
+## A photo's EXIF read in C: −1,936 (2026-12-30)
+
+`frameos.fetchImage(url, {exif: true})`, `loadAssetImage`'s `exif` and
+Local Image read what a JPEG says of its photo with `utils/exif.nim`: the
+APP1 segment found, three TIFF directories walked, thirteen fields into
+JSON. The reading was 4,081 bytes of Nim: a reader object that held the
+bytes as a string, every byte asked of a `byteAt` that answered −1 past the
+end, each two or four of them put together by callers that tested for that
+−1, and offsets worked out in 64 bits. The reading is C now,
+`utils/fos_exif.c`, one file for every host: one function (`number`) reads
+one, two or four bytes of a block and refuses what is not all inside it, and
+every byte of the photo is read through it first, the segments before the
+block too. It hands back which fields it found, in the order they were
+first found, a text where it lies in the bytes. `parseExif` keeps its name
+and its tests and makes the JSON of them; the summary and the merge into an
+app's metadata are the Nim they were.
+
+Local builds of the 8 MB S3 image, against main f3035eb00:
+
+| | Bytes | |
+|---|---:|---:|
+| main | 3,261,232 | 90.48 % |
+| The reading in C | 3,259,296 | **−1,936**, 90.42 % |
+
+CI's S3 image is the same to the byte. Its ESP32-S31 image: 3,648,720 on
+main, 3,646,368 with the reading in C, −2,352.
+
+By object: `utils/exif.nim` −3,738 (7,096 → 3,358), `fos_exif.c.obj`
++1,800. Where the bytes were:
+
+| | Before | After |
+|---|---:|---:|
+| the three directories (`parseIfd0`, `parseExifIfd`, `parseGpsIfd`) | 1,373 | 826 (`ifd`) |
+| the segment found, the TIFF header (`parseExif`, `parseTiff`, `hasExifHeader`, `byteAtRaw`) | 751 | 373 (`fos_exif_read`) |
+| an entry's value (`entryValueOffset`, `asciiValue`, `uintValue`, `rationalValue`, `dmsValue`, `pointerValue`, `setAscii`, `setRationalFloat`, `typeSize`, the entry's type and count) | 1,492 | 538 |
+| bytes into numbers (`byteAt`, `readU16`, `readU32`) | 465 | 63 (`number`) |
+| the fields into JSON | in the above | 342 (`parseExif`, the keys' names as a table) |
+
+The draft compiled for the Xtensa before anything was wired in was 1,917 B
+of object code, and its glue was put at 450: an estimate of −1.7 KB. That
+draft checked the segments' bytes where it read them. With every read
+through the one function it is 99 B more as an object and 47 more linked,
+and the image with the first form was 3,259,248.
+
+**The same fields.** Before the Nim went, a differential test ran main's
+`parseExif` (its Nim, verbatim) and the new one on the same bytes and
+compared the JSON as text, the order of the keys with it (the oracle is a
+copy of main's module, so the test is not in the tree): 24,493,514 inputs,
+none different, 4,246,757 of them under AddressSanitizer and UBSan, and
+6,061,740 read a second time from a block of exactly their size with
+nothing after it, where a read one byte past the end is the sanitizer's to
+find. 11,042,790 of the inputs gave fields, 42 million fields in all, each
+of the thirteen between 1.2 and 4.6 million times. (As many again, from
+other seeds, on the form that checked the segments' bytes where it read
+them.) What was fed: whole
+blocks of both byte orders with up to twelve entries a directory, every tag
+that is read and any other, values of the type a field is read as and of
+any of the fourteen, in an entry's own four bytes and behind an offset;
+counts, offsets and numbers at both ends of 16, 31 and 32 bits, and at the
+counts whose size times count wraps 32 bits; texts of any bytes, with and
+without a NUL, up to and past the 1024 that are read; a field twice;
+directories that point at one another, at themselves, and past the block;
+entry counts past the 512 that are walked; segments that say more or less
+than they hold; other segments, fill bytes and markers before the EXIF; a
+block that straddles the 256 KiB that are scanned; every prefix and every
+byte of forty blocks set to seven values; and blocks cut and changed at
+random. Nothing here turns on the width of an `int` (the Nim worked its
+offsets in `int64`, the C in 32 bits behind a count held to the block's
+size), and the test was run with a board's all the same, built for wasm32
+with emscripten: 12,246,757 inputs more, none different.
+
+**A fuzzer that stays.** That test went with its oracle, so what holds the
+reader from here on is `utils/tests/fuzz_fos_exif.c`: the same blocks (the
+generator above, written in C) and no second reader. Each block is read
+from an allocation of exactly its size under AddressSanitizer and UBSan,
+and what comes back is held to it: every text inside the block, 1 to 1024
+bytes, with no NUL in it and no white space at its ends; every number one
+the format can say; no field twice; and the same answer for the same bytes
+among other bytes, which finds a read outside the block in a build without
+the sanitizer too. The backend suite builds and runs it on every pull
+request (`test_fos_exif_fuzz.py`: 381,104 blocks plain and 231,104 under
+the sanitizers, 8 s), and where CI has no sanitizer it fails, it does not
+skip. By hand before this went up: 6,618,995 blocks under the sanitizers
+and 22,021,458 plain, 13.8 million of them with fields, none failing.
+
+Whether it finds anything was asked with sixteen faults put into the reader
+one at a time. Both builds caught thirteen: a read one byte past the block,
+a TIFF block past the end of the file, a text scanned without `number`, the
+header not checked to be all there, the scan with no end, a field counted
+twice, and seven that hand back what the format cannot say (a text past
+1024 or with white space left on, an ISO or an exposure of 0, any
+orientation, degrees over 0). The three it let through are no faults of
+memory: with `value_at`'s own bounds, the cap on entries or the block's
+least size taken out, `number` still refuses every read outside the block,
+which is what one door is for. What the fields say stays `test_exif.nim`'s.
+
+**A copy of the photo, gone.** The Nim's reader was an object with the
+bytes in it (`TiffReader(data: data, ...)`), and Nim made that a copy of the
+string: every JPEG with an EXIF block was copied whole to read a few
+hundred bytes of it. From a file that is the first 256 KiB, on a board
+too (`loadAssetImage`'s `exif`). From `fetchImage` it is the download
+(`mergeParsedExif(metadata, downloaded.data)`), megabytes of it, where the
+download is kept: on a Pi. A board decodes the picture off the socket and
+keeps none of its bytes, so `fetchImage` answers no `exif` there and nothing
+was copied, on main as with this. The C reads the bytes where they lie.
+
+**What it caps.** Nothing new: the three bounds are the Nim's (the first
+256 KiB of a file, 512 entries a directory, 1024 bytes a text), and no
+input was found on which the two differ.
+
+**Faster, where a render may wait for it.** On x86-64 (GCC -O3, the best of
+three runs), a photo with all thirteen fields:
+
+| | main | C |
+|---|---:|---:|
+| the EXIF block alone (408 bytes) | 2.0 µs | 1.1 µs |
+| with 256 KiB of photo after it | 6.2 µs | 1.1 µs |
+| with 2 MiB of photo after it | 80 µs | 1.1 µs |
+
+What is left of the 1.1 µs is the JSON of thirteen fields. No board was
+timed.
+
+**On the bench** (2026-12-31, main's image and this one in turn). A SenseCAP
+Indicator read eight photos from its storage with `loadAssetImage(path,
+{exif: true})`, seven cameras' and one with all thirteen fields: the same
+`exif` and `exifSummary` on both images, and what a host reads. The files
+that fit its storage are 33 KB at most, a copy too small to see in PSRAM's
+low-water mark (2,663,204 bytes free at the least on main, 2,679,236 with
+this). On that board and a 4.2" CrowPanel, `fetchImage(url, {exif: true})`
+of eleven photos, one of 2.7 MB, drew each and answered no `exif` on either
+image, the low-water marks within a few KB of main's. A Pi Zero W read the
+eleven as files and ten of them as downloads, the same 21 answers on release
+2026.12.10 and with this.
 
 ## A color profile's arithmetic in C: −3,104 (2026-12-26)
 

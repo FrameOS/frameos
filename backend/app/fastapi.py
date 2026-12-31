@@ -16,6 +16,7 @@ from app.api import api_open, api_project, api_user, api_public
 from app.api.project_auth import get_current_project
 from fastapi.middleware.gzip import GZipMiddleware
 from app.middleware import BodyCeilingMiddleware, GzipRequestMiddleware, RequestCeilingMiddleware
+from app.ws.frame_hub import router as frame_hub_router
 from app.ws.remote_ws import router as remote_ws_router
 from app.ws.terminal_ws import router as terminal_ws_router
 from app.websockets import register_ws_routes, redis_listener
@@ -74,6 +75,7 @@ app.add_middleware(ResponseHeadersMiddleware)
 register_ws_routes(app)
 app.include_router(remote_ws_router)
 app.include_router(terminal_ws_router)
+app.include_router(frame_hub_router)
 
 if config.HASSIO_RUN_MODE:
     if config.HASSIO_RUN_MODE == "public":

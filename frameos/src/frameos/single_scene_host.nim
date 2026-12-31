@@ -1,18 +1,21 @@
-## The host half of the event dispatcher for a runtime that holds ONE scene at
-## a time on ONE task: the ESP32 (src/embedded/embedded_runtime.nim) and the
-## wasm preview (src/wasm/wasm_main.nim). Both used to carry their own copy of
-## all of this, and the copies drifted — the nil dereference the E1002 bench
-## found (2026-09-21) was the same line in both, and only one of the two
-## platforms traps on it.
+## The host half of the event dispatcher: the one owner of a runtime's scenes,
+## their windows and their lifetime, on ONE task. The ESP32
+## (src/embedded/embedded_runtime.nim), the wasm preview (src/wasm/wasm_main.nim)
+## and a Pi's runner (frameos/runner.nim, on its thread) each hold one. They
+## used to carry their own copy of all of this, and the copies drifted: the nil
+## dereference the E1002 bench found (2026-09-21) was the same line in two of
+## them, and only one of the two platforms traps on it.
 ##
 ## What a platform supplies is what is truly its own: who owns a scene switch
-## (the firmware queues it and loads the scene off flash; the preview just does
-## it), what a device command does there, where a log line goes, and what state
-## a scene starts with. Everything else — the scene's lifetime, its lifecycle
-## events, the EventHost the dispatcher talks to — is here.
+## (the firmware queues it and loads the scene off flash; the preview and a Pi
+## just do it), what a device command does there, where a log line goes, and
+## what state a scene starts with. A Pi also says where its scenes are held
+## (its registry, scenes.nim) and how one of them runs. Everything else, the
+## scene's lifetime, its lifecycle events, the EventHost the dispatcher talks
+## to, is here.
 ##
-## The Linux runner holds many scenes on a thread of its own and is its own
-## host (frameos/runner.nim).
+## The name is from before a Pi's runner held one: a host has one scene in
+## front and, where scenes run side by side, the others in `windows`.
 
 import std/[json, monotimes, options, sequtils, tables]
 import pixie
@@ -152,12 +155,12 @@ type
       ## scene, drawn once): what it keeps on disk is written now. nil: the
       ## platform keeps no state.
     windowed*: bool
-      ## Runs the frame's scenes side by side, as a Pi's runner does
-      ## (docs/scene-layouts.md "Windows"): a scene switched away from is
-      ## kept in `windows`, a layout's `<Scene id>` is that kept scene, and
-      ## the layout goes along from scene to scene. An ESP32 turns it on
-      ## (embedded_runtime.nim), the wasm preview when asked
-      ## (frameos_wasm_set_windowed).
+      ## Runs the frame's scenes side by side (docs/scene-layouts.md
+      ## "Windows"): a scene switched away from is kept in `windows`, a
+      ## layout's `<Scene id>` is that kept scene, and the layout goes along
+      ## from scene to scene. A Pi's runner always does (runner.nim), an
+      ## ESP32 turns it on (embedded_runtime.nim), the wasm preview when
+      ## asked (frameos_wasm_set_windowed).
     windows*: WindowList
       ## Every scene that ran and is not the resident one, while windowed.
     windowOrder: seq[SceneId]
@@ -174,6 +177,26 @@ type
       ## The scene definition whose build threw for an event (`buildForInput`):
       ## not tried again for the next one. A switch or new scenes (another
       ## definition) try again, and so does every render.
+    when not defined(frameosEmbedded):
+      # --- a Pi's own (frameos/runner.nim). No ESP32 build has these: the
+      # firmware's scenes are the interpreter's, read off flash.
+      definitionOf*: proc (sceneId: SceneId): ExportedInterpretedScene
+        ## How a scene of the frame runs, nil for none: a registry of the
+        ## host's own (scenes.nim: an uploaded scene over a deployed one,
+        ## the native screens) in the place of the scenes the interpreter
+        ## holds.
+      runScene*: proc (scene: FrameScene, event: string, payload: JsonNode)
+        ## One run of an event on a scene the host holds, through that
+        ## registry.
+      failed*: proc (what: string, sceneId: SceneId, error: ref Exception)
+        ## Something the host went on without: a scene that could not start
+        ## in a window ("window"), the state a switch carried that its scene
+        ## threw at ("setCurrentScene"). For the frame's log.
+      tellsEverySwitch*: bool
+        ## The scene switched to hears the `setCurrentScene` that brought it,
+        ## with state or without: a Pi's runner always told it, and a scene
+        ## may listen for it. Elsewhere only a switch that carries state is
+        ## handed on.
 
 proc say(host: SingleSceneHost, message: string) =
   if not host.note.isNil:
@@ -192,9 +215,13 @@ proc takeRenderRequested*(host: SingleSceneHost): bool =
 
 # ----------------------------------------------------------------- lifetime
 
-var parkedLayout: FrameScene
-  ## The layout of the scene dropped last, kept for the next scene that wears
-  ## it (interpreter.nim takeParkedLayout): one at a time.
+when defined(frameosEmbedded):
+  var parkedLayout: FrameScene
+    ## The layout of the scene dropped last, kept for the next scene that
+    ## wears it (interpreter.nim takeParkedLayout): one at a time.
+else:
+  var parkedLayout {.threadvar.}: FrameScene
+    ## The same, the thread's that holds the host (a Pi's runner thread).
 
 proc cleanupScene*(scene: FrameScene)
 
@@ -308,9 +335,30 @@ proc roomToCover(): bool =
   let headroom = headroomBesideCaches()
   headroom <= 0 or headroom >= KeepInterpretersBytes
 
+template hasRegistry(host: SingleSceneHost): bool =
+  ## Whether the host says where its scenes are held (`definitionOf`). Known
+  ## when compiling for an ESP32, whose image has no code for it.
+  when defined(frameosEmbedded): false
+  else: not host.definitionOf.isNil
+
+template definition(host: SingleSceneHost, sceneId: SceneId, builtIn: bool): ExportedInterpretedScene =
+  ## How `sceneId` runs: what the host's own registry says, else a built-in
+  ## scene's own export (system/apps.nim) or the scene the interpreter holds.
+  ## A template, so an ESP32's code is the two calls it always was.
+  when defined(frameosEmbedded):
+    (if builtIn: systemSceneExport(sceneId.string) else: loadedScene(sceneId))
+  else:
+    (if hasRegistry(host): host.definitionOf(sceneId)
+     elif builtIn: systemSceneExport(sceneId.string)
+     else: loadedScene(sceneId))
+
 proc runOn(host: SingleSceneHost, scene: FrameScene, event: string, payload: JsonNode) =
   ## One run of the resident scene, through its export: the interpreter's for
   ## a scene off the list, the switcher's own for the switcher.
+  when not defined(frameosEmbedded):
+    if not host.runScene.isNil:
+      host.runScene(scene, event, payload)
+      return
   let context = ExecutionContext(scene: scene, event: event, payload: payload, loopIndex: 0, loopKey: ".")
   if not host.exported.isNil and scene == host.scene:
     host.exported.runEvent(scene, context)
@@ -329,37 +377,42 @@ proc carrySwitchState*(host: SingleSceneHost, sceneId: string, state: JsonNode) 
 
 proc applyPendingSwitch(host: SingleSceneHost, sceneId: SceneId) =
   ## The state the switch to `sceneId` carried, applied to the resident scene
-  ## (public fields only, by its own `setCurrentScene` handling), in the
-  ## order runner.nim keeps: before "open". Then the switch is done.
+  ## (public fields only, by its own `setCurrentScene` handling) before
+  ## "open". Then the switch is done.
   if host.pendingSwitchId == sceneId.string and not host.pendingSwitchPayload.isNil:
     try:
       host.runNow("setCurrentScene", host.pendingSwitchPayload)
     except Exception as e:
+      when not defined(frameosEmbedded):
+        if not host.failed.isNil:
+          host.failed("setCurrentScene", sceneId, e)
       host.say("setCurrentScene state failed: " & e.msg)
   host.pendingSwitchId = ""
   host.pendingSwitchPayload = nil
 
 proc lifecycle*(host: SingleSceneHost, event: string, payload: JsonNode) =
-  ## "open" and "close", sent the way runner.nim sends them: "open" when a
-  ## scene becomes the current one, "close" when the host switches away from
-  ## it. ("init" is the interpreter's own, fired by its init.) What a listener
+  ## "open" and "close" (docs/events.md "Lifecycle"): "open" when a scene
+  ## becomes the current one, "close" when the host switches away from it.
+  ## ("init" is the interpreter's own, fired by its init.) What a listener
   ## dispatches is queued, like from any other run.
   when not defined(frameosEmbedded):
-    # The preview's `frameos.audio` (docs/audio.md "The browser"): a scene's
-    # sounds of `background: false` stop and go on with it, as runner.nim's.
-    if event == "close" and host.sceneId.isSome:
-      pauseSceneSounds(host.sceneId.get().string, true)
-    elif event == "open" and payload{"sceneId"}.getStr().len > 0:
+    # A scene's sounds of `background: false` and its videos' stop with it
+    # and go on when it opens again; the others play on (docs/audio.md "A
+    # scene's API"; in the preview, "The browser"). They stop once the scene
+    # has heard "close", so one it starts there stops with the rest.
+    if event == "open" and payload{"sceneId"}.getStr().len > 0:
       pauseSceneSounds(payload{"sceneId"}.getStr(), false)
   if not host.events.isNil:
     host.events.deliverLifecycle(host.scene, event, payload)
+  when not defined(frameosEmbedded):
+    if event == "close" and host.sceneId.isSome:
+      pauseSceneSounds(host.sceneId.get().string, true)
 
 proc keepAsWindow(host: SingleSceneHost) =
   ## The resident scene is switched away from on a windowed host: it stays,
-  ## in `windows`, and the layout it wore is parked for the next scene
-  ## (runner.nim carryLayout). A built-in scene (the switcher, the
-  ## settings) too, as the runner keeps it: a layout may show it in a
-  ## window of its own, and it is opened afresh from the next scene.
+  ## in `windows`, and the layout it wore is parked for the next scene. A
+  ## built-in scene (the switcher, the settings) too: a layout may show it
+  ## in a window of its own, and it is opened afresh from the next scene.
   if host.scene.isNil:
     return
   let scene = host.scene
@@ -378,16 +431,14 @@ proc forgetWindow(host: SingleSceneHost, sceneId: SceneId) =
 proc takeWindow(host: SingleSceneHost, sceneId: SceneId): bool =
   ## The kept instance of `sceneId` made the resident one again, when there
   ## is one. An older copy of the parked layout it still wears goes, so it
-  ## takes the parked one, with what it keeps (runner.nim carryLayout).
+  ## takes the parked one, with what it keeps.
   let kept = host.windows.getOrDefault(sceneId, nil)
   if kept.isNil:
     return false
   host.windows.del(sceneId)
   host.forgetWindow(sceneId)
   host.scene = kept
-  host.exported =
-    if isBuiltInScene(sceneId.string): systemSceneExport(sceneId.string)
-    else: loadedScene(sceneId)
+  host.exported = host.definition(sceneId, isBuiltInScene(sceneId.string))
   if not kept.wornLayout.isNil and not parkedLayout.isNil and kept.wornLayout != parkedLayout and
       kept.wornLayout.id == parkedLayout.id:
     cleanupScene(kept.wornLayout)
@@ -495,6 +546,64 @@ proc makeRoom(host: SingleSceneHost, forced: bool, coming = true): bool =
         inc i
   over <= 0
 
+# What a host that holds every scene it showed asks beside (a Pi's runner:
+# frameos/runner.nim). No ESP32 build calls these, so none is in its image.
+
+proc held*(host: SingleSceneHost, sceneId: SceneId): FrameScene =
+  ## This host's instance of `sceneId`, nil for none: the scene in front, or
+  ## one kept in a window.
+  if not host.scene.isNil and host.scene.id == sceneId: host.scene
+  else: host.windows.getOrDefault(sceneId, nil)
+
+proc frameLayout*(host: SingleSceneHost): FrameScene =
+  ## The layout the frame's scene wears, or the one parked for it.
+  if not host.scene.isNil and not host.scene.wornLayout.isNil: host.scene.wornLayout else: parkedLayout
+
+proc newPass*(host: SingleSceneHost) =
+  ## A render pass that is not `renderScene`'s begins (a Pi's runner draws
+  ## its own): no window is drawn yet.
+  host.drawn.setLen(0)
+
+proc leaveQuietly*(host: SingleSceneHost, next: SceneId) =
+  ## `next` is the frame's scene now with no switch made, and the scene left
+  ## hears nothing: new scenes arrived, which has no "close" (docs/events.md
+  ## "Known host differences"). Where scenes run side by side it stays in its
+  ## window, its layout parked for the next one; elsewhere it goes.
+  if not host.scene.isNil and host.scene.id != next:
+    if host.windowed:
+      host.keepAsWindow()
+    else:
+      host.dropScene()
+  host.sceneId = some(next)
+
+proc scenesReplaced*(host: SingleSceneHost, sceneIds: openArray[SceneId], next: SceneId) =
+  ## New scenes arrived for `sceneIds`, and `next` among them is the frame's
+  ## scene now (a Pi's `uploadScenes`; an ESP32's firmware lets everything
+  ## go, embedded_runtime.nim). The layout goes along to it as on any switch:
+  ## the same one when it is not among the scenes replaced, its windows drawn
+  ## anew. The instances of the scenes replaced go, and with each the layout
+  ## an old one still wore; the other scenes stay in their windows.
+  parkLayoutOf(host.scene)
+  if not parkedLayout.isNil:
+    if parkedLayout.id in sceneIds:
+      dropParkedLayout()
+    else:
+      parkedLayout.slots.setLen(0)
+      rhythmMarkDue(parkedLayout)
+  host.failedWindows.setLen(0)
+  host.leaveQuietly(next)
+  for id in sceneIds:
+    if not host.scene.isNil and host.scene.id == id:
+      host.dropScene()
+    else:
+      let kept = host.windows.getOrDefault(id, nil)
+      if not kept.isNil:
+        if not kept.wornLayout.isNil:
+          let layout = kept.wornLayout
+          kept.wornLayout = nil
+          cleanupScene(layout)
+        host.dropWindow(id)
+
 proc startScene(host: SingleSceneHost, sceneId: SceneId, exported: ExportedInterpretedScene,
     persisted: bool): FrameScene =
   ## A new instance of `sceneId`, started with the state it kept (`persisted`:
@@ -506,10 +615,11 @@ proc startScene(host: SingleSceneHost, sceneId: SceneId, exported: ExportedInter
   host.events.hostRun:
     result = exported.init(sceneId, host.frameConfig, host.logger, state)
 
-proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
+proc windowScene*(host: SingleSceneHost, sceneId: SceneId): FrameScene =
   ## `hostSceneFor`: this host's instance of a scene, started if it has not
-  ## run and there is room for it (makeRoom); a built-in scene only as it is
-  ## (runner.nim windowScene).
+  ## run and there is room for it (makeRoom); a built-in scene only while it
+  ## is open in a window (`away`, the scene modules' "close"): one that went
+  ## back is done, and none starts here.
   if host.sceneId == some(sceneId) and not host.scene.isNil:
     return host.scene
   if not host.covered.isNil and host.covered.id == sceneId:
@@ -523,7 +633,7 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
     host.drawn.add sceneId
   if not result.isNil or isBuiltInScene(sceneId.string):
     return
-  var exported = loadedScene(sceneId)
+  var exported = host.definition(sceneId, false)
   if sceneId in host.failedWindows or not exported.isNil and exported.isLayout:
     return nil
   if exported.isNil and (host.sceneOrder.isNil or sceneId notin host.sceneOrder()):
@@ -552,6 +662,9 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
   except Exception as e:
     # Once: a window does not try again on every pass until the scenes change.
     host.failedWindows.add sceneId
+    when not defined(frameosEmbedded):
+      if not host.failed.isNil:
+        host.failed("window", sceneId, e)
     host.say("scene " & sceneId.string & " could not start in a window: " & e.msg)
     return nil
 
@@ -691,13 +804,15 @@ proc ensureScene*(host: SingleSceneHost): bool =
       # brought forward. A switch that carried state applies it.
       break resident
     let builtIn = isBuiltInScene(sceneId.string)
-    if builtIn:
+    if builtIn and not hasRegistry(host):
       # The scene switcher or the scene settings: drawn by the runtime,
       # nothing to parse, no state of its own to start from.
       # A scene's own settings on a desktop too (event_loop.settingsWindows).
       host.exported = systemSceneExport(sceneId.string)
     else:
-      let exported = loadedScene(sceneId)
+      # The scene as the interpreter holds it, or whatever the host's own
+      # registry has under that id, a built-in scene included.
+      let exported = host.definition(sceneId, false)
       if exported.isNil:
         host.say("scene not found: " & sceneId.string)
         return false
@@ -705,14 +820,14 @@ proc ensureScene*(host: SingleSceneHost): bool =
       # Brought to the front where only so many run at once: the window kept
       # longest ago goes first.
       if host.windowed:
-        discard host.makeRoom(forced = true)
+        discard host.makeRoom(forced = true, coming = not builtIn)
     when defined(memProbe): memProbe("  SCENE INIT " & sceneId.string)
     host.scene = host.startScene(sceneId, host.exported, persisted = not builtIn)
     when defined(memProbe): memProbe("  ensureScene: init done")
     host.say("scene \"" & host.sceneName & "\" initialized")
   # One way on for the three (the same lines three times were three payloads
-  # built). The order runner.nim keeps: the switch's state is applied (public
-  # fields only, by the scene's own `setCurrentScene` handling), then "open".
+  # built): the switch's state is applied (public fields only, by the scene's
+  # own `setCurrentScene` handling), then "open".
   host.applyPendingSwitch(sceneId)
   if wear:
     wearLayout(host.scene)
@@ -747,7 +862,7 @@ proc reopenBuiltIn*(host: SingleSceneHost, state: JsonNode): bool =
 
 # -------------------------------------------------------------- dispatcher
 
-proc selectFromEvent(host: SingleSceneHost, payload: JsonNode): bool =
+proc selectFromEvent*(host: SingleSceneHost, payload: JsonNode): bool =
   ## `setCurrentScene`, as the dispatcher hands it over.
   let nextId = payload{"sceneId"}.getStr()
   if nextId.len == 0:
@@ -770,7 +885,11 @@ proc selectFromEvent(host: SingleSceneHost, payload: JsonNode): bool =
   if host.requestSelect.isNil or not host.requestSelect(nextId):
     host.say("setCurrentScene: scene not selectable: " & nextId)
     return false
-  if hasStatePayload(payload):
+  when defined(frameosEmbedded):
+    let carried = hasStatePayload(payload)
+  else:
+    let carried = hasStatePayload(payload) or host.tellsEverySwitch
+  if carried:
     host.pendingSwitchId = nextId
     host.pendingSwitchPayload = copy(payload)
   true
@@ -840,9 +959,9 @@ proc buildForInput(host: SingleSceneHost) =
   ## swipe down the settings), and drops what only the scene could hear. The
   ## exception used to take the event with it, so every key and swipe the
   ## frame had did nothing on a scene that failed to start: the way off it
-  ## was the control plane (the UX bench, 2026-11-27). Linux puts an error
-  ## scene in its place (runner.nim `sceneInitErrorExport`); here the render
-  ## draws the error.
+  ## was the control plane (the UX bench, 2026-11-27). A Pi's runner builds
+  ## no scene for an event and puts an error scene in its place (runner.nim
+  ## `sceneInitErrorExport`); here the render draws the error.
   if host.sceneId.isNone or not host.scene.isNil:
     return
   let sceneId = host.sceneId.get()

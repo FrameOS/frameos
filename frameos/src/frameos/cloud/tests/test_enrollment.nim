@@ -125,6 +125,29 @@ suite "cloud enrollment":
       for other in [fpGroupRead, fpOthersRead]:
         check other notin permissions
 
+  test "a ws_url that holds is kept, and any other is dropped":
+    # docs/cloud-frames.md "Enrollment": the device dials `ws_url` in place of
+    # `{cloud_url}{ws_path}`, and ignores a value that fails the transport
+    # rule. Until 2026.12.10 the runtime ignored them all.
+    clearLinkState()
+    setStubResponse(200, %*{"access_token": "t", "frame_id": "f", "ws_path": "/api/frames/ws",
+                            "ws_url": "wss://hub.example.com/api/frames/ws"})
+    check enrollManagedFrame(providerUrl, "FRCT-ws-1", "", "Kitchen", standaloneConfig()).ok
+    check linkState(){"ws_url"}.getStr("") == "wss://hub.example.com/api/frames/ws"
+    check linkState(){"ws_path"}.getStr("") == "/api/frames/ws"
+
+    # Plain ws to the open internet: ignored, and the one kept before goes.
+    setStubResponse(200, %*{"access_token": "t", "frame_id": "f", "ws_path": "/api/frames/ws",
+                            "ws_url": "ws://hub.example.com/api/frames/ws"})
+    check enrollManagedFrame(providerUrl, "FRCT-ws-2", "", "Kitchen", standaloneConfig()).ok
+    check not linkState().hasKey("ws_url")
+    check linkState(){"mode"}.getStr("") == "managed"
+
+    # None in the answer: the ws_path flow, as before.
+    setStubResponse(200, %*{"access_token": "t", "frame_id": "f", "ws_path": "/api/frames/ws"})
+    check enrollManagedFrame(providerUrl, "FRCT-ws-3", "", "Kitchen", standaloneConfig()).ok
+    check not linkState().hasKey("ws_url")
+
   test "enrollment is refused while a backend manages this frame":
     clearLinkState()
     setStubResponse(200, %*{"access_token": "x", "frame_id": "y"})
@@ -204,6 +227,40 @@ suite "cloud enrollment":
     let dead = enrollManagedFrame("http://127.0.0.1:1", "FRCT-x", "", "", standaloneConfig())
     check not dead.ok
     check dead.retryable
+
+  test "a full account leaves the claim token good, and the frame asks again":
+    # docs/cloud-frames.md "Enrollment": a use is spent only when a frame is
+    # made, so the same token works once the owner has made room. One rule for
+    # both hosts (fos_cloud_enroll_answer): until 2026.12.10 a 403 here dropped
+    # the card's claim for good.
+    clearLinkState()
+    for (code, error) in [(403, "frame_quota_exceeded"), (403, "cloud_rendered_frame_quota_exceeded"),
+                          (429, "rate_limited"), (409, "conflict")]:
+      setStubResponse(code, %*{"error": error})
+      let outcome = enrollManagedFrame(providerUrl, "FRCT-quota", "", "", standaloneConfig())
+      check not outcome.ok
+      check outcome.status == code
+      check outcome.error == error
+      check outcome.retryable
+    setStubResponse(403, %*{"error": "frame_quota_exceeded"})
+    writeFile(pendingEnrollmentPath(), $(%*{
+      "claim_token": "FRCT-boot-quota",
+      "provider_url": providerUrl,
+    }))
+    let (resolved, attempted, outcome, _) = processPendingCloudEnrollment(standaloneConfig())
+    check attempted and not resolved and outcome.retryable
+    check fileExists(pendingEnrollmentPath())
+    discard clearPendingEnrollment()
+
+  test "a link token the provider refuses is refused for good":
+    # The device flow's bearer: 401 invalid, 403 scope, 409 another key. Only
+    # a rate limit and a server in trouble are worth asking again.
+    clearLinkState()
+    for (code, again) in [(400, false), (401, false), (403, false), (409, false), (429, true), (503, true)]:
+      setStubResponse(code, %*{"error": "no"})
+      let outcome = enrollManagedFrame(providerUrl, "", "bearer-token-1", "", standaloneConfig())
+      check not outcome.ok
+      check outcome.retryable == again
 
   test "pending boot enrollment file is consumed on success":
     clearLinkState()

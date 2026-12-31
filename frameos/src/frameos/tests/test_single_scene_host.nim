@@ -1379,3 +1379,52 @@ block a_locked_frame_sleeps_under_its_locks_picture:
   localEventSink = nil
   replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
   echo "a locked frame sleeps under its lock's picture ok"
+
+# docs/events.md "Lifecycle": `open` every time a scene becomes the current
+# one. Two switches with no render pass between them: the scene the frame
+# came back to heard "close", so it hears "open" again, alone or on a
+# desktop. A Pi's runner holds this host (runner.nim) and is held to the same
+# in test_runner_loop.nim, "a scene the frame went to and left before it was
+# drawn was open": it said "open" from its own render pass until 2026-12-30,
+# and that pass saw the same scene as before and said nothing.
+block a_scene_closed_is_opened_again_with_no_render_between:
+  var heard: seq[(string, string)]
+  proc plainInit(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger, persistedState: JsonNode): FrameScene =
+    FrameScene(id: sceneId, frameConfig: frameConfig, logger: logger, state: %*{}, refreshInterval: 60.0)
+  proc plainRender(scene: FrameScene, context: ExecutionContext): Image = context.image
+  let record = proc (self: FrameScene, context: ExecutionContext): void =
+    if context.event in ["open", "close"]:
+      heard.add((self.id.string, context.event))
+  let
+    here = "tests/single-scene-host/here".SceneId
+    there = "tests/single-scene-host/there".SceneId
+  var recorded = initTable[SceneId, ExportedInterpretedScene]()
+  for id in [here, there]:
+    recorded[id] = ExportedInterpretedScene(name: id.string, publicStateFields: @[], persistedStateKeys: @[],
+      init: plainInit, render: plainRender, runEvent: record)
+  replaceInterpretedScenesCache(recorded)
+  for desktop in [false, true]:
+    heard.setLen(0)
+    let back = SingleSceneHost(frameConfig: config, logger: logger)
+    back.requestSelect = proc (sceneId: string): bool =
+      back.makeCurrent(sceneId.SceneId)
+      true
+    back.start()
+    back.setWindowed(desktop)
+    back.makeCurrent(here)
+    doAssert back.ensureScene()
+    doAssert back.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": there.string})
+    doAssert back.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": here.string})
+    doAssert back.ensureScene() and back.scene.id == here
+    doAssert heard.filterIt(it[0] == here.string) ==
+      @[(here.string, "open"), (here.string, "close"), (here.string, "open")], $heard
+    # Every "close" a scene heard came after an "open" of its own.
+    for id in [here, there]:
+      var open = false
+      for (scene, event) in heard:
+        if scene == id.string:
+          doAssert (event == "open") != open, $heard
+          open = event == "open"
+    back.setWindowed(false)
+  replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
+  echo "a scene closed is opened again with no render between ok"

@@ -18,6 +18,7 @@ import frameos/channels
 import frameos/single_scene_host
 import frameos/scene_listing
 import frameos/frame_settings_hooks
+import frameos/frame_service_keys
 import frameos/relayed_input
 from frameos/input_state import initInputState, CursorHideMs
 import frameos/cursor_sprite
@@ -52,6 +53,7 @@ import frameos/file_transfer_preview
 import frameos/tones
 import frameos/sound
 import frameos/sound_remote
+import frameos/video_remote
 from frameos/utils/http_client import boundedRequestWithHeaders
 
 # ------------------------------------------------------------------ JS hooks
@@ -400,6 +402,7 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
     # until the page asks again.
     host.setWindowed(false)
     framePage = false
+    holdServiceKeys(false)
     urlImagesOneARender = false
     resetInterpretedScenes()
     keepAppMemoryAcrossProcesses()
@@ -677,6 +680,15 @@ proc wasmFrameSettingsAction(action: string) {.nimcall, gcsafe, raises: [].} =
   ## Nothing to scan for or to watch here.
   discard
 
+proc wasmServiceKeysChanged() {.nimcall, gcsafe, raises: [].} =
+  ## A key typed on the page: the scenes on screen are drawn with it at once,
+  ## every window (`eoSystem` is for the scene in focus, the page itself).
+  {.cast(gcsafe).}:
+    try:
+      sendEvent("render", newJObject(), eoPanel)
+    except Exception as error:
+      log("service keys: " & error.msg)
+
 proc frameos_wasm_set_frame_page(enabled: bool) {.exportc, cdecl.} =
   ## Offer the frame page (the gear in the scene settings, a layout's Control
   ## Panel), as on a frame: the playground and the scene workspace's preview
@@ -687,6 +699,7 @@ proc frameos_wasm_set_frame_page(enabled: bool) {.exportc, cdecl.} =
   frameSettingsRead = wasmFrameSettingsRead
   frameSettingsApply = wasmFrameSettingsApply
   frameSettingsAction = wasmFrameSettingsAction
+  holdServiceKeys(enabled, wasmServiceKeysChanged)
 
 proc frameos_wasm_resize(width, height: cint): bool {.exportc, cdecl.} =
   ## A new size for the frame, kept running: what every scene and window holds
@@ -1077,6 +1090,47 @@ proc frameos_wasm_record_samples(id: cuint, frames: ptr int16, count: cint) {.ex
   ## What the page's microphone heard for a recording, `count` frames of s16
   ## at the recording's rate and channels: into its file.
   remoteRecorded(id.uint32, frames, count.int)
+
+# ------------------------------------------------------------- the video
+
+# The page decodes what `frameos.video` plays (docs/video.md "The browser";
+# video_remote.nim). Off until the page says it plays, as the sound is.
+
+var videoSent, videoBuffer: string
+
+proc frameos_wasm_set_video(plays: cint) {.exportc, cdecl.} =
+  ## 1: the page plays files and URLs; 0: no video.
+  browserSoundRefusal = mediaRefusal
+  remoteVideoStart(plays != 0)
+  videoSent = ""
+
+proc frameos_wasm_video(): cstring {.exportc, cdecl.} =
+  ## What the page plays now (video_remote.remoteVideoPlays) as JSON, when it
+  ## is not what the last call said; "" when it is. Ask after every render
+  ## and event, and at every report of the page's.
+  videoBuffer = ""
+  try:
+    let plays = $remoteVideoPlays(epochTime())
+    if plays != videoSent and not (videoSent.len == 0 and plays == "[]"):
+      videoSent = plays
+      videoBuffer = plays
+  except Exception:
+    discard
+  videoBuffer.cstring
+
+proc frameos_wasm_video_report(report: cstring): bool {.exportc, cdecl.} =
+  ## How each goes (video_remote.remoteVideoHeard). True: render again.
+  try:
+    result = remoteVideoHeard(parseJson($report))
+  except Exception:
+    discard
+
+proc frameos_wasm_video_frame(id, width, height: cint, pixels: pointer, time: cdouble): bool {.exportc, cdecl.} =
+  ## A frame of one, opaque RGBA. True: render again.
+  try:
+    result = remoteVideoFrame(id.int, width.int, height.int, pixels, time.float)
+  except Exception:
+    discard
 
 # ------------------------------------------------------------- the cursor
 

@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import NameOID
 from fastapi import HTTPException
 
-from app.models.frame import Frame, normalize_https_proxy
+from app.models.frame import Frame, is_linked_frame, normalize_https_proxy
 from app.utils.env import get_env_float, get_env_int
 from app.utils.events_contract_gen import REFUSED_BY_ORIGIN
 from app.utils.network import assert_target_allowed, is_safe_host
@@ -355,6 +355,12 @@ async def _fetch_frame_http_bytes(
     take long (e.g. asset uploads crawling over a weak WiFi link);
     `attempts` overrides FRAME_HTTP_RETRIES for a request that must answer
     fast or not at all (a nudge to a frame that may be asleep)."""
+    if is_linked_frame(frame):
+        # No address and no key of ours on it: its own socket to us is the
+        # one way there, and every request here is a verb on it.
+        from app.utils.frame_link_transport import fetch_over_link
+
+        return await fetch_over_link(frame, redis, path=path, method=method, body=body, timeout=timeout)
     control = _is_control_path(path)
     hdrs = _auth_headers(frame, headers, prefer_server_key=control)
     result = await _fetch_frame_http_bytes_once(

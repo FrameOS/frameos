@@ -11,6 +11,10 @@ Vocabulary: **provider** is the cloud (`https://cloud.frameos.net` by default,
 user-editable, same rules as `docs/cloud-link.md`). **Frame** is the device.
 **Owner** is the provider account that enrolled the frame.
 
+A self-hosted backend is a provider too, for Linux frames that enroll with a
+claim token (`docs/api-triality.md` "Linked frames"); it has no device flow and
+sends none of the ESP32's messages.
+
 ## Principles (inherited, load-bearing)
 
 - **Outbound-only.** The frame initiates every connection, including the
@@ -104,7 +108,11 @@ the same origin leaves the variable unset and the field off the wire.
 Devices hold `ws_url` to the same transport rule as `cloud_url`
 (`wss://` anywhere; plain `ws://` only for localhost, `.local`/`.localhost`
 and private-network hosts) and ignore a value that fails it, falling back to
-the `ws_path` flow.
+the `ws_path` flow. A loopback `ws_url` counts only while `cloud_url` is
+loopback too. The Linux runtime does this from FrameOS **2026.12.11**: before
+that it dialed `{cloud_url}{ws_path}` whatever the answer said. It keeps the
+value in `cloud_link.json` as `ws_url`, beside `ws_path`, and its endpoint is
+exempt from the private-network deny like the provider's own.
 
 Errors: `400 invalid_claim_token` (unknown/expired/budget spent), `400
 invalid_public_key`, `429` on abuse, `403 frame_quota_exceeded` when the
@@ -119,7 +127,12 @@ together with a refresh floor held where its pictures are drawn
 the token's budget atomically (single-use by default; see "Multi-use claim
 tokens" under Provisioning), and a use is spent only when a frame is actually
 created — a rejected enrollment leaves the budget untouched, so a device that
-hits the quota can retry the same token once the owner frees a slot.
+hits the quota can retry the same token once the owner frees a slot. So a
+device takes a claim token for dead at a `400` alone and asks again, at its
+own pace, on anything else; a link token (flow B's bearer) is dead at any
+`4xx` but a `429`. One rule for both device profiles
+(`fos_cloud_enroll_answer`): the Linux runtime before **2026.12.11** dropped
+a pending claim at any `4xx` but a `429`, a full account's `403` included.
 
 Retrying is safe: a repeat of the same `(claim_token, public_key)` pair while
 the frame is still pending is idempotent and returns the same `frame_id` with
@@ -376,7 +389,11 @@ cap ("A set in parts" below).
    that a `scenes_get` is worth asking — see "Scenes the frame already had".
 2. Provider → frame: `{"type": "challenge", "nonce": "base64"}` — the nonce is
    at least **32 random bytes**, and the minimum is on the *decoded* length,
-   not on the base64 text.
+   not on the base64 text. A device signs nothing shorter and nothing over
+   256 bytes (`fos_cloud_nonce_ok`, one rule for both device profiles: the
+   ESP32 signed any nonce of 1 byte and more until firmware **2026.12.11**).
+   The Linux runtime counts such a challenge as a rejection; the ESP32 leaves
+   it unanswered and the provider's window closes the socket.
 3. Frame → provider: `{"type": "auth", "signature": "…"}` — proves possession
    of the enrolled private key, so a leaked bearer token alone cannot
    impersonate a device.
@@ -480,7 +497,12 @@ frame → provider message carrying the same `id`.
 Common `error` values, beyond the per-verb ones in the table:
 `unknown_verb` (not in this document), `unsupported_verb` (in this document
 but not in this device's profile), `message_too_large`, `invalid_json`,
-`no_memory`.
+`no_memory`. A message that does not parse is acked `invalid_json` under the
+`id` the device could read off its bytes (the outermost object's, a string
+without escapes or a number), so the durable command fails at once; with no
+such `id` there is nothing to ack. Both profiles read it with one function
+(`fos_cloud_message_id`); the Linux runtime before **2026.12.11** answered
+`invalid_message` with no `id`.
 
 | Verb | Payload | Device behavior |
 |---|---|---|
@@ -562,7 +584,10 @@ to tell "this device is smaller" from "you sent something that is not in the
 protocol". A device answers `"error": "unsupported_verb"` for a verb that is
 in the table but outside its profile, and `"error": "unknown_verb"` for
 anything else. Both are ordinary `ok: false` acks, so a durable command queue
-drains either way.
+drains either way. The provider's own `ack` and `error` (its answer to a
+message it would not take, `frame_not_confirmed` while a frame waits to be
+confirmed) are notices and no verbs: a device answers them nothing and logs
+nothing, on every profile.
 
 **What never becomes a setting.** Everything a provider can change is in the
 table above; the rest of `frame.json` is the device's, whatever else moves

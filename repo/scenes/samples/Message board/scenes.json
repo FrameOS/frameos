@@ -13,6 +13,16 @@
     },
     "fields": [
       {
+        "name": "accessKey",
+        "label": "Unsplash access key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "Free at unsplash.com/developers. Left empty, the Unsplash key saved in the service keys is used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "access": "public",
         "label": "Background image search term",
         "name": "background",
@@ -49,6 +59,19 @@
       }
     ],
     "nodes": [
+      {
+        "id": "state-accessKey",
+        "type": "state",
+        "position": {
+          "x": 3,
+          "y": 109
+        },
+        "data": {
+          "keyword": "accessKey"
+        },
+        "width": 236,
+        "height": 48
+      },
       {
         "data": { "keyword": "render" },
         "dragging": false,
@@ -256,6 +279,14 @@
     ],
     "edges": [
       {
+        "id": "edge-state-accessKey",
+        "source": "state-accessKey",
+        "sourceHandle": "fieldOutput",
+        "target": "106c8fc5-df79-4b5c-978d-e7f2a9445bb7",
+        "targetHandle": "fieldInput/accessKey",
+        "type": "codeNodeEdge"
+      },
+      {
         "id": "fae56663-990c-4ef5-b3a2-857aa971b7e0",
         "source": "8174a506-d5d4-4264-8472-8ae5a0b5f645",
         "sourceHandle": "next",
@@ -392,6 +423,14 @@
         "version": "1.0.0",
         "settings": ["unsplash"],
         "fields": [
+          {
+            "name": "accessKey",
+            "type": "string",
+            "secret": true,
+            "value": "",
+            "label": "Access key",
+            "settingsKey": "unsplash.accessKey"
+          },
           {
             "name": "search",
             "type": "string",

@@ -572,8 +572,10 @@ stops it (it stops by itself with the interpreter). `frameos.videoInfo(src)`
 probes a file (its duration, size, codec) and `frameos.videoFrame(src, { at,
 width, height, keep, timeout })` is one frame as a picture: a thumbnail, a
 camera's still (`timeout` seconds to wait for it, 15 unless given), or a very
-slow movie on e-paper. On an ESP32 and in the editor's preview nothing plays: the
-state is `error`, the `<img>` draws nothing, so show the `error` text there.
+slow movie on e-paper. On an ESP32 nothing plays: the state is `error`, the
+`<img>` draws nothing, so show the `error` text there. In the preview the
+browser plays it, and `videoInfo` and `videoFrame` answer `loading: true` first
+and render the scene again when they know: show a word or two meanwhile.
 `app.frame.video` (FrameOS 2026.12.7+) is true where it plays and false where
 it does not: offer a film only where it is true, and never decide by an
 error's words. A video plays its sound at the frame's volume (2026.12.7+);
@@ -1451,7 +1453,7 @@ interface FrameOSCanvasRef extends FrameOSImageRef {
 }
 /**
  * What frameos.video returns: an image ref an img's src takes, its picture the frame due now (docs/video.md). Its
- * id is 0 when it cannot play (an ESP32, the preview, a missing file): error says why, and an img of it draws nothing.
+ * id is 0 when it cannot play (an ESP32, a preview of one, a missing file): error says why, and an img of it draws nothing.
  */
 interface FrameOSVideoRef extends FrameOSImageRef {
   video: string;
@@ -2640,18 +2642,20 @@ declare const frameos: {
   /** Ends the app's recording called key: the file is whole when this returns, state "done" (FrameOS 2026.12.7+).
    * The ref of a key that is not recording has id 0. */
   stopRecord(key: string): FrameOSRecordingRef;
-  /** What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read. */
+  /** What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read.
+   * In the browser's preview loading is true until it was read, and the scene renders again. */
   videoInfo(
     src: string,
     options?: { storage?: string; headers?: Record<string, string> }
-  ): { width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; error?: string };
+  ): { width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; loading?: boolean; error?: string };
   /**
    * One frame of a video as a picture, at seconds in (0 by default), decoded at width x height (the canvas's size
    * by default, cover by default): a thumbnail, a camera's still, or a very slow movie on e-paper. keep holds it for
    * later renders as fetchImage's keep does. timeout is how many seconds it is waited for (1 to 120; 15 for a URL
    * when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer. whole
    * (FrameOS 2026.12.3+) is the frame at the video's own size, not scaled or cut to a box: a camera's still to place
-   * with placeImage (width and height then only bound the decode of a frame far bigger than them).
+   * with placeImage (width and height then only bound the decode of a frame far bigger than them). In the browser's
+   * preview the first call answers loading: true and no image, and the scene renders again when the frame is in.
    */
   videoFrame(
     src: string,
@@ -2666,7 +2670,7 @@ declare const frameos: {
       storage?: string;
       headers?: Record<string, string>;
     }
-  ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string };
+  ): { image: FrameOSImageRef | null; width?: number; height?: number; loading?: boolean; error?: string };
   /**
    * The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to
    * bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.

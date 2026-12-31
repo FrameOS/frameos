@@ -478,6 +478,7 @@ export interface FrameCapabilityInput {
   // The inputs of isAdminApiOnlyFrame — how (whether) this backend gets a
   // shell on the frame.
   mode?: string | null
+  linked?: boolean | null
   agent?: { agentEnabled?: boolean | null; agentRunCommands?: boolean | null } | null
   ssh_pass?: string | null
   ssh_keys?: readonly unknown[] | null
@@ -679,7 +680,9 @@ const embeddedHardwareHiddenMenuActions: readonly FrameMenuAction[] = [
  * A Linux frame this backend reaches only over the frame's own admin HTTP
  * API: an adopted generic Buildroot card, which ships no FrameOS Remote and
  * on which this backend holds neither an SSH key nor a password, or an
- * Android frame, whose app runs neither sshd nor a Remote. Mirrors
+ * Android frame, whose app runs neither sshd nor a Remote, or a frame linked
+ * over the cloud's protocol (`linked`: the backend answers the same routes
+ * over the frame's own socket). Mirrors
  * `frame_has_shell_access()` (backend/app/models/frame.py), inverted — keep
  * the two in step. Such a frame is managed the way the cloud manages one:
  * scenes, settings, service keys, assets and fonts go over its API, FrameOS
@@ -687,7 +690,7 @@ const embeddedHardwareHiddenMenuActions: readonly FrameMenuAction[] = [
  * ever installs a shell on it.
  */
 export function isAdminApiOnlyFrame(frame?: FrameCapabilityInput | null): boolean {
-  if (isAndroidFrame(frame)) {
+  if (isAndroidFrame(frame) || frame?.linked) {
     return true
   }
   if (!frame || (frame.mode ?? 'rpios') !== 'buildroot') {

@@ -17,6 +17,26 @@
     },
     "fields": [
       {
+        "name": "url",
+        "label": "Immich address",
+        "type": "string",
+        "value": "",
+        "placeholder": "https://photos.example.com",
+        "hint": "Left empty, the Immich address and key saved in the service keys are used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "apiKey",
+        "label": "Immich API key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "In Immich: Account settings, API keys. An address typed above needs its key here too.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "mode",
         "label": "Show",
         "type": "select",

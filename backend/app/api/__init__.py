@@ -41,6 +41,7 @@ from . import virtual_display  # noqa: E402, F401  (its routes: a frame on a Sam
 from .firmware_release import *  # noqa: E402, F403
 from .frame_bootstrap import *  # noqa: E402, F403
 from .frames import *  # noqa: E402, F403
+from . import frame_links  # noqa: E402, F401  (its routes: frames on the cloud's protocol)
 from .fonts import *  # noqa: E402, F403
 from .log import *  # noqa: E402, F403
 from .photos import *  # noqa: E402, F403

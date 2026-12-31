@@ -2,8 +2,9 @@
 
 *Written 2026-08-30. This file carries only open work — history lives in
 git. Read cold: each item says what exists before what to do.
-When an item ships, delete it. Content, cloud services, manual test
-sweeps and repo-wide odds and ends live in `docs/todo.md`,
+When an item ships, delete it; the numbers of the others stay, because
+code and docs name them (item 2, the hardware bench, is done). Content, cloud services, manual
+test sweeps and repo-wide odds and ends live in `docs/todo.md`,
 `docs/scenes-todo.md` and `docs/manual-testing-todo.md`; this file is only
 the work that makes the architecture smaller or decided.*
 
@@ -31,6 +32,13 @@ the work that makes the architecture smaller or decided.*
   Nim refs across a `.so` under ORC crash the host).
 - An ESP32 verb layer in Nim is a settled **no** (+57 KB flash, measured);
   the shared generated contract + fixtures is the dedup mechanism.
+- The hardware bench is **built** (`tools/frame-bench`,
+  `.claude/skills/frame-bench/SKILL.md`): releases
+  2026.12.6 to 2026.12.9 each ran on 12 to 14 frames (ESP32-S3 LCDs, AMOLED
+  and e-paper, a Pi 5 and a Pi Zero W), with the results in the
+  `frameos-benchmarks` repository. A person starts it, and it judges the frame's own log lines and
+  timings, not a photograph of the panel. What still needs a hand or an eye
+  is `docs/manual-testing-todo.md`'s.
 - "Both control planes" and "the cloud has no shell verbs, on purpose"
   (`docs/todo.md`) both stand.
 
@@ -49,49 +57,19 @@ scene** forwards to it with no cloud account.
   loop, detached conversion jobs, zip input on the page, `via: "cli"`,
   nginx `proxy_read_timeout` checked against the route's 300 s.
 
-## 2. The hardware-in-the-loop bench
+## 3. The cloud renders for thin clients: the Pico is left
 
-Gated on nothing; gates everything else in practice. The server planes, the
-shared SPA and the firmware's portable modules all have unit suites and the
-ESP32 boots under QEMU, but no CI ever lights a panel, and the open boxes in
-`docs/manual-testing-todo.md` shrink only when a person sits at a bench.
+A board below the capability line has its scenes rendered by its control
+plane: the thin-client design, not an image proxy (`docs/cloud-principles.md`),
+and on the cloud a paid-plan entitlement (`cloud/docs/accounting-todo.md`
+§0.2). Which side renders is a row per platform (`EMBEDDED_PLATFORMS`,
+`localRenderSupported`), and a new panel is a board table and a driver. The
+ESP32-C3 is done on both planes.
 
-- [ ] One shelf: a Pi (HDMI + one SPI e-ink), a Seeed E1004, one 7-colour
-  Waveshare, on a self-hosted runner with power control.
-- [ ] On every release tag (not every PR): flash/deploy the release,
-  render a known scene, photograph or read back the framebuffer, diff.
-- [ ] Fold the recurring checks from `docs/manual-testing-todo.md` (flash,
-  first boot, OTA, display power) into its suite one by one; that file
-  shrinks to zero and stays there.
-- [ ] Exit: "shipped" and "renders on hardware" mean the same thing for
-  at least one board per architecture.
-
-## 3. Thin vs fat rendering — ruled and enforced, the hub renderer is missing
-
-Both architectures exist and work: `localRenderSupported` forks esp32-s3
-(local-render C) from esp32-c3/Pico (the backend FOSB path). The policy is
-settled: a hub rendering a whole *scene* for a board below the capability
-line is the thin-client design, not an image proxy
-(`docs/cloud-principles.md`), and on the cloud it is a paid-plan entitlement
-— N frames *and* a 300 s minimum refresh interval, none on the free tier —
-which both enrollment flows and the settings push enforce
-(`cloud/docs/accounting-todo.md` §0.2). What is left is code:
-
-- [ ] The cloud renders for thin clients. Done for the ESP32-C3: the
-  firmware links to the cloud and pulls its picture from
-  `GET …/embedded/render` (firmware 2026.11.7 on, `docs/cloud-frames.md`
-  "Hardware the cloud renders for"), counted against the plan's
-  `cloud_rendered_frames`, and the cloud's flasher offers the C3 boards
-  (2026-11-25), refusing one before it flashes when the plan has no room.
-  Left: the Pico's half (`docs/embedded-todo.md` "No FrameOS Cloud link"):
+- [ ] The Pico's half (`docs/embedded-todo.md` "No FrameOS Cloud link"):
   enrollment, the WebSocket, the render pull pointed at the cloud, the
   contract's `pico` profile and a way to set one up from the cloud. Until
   then the self-hosted backend is a Pico's only control plane.
-- [ ] The capability line is data, not per-board fights. New boards declare
-  PSRAM and get a renderer assigned; the fat path stops being re-earned
-  8 MB board by 8 MB board.
-- [ ] Exit: a new panel bring-up touches a board table and a driver, not
-  the rendering architecture.
 
 ## 4. Preview / firmware version skew
 
@@ -100,43 +78,38 @@ The wasm renderer is a signed release artifact the cloud pins from
 direction only — preview = last release, frame = whatever it runs:
 
 - [ ] Every release note lists interpreter changes since the last; that is
-  the only skew document.
+  the only skew document. The notes are written for each release
+  (`tools/generate_release_notes.py`), but its prompt asks for no such list.
 
-## 5. Grow the loadable catalog toward the built-in one
+## 5. Grow what a scene can do from what people convert
 
-The firmware's built-in catalog (`frameos/src/apps`) is still bigger than
-the loadable one (`repo/apps`). The converter's misses are
-the roadmap, not a porting program. A built-in that
-gets a JS replacement is retired through `docs/retired-apps.json`
-(docs/retired-apps.md): stored scenes move to the JS app, older firmware is
-still sent the Nim keyword, and the Nim app goes in the same change.
+The built-in nodes are JavaScript now: functions of the graph interpreter
+over calls any app has (`docs/graph-interpreter.md`). Only `data/qr`,
+`render/image`, `render/split` and `render/text` keep a Nim app beside it.
+What is left is demand:
 
 - [ ] Each primitive that clears a real cluster (the `scene_convert`
   event's `manual_port_primitives` counts them) gets a bridge call or a
-  JS port of the built-ins it unblocks — demand-ordered, one at a time,
-  never a bulk port. `docs/retired-apps.json` lists what has gone that way. What stays Nim on purpose:
-  `downloadImage` (the planner tests' decoder producer, no flash to save),
-  `downloadUrl` (spooled bodies for `icalJson`), `localImage` (folders and
-  color sidecars), the render/logic primitives and the big date apps.
+  JS app — demand-ordered, one at a time, never a bulk port.
 - [ ] Exit is directional, not total: the next ten scenes people actually
   convert or build need zero Nim changes.
 
 ## 6. Keep the contract discipline ahead of the drift
 
-The cloud-frames contract works (20 verbs on both device planes, one
-generated table, shared fixtures, three thin validators). The
-rule for a scene that carries Nim is pinned the same way
-(`docs/scene-nim-fixtures.json`; new cases go in the JSON first), and
-so is the settings-key split: every single-plane key in
-`docs/cloud-frames-contract.json` carries `parity: {only, why}`, and the
-tests cap the count at 10 linux-only / 9 esp32-only — the cap can only go
-down (each raise carries its reason in that key's `parity.why`).
-Standing rule rather than a task:
+The cloud-frames contract works (26 verbs, 24 of them on both device planes;
+one generated table, shared fixtures, four thin validators). The rule for a
+scene that carries Nim is pinned the same way (`docs/scene-nim-fixtures.json`;
+new cases go in the JSON first), and so is the settings-key split: every
+single-plane key in `docs/cloud-frames-contract.json` carries
+`parity: {only, why}`, and the tests cap the count, at 10 linux-only / 36
+esp32-only today. Raising the cap is a decision, with its reason in that
+key's `parity.why`. Standing rule rather than a task:
 
 - [ ] `fos_cloud.c` beside `hub_client.nim` is the accepted cost of the C
   decision — hold the line: new verbs land as contract entry + fixtures +
-  both walkers in one PR, and any helper that can live in a generated table
-  (not hand C and hand Nim) does.
+  every walker in one PR, and a rule both clients need is one C file
+  (`frameos/src/frameos/cloud/fos_cloud_link.h` has the link's own) or a
+  generated table, never hand C and hand Nim.
 
 ## 7. The backend becomes a provider (the cloud model)
 
@@ -157,12 +130,28 @@ device's own signed self-upgrade, with the shell verbs refused and hidden.
 Deliberately NOT an escalation path: nothing installs a Remote or an SSH key
 on such a card.
 
-- [ ] Stage 1: the backend hosts the management WebSocket. Either port
-  `cloud/apps/frame-hub` (~3.7k lines of TS: session auth, protocol,
-  queue, rate limits) into the FastAPI app or run the hub as a sidecar
-  the add-on ships; either way it passes the contract fixtures as the
-  fourth walker. Exit: a cloud-enrolled frame pointed at a backend URL
-  behaves identically.
+Stage 1 is in place too (2026-12-29, `docs/api-triality.md` "Linked
+frames"): the backend hosts the management WebSocket in the FastAPI app
+(`backend/app/ws/frame_hub.py`), enrolls frames by claim token, serves their
+service keys and passes the contract fixtures as the fourth walker. A Linux
+frame given a claim token and this backend's address where it would have the
+cloud's is managed over its own socket, with no change on the frame (tried
+with the released 2026.12.10 runtime). What it left:
+
+- [ ] ESP32 and Pico boards are refused at enrollment
+  (`unsupported_platform`): a set over 512 KiB has to go out in the cloud's
+  parts and patches (`lib/scenes-patch.ts`), and a board has its pulls.
+- [ ] There is no UI: a claim token is minted over the API
+  (`POST …/frames/claim_tokens`), and the device flow (the code on the
+  frame's own screen) is the cloud's alone. Both are stage 2's.
+- [ ] Local network access. The runtime holds any provider's scenes off the
+  LAN until it is turned on (`docs/lan-access.md`), and a backend's owner
+  expects no such block. The verbs that turn it on with the panel's code are
+  not sent by this backend; the frame's own admin page has the switch. And a
+  frame that still runs a provider's scenes cannot enroll with another
+  provider on the LAN: the exemption is the linked provider's address, not
+  the one it is about to enroll with (`hub_client.nim` `policyCacheExempt`).
+
 - [ ] Stage 2: adoption is enrollment. The device mints its keypair, the
   backend mints the token, the write-back sets the provider URL — the
   same write-back adoption does today with `serverHost`. The setup portal,
@@ -197,6 +186,4 @@ Roughly in the order they would come back:
   `docs/api-triality.md`) shrink through item 7, not through a rewrite.
 - **SSH / terminal in the cloud** — a backport candidate once item 7
   stage 4 retires them from the backend (opt-in, never a default verb).
-- **Porting the Nim built-ins wholesale** — item 5 is the demand-driven
-  version; wholesale stays parked.
 - **The cloud's scope** (is this a canvas or a company) — unanswered; no new cloud surface until it is.

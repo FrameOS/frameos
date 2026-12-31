@@ -20,6 +20,8 @@
 //        Upload and Download (frameos/file_transfer_preview.nim). `ready`'s `fileTransfer` says the bundle took it.
 //        lanAccess: the previewed cloud frame's local network access (docs/lan-access.md); `false` makes the
 //        runtime refuse private hosts the way that frame would. Absent = nothing to copy, nothing refused.
+//        video: the page plays what `frameos.video` plays (docs/video.md "The browser"): files and
+//        URLs. Absent or false: no video, as on a plane's render. `ready`'s `video` says it took.
 //        sound: the page plays what `frameos.audio` plays (docs/audio.md "The browser"), mixing at `soundRate`
 //        (its AudioContext's, 48000 until it has one): `sound` messages out, `soundReport` in. Absent or
 //        false: `frameos.audio` answers "No sound here", as on a plane's render. `ready`'s `sound` says it took.
@@ -49,6 +51,8 @@
 //                                          what was heard of each lately, `data` an ArrayBuffer of `frames` stereo s16,
 //                                          `recorded` [{id, frames, data}] what the microphone heard for a recording,
 //                                          `frames` of s16 at the recording's rate and channels
+//   {type: 'videoReport', report}         how each video goes: [{id, state, seeks, time, duration, width, height, error}]
+//   {type: 'videoFrame', id, width, height, time, data}  a frame of one at the size asked, opaque RGBA (transferred)
 //   {type: 'soundFile', path}              the page let go of a file's bytes that a sound plays: sent again
 // Messages out:
 //   {type: 'ready', sceneInfo, sceneStateSeeded, browserAssets, runtimeVersion, pointerEvents, inputEvents, gpioEvents,
@@ -83,6 +87,10 @@
 //                                            `files` [{path, signature, data}] the first time (`data` an ArrayBuffer);
 //                                            `records` [{id, rate, channels, paused}] the recordings its microphone
 //                                            hears for (remoteRecords), answered in `soundReport`'s `recorded`
+//   {type: 'video', plays, files}            what the page plays now (docs/video.md "The browser"): `plays` is
+//                                            frameos/video_remote.nim remoteVideoPlays, a `src` that starts with
+//                                            "/" a file of the runtime's, its bytes in `files` as in `sound`
+//   {type: 'videoTaken', id}                 the frame of video `id` was drawn: the page may send its next
 //   {type: 'fileRequest', id, op, name, data?} the Files scene asks the page: op 'upload' (pick files from the
 //                                            computer for the folder `name`, answered with `fileUpload`) or
 //                                            'download' (save `data`, an ArrayBuffer, as `name`, answered with
@@ -1037,11 +1045,13 @@ function renderNow() {
     postCursor()
     postTones()
     postSound()
+    postVideo()
     postMemory(0)
   } catch (e) {
     post({ type: 'error', message: 'render crashed: ' + errorText(e) })
   } finally {
     rendering = false
+    videoFramesDrawn()
     void persistAssetsIfChanged()
     scheduleNextRender()
   }
@@ -1270,6 +1280,14 @@ async function init(msg) {
       call('frameos_wasm_set_sound', null, ['number'], [Math.floor(Number(msg.soundRate) || 48000)])
       soundOn = true
     }
+    // The page plays what `frameos.video` plays (docs/video.md "The browser").
+    videoOn = false
+    videoFilesSent.clear()
+    videoFramesHeld.clear()
+    if (msg.video && typeof Module._frameos_wasm_set_video === 'function') {
+      call('frameos_wasm_set_video', null, ['number'], [1])
+      videoOn = true
+    }
     const loaded = call('frameos_wasm_load_scenes', 'number', ['string'], [msg.scenesJson])
     if (!loaded) {
       throw new Error('no scenes loaded: ' + lastError())
@@ -1322,6 +1340,8 @@ async function init(msg) {
       fileTransfer: fileTransferOn,
       // The page plays `frameos.audio` (2026.12.7): `sound` out, `soundReport` in.
       sound: soundOn,
+      // The page plays `frameos.video`: `video` out, `videoReport` and `videoFrame` in.
+      video: videoOn,
     })
     clipboardChanges = hasClipboard() ? call('frameos_wasm_clipboard_changes', 'number', [], []) : -1
     renderNow()
@@ -1498,6 +1518,117 @@ function soundReport(msg) {
   postSound()
 }
 
+// ------------------------------------------------------------------ video
+
+// `frameos.video` (docs/video.md "The browser"): the runtime says what plays
+// and at which size, the page decodes it and hands over a frame at a time,
+// the next once this one was drawn.
+let videoOn = false
+const videoFilesSent = new Map()
+const videoFramesHeld = new Set()
+
+function postVideo() {
+  if (!videoOn || !Module) {
+    return
+  }
+  let plays = null
+  try {
+    const text = call('frameos_wasm_video', 'string', [], [])
+    if (!text) {
+      return
+    }
+    plays = JSON.parse(text)
+  } catch (e) {
+    return
+  }
+  // The page lets go of a file nothing plays; it is sent again when one does.
+  for (const path of [...videoFilesSent.keys()]) {
+    if (!plays.some((play) => play.src === path)) {
+      videoFilesSent.delete(path)
+    }
+  }
+  const files = []
+  const transfer = []
+  for (const play of plays) {
+    const path = String(play.src || '')
+    if (!path.startsWith('/') || videoFilesSent.has(path)) {
+      continue
+    }
+    try {
+      const signature = soundSignature(Module.FS.stat(path))
+      const bytes = Module.FS.readFile(path)
+      const data = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer
+      files.push({ path, signature, data })
+      transfer.push(data)
+      videoFilesSent.set(path, signature)
+    } catch (e) {
+      // gone since: the page says it failed
+    }
+  }
+  post({ type: 'video', plays, files }, transfer)
+}
+
+function videoReport(msg) {
+  if (!videoOn || !Module) {
+    return
+  }
+  try {
+    if (call('frameos_wasm_video_report', 'boolean', ['string'], [JSON.stringify(msg.report || [])])) {
+      picturesArrived()
+    }
+  } catch (e) {
+    post({ type: 'log', message: 'video report failed: ' + errorText(e) })
+  }
+  postVideo()
+}
+
+function videoFrame(msg) {
+  const id = Number(msg.id) || 0
+  const width = Math.floor(Number(msg.width) || 0)
+  const height = Math.floor(Number(msg.height) || 0)
+  const bytes = width * height * 4
+  let shown = false
+  if (videoOn && Module && msg.data instanceof ArrayBuffer && bytes > 0 && msg.data.byteLength === bytes) {
+    const ptr = Module._malloc(bytes)
+    if (ptr) {
+      try {
+        Module.HEAPU8.set(new Uint8Array(msg.data), ptr)
+        shown = call(
+          'frameos_wasm_video_frame',
+          'boolean',
+          ['number', 'number', 'number', 'number', 'number'],
+          [id, width, height, ptr, Number(msg.time) || 0]
+        )
+      } catch (e) {
+        post({ type: 'log', message: 'video frame failed: ' + errorText(e) })
+      } finally {
+        Module._free(ptr)
+      }
+    }
+  }
+  if (!shown) {
+    post({ type: 'videoTaken', id })
+    return
+  }
+  videoFramesHeld.add(id)
+  if (!fastMode && !fastRequestSent) {
+    fastRequestSent = true
+    post({ type: 'fastRenderRequest', intervalMs: 33 })
+  }
+  const delay = fastMode ? 0 : THROTTLE_MS
+  if (!rendering && !(renderTimer && renderDueAt <= Date.now() + delay)) {
+    setRenderTimer(delay)
+  }
+}
+
+// After a render: the frames it was made for were drawn.
+function videoFramesDrawn() {
+  for (const id of videoFramesHeld) {
+    post({ type: 'videoTaken', id })
+  }
+  videoFramesHeld.clear()
+}
+
 function setClipboard(text) {
   if (!hasClipboard()) {
     return
@@ -1516,6 +1647,7 @@ function dispatchEvent(name, payload) {
     postClipboardIfChanged()
     postTones()
     postSound()
+    postVideo()
   } catch (e) {
     post({ type: 'error', message: 'event failed: ' + errorText(e) })
   }
@@ -1609,6 +1741,8 @@ const RUNTIME_MESSAGES = new Set([
   'fileTransferDone',
   'soundReport',
   'soundFile',
+  'videoReport',
+  'videoFrame',
 ])
 
 self.onmessage = (ev) => {
@@ -1697,6 +1831,12 @@ self.onmessage = (ev) => {
       break
     case 'soundReport':
       soundReport(msg)
+      break
+    case 'videoReport':
+      videoReport(msg)
+      break
+    case 'videoFrame':
+      videoFrame(msg)
       break
     case 'soundFile':
       soundFileWanted(msg.path)

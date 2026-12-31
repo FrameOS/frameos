@@ -662,8 +662,11 @@ page, and nothing is saved.
 - Typed keys are read off the host when an app first asks for one, on the
   render thread (`serviceKeysLoad` / `serviceKeysSave`, set by
   `frame_settings_linux.nim` and `embedded_runtime.nim`; an ESP32's NVS is
-  `fos_service_keys_load` / `_save` in `fos_frame_settings.c`). A host that
-  sets neither (the browser, a plane's render of a board) offers no page.
+  `fos_service_keys_load` / `_save` in `fos_frame_settings.c`). The browser
+  (the playground, a scene preview) holds them in the runtime's memory
+  (`holdServiceKeys`), gone with a reload or a Restart, and draws
+  the scenes again on a save. A host that sets
+  neither (a plane's render of a board) offers no page.
   They are not among the three hooks, so `frameos.frame` (the Terminal,
   docs/terminal.md) neither reads nor types them. Save logs
   `settings:frame:keys` with the fields' names, never a value.

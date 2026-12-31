@@ -258,6 +258,67 @@ implements); `profiles` is read on the provider side, where the cloud uses it
 to gate what it sends a frame of a given plane and the management UI
 disables-with-reason any control whose frame profile lacks the verb.
 
+### One set of rules for both clients
+
+There are two clients of this protocol: the ESP32 firmware's
+(`embedded/esp32/main/fos_cloud.c`, on esp_websocket_client and cJSON) and
+the Linux runtime's (`frameos/src/frameos/cloud/*.nim`, a thread on Nim's
+sockets and std/json). They were written apart and had drifted: the same
+status of the provider ended a link on one and was asked again on the other.
+
+What the protocol says, as opposed to what a host does about it, is now one
+file that both compile, `frameos/src/frameos/cloud/fos_cloud_link.h` (a
+header and nothing else, like `schedule/fos_schedule_due.h`), beside the
+provider URL rules in `fos_url_guard.c` (the firmware has the folder on its
+include path and lists the `.c` in `main/CMakeLists.txt`; the runtime
+reaches both through `cloud/link_rules.nim`, which also compiles
+`fos_cloud_link.c`, a file that only includes the header: a release is
+cross-built from the C files a Nim module names and the headers those
+include, so a header no C file includes is not found there). Values go in and a decision
+comes out: no socket, no JSON tree, no allocation, no log line, so a host
+keeps its transport, its JSON, its storage and its words.
+
+| Rule | Function | Before |
+|---|---|---|
+| The redial window: a delay from its upper half, the window doubling to a ceiling, an attempt's end counted once | `fos_cloud_redial_delay` | written out in each client |
+| What is a rejection of the link token: a `401` or `403` on the upgrade, a `4401` close (never `4408`) | `fos_cloud_dial_rejected`, `fos_cloud_close_rejected` | the same on both |
+| Three rejections in a row demote | `fos_cloud_rejected`, `fos_cloud_accepted` | the same on both |
+| A challenge's nonce is 32 to 256 bytes once decoded | `fos_cloud_nonce_ok` | the ESP32 signed one of 1 byte; the runtime had no upper bound |
+| The `id` of a message that does not parse, read off its bytes, so it is acked `invalid_json` now | `fos_cloud_message_id` | the runtime answered `invalid_message` with no id, and the command waited out its timeout |
+| `POST /api/frames/enroll`: a claim token is dead at a `400` alone, a link token at any `4xx` but a `429` | `fos_cloud_enroll_answer` | the runtime dropped a claim at a full account's `403` |
+| `POST /api/device/poll`: no answer, `428`, `429` and `5xx` leave the code up | `fos_cloud_poll_answer` | the runtime ended the link on a `429` or a `502` |
+| The poll interval is the provider's where it is 1 to 60 s, else 5 | `fos_cloud_poll_interval_s` | the runtime had no upper bound |
+| `http://` and `ws://` only to a local host; the host that is checked is the host that is dialed | `fos_url_transport_ok`, `fos_url_host_port` | a second copy in Nim that read `010.0.0.1` as private (the resolver reads 8.0.0.1) and `fd.example.com::` as an IPv6 literal; the C read `[::1]@example.com` as local |
+| the socket is dialed at the enrollment's `ws_url` where it holds: the same transport rule, and a loopback one only while the provider is loopback | `fos_ws_url_matches_provider`, the runtime's `wsUrlOk` | the runtime ignored every `ws_url` and dialed `{provider}{ws_path}` (until 2026.12.10), so a hub on another origin or port never saw a Linux frame |
+
+What stays each host's, on purpose, and is an argument or the caller's own
+code:
+
+- **The numbers of the redial window**: 5 s to 5 min on the ESP32, 3 s to
+  60 s on the Linux runtime.
+- **When the window starts over**: at `ready` on the ESP32, after a session
+  that lived a minute on the Linux runtime.
+- **When the row of rejections ends**: at `ready` on the ESP32 (the wire
+  spec's words). The Linux runtime ends it at any session that did not end
+  in a rejection, because it also counts a `401` of the HTTP API met after
+  `ready` (the service settings fetch), and ending the row at `ready` would
+  let that one never demote.
+- **A message over the size limit**: the ESP32 (512 KiB) acks
+  `message_too_large` under the id it read; the Linux runtime (4 MiB, the
+  hub's own limit) closes the socket. Both are what the wire spec allows.
+- **Liveness, batching of logs, the claim's retry pace**: the transport's
+  and the host's.
+- **What a verb does**, and the verb table's walker, which is still two
+  (`fos_cloud_contract.c` over cJSON, `contract.nim` over std/json), held
+  together by `docs/cloud-frames-fixtures.json`.
+
+A new rule that both clients follow is a function there and a call in each,
+with a case in `embedded/esp32/main/tests/test_fos_cloud_link.c` (which runs
+under the sanitizers and ends in a fuzz of the one reader of bytes the frame
+did not make) and in the runtime's `cloud/tests/test_cloud_link_rules.nim`.
+`backend/app/tasks/tests/test_esp32_cloud_link.py` reads both clients for a
+rule written out again.
+
 ### Device identity and enrollment secrets
 
 - Today's model (backend mints `agentSharedSecret`, stores it in its DB) is

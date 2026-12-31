@@ -85,7 +85,11 @@ idf_component_register(
         "fos_cloud.c"
         "fos_mdc.c"
         "fos_emdx.c"
-        "fos_url_guard.c"
+        # The provider URL rules, one file for every host, beside the cloud
+        # link's rules (fos_cloud_link.h, a header): frameos/src/frameos/cloud.
+        # The Linux runtime's client compiles the same two
+        # (cloud/docs/cloud-frames.md "One set of rules for both clients").
+        "../../../frameos/src/frameos/cloud/fos_url_guard.c"
         "fos_cloud_contract.c"
         "fos_json.c"
         "fos_json_guard.c"
@@ -130,6 +134,7 @@ idf_component_register(
     PRIV_INCLUDE_DIRS
         "../../../frameos/src/frameos/motion"
         "../../../frameos/src/frameos/audio"
+        "../../../frameos/src/frameos/cloud"
         "../../../frameos/src/frameos/schedule"
     PRIV_REQUIRES
         nvs_flash
