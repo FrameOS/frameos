@@ -64,11 +64,16 @@ AREAS: dict[str, list[tuple[str, bool]]] = {
     # Kitchen sink: frameos/ itself, repo/ (assets), docs/ fixtures, the root
     # manifests, frontend/ (the frame's admin bundle is built from
     # frontend/src, and prepare_assets.py fingerprints it), e2e/scenes (read by
-    # test_interpreter_svg_paint_strips.nim), the ESP32's unicode case wrap.
+    # test_interpreter_svg_paint_strips.nim), the ESP32's unicode case wrap,
+    # and the two backend tools the Kitchen sink's canvas rule step runs.
     "runtime": [
         ("e2e/scenes/**", True),
         # test_unicode_case_wrap.nim compiles the firmware's case wrap.
         ("embedded/esp32/components/frameos_quickjs/fos_unicode_case.c", True),
+        # frameos/tools/wasm_canvas_rule.mjs asks the rule through the
+        # backend's tool and renders as a board through its harness.
+        ("backend/tools/wasm_canvas_rule.mjs", True),
+        ("backend/tools/embedded_wasm_render.mjs", True),
         *irrelevant(
             "cloud/**",
             "cloud-frontend/**",

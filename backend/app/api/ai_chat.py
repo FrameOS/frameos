@@ -259,18 +259,14 @@ async def ai_chat_turn(data: AiChatRequest, request: Request, db: Session = Depe
             return RenderedScene(
                 None, "The scene renderer is not available on this backend (Node.js or the wasm runtime is missing)."
             )
-        limits = render_device.limits(width, height) if render_device else None
+        board = render_device.board() if render_device else None
         result = await render_scene(
-            render_frame, width, height, scene_id=scene_id, scenes_override=scenes, device_limits=limits
+            render_frame, width, height, scene_id=scene_id, scenes_override=scenes, board=board
         )
         rendered_in = f"the frame's memory: {render_device.label}" if render_device else None
         if result.rgba is None:
-            if result.out_of_memory and limits:
-                error = describe_out_of_memory(
-                    int(result.out_of_memory.get("refusedBytes") or 0),
-                    int(result.out_of_memory.get("usedBytes") or 0),
-                    limits,
-                )
+            if result.out_of_memory and board:
+                error = describe_out_of_memory(result.out_of_memory)
                 return RenderedScene(None, error, rendered_in, out_of_memory=True, logs=result.scene_logs)
             return RenderedScene(
                 None,
@@ -320,10 +316,9 @@ async def ai_chat_turn(data: AiChatRequest, request: Request, db: Session = Depe
             return None
         width, height = _render_size(None, target) or (800, 480)
         main = next((scene for scene in scenes if scene.get("default")), scenes[0])
-        limits = device.limits(width, height)
         try:
             result = await render_scene(
-                target, width, height, scene_id=main.get("id"), scenes_override=scenes, device_limits=limits
+                target, width, height, scene_id=main.get("id"), scenes_override=scenes, board=device.board()
             )
         except RenderQueueFull:
             return None
@@ -332,11 +327,7 @@ async def ai_chat_turn(data: AiChatRequest, request: Request, db: Session = Depe
         return json.dumps({
             "ok": False,
             "installed": False,
-            "error": describe_out_of_memory(
-                int(result.out_of_memory.get("refusedBytes") or 0),
-                int(result.out_of_memory.get("usedBytes") or 0),
-                limits,
-            ),
+            "error": describe_out_of_memory(result.out_of_memory),
             "rendered_in": f"the frame's memory: {device.label}",
             "note": INSTALL_OUT_OF_MEMORY_NOTE,
         })

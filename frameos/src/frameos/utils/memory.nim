@@ -27,9 +27,9 @@ when defined(frameosEmbedded):
   const
     # Keep headroom for the packed framebuffer, preview snapshot and the
     # C-side HTTP/TLS buffers that also live in PSRAM. The same 1.5 MiB as
-    # FOS_RENDER_PSRAM_RESERVE (frameos_display.c) and
-    # EMBEDDED_RENDER_PSRAM_RESERVE_BYTES (backend): it was 1_536_000 here,
-    # a decimal-MB slip 36 KB short of the other two.
+    # FOS_RENDER_PSRAM_RESERVE (canvas/fos_canvas_rule.h): it was 1_536_000
+    # here, a decimal-MB slip 36 KB short of that one and of the copy the
+    # backend had.
     EmbeddedReserveBytes = 1536 * 1024
 elif defined(frameosWasm):
   # The preview's simulated device ceiling (tools/wasm/fos_wasm_mem.c). With
@@ -124,7 +124,8 @@ var panelMemoryBytes*: proc(): int {.nimcall, gcsafe, raises: [].}
   ## reserve (embedded_runtime.nim, from fos_display_render_psram_bytes); in
   ## the preview running as one, its RGBX canvas (wasm_main.nim): the
   ## simulated ceiling is the device's heap plus what the canvas costs extra
-  ## there (devices.ts esp32PreviewMemoryBytes), so both leave the same.
+  ## there (the canvas rule's fos_board_heap_bytes and
+  ## fos_board_overhead_bytes), so both leave about the same.
 
 proc sceneMemoryBytes*(): int =
   ## What a device leaves its scenes once the panel has what it needs

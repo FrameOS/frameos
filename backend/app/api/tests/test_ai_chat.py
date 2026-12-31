@@ -298,7 +298,7 @@ async def test_render_scene_on_an_esp32_renders_in_the_frames_memory(async_clien
         return SceneRender(
             None,
             error="render ran out of memory",
-            out_of_memory={"refusedBytes": 7_680_004, "usedBytes": 8_416_300},
+            out_of_memory={"refusedBytes": 7_680_004, "usedBytes": 8_416_300, "limitBytes": 9_957_888, "overheadBytes": 3_840_000},
             scene_logs=['{"event":"render:scene"}'],
         )
 
@@ -318,8 +318,9 @@ async def test_render_scene_on_an_esp32_renders_in_the_frames_memory(async_clien
     )
     assert response.status_code == 200, response.text
 
-    assert asked[0]["device_limits"]["memoryBytes"] == 9_957_888
-    assert asked[0]["device_limits"]["embedded"] is True
+    # The render is told the board (this frame's device names no panel, and
+    # it never said what it runs); the runtime works its ceiling out.
+    assert asked[0]["board"] == {"psramBytes": 8 * 1024 * 1024, "pixelFormat": 0, "rotate": 0, "firmware": [0, 0, 0]}
     context = openai.requests[0]["input"][0]["content"][0]["text"]
     assert "- Memory: ESP32 with 8 MB PSRAM." in context
     output = tool_outputs(openai.requests[1])["c1"]
@@ -354,7 +355,7 @@ async def test_an_install_that_runs_the_frame_out_of_memory_is_refused(async_cli
         rendered.append({"frame": target.id, "width": width, "height": height, **kwargs})
         if fits["value"]:
             return SceneRender(b"\x00" * (width * height * 4))
-        return SceneRender(None, error="render ran out of memory", out_of_memory={"refusedBytes": 7_680_004, "usedBytes": 8_416_300})
+        return SceneRender(None, error="render ran out of memory", out_of_memory={"refusedBytes": 7_680_004, "usedBytes": 8_416_300, "limitBytes": 9_957_888, "overheadBytes": 3_840_000})
 
     monkeypatch.setattr(embedded_render, "render_scene", fake_render)
     monkeypatch.setattr(embedded_render, "thin_client_renderer_available", lambda: True)
@@ -371,7 +372,7 @@ async def test_an_install_that_runs_the_frame_out_of_memory_is_refused(async_cli
     assert refused["installed"] is False
     assert refused["error"].startswith("Out of memory: an allocation of 7.3 MB was refused")
     assert refused["rendered_in"] == "the frame's memory: ESP32 with 8 MB PSRAM"
-    assert rendered[0]["device_limits"]["memoryBytes"] == 9_957_888
+    assert rendered[0]["board"] == {"psramBytes": 8 * 1024 * 1024, "pixelFormat": 0, "rotate": 0, "firmware": [0, 0, 0]}
     assert (rendered[0]["width"], rendered[0]["height"]) == (1200, 1600)
     db.expire_all()
     assert db.get(Frame, frame.id).scenes == []

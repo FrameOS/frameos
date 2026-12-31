@@ -1312,30 +1312,27 @@ proc sceneRunning*(sceneIdText: string): bool =
 #
 # One scene canvas for the device's uptime, not one per render.
 #
-# Two decisions live here. The format, decided per board by the firmware
-# (`fos_render_canvas_bits_per_pixel`, components/frameos_display), panel
-# first: pixie's sixteen-grey surface for a 4-bit grey panel, its 8-bit luma
-# surface for a four-grey or black-and-white panel (whose error diffusion
-# wants the 256 levels) and its 16-bit RGB 5/6/5 surface for an RGB565 LCD,
-# whatever the PSRAM;
-# for a colour e-paper panel RGBX when a full canvas takes at most half the
-# module's PSRAM, else 565. A grey canvas loses nothing a grey panel shows —
-# blending is per channel, so the luma of a composite is the composite of
-# the lumas — and every pass over it (a fill, a blend, the dither) moves a
-# quarter of the bytes. The 1872x1404 sixteen-grey reTerminal E1003's is
-# 1.3 MiB (2.5 in luma, 5.0 in 565): its stores are dithered as the pack did,
-# and the level a store leaves is the level on the glass. An LCD's 565 canvas is its own
-# back frame buffer (panelCanvas below): drawn in place, nothing to pack or
-# copy. The 800x480 colour boards and a 1200x1600 panel on a 16 MB module
-# render in full colour; 1200x1600 Spectra 6 on an 8 MB module needs 565 —
-# RGBA is 7.3 MiB and does not fit, 565 is 3.7 MiB and does. A 565 canvas
-# costs colour even though the dither keeps its error rows at full
-# precision: rounding every stored pixel to 5/6 bits turns a smooth gradient
-# into plateaus (a 480-row sky keeps 11 blue levels of 90), and the
-# diffusion pass prints the plateau edges as bands — seen on the 7.3"
-# weather scene. So a 565 canvas stores with pixie's per-pixel dither
-# (`ditherStores`), which brings the gradient back at no memory cost, and
-# RGBX is used wherever it fits. `-d:frameosCanvasRgbx` / `-d:frameosCanvas565`
+# Two decisions live here. The format, decided per board by the canvas rule
+# (frameos/canvas/fos_canvas_rule.c `fos_canvas_bits`, which the firmware asks
+# through `fos_display_canvas_bits_per_pixel`), panel first: pixie's
+# sixteen-grey surface for a 4-bit grey panel, its 8-bit luma surface for a
+# four-grey or black-and-white panel (whose error diffusion wants the 256
+# levels) and its 16-bit RGB 5/6/5 surface for every other, an RGB565 LCD and
+# a colour e-paper alike, whatever the PSRAM. A grey canvas loses nothing a
+# grey panel shows — blending is per channel, so the luma of a composite is
+# the composite of the lumas — and every pass over it (a fill, a blend, the
+# dither) moves a quarter of the bytes. The 1872x1404 sixteen-grey reTerminal
+# E1003's is 1.3 MiB (2.5 in luma, 5.0 in 565): its stores are dithered as the
+# pack did, and the level a store leaves is the level on the glass. An LCD's
+# 565 canvas is its own back frame buffer (panelCanvas below): drawn in place,
+# nothing to pack or copy. A colour e-paper drew in RGBX where two canvases
+# fitted the PSRAM until 2026.11.13. A 565 canvas costs colour even though the
+# dither keeps its error rows at full precision: rounding every stored pixel
+# to 5/6 bits turns a smooth gradient into plateaus (a 480-row sky keeps 11
+# blue levels of 90), and the diffusion pass prints the plateau edges as
+# bands — seen on the 7.3" weather scene. So a 565 canvas stores with pixie's
+# per-pixel dither (`ditherStores`), which brings the gradient back at no
+# memory cost. `-d:frameosCanvasRgbx` / `-d:frameosCanvas565`
 # / `-d:frameosCanvasGray8` / `-d:frameosCanvasGray4` force a format for A/B measurement; the Pi runtime and the wasm preview are
 # untouched either way and keep full RGBA.
 #
@@ -1357,8 +1354,10 @@ proc displayRenderPsramBytes(): csize_t {.importc: "fos_display_render_psram_byt
 # LCD's frame buffers (fos_display_render_psram_bytes, less the 1.5 MiB of
 # render headroom it adds), the emergency reserve the glue arms at boot
 # (FOS_NIM_EMERGENCY_RESERVE_BYTES) and the arena the frame's own screens run
-# in (FOS_SYSTEM_HEAP_BYTES, docs/system-apps.md). The same sum as devices.ts
-# esp32DeviceHeapBytes less the canvas, which the preview charges the same way.
+# in (FOS_SYSTEM_HEAP_BYTES, docs/system-apps.md). A runtime that stands in
+# for a board leaves its scenes the canvas rule's fos_board_heap_bytes less
+# the canvas (wasm_main.nim), which charges no packed buffer where the canvas
+# holds the picture; this sum does.
 let systemArenaBytes {.importc: "FOS_SYSTEM_HEAP_BYTES", header: "fos_qjs_glue.h", nodecl.}: cint
 panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
   let panel = displayRenderPsramBytes().int

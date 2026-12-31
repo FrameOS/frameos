@@ -171,8 +171,11 @@ def thin_client_renderer_available() -> bool:
 # `__FRAMEOS_SAVED_ASSETS__{"files":[...],"skippedOverBudget":n}`.
 _STATE_MARKER = "__FRAMEOS_SCENE_STATE__"
 _SAVED_ASSETS_MARKER = "__FRAMEOS_SAVED_ASSETS__"
-# A render under a device ceiling (app/utils/device_limits.py) that had an
-# allocation refused: `__FRAMEOS_OUT_OF_MEMORY__{"refusedBytes":...,"usedBytes":...}`.
+# A render that had an allocation refused, as a board (app/utils/device_limits.py)
+# or under the ceiling every render has:
+# `__FRAMEOS_OUT_OF_MEMORY__{"refusedBytes":...,"usedBytes":...,"limitBytes":...,"overheadBytes":...}`,
+# the last the part of the ceiling a board does not have (the runtime's RGBX
+# canvas beside the board's: frameos_wasm_board_overhead).
 _OUT_OF_MEMORY_MARKER = "__FRAMEOS_OUT_OF_MEMORY__"
 # The scene's own log lines (onFrameosLog), one JSON payload each.
 _SCENE_LOG_PREFIX = "[scene] "
@@ -247,7 +250,7 @@ async def render_scene(
     assets_dir: str | None = None,
     save_assets=None,
     assets_write_budget: int | None = None,
-    device_limits: dict | None = None,
+    board: dict | None = None,
     control_events: list[dict] | None = None,
     device_input: dict | None = None,
     now_ms: int | None = None,
@@ -271,8 +274,10 @@ async def render_scene(
     config forwarded to the runtime. The returned state is
     {"sceneId": ..., "state": {...}} and the saved-assets report is
     {"files": [...], "skippedOverBudget": n}; either is None when unavailable.
-    ``device_limits`` (device_limits.esp32_device_limits) renders under a
-    device's memory ceiling and as that device. ``control_events``
+    ``board`` (device_limits.RenderDevice.board: an ESP32's PSRAM, its panel's
+    format, its rotation and its FrameOS) renders as that board, in the heap
+    its panel leaves: the runtime works its own ceiling out (the canvas rule,
+    frameos_wasm_set_board), and no number of it is made here. ``control_events``
     ([{"name", "payload", "origin"}]) are the events a control plane sent a
     thin client since its last pull, and ``device_input`` ({"nowMs",
     "edges", "events"?}, embedded_device.embedded_device_input) what it
@@ -325,8 +330,8 @@ async def render_scene(
         request["saveAssetsJson"] = json.dumps(save_assets)
     if assets_write_budget is not None:
         request["assetsWriteBudget"] = max(0, int(assets_write_budget))
-    if device_limits:
-        request["deviceLimits"] = device_limits
+    if board:
+        request["board"] = board
     else:
         request["memoryCeilingBytes"] = render_memory_ceiling_bytes(int(width), int(height))
     # The frame's render scale (frame.json `renderScale`): what a UI from a

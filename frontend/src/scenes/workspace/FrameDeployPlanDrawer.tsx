@@ -244,12 +244,18 @@ function FirmwareFootprintVisualization({ frame }: { frame: FrameType }): JSX.El
   const psramBytes = ram?.psramBytes ?? 0
   const renderWorkingBytes = ram?.renderWorkingBytes ?? 0
   const renderSpareBytes = psramBytes > renderWorkingBytes ? psramBytes - renderWorkingBytes : 0
-  const ramSegments = [
-    { label: 'Render canvas', bytes: ram?.canvasBufferBytes ?? ram?.rgbaBufferBytes ?? 0, color: '#2563eb' },
-    { label: 'Packed panel', bytes: ram?.packedBufferBytes ?? 0, color: '#16a34a' },
-    { label: 'Reserve', bytes: ram?.renderReserveBytes ?? 0, color: '#b45309' },
-    { label: 'Spare', bytes: renderSpareBytes, color: '#e2e8f0' },
-  ].filter((segment) => segment.bytes > 0)
+  // The canvas and the reserve are the firmware's canvas rule, which the
+  // backend asks its wasm runtime for. One that has no runtime says so and
+  // sends neither: no bar then, never one drawn from part of the numbers.
+  const renderMemoryUnknown = ram?.renderMemoryUnknown
+  const ramSegments = renderMemoryUnknown
+    ? []
+    : [
+        { label: 'Render canvas', bytes: ram?.canvasBufferBytes ?? ram?.rgbaBufferBytes ?? 0, color: '#2563eb' },
+        { label: 'Packed panel', bytes: ram?.packedBufferBytes ?? 0, color: '#16a34a' },
+        { label: 'Reserve', bytes: ram?.renderReserveBytes ?? 0, color: '#b45309' },
+        { label: 'Spare', bytes: renderSpareBytes, color: '#e2e8f0' },
+      ].filter((segment) => segment.bytes > 0)
 
   return (
     <div className="frame-tool-card space-y-5 rounded-[22px] p-4">
@@ -367,12 +373,22 @@ function FirmwareFootprintVisualization({ frame }: { frame: FrameType }): JSX.El
               ))}
             </div>
           ) : null}
+          {renderMemoryUnknown ? (
+            <div className="frame-tool-muted text-xs">
+              What this panel's render needs of the PSRAM is not known here: {renderMemoryUnknown}. The board checks at
+              its boot.
+            </div>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
-            <FirmwareStat
-              label="Render working set"
-              value={formatFirmwareBytes(renderWorkingBytes)}
-              detail={`${formatPercent(renderWorkingBytes, psramBytes)} of ${formatFirmwareBytes(psramBytes)} PSRAM`}
-            />
+            {renderMemoryUnknown ? (
+              <FirmwareStat label="Render working set" value="Not known" />
+            ) : (
+              <FirmwareStat
+                label="Render working set"
+                value={formatFirmwareBytes(renderWorkingBytes)}
+                detail={`${formatPercent(renderWorkingBytes, psramBytes)} of ${formatFirmwareBytes(psramBytes)} PSRAM`}
+              />
+            )}
             <FirmwareStat
               label="Packed snapshot"
               value={formatFirmwareBytes(ram.previewSnapshotBytes)}

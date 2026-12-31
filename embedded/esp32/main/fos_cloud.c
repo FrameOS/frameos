@@ -523,7 +523,7 @@ static void add_hardware_json(cJSON *parent)
     fos_json_add_number(hw, "height", fos_display_present() ? fos_display_height() : 0);
     /* The panel's packed format (fos_pixel_format_t): what the control
      * plane's render check needs to know the canvas this frame draws in (a
-     * grey panel past RGBX draws in luma; frontend/src/utils/deviceLimits.ts). */
+     * grey panel draws in luma: the canvas rule, fos_canvas_rule.c). */
     if (fos_display_present()) fos_json_add_number(hw, "pixelFormat", (int)fos_display_format());
 
     /* The board bundle `set hardware` applied (empty on a custom build) and

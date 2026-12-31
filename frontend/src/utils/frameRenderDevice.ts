@@ -1,4 +1,4 @@
-import { esp32CanvasRotation, esp32DeviceLimits, type DeviceLimits } from './deviceLimits'
+import { esp32CanvasRotation, esp32DeviceLimits, type DeviceLimits } from 'frameos-wasm'
 import { isEsp32Frame } from '../scenes/workspace/workspaceSurfaces'
 import type { FrameType } from '../types'
 import { usbDiskDevices } from './usbDiskDevices'

@@ -25,6 +25,13 @@ MAIN_C = ESP32_DIR / "main" / "main.c"
 CLIENT_C = ESP32_DIR / "main" / "fos_client.c"
 FRAMEBUFFER_C = ESP32_DIR / "main" / "fos_framebuffer.c"
 EMBEDDED_MAIN = REPO_ROOT / "frameos" / "src" / "embedded" / "embedded_main.nim"
+# Which panel shares, at which rotation and by which share of the PSRAM, is
+# the canvas rule's: one C file for the firmware and, through the wasm
+# runtime, the planes (docs/esp32-memory.md "The canvas rule"). What it
+# answers is tested where it is compiled (test_canvas_rule.nim, and
+# frameos/tools/wasm_canvas_rule.mjs against the runtime's exports); here,
+# that main.c asks it and adds only what a plane cannot know.
+CANVAS_RULE_C = REPO_ROOT / "frameos" / "src" / "frameos" / "canvas" / "fos_canvas_rule.c"
 
 
 def _strip_comments(source: str) -> str:
@@ -48,15 +55,27 @@ def _body(text: str, name: str) -> str:
 
 def test_only_an_unturned_sixteen_grey_picture_shares():
     main = _strip_comments(MAIN_C.read_text())
+    # The rule is asked with the panel as the driver has it, and with no
+    # rotation to go by on a frame that turns by itself.
+    asked = _body(main, "canvas_shares_panel")
+    for argument in (
+        "fos_display_format()",
+        "config->auto_rotate ? -1 : config->rotate",
+        "fos_display_canvas_bytes()",
+        "fos_display_buffer_size()",
+        "heap_caps_get_total_size(MALLOC_CAP_SPIRAM)",
+    ):
+        assert argument in asked, f"main.c: canvas_shares_panel no longer hands the rule {argument}"
     rule = _body(main, "canvas_is_panel_picture")
     for condition in (
-        "fos_display_format() == FOS_PIXEL_4BPP_GRAY",
-        "fos_display_canvas_bits_per_pixel() == 4",
-        "config->rotate == 0",
+        "canvas_shares_panel(config) != FOS_CANVAS_IS_PICTURE",
         "fos_display_canvas_bytes() == fos_display_buffer_size()",
         "fos_framebuffer_reserved_bytes() == fos_display_buffer_size()",
     ):
         assert condition in rule, f"main.c: canvas_is_panel_picture no longer checks {condition}"
+    shares = _body(_strip_comments(CANVAS_RULE_C.read_text()), "fos_canvas_shares")
+    assert "if (rotate < 0) return FOS_CANVAS_APART;" in shares
+    assert "if (format == FOS_FORMAT_GREY16) return rotate == 0 ? FOS_CANVAS_IS_PICTURE : FOS_CANVAS_APART;" in shares
     share = main.index("frameos_nim_share_canvas(")
     assert "canvas_is_panel_picture(config)" in main[main.rfind("if", 0, share) : share]
 
@@ -98,25 +117,36 @@ def test_a_colour_panel_with_a_565_canvas_packs_in_it_where_memory_needs_it():
     main = _strip_comments(MAIN_C.read_text())
     rule = _body(main, "canvas_holds_panel_picture")
     for condition in (
-        "FOS_PIXEL_4BPP_SPECTRA6",
-        "FOS_PIXEL_4BPP_7COLOR",
-        "FOS_PIXEL_2BPP_BWYR",
-        "fos_display_canvas_bits_per_pixel() == 16",
+        # The rule's answer: a colour panel, where memory needs it, on a
+        # frame that does not turn by itself (canvas_shares_panel).
+        "canvas_shares_panel(config) == FOS_CANVAS_HOLDS_PICTURE",
         # Turned, room for the picture twice: packed at the canvas's head and
         # turned into its tail (palette_pack.nim packsInTail).
         "(config->rotate == 0 ? 1 : 3) * fos_display_buffer_size() <= fos_display_canvas_bytes()",
-        "!config->auto_rotate",
         "!fos_display_supports_partial()",
     ):
         assert condition in rule, f"main.c: canvas_holds_panel_picture no longer checks {condition}"
+    source = _strip_comments(CANVAS_RULE_C.read_text())
+    palette = _body(source, "is_palette")
+    for format_name in ("FOS_FORMAT_SPECTRA6", "FOS_FORMAT_7COLOR", "FOS_FORMAT_BWYR"):
+        assert format_name in palette
     # Only where memory needs it: the canvas is the display's for the whole
     # refresh, so the next render waits for the glass (37.9 s from a render's
     # start to its picture on an E1002 that packed in place, 2026-11-21).
-    assert "panel_takes_most_memory()" in rule and re.search(
-        r"fos_display_canvas_bytes\(\) \+ fos_display_buffer_size\(\) >\s*"
-        r"heap_caps_get_total_size\(MALLOC_CAP_SPIRAM\) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR",
+    assert re.search(
+        r"return is_palette\(format\) && fos_canvas_and_buffer_over_half\(canvas_bytes, buffer_bytes, psram_bytes\)\s*"
+        r"\? FOS_CANVAS_HOLDS_PICTURE\s*: FOS_CANVAS_APART;",
+        _body(source, "fos_canvas_shares"),
+    ), "fos_canvas_rule.c: a colour panel packs in its canvas where a panel buffer of its own fits"
+    assert "#define PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR 2u" in source
+    assert "return canvas_bytes + buffer_bytes > psram_bytes / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR;" in _body(
+        source, "fos_canvas_and_buffer_over_half"
+    )
+    assert re.search(
+        r"return fos_canvas_and_buffer_over_half\(fos_display_canvas_bytes\(\), fos_display_buffer_size\(\),\s*"
+        r"heap_caps_get_total_size\(MALLOC_CAP_SPIRAM\)\);",
         _body(main, "panel_takes_most_memory"),
-    ), "main.c: canvas_holds_panel_picture packs in the canvas where a panel buffer of its own fits"
+    ), "main.c: panel_takes_most_memory no longer asks the rule"
     # Such a panel that keeps a buffer of its own all the same lends it too: the
     # refresh's copy, 960 KB, was what a sideways E1004 ran out by (2026-12-17).
     assert re.search(
@@ -205,13 +235,30 @@ def test_the_scene_draws_in_the_panel_buffer_only_once_it_holds_it():
     )
 
 
-def test_the_planes_charge_the_panel_buffer_by_the_same_share():
-    """esp32_canvas_is_panel_buffer (and its TS copies, pinned by
-    docs/device-limits-fixtures.json) reads the share main.c packs in place by."""
-    from app.utils.device_limits import ESP32_PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR
-
-    divisor = re.search(r"#define PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR (\d+)", MAIN_C.read_text())
-    assert divisor is not None, "main.c: no PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR"
-    assert int(divisor.group(1)) == ESP32_PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR
-    for ts in (REPO_ROOT / "frameos" / "wasm" / "src" / "devices.ts", REPO_ROOT / "frontend" / "src" / "utils" / "deviceLimits.ts"):
-        assert f"ESP32_PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR = {divisor.group(1)}" in ts.read_text(), ts
+def test_the_firmware_and_the_runtime_compile_the_one_rule():
+    """The rule has one implementation: the firmware lists the file, the Nim
+    runtime (and so the wasm build the planes ask) compiles the same one, and
+    neither main.c nor the display component decides a canvas or a share by
+    itself again."""
+    cmake = (ESP32_DIR / "components" / "frameos_display" / "CMakeLists.txt").read_text()
+    assert "frameos/src/frameos/canvas/fos_canvas_rule.c" in cmake
+    nim = (REPO_ROOT / "frameos" / "src" / "frameos" / "canvas_rule.nim").read_text()
+    assert '{.compile: "canvas/fos_canvas_rule.c".}' in nim
+    main = _strip_comments(MAIN_C.read_text())
+    display = _strip_comments(DISPLAY_C.read_text())
+    assert "PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR" not in main
+    # The renderer's reserve is the rule file's header's, defined nowhere else.
+    for source in (main, display):
+        assert "define FOS_RENDER_PSRAM_RESERVE" not in source
+    assert "#define FOS_RENDER_PSRAM_RESERVE (1536u * 1024u)" in CANVAS_RULE_C.with_suffix(".h").read_text()
+    assert "fos_canvas_bits(" in _body(display, "fos_display_canvas_bits_per_pixel")
+    assert "fos_canvas_bytes(" in _body(display, "fos_display_canvas_bytes")
+    assert "fos_panel_buffer_bytes(" in _body(display, "fos_display_buffer_size")
+    assert "fos_render_psram_sum(" in _body(display, "fos_display_render_psram_bytes")
+    # No plane computes it either: the backend's copies are gone, and what it
+    # needs it asks the runtime (app/utils/canvas_rule.py).
+    backend = REPO_ROOT / "backend" / "app"
+    for module in ("utils/device_limits.py", "tasks/embedded_firmware.py"):
+        text = (backend / module).read_text()
+        for gone in ("PACK_IN_CANVAS", "RENDER_PSRAM_RESERVE", "EMERGENCY_RESERVE", "canvas_bytes_per_pixel(", "def embedded_render_psram_bytes"):
+            assert gone not in text, f"{module}: {gone} is a copy of the canvas rule"

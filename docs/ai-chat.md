@@ -54,17 +54,21 @@ A scene that renders in the browser can still abort on an ESP32, which
 renders in a few megabytes of PSRAM (the E1004's clock scene, 2026-10-20).
 So on a chat about an ESP32 that renders on the device, both the browser's
 render check and `render_scene` run the scene under that frame's ceiling
-and as an ESP32: `esp32DeviceLimits(width, height, psramBytes)` in
-`frameos/wasm/src/devices.ts` (copied to `frontend/src/utils/deviceLimits.ts`,
-ported to `backend/app/utils/device_limits.py`, all three pinned by
-`docs/device-limits-fixtures.json`). The PSRAM is what the backend derives
+and as an ESP32. The ceiling is the canvas rule's, one C file the firmware
+decides by and the wasm runtime has compiled in (docs/esp32-memory.md "The
+canvas rule"): a backend's render tells the runtime the board
+(`frameos_wasm_set_board`) and makes no number of it; the browser and the
+cloud still work it out in `esp32DeviceLimits(width, height, psramBytes)`
+(`frameos/wasm/src/devices.ts`, the one copy left)
+until the cloud's runtime, a release's, has the rule. Both are held to
+`docs/device-limits-fixtures.json`. The PSRAM is what the backend derives
 for the board (`embedded.layout.ram`) or what a cloud frame reports
 (`hardware.memory.psramBytes`), 8 MB when it reports nothing. An unturned
 sixteen-grey panel (the reTerminal E1003) draws in its panel buffer and is not
 charged a second one, given the frame's rotation (the row's on a backend, the
 reported `hardware.rotate` on the cloud) and firmware that does that
-(`esp32CanvasRotation`: the version the frame last said it runs, from
-`ESP32_SHARED_CANVAS_FIRMWARE`). A Pi, a thin
+(the rule's `fos_canvas_rotation`, `esp32CanvasRotation` in the copies: the
+version the frame last said it runs, from 2026.11.6). A Pi, a thin
 client (the control plane renders it) and a chat about no frame render
 without a device's ceiling: on the cloud's server that is still not
 unlimited, every render there is held to `maxRenderMemoryBytes` (512 MiB,

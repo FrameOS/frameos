@@ -203,16 +203,12 @@ def backend_renderer(frame: Frame) -> Render | None:
     device = frame_render_device(frame)
 
     async def render(scenes: list[JsonObject], scene_id: str | None, width: int, height: int) -> RenderedScene:
-        limits = device.limits(width, height) if device else None
-        result = await render_scene(frame, width, height, scene_id=scene_id, scenes_override=scenes, device_limits=limits)
+        board = device.board() if device else None
+        result = await render_scene(frame, width, height, scene_id=scene_id, scenes_override=scenes, board=board)
         rendered_in = f"the frame's memory: {device.label}" if device else None
         if result.rgba is None:
-            if result.out_of_memory and limits:
-                error = describe_out_of_memory(
-                    int(result.out_of_memory.get("refusedBytes") or 0),
-                    int(result.out_of_memory.get("usedBytes") or 0),
-                    limits,
-                )
+            if result.out_of_memory and board:
+                error = describe_out_of_memory(result.out_of_memory)
                 return RenderedScene(None, error, rendered_in, out_of_memory=True, logs=result.scene_logs)
             return RenderedScene(
                 None,

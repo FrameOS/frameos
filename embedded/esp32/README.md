@@ -2613,8 +2613,9 @@ draws: free space over the scene list, each scene's size on its tile.
 
 A sixteen-grey panel has a 4-bit canvas in its own buffer's layout, each
 store dithered (docs/realtime-rendering.md); the other formats follow.
-The canvas format is decided per board (`fos_render_canvas_bits_per_pixel`
-in `components/frameos_display`): **16-bit RGB 5/6/5 on every colour panel,
+The canvas format is decided per board (`fos_canvas_bits` in
+`frameos/src/frameos/canvas/fos_canvas_rule.c`, the one file the firmware and
+the planes' wasm runtime have it from): **16-bit RGB 5/6/5 on every colour panel,
 whatever the PSRAM** (since 2026-11-21, docs/esp32-memory.md "Every colour
 canvas is 565"). Until then a colour panel got RGBX where a full canvas took
 at most half the module's PSRAM (the 800×480 boards, a 1200×1600 panel on

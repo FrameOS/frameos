@@ -1410,13 +1410,15 @@
   `backend/app/utils/ai_chat_agent.py`, read by one `chatLogic`. An event,
   rule or editor tool added on one plane is added on the other.
 - On an ESP32 frame the render check and `render_scene` run the scene in that
-  frame's memory (`esp32DeviceLimits`; `docs/device-limits-fixtures.json`
-  pins the TS copy and the Python port), so a scene that would abort the
-  device goes back to the model first. `docs/ai-chat.md` "Renders run in the
+  frame's memory (a backend's render tells the runtime the board,
+  `frameos_wasm_set_board`; the browser and the cloud still go by
+  `esp32DeviceLimits`; `docs/device-limits-fixtures.json` holds both), so a
+  scene that would abort the device goes back to the model first. `docs/ai-chat.md` "Renders run in the
   frame's memory". The ceiling counts what a board's PSRAM holds, a scene's
   JavaScript included, and nothing a board keeps elsewhere: the scenes as
   sent (`frameos/preview_scenes.nim`, the preview's flash) and the system
-  apps' arena (taken off in `esp32DeviceHeapBytes` and its ports). A new
+  apps' arena (taken off in the canvas rule's `fos_board_heap_bytes` and in
+  `esp32DeviceHeapBytes`). A new
   thing the wasm host keeps for itself goes outside the Nim heap.
 - Its tools are its plane's MCP tools, run in-process with the chat request's
   own credential (`ai_chat_tools.py`, `mcp-tools.ts`), plus the editor tools.
@@ -1947,9 +1949,20 @@
   unrotated on the ESP32, in the reserved panel buffer itself
   (`frameos_nim_share_canvas`: a new borrower of `fos_framebuffer_acquire`
   draws over the canvas and is counted for it), and any
-  other grey or black-and-white panel in pixie's luma surface. The canvas rule has five copies
-  (`frameos_display.h` lists them, `docs/device-limits-fixtures.json` pins
-  two): change them together. A Pi with a 16 bpp RGB565 framebuffer (a
+  other grey or black-and-white panel in pixie's luma surface. **The canvas
+  rule is one C file**, `frameos/src/frameos/canvas/fos_canvas_rule.c`
+  (docs/esp32-memory.md "The canvas rule"): what a board's canvas is, where
+  it is the panel's picture, the PSRAM a panel needs and the heap it leaves.
+  The firmware lists it; the wasm runtime exports it, and a plane asks it
+  there (a backend's render through `frameos_wasm_set_board`, its numbers
+  with no render through `app/utils/canvas_rule.py`), never computes it: a
+  plane with no runtime says so (`CanvasRuleUnavailable`). A change to the
+  rule is that file and `docs/device-limits-fixtures.json`, its test
+  (`test_canvas_rule.nim`, `frameos/tools/wasm_canvas_rule.mjs`), and a
+  change to what a firmware shares adds its release to `k_shares_since`.
+  One TypeScript copy stands until the cloud's pinned runtime has the
+  exports (`frameos/wasm/src/devices.ts`, which the SPA and the cloud both
+  import): change it with the rule until then, and add none. A Pi with a 16 bpp RGB565 framebuffer (a
   HyperPixel 4.0) gets the same idea: one kept `pfRgb565` canvas
   (`frameos/panel_canvas.nim`, offered by the driver through
   `frameos_driver_panel_canvas`), and the framebuffer driver writes only the

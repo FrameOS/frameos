@@ -43,6 +43,7 @@
 #include "fos_events.h"
 #include "fos_buttons.h"
 #include "fos_buzzer.h"
+#include "fos_canvas_rule.h"
 #include "fos_charger.h"
 #include "fos_climate.h"
 #include "fos_board.h"
@@ -379,6 +380,18 @@ static void cpu_for_mode(const fos_config_t *config, bool touch)
 
 static void log_bootup_event(bool online);
 
+/* Where the canvas and the panel's picture are one block of memory: the
+ * canvas rule's answer (fos_canvas_rule.c, the one implementation, which the
+ * planes read from the wasm runtime) for this panel on this module. A frame
+ * that turns by itself has no rotation to go by: such a canvas turns only at
+ * a restart (fos_rotation.c). */
+static int canvas_shares_panel(const fos_config_t *config)
+{
+    return fos_canvas_shares(fos_display_format(), config->auto_rotate ? -1 : config->rotate,
+                             fos_display_canvas_bytes(), fos_display_buffer_size(),
+                             heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
+}
+
 /* A sixteen-grey panel's packed picture is the 4-bit canvas byte for byte
  * when nothing turns it (dither.nim packGray4Canvas): the buffer reserved for
  * the panel serves as the canvas too, and the 1.31 MB a reTerminal E1003
@@ -389,12 +402,8 @@ static bool canvas_is_panel_picture(const fos_config_t *config)
 {
     /* A USB disk's buffer is the canvas in RGB565 at every rotation (the
      * stick serves it turned): as an LCD's back buffer is. */
-    if (fos_display_usb_disk()) {
-        return fos_display_canvas_bytes() == fos_display_buffer_size() &&
-               fos_framebuffer_reserved_bytes() == fos_display_buffer_size();
-    }
-    return fos_display_format() == FOS_PIXEL_4BPP_GRAY && fos_display_canvas_bits_per_pixel() == 4 &&
-           config->rotate == 0 && !config->auto_rotate && fos_display_canvas_bytes() == fos_display_buffer_size() &&
+    if (!fos_display_usb_disk() && canvas_shares_panel(config) != FOS_CANVAS_IS_PICTURE) return false;
+    return fos_display_canvas_bytes() == fos_display_buffer_size() &&
            fos_framebuffer_reserved_bytes() == fos_display_buffer_size();
 }
 
@@ -423,24 +432,20 @@ static bool usb_disk_thin_client(const fos_config_t *config)
  * 3.84 + 0.96 MB of 8); an 800x480 board (0.77 + 0.19 MB, the reTerminal
  * E1002) or a 1200x1600 panel on 16 MB keeps a buffer of its own and renders
  * the next picture while the panel refreshes (bench 2026-11-21: 37.9 s from
- * a render's start to its picture on an E1002 that packed in place). The
- * planes' esp32CanvasIsPanelBuffer / esp32_canvas_is_panel_buffer follow. */
-#define PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR 2 /* more than half the PSRAM */
+ * a render's start to its picture on an E1002 that packed in place). */
 static bool panel_takes_most_memory(void)
 {
-    return fos_display_canvas_bytes() + fos_display_buffer_size() >
-           heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR;
+    return fos_canvas_and_buffer_over_half(fos_display_canvas_bytes(), fos_display_buffer_size(),
+                                           heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
 }
 
+/* The rule's answer, where the driver keeps no picture of its own either (a
+ * partial waveform) and, turned, the canvas has room for the picture twice:
+ * packed at its head and turned into its tail (palette_pack.nim packsInTail). */
 static bool canvas_holds_panel_picture(const fos_config_t *config)
 {
-    fos_pixel_format_t format = fos_display_format();
-    return (format == FOS_PIXEL_2BPP_BWYR || format == FOS_PIXEL_4BPP_7COLOR ||
-            format == FOS_PIXEL_4BPP_SPECTRA6) &&
-           fos_display_canvas_bits_per_pixel() == 16 && !config->auto_rotate &&
-           !fos_display_supports_partial() &&
-           (config->rotate == 0 ? 1 : 3) * fos_display_buffer_size() <= fos_display_canvas_bytes() &&
-           panel_takes_most_memory();
+    return canvas_shares_panel(config) == FOS_CANVAS_HOLDS_PICTURE && !fos_display_supports_partial() &&
+           (config->rotate == 0 ? 1 : 3) * fos_display_buffer_size() <= fos_display_canvas_bytes();
 }
 
 /* Where in the canvas that picture is. The tail starts past the unturned

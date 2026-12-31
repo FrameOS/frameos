@@ -13,7 +13,9 @@ from app.utils.embedded_render import (
     _STATE_MARKER,
     _parse_marker,
 )
-from app.utils.device_limits import esp32_device_limits
+
+# What a render is told of an ESP32 (device_limits.RenderDevice.board).
+E1004 = {"psramBytes": 8 * 1024 * 1024, "pixelFormat": 7, "rotate": 0, "firmware": [2026, 12, 6]}
 
 STDERR = """[scene] {"event":"render:done","sceneId":"scene-a","ms":1.0}
 __FRAMEOS_SCENE_STATE__{"sceneId":"scene-a","state":{"word":"hi"},"seeded":true}
@@ -138,10 +140,9 @@ async def test_a_render_under_a_device_ceiling_reports_running_out(monkeypatch, 
     monkeypatch.setattr(embedded_render, "_render_waiters", 0)
 
     frame = SimpleNamespace(id=1, name="f", timezone=None, network={}, scenes=[{"id": "s", "nodes": [], "edges": []}])
-    limits = esp32_device_limits(1200, 1600, 8 * 1024 * 1024)
-    result = await embedded_render.render_scene(frame, 1200, 1600, device_limits=limits)
+    result = await embedded_render.render_scene(frame, 1200, 1600, board=E1004)
 
-    assert sent[0]["deviceLimits"] == limits
+    assert sent[0]["board"] == E1004
     assert result.rgba is None
     assert result.out_of_memory == {"refusedBytes": 7680004, "usedBytes": 8416300}
     assert result.error == "render ran out of memory"
@@ -194,8 +195,6 @@ async def test_a_render_with_no_device_gets_a_ceiling_and_none_of_the_backends_e
     from types import SimpleNamespace
 
     from app.utils import embedded_render
-    from app.utils.device_limits import esp32_device_limits
-
     sent: list[dict] = []
     started: list[dict] = []
 
@@ -223,17 +222,16 @@ async def test_a_render_with_no_device_gets_a_ceiling_and_none_of_the_backends_e
 
     frame = SimpleNamespace(id=1, name="f", timezone=None, network={}, scenes=[{"id": "s", "nodes": [], "edges": []}])
     await embedded_render.render_scene(frame, 2, 2)
-    limits = esp32_device_limits(1200, 1600, 8 * 1024 * 1024)
-    await embedded_render.render_scene(frame, 2, 2, device_limits=limits)
+    await embedded_render.render_scene(frame, 2, 2, board=E1004)
 
     environment = started[0]["env"]
     assert environment["PATH"] == "/usr/bin" and environment["SSL_CERT_FILE"] == "/etc/ssl/own-ca.pem"
     assert "held-by-the-backend" not in environment.values()
     assert set(environment) <= set(embedded_render.RENDER_ENVIRONMENT_KEYS)
 
-    assert sent[0]["memoryCeilingBytes"] == 256 * 1024 * 1024 and "deviceLimits" not in sent[0]
-    # A device's own ceiling is the only one its render gets.
-    assert sent[1]["deviceLimits"] == limits and "memoryCeilingBytes" not in sent[1]
+    assert sent[0]["memoryCeilingBytes"] == 256 * 1024 * 1024 and "board" not in sent[0]
+    # A board's own ceiling, which the runtime works out, is the only one its render gets.
+    assert sent[1]["board"] == E1004 and "memoryCeilingBytes" not in sent[1]
     # Twice what any sample scene needs on a 4K canvas; a bigger canvas gets
     # eight times its own size, up to a gigabyte.
     assert embedded_render.render_memory_ceiling_bytes(800, 480) == 256 * 1024 * 1024
