@@ -11,7 +11,9 @@ planes' own USB buttons run. Three ways in:
   picked from the list the settings pages have) and the
   samples to start with. The frame then installs more from its own Scene
   store scene (a frame with no plane installs by itself,
-  `docs/scene-store.md`).
+  `docs/scene-store.md`). In a browser signed in to FrameOS Cloud the same
+  form adds the frame to that account instead, unless told not to ("A frame
+  for a FrameOS Cloud account" below).
 - **A backend on plain http.** Browsers offer Web Serial only on a secure
   page, so `http://192.168.1.10:8989` (or Home Assistant at
   `http://homeassistant.local:8123`) cannot reach a board. The backend's USB
@@ -55,17 +57,109 @@ manifests are its planes' routes, and it has none.
   (`flasherServesApi`). A new thing the page needs from the API goes on that
   list, and must be fine to serve to anyone.
 - **No sign-in, no cross-origin opener policy.** It is no app origin
-  (`getAppOrigins`). It must never send `Cross-Origin-Opener-Policy`: that
-  would cut the bridge's link to the page that opened it.
+  (`getAppOrigins`): nobody signs in on it and no request of its host runs
+  with a session. What it knows of an account, and how a frame is added to
+  one, is "A frame for a FrameOS Cloud account" below. It must never send
+  `Cross-Origin-Opener-Policy`: that would cut the bridge's link to the page
+  that opened it, and the page's own link to the cloud's window.
 
 ## The same choice in the cloud
 
 FrameOS Cloud's own Add frame flow asks a new ESP32's owner what to start with
-too, with the same list (`components/SceneChecklist.tsx`, which both draw).
+too, with the same list (`components/SceneChecklist.tsx`, which both draw, a
+box before each heading that ticks its scenes) and the same Wi-Fi password
+field (`components/WifiPasswordInput.tsx`, masked until its eye is pressed).
 What differs is where the scenes come from and go: there the rows are the
 store's own scenes, by id, and they ride the claim code to the account
 (`docs/cloud-frames.md` "A3"), where here they are the samples built into the
 page, sent over the cable.
+
+**The sets are the same too** ("Best for Sticky", "Real Applications",
+"E-paper dashboards", ...: `standalone.ts` `boardScenePresets`, the lists of
+`scenePicks.ts`). They name samples by folder, and a sample is in the store
+under its title, so `components/starterPresets.ts` reads a set off the same
+lists (`presetCandidates`) over the page's sample index
+(`/frames-app/flasher-scenes/index.json`, which the cloud's host serves too)
+and looks each sample up in the store: of two scenes of one name the one by a
+publisher with a badge, else the one listed first, as "A few to start" always
+did (`starterPicks`, which stays the cloud's own few). A board with a set of
+its own starts on it, there as here. A set the store carries nothing of is
+not offered, and without the sample index only "A few to start" is. A set is
+its scenes alone on the cloud: a cloud frame is given no layout as it is
+flashed, what its scenes wear is its plane's. A new set, or a change to one,
+is a change to `scenePicks.ts` and reaches both.
+
+## A frame for a FrameOS Cloud account
+
+Somebody signed in to FrameOS Cloud who flashes a board here expects to find
+it in their account (a keys-only board such as the reTerminal E1002 shows no
+link code without a walk through its frame page). So the standalone form
+offers it (`CloudChoice` in `FlasherApp.tsx`):
+
+- **Signed in**: "Add this frame to my FrameOS Cloud account", ticked unless
+  the person unticks it (the address then keeps `cloud=0`).
+- **Not signed in**: a line saying the frame will have no account and will
+  not show up in FrameOS Cloud, and "Sign in to FrameOS Cloud".
+- A bridge job or a setup file is never offered it: those frames have a plane.
+
+The page is still served as to a stranger. Three things make that hold, and
+a change to any of them is a change to what an account is safe from:
+
+1. **What the page may know is one answer**, signed in or not:
+   `GET /api/flasher/account` on the cloud's host answers `{ signed_in }`
+   and names the flasher's origin, and no other, in
+   `Access-Control-Allow-Origin` with credentials. The flasher's own host
+   does not serve it (the proxy would take the cookie off first). It says
+   nothing of the account, and an API token is nobody. The page asks when it
+   loads and when it is come back to.
+2. **A frame is added by the person, on the cloud's origin.** A claim code
+   made in a browser enrolls its frame active at once
+   (`claimTokenEnrollsActive`), and an active frame is handed the account's
+   service keys, so the flasher's page is given no way to make one: no
+   route takes its origin for a write (`csrfResponse`, `getAppOrigins`). It
+   opens a window instead, `/device/flasher` on the cloud
+   (`app/device/flasher`, `FlasherLinkPanel.tsx`), which signs the person in
+   if need be, shows what would be added (the name, the scenes) and makes
+   the code with the ordinary `POST /api/frames/claim-tokens` at their
+   click. A browser gives one click one prompt, so this is its own step:
+   "Approve in FrameOS Cloud", then "Flash FrameOS & set it up".
+3. **The two windows hear only each other** (`flasher/cloudLink.ts`, read by
+   both). The cloud's window posts `ready` and the code to its opener at the
+   flasher's origin alone, and takes a request only from that opener at that
+   origin; the flasher takes an answer only from the window it opened, at the
+   cloud's origin. Any other page that opens the window, or writes to either,
+   gets nothing and is given nothing. The window is never framed (the
+   catch-all `frame-ancestors 'none'`).
+
+The shell tells the page where its cloud is (`app/flash/route.ts` writes
+`window.FRAMEOS_FLASHER_CLOUD = { url }`, the same for every visitor); a copy
+that says none offers nothing. `/device/flasher?signin=1` only signs in and
+says so, for the "Sign in" button.
+
+The code stays in the page's memory: never in the address, a log line or a
+count. It is for what was approved (`flasherCloudRequestKey`: the name, the
+time zone, the scenes), so a change to one of those asks for approval again;
+the Wi-Fi is no part of it. A code makes one frame, so after a flash the next
+board is approved again. A code approved and never flashed is an unused
+single-use claim code like the cloud's own flasher leaves: it expires, and is
+recycled when the account needs the room.
+
+**What the board is sent** (`standaloneProvisioning` with `account`): the
+lines of a standalone frame, then `set cloud_url` and `set claim_token` last,
+as the cloud's own flasher sends them. **No scenes and no layout go over the
+cable**: scenes sent that way would be scenes the cloud does not hold, which
+every later push would have to ask about (`docs/cloud-frames.md` "Scenes a
+push would remove"). The picks ride the claim code as store scene ids
+(`scene_ids`), the samples looked up in the store as the sets above are
+(`storeScenesOfSamples`), and the cloud installs them as the frame enrolls. A
+picked sample the store does not carry is left out, and the form says how
+many.
+
+There is no linking of a board that already runs FrameOS without flashing it
+yet, here or in the cloud's Add frame: the firmware would take it (`set
+cloud_url` and `set claim_token` over the console start the link on a running
+board), and such a frame keeps scenes of its own, which the cloud offers to
+import.
 
 ## Every image is checked against the release signature
 
@@ -208,9 +302,12 @@ layouts) is not said.
 | `scenes` | the scenes ticked by hand, by sample folder, commas between | a set is picked |
 | `layouts` | the layouts ticked, the same way | they are those of the set |
 | `layout` | the default layout, empty for none | it is the one that would be picked |
+| `cloud` | `1` to add the frame to the FrameOS Cloud account signed in to, `0` for a frame with no account | the box was not touched |
 
 The Wi-Fi is never in the address, neither the password nor the network's
-name: a link gets passed on, and browsers keep a history. What is after the `#` is sent to no
+name, and never a claim code or anything of an account (`cloud` is a yes or
+a no, and means something only in a browser that is signed in): a link gets
+passed on, and browsers keep a history. What is after the `#` is sent to no
 server. A link is anyone's text: a board, panel, zone, set, scene or layout the
 page does not offer is ignored, and nothing is written to a board without a
 click. `?board=` links work as before, and a `#board=` goes over one. A window
@@ -357,7 +454,7 @@ to PostHog with `capturePostHogEvent`, with no person profile
 | Event | When | Properties |
 | --- | --- | --- |
 | `flasher opened` | the page loads | `entry` (`page`, `bridge`), `usb` (`yes`, `blocked`, `no`), `board` and `board_from_link` when the address names one (`?board=` or `#board=`, a reload of a page with one included) |
-| `flasher flash started` | a flash, update or settings run is clicked, after the form's checks | `kind` (`setup`, `update`, `provision`), `mode` (`standalone`, `bridge`, `file`; on FrameOS Cloud `enroll`, `relink`, `workspace`, below), `board`, `panel`, `platform`, `preset` (`hand` when picked by hand), `scenes`, `scene_bytes` |
+| `flasher flash started` | a flash, update or settings run is clicked, after the form's checks | `kind` (`setup`, `update`, `provision`), `mode` (`standalone`, `bridge`, `file`; on FrameOS Cloud `enroll`, `relink`, `workspace`, below), `board`, `panel`, `platform`, `preset` (`hand` when picked by hand), `scenes`, `scene_bytes`, `cloud` (a standalone setup: the frame was added to a FrameOS Cloud account, yes or no, never whose) |
 | `flasher flash finished` | that run ends | the same, plus `outcome` (`done`, `written`, `failed`, `cancelled`), `seconds`, and for a setup that is done the detected `platform` and `flash_size` |
 | `flasher tool used` | Connect, Set Wi-Fi or Restart in Board tools | `tool` (`connect`, `wifi`, `restart`), `outcome` |
 

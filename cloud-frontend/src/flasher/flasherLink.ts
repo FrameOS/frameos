@@ -21,6 +21,9 @@ export interface FlasherLink {
   layouts?: string[]
   /** The default layout, "" for none. */
   layout?: string
+  /** Added to the FrameOS Cloud account signed in to: "1", or "0" for a frame
+   * with no account. Only once the person said so; nothing of the account. */
+  cloud?: string
 }
 
 // A name in the address for each field, in the order they are written.
@@ -34,6 +37,7 @@ const FIELDS: [keyof FlasherLink, string][] = [
   ['scenes', 'scenes'],
   ['layouts', 'layouts'],
   ['layout', 'layout'],
+  ['cloud', 'cloud'],
 ]
 
 const LISTS: readonly string[] = ['scenes', 'layouts']

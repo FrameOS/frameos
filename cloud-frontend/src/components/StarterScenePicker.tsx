@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 
 import { cloudStoreRepository } from '../../../frontend/src/utils/cloudStoreRepository'
+import type { FlasherSample } from '../flasher/sampleCatalog'
+import { FLASHER_SAMPLES_URL, withGroupPicked } from '../flasher/sampleList'
+import type { ScenePresetKey } from '../flasher/scenePresets'
 import { SceneChecklist } from './SceneChecklist'
+import { defaultStarterPreset, starterPresets } from './starterPresets'
 import {
   MAX_STARTER_SCENES,
   starterListingUrl,
-  starterPicks,
   starterScenesOf,
   starterShelves,
   togglePick,
@@ -18,17 +21,22 @@ const pillClass = (on: boolean): string =>
     on ? 'border-blue-500 bg-blue-500 text-white' : 'frameos-inset frameos-strong'
   }`
 
-type Choice = 'starter' | 'none' | 'own'
+/** A set of the board's, the list ticked by hand, or nothing. */
+type Choice = ScenePresetKey | 'none' | 'own'
 
 // "Scenes to start with", in the cloud's ESP32 flasher: the choice
-// flash.frameos.net gives a standalone frame. Plain state, like the flasher
-// around it; what can be picked is starterScenes.ts's.
+// flash.frameos.net gives a standalone frame, its sets among them ("Best for
+// Sticky", starterPresets.ts). Plain state, like the flasher around it; what
+// can be picked is starterScenes.ts's.
 export function StarterScenePicker({
+  board = '',
   touch,
   release,
   disabled,
   onChange,
 }: {
+  /** The hardware preset picked, whose own set comes first; "" for none. */
+  board?: string
   /** The board takes taps: another few to start with. */
   touch: boolean
   /** The release about to be written; undefined while it is being looked up. */
@@ -38,7 +46,11 @@ export function StarterScenePicker({
   onChange: (sceneIds: string[]) => void
 }): ReactElement | null {
   const [scenes, setScenes] = useState<StarterScene[] | null>(null)
-  const [choice, setChoice] = useState<Choice>('starter')
+  // The flasher's samples, which its sets are lists of; without them only
+  // "A few to start" is offered.
+  const [samples, setSamples] = useState<FlasherSample[] | null>(null)
+  // Null until one is pressed: the board's own set, which follows the board.
+  const [chosen, setChosen] = useState<Choice | null>(null)
   const [own, setOwn] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const changed = useRef(onChange)
@@ -65,8 +77,36 @@ export function StarterScenePicker({
     }
   }, [release])
 
-  const starter = useMemo(() => starterPicks(scenes ?? [], touch), [scenes, touch])
-  const picked = choice === 'starter' ? starter : choice === 'none' ? [] : own
+  // Asked for once there is a list to pick from: without one there is no picker.
+  const listed = scenes !== null && scenes.length > 0
+  useEffect(() => {
+    if (!listed) {
+      return
+    }
+    let cancelled = false
+    fetch(`${FLASHER_SAMPLES_URL}index.json`)
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+      .then((index: { samples?: unknown }) => {
+        if (!cancelled && Array.isArray(index?.samples)) {
+          setSamples(index.samples as FlasherSample[])
+        }
+      })
+      .catch(() => {
+        // No sets but the few.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [listed])
+
+  const presets = useMemo(() => starterPresets(board, touch, samples, scenes ?? []), [board, touch, samples, scenes])
+  // A set pressed stays on a board that has it; another board's own does not.
+  const choice: Choice =
+    chosen === 'own' || chosen === 'none' || presets.some((preset) => preset.key === chosen)
+      ? (chosen as Choice)
+      : defaultStarterPreset(board, presets)
+  const preset = presets.find((option) => option.key === choice) ?? null
+  const picked = choice === 'none' ? [] : choice === 'own' ? own : (preset?.ids ?? [])
   const key = picked.join(' ')
   useEffect(() => changed.current(picked), [key])
 
@@ -81,11 +121,11 @@ export function StarterScenePicker({
       <div className="flex flex-wrap gap-2" role="group" aria-label="Scenes to start with">
         {(
           [
-            ['starter', 'A few to start'],
-            ['own', 'Let me pick'],
-            ['none', 'None'],
+            ...presets.map((option) => [option.key, option.label, option.ids.length] as const),
+            ['own', 'Let me pick', null] as const,
+            ['none', 'None', null] as const,
           ] as const
-        ).map(([value, label]) => (
+        ).map(([value, label, count]) => (
           <button
             key={value}
             type="button"
@@ -97,10 +137,14 @@ export function StarterScenePicker({
                 // From what is ticked now: "a few, and this one".
                 setOwn(picked)
               }
-              setChoice(value)
+              setChosen(value)
             }}
           >
             {label}
+            {/* How many a set ticks, as the flasher says it; the few are named below. */}
+            {count !== null && value !== 'starter' ? (
+              <span className="font-normal tabular-nums opacity-70"> {count}</span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -109,7 +153,11 @@ export function StarterScenePicker({
           ? 'The frame starts empty. Add scenes to it from here later.'
           : choice === 'own'
           ? `${titles.length} of ${MAX_STARTER_SCENES} picked. The frame gets them as it links to your account.`
-          : `${titles.join(', ')}. The frame gets them as it links to your account.`}
+          : choice === 'starter' || !preset
+          ? `${titles.join(', ')}. The frame gets them as it links to your account.`
+          : `${preset.description} ${titles.length} scene${
+              titles.length === 1 ? '' : 's'
+            } from the Scene store: the frame gets them as it links to your account.`}
       </p>
       {choice === 'own' ? (
         <>
@@ -126,8 +174,14 @@ export function StarterScenePicker({
             disabled={disabled}
             groups={starterShelves(scenes, query).map((shelf) => ({
               title: shelf.title,
-              pickable: [],
-              picked: 'none',
+              // The box before a shelf ticks every scene of it shown (a
+              // search narrows it), as on flash.frameos.net.
+              pickable: shelf.scenes.map((scene) => scene.id),
+              picked: shelf.scenes.every((scene) => picked.includes(scene.id))
+                ? 'all'
+                : shelf.scenes.some((scene) => picked.includes(scene.id))
+                ? 'some'
+                : 'none',
               rows: shelf.scenes.map((scene) => ({
                 key: scene.id,
                 title: scene.title,
@@ -141,6 +195,8 @@ export function StarterScenePicker({
               })),
             }))}
             onToggle={(id) => setOwn(togglePick(own, id))}
+            // No more than a frame holds: a shelf that does not fit is ticked as far as it does.
+            onToggleGroup={(ids, on) => setOwn(withGroupPicked(own, ids, on).slice(0, MAX_STARTER_SCENES))}
           />
         </>
       ) : null}

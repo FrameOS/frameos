@@ -6,15 +6,16 @@ import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/
 import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
+import { ANY_BOARD_LAYOUTS, BEST_FOR_BOARD, PRESET_LAYOUTS, ROUND_BOARDS } from './scenePicks'
 import {
-  ANY_BOARD_LAYOUTS,
-  BEST_FOR_BOARD,
-  CONNECTED_APPS,
-  DASHBOARD_SCENES,
-  PRESET_LAYOUTS,
-  REAL_APPS,
-  ROUND_BOARDS,
-} from './scenePicks'
+  boardScenePresets,
+  defaultScenePreset,
+  presetCandidates,
+  samplesForBoard,
+  type ScenePreset,
+  type ScenePresetKey,
+  type StandaloneBoardKind,
+} from './scenePresets'
 import { TOUCH_PRESETS } from './touchPresets'
 
 // A standalone ESP32 (cloud/docs/flasher.md "A standalone frame"): a board
@@ -29,6 +30,10 @@ import { TOUCH_PRESETS } from './touchPresets'
 export const CUSTOM_BOARD = 'custom'
 
 export { TOUCH_PRESETS }
+// The sets of scenes and what each ticks: scenePresets.ts, which the cloud's
+// Add frame reads too.
+export { boardScenePresets, defaultScenePreset, presetCandidates, samplesForBoard }
+export type { ScenePreset, ScenePresetKey, StandaloneBoardKind }
 
 export interface StandaloneBoard {
   key: string
@@ -158,7 +163,10 @@ function setting(key: EmbeddedUsbConfigKey, value: string, secret = false) {
  * The console commands that make a stock release image this standalone frame,
  * in order: the board bundle first (`set hardware` applies panel, wiring,
  * buttons, SD slot and battery sensing in one), then what overrides it.
- * No `backend`, no `cloud_url`: a frame with no plane.
+ * No `backend`, and no `cloud_url` either: a frame with no plane, unless the
+ * person added it to their FrameOS Cloud account in the cloud's own window
+ * (`account`, cloudLink.ts): then the address to dial and the claim code that
+ * makes the board that frame, as the cloud's own flasher sends them.
  *
  * Then the layout, as the frame's own choice (`set layout`, the frame page's
  * Layout): the scene switcher the board opens on as its home wears the
@@ -169,7 +177,8 @@ function setting(key: EmbeddedUsbConfigKey, value: string, secret = false) {
  */
 export function standaloneProvisioning(
   choices: StandaloneChoices,
-  layout: Pick<FlasherLayout, 'id'> | null = null
+  layout: Pick<FlasherLayout, 'id'> | null = null,
+  account: { cloudUrl: string; claimToken: string } | null = null
 ): ProvisioningCommands {
   const settings = []
   const board = standaloneBoard(choices.board)
@@ -194,6 +203,12 @@ export function standaloneProvisioning(
     settings.push(setting('time_zone', choices.timeZone))
   }
   settings.push(setting('layout', layout?.id || '-'))
+  if (account) {
+    // Last: either key starts the board's cloud link, which is then the
+    // board the lines before made it.
+    settings.push(setting('cloud_url', account.cloudUrl))
+    settings.push(setting('claim_token', account.claimToken, true))
+  }
   return {
     settings,
     wifi: choices.wifi && choices.wifi.ssid ? { ssid: choices.wifi.ssid, password: choices.wifi.password } : null,
@@ -206,18 +221,6 @@ export function standaloneProvisioning(
 // frame can run), ticked one by one or a preset at a time. The Scene store is
 // always among them: with it the frame installs the rest without a cable.
 
-/** What the scene list needs to know of the board picked. */
-export interface StandaloneBoardKind {
-  /** It takes taps: a touch screen (TOUCH_PRESETS). */
-  touch: boolean
-  /** A fast screen; null before a board is picked. */
-  fast: boolean | null
-  /** It has a microphone: a scene that records goes on no other board. */
-  microphone: boolean
-  /** Its flash, which decides its `/state`; null when not known (another S3 board). */
-  flashSize: string | null
-}
-
 export function standaloneBoardKind(board: string): StandaloneBoardKind {
   const preset = standaloneBoard(board)
   if (preset) {
@@ -226,19 +229,6 @@ export function standaloneBoardKind(board: string): StandaloneBoardKind {
   // Another S3 board: its panels are all e-paper, it has no microphone we
   // know of; its flash is read only once the flash starts.
   return { touch: false, fast: board === CUSTOM_BOARD ? false : null, microphone: false, flashSize: null }
-}
-
-/**
- * The samples this board is offered, in the list and by every preset: all of
- * them but one that records sound (its `needs` say `microphone`,
- * sceneNeeds.ts) on a board with no microphone. A fast scene runs on
- * e-paper too, so nothing else is held back.
- */
-export function samplesForBoard(
-  samples: FlasherSample[],
-  kind: Pick<StandaloneBoardKind, 'microphone'>
-): FlasherSample[] {
-  return kind.microphone ? samples : samples.filter((sample) => !sample.needs.includes('microphone'))
 }
 
 /** The `state` partition of each flash layout (embedded/esp32/partitions*.csv). */
@@ -345,113 +335,6 @@ export function sceneUploadSeconds(bytes: number, scenes: number, flashSize: str
   )
 }
 
-export type ScenePresetKey = 'best' | 'apps' | 'starter' | 'interactive' | 'paper' | 'everything' | 'store'
-
-export interface ScenePreset {
-  key: ScenePresetKey
-  label: string
-  description: string
-}
-
-const scenePresets: ScenePreset[] = [
-  {
-    key: 'apps',
-    label: 'Real Applications',
-    description:
-      'Apps you use on the frame: a browser, book and PDF readers, notes, Bluesky, Plex, Philips Hue and more. Some need an account or a speaker.',
-  },
-  {
-    key: 'starter',
-    label: 'A few to start',
-    description: 'The Scene store, a clock, the weather and a few tools.',
-  },
-  {
-    key: 'interactive',
-    label: 'Interactive LCD scenes',
-    description: 'Scenes you tap, type into or play: games, tools and animations.',
-  },
-  {
-    key: 'paper',
-    label: 'E-paper dashboards',
-    description: 'Scenes that look good on a wall: AI art, weather, calendars, clocks and maps.',
-  },
-  { key: 'everything', label: 'Everything', description: 'Every scene and layout that runs on this board.' },
-  { key: 'store', label: 'Only the Scene store', description: 'Install scenes later from the frame itself.' },
-]
-
-/** The presets this board is offered: first its own, "Best for Sticky", on a
- * board that has one (BEST_FOR_BOARD, scenePicks.ts). */
-export function boardScenePresets(board: string): ScenePreset[] {
-  const best = BEST_FOR_BOARD[board]
-  return best
-    ? [
-        {
-          key: 'best',
-          label: `Best for ${best.shortName}`,
-          description: `The real applications, and scenes that work well on the ${best.shortName} or show what it can do, with the layouts made for it.`,
-        },
-        ...scenePresets,
-      ]
-    : scenePresets
-}
-
-/** The frame's own tools (the scene switcher puts them first). */
-const SYSTEM_CATEGORY = 'System'
-const DEMOS_CATEGORY = 'Demos & examples'
-
-// "A few to start" is a choice of taste, so a short list by name, in the
-// order they go on: a keys-only board boots into the first one that is not
-// the store (a clock). The frame's tools (the "System" category) come too on a
-// board that takes taps, whose own screen runs them.
-const STARTER_SAMPLES = ['Clock', 'Weather']
-const STARTER_TOUCH_SAMPLES = ['Files', 'Calculator', 'Terminal app', 'To-do']
-const STARTER_KEYS_SAMPLES = ['Word clock', 'Year progress']
-
-function interactive(sample: FlasherSample): boolean {
-  return sample.needs.some((need) => need === 'touch' || need === 'keys' || need === 'fast')
-}
-
-/** The samples a preset ticks on this board, in the order they are tried.
- * Any sample the board is offered may go on it (`samplesForBoard`): a fast
- * scene runs on e-paper too (the DVD logo on a fast e-paper, the kitchen
- * sink), so nothing is held back by the panel; the e-paper preset only
- * suggests what looks good there. */
-function presetCandidates(
-  key: ScenePresetKey,
-  samples: FlasherSample[],
-  kind: StandaloneBoardKind,
-  board: string
-): FlasherSample[] {
-  const fits = samplesForBoard(samples, kind).filter((sample) => !sample.store)
-  const byName = (names: string[]) =>
-    names.map((name) => fits.find((sample) => sample.name === name)).filter((sample) => sample !== undefined)
-  // An app used by hand needs a touch screen, or to say it works with the frame's own buttons.
-  const apps = (names: string[]) =>
-    byName(names).filter((sample) => kind.touch || sample.needs.includes('buttons') || !interactive(sample))
-  switch (key) {
-    case 'best':
-      return [...apps(REAL_APPS), ...byName(BEST_FOR_BOARD[board]?.scenes ?? [])]
-    case 'apps':
-      return apps([...REAL_APPS, ...CONNECTED_APPS])
-    case 'store':
-      return []
-    case 'starter':
-      return kind.touch
-        ? [
-            ...byName(STARTER_SAMPLES),
-            ...fits.filter((sample) => sample.category === SYSTEM_CATEGORY),
-            ...byName(STARTER_TOUCH_SAMPLES),
-          ]
-        : byName([...STARTER_SAMPLES, ...STARTER_KEYS_SAMPLES])
-    case 'interactive':
-      return fits.filter((sample) => sample.category !== DEMOS_CATEGORY && interactive(sample))
-    case 'paper':
-      return byName(DASHBOARD_SCENES)
-    case 'everything':
-      return fits
-  }
-}
-
 /** The places a set keeps for layouts, however few it starts with: as many as
  * are made for any one board (`boardLayoutPicks`: the Sticky's and the X4 Pro's two). */
 export const LAYOUT_PLACES = 2
@@ -497,11 +380,6 @@ export function presetPicks(
     picked.push(sample.name)
   }
   return { picked, noRoom }
-}
-
-/** The preset a board starts on: its own when it has one. */
-export function defaultScenePreset(board = ''): ScenePresetKey {
-  return BEST_FOR_BOARD[board] ? 'best' : 'starter'
 }
 
 export interface PickedScenes {

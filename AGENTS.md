@@ -2621,6 +2621,25 @@
   over the cable, and on the cloud's Add frame the store's scenes by id on the
   claim token (`scene_ids`, `starterScenes.ts`, installed by
   `frame-provisioning.ts` as the frame enrolls; docs/cloud-frames.md "A3").
+  The sets ("Best for Sticky", "Real Applications") are one table for both,
+  `flasher/scenePresets.ts` over `scenePicks.ts`: the cloud reads a set off
+  it and looks each sample up in the store by its title
+  (`components/starterPresets.ts`). A set is changed there, never in a list
+  of the cloud's own.
+- **The flasher adds a frame to a FrameOS Cloud account, and its origin still
+  makes nothing** (`cloud/docs/flasher.md` "A frame for a FrameOS Cloud
+  account"). The page is served as to a stranger: all it may know is one yes
+  or no (`GET /api/flasher/account` on the cloud's host, readable by the
+  flasher's origin alone), and a frame is added by the person's click in a
+  window of the cloud's own origin (`/device/flasher`, `FlasherLinkPanel.tsx`),
+  which makes the claim code and hands it to the page that opened it at the
+  flasher's origin only (`flasher/cloudLink.ts`, the protocol both read). A
+  browser-made claim code enrolls its frame active, and an active frame gets
+  the account's service keys: never give the flasher's origin a route that
+  writes with the session, and never put it in `getAppOrigins`. Such a frame
+  is sent no scenes over the cable: its picks ride the claim code as store
+  ids. Cloud-only by nature: a backend's frames reach the flasher by the
+  bridge.
 
 ## Upload to frame: `docs/upload-to-frame.md`
 

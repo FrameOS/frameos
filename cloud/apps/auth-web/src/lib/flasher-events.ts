@@ -40,7 +40,10 @@ const keyPattern = /^[A-Za-z0-9._-]{1,64}$/;
 const numbers = ["scenes", "scene_bytes", "seconds"] as const;
 const maxNumber = 1_000_000_000;
 
-const flags = ["board_from_link"] as const;
+// `cloud`: the flasher's page added the frame to a FrameOS Cloud account
+// (cloud/docs/flasher.md "A frame for a FrameOS Cloud account"). Whether, never
+// whose: the event still names no person.
+const flags = ["board_from_link", "cloud"] as const;
 
 const visitPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

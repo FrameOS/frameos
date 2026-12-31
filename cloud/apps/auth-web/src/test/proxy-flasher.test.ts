@@ -70,6 +70,23 @@ describe("the flasher host", () => {
     }
   });
 
+  // Who is signed in is asked of the cloud's own host
+  // (app/api/flasher/account, which names the flasher's origin in its
+  // answer), and the window that adds a frame is the cloud's too: this host
+  // serves neither, so nothing here ever runs with a session.
+  it("does not answer who is signed in, and sends the approval window to the cloud", async () => {
+    const account = await proxy(request("flash.frameos.net", "/api/flasher/account"));
+    expect(account.status).toBe(404);
+    const mint = await proxy(request("flash.frameos.net", "/api/frames/claim-tokens", "POST"));
+    expect(mint.status).toBe(404);
+    const page = await proxy(request("flash.frameos.net", "/device/flasher?signin=1"));
+    expect(page.headers.get("location")).toBe("https://cloud.frameos.net/device/flasher?signin=1");
+
+    const asked = await proxy(request("cloud.frameos.net", "/api/flasher/account"));
+    expect(asked.status).toBe(200);
+    expect(forwardedHeaders(asked) ?? ["cookie"]).toContain("cookie");
+  });
+
   it("serves the firmware and its page without the cookie or a bearer", async () => {
     for (const path of ["/api/frames/firmware", "/api/frames/firmware?platform=esp32-s3-generic&signature=1", "/"]) {
       const response = await proxy(request("flash.frameos.net", path));

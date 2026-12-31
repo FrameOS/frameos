@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "29 December 2026";
+const lastUpdated = "31 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -274,7 +274,13 @@ export default function PrivacyPage() {
         counts go through our servers to the same PostHog in the EU, without
         your IP address and without a location, and never include a
         frame&rsquo;s name, your Wi-Fi network, a backend&rsquo;s address or a
-        password. When you flash or update a board over USB inside FrameOS
+        password. So that it can offer to add the frame to your account, the
+        page asks FrameOS Cloud whether this browser is signed in, and is told
+        yes or no and nothing else: not who you are and nothing of your
+        account. A frame is added only when you approve it in a FrameOS Cloud
+        window that the page opens, and the count of that flash then says that
+        the frame was added to an account, never to whose. When you flash or
+        update a board over USB inside FrameOS
         Cloud (adding a frame, or from a frame&rsquo;s page), the same counts
         are sent the same way, under a random identifier of their own and never
         tied to your account. Collecting them rests on our{" "}
