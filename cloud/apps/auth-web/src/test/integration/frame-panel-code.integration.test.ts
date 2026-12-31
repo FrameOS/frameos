@@ -32,6 +32,10 @@ const script = vi.hoisted(() => ({
     fails?: string;
     usage?: { inputTokens: number; outputTokens: number };
   }[],
+  // A test that counts what runs together holds the model: a round waits
+  // here before it answers, and `arrived` says another request is at it.
+  held: null as Promise<void> | null,
+  arrived: null as (() => void) | null,
 }));
 
 vi.mock("next/headers", () => ({
@@ -64,6 +68,10 @@ vi.mock("../../lib/ai/openai", async (importOriginal) => {
       signal?.throwIfAborted();
       script.requests.push({ input: JSON.parse(JSON.stringify(input)), instructions, tools });
       const round = script.rounds[script.requests.length - 1] ?? { calls: [], text: "" };
+      script.arrived?.();
+      if (script.held) {
+        await script.held;
+      }
       if (round.text) {
         onTextDelta(round.text);
       }
@@ -134,6 +142,8 @@ beforeEach(async () => {
   cookieJar.clear();
   script.requests.length = 0;
   script.rounds.length = 0;
+  script.held = null;
+  script.arrived = null;
   await waitForPendingAiMetering();
   const tables = await db.execute<{ tablename: string }>(
     sql`select tablename from pg_tables where schemaname = 'public'`,
@@ -390,11 +400,37 @@ describe("POST /api/frames/{id}/panel/code: ask", () => {
 
     it("runs three at once and no more", async () => {
       const frame = await activeFrame();
+      // The model answers once every ask is at it or has been answered
+      // without it, so the ones that run keep their places while the others
+      // arrive. A model that answered at once measured the runner instead:
+      // on a loaded one an ask was done before the eighth was looked at, and
+      // a fourth ran in its place (4 refused, not 5).
+      let release = () => {};
+      let released = false;
+      let answeredWithout = 0;
+      script.held = new Promise<void>((resolve) => {
+        release = () => {
+          released = true;
+          resolve();
+        };
+      });
+      const everyAskPlaced = () => {
+        if (script.requests.length + answeredWithout === 8) {
+          release();
+        }
+      };
+      script.arrived = everyAskPlaced;
       const answers = await Promise.all(
-        Array.from({ length: 8 }, () =>
-          code(frame.frame_id, frame.access_token, { action: "ask", prompt: "a clock" }),
-        ),
+        Array.from({ length: 8 }, async () => {
+          const answer = await code(frame.frame_id, frame.access_token, { action: "ask", prompt: "a clock" });
+          if (!released) {
+            answeredWithout += 1;
+            everyAskPlaced();
+          }
+          return answer;
+        }),
       );
+      expect(answeredWithout, "asks answered while three were at the model").toBe(5);
       expect(answers.filter((answer) => answer.status === 503)).toHaveLength(5);
       expect(script.requests).toHaveLength(3);
       expect(await answers.find((answer) => answer.status === 503)!.json()).toMatchObject({
