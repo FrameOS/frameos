@@ -45,6 +45,8 @@ export function get(app, context) {
   }
   if (!(film in durations)) {
     const info = frameos.videoInfo(film)
+    // In the browser's preview it comes later, and the scene renders again.
+    if (info.loading) return <Message k={k} width={width} title="Slow movie" text="Opening…" />
     if (info.error) return <Message k={k} width={width} title="Slow movie" text={`${film}: ${info.error}`} />
     durations[film] = info.duration ?? 0
   }
@@ -66,6 +68,7 @@ export function get(app, context) {
     height: Math.round(height * scale),
     fit: app.state.fit === 'contain' ? 'contain' : 'cover',
   })
+  if (still.loading) return <Message k={k} width={width} title="Slow movie" text="Opening…" />
   if (!still.image) {
     // Past what the file holds (a duration it did not say): from the start.
     frameos.setState('spot', { film, at: 0 })

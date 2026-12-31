@@ -59,6 +59,7 @@ const px = (n) => `${Math.round(n * zoom)}px`
 
 const thumbs = new Map() // path -> kept image ref
 const failedThumbs = new Set()
+const loadingThumbs = new Set() // videos the page is still opening (the browser preview)
 let thumbOrder = []
 let viewer = { path: '', ref: null }
 let viewerVideo = null // the video the viewer plays, let go when it closes
@@ -128,6 +129,7 @@ function forget() {
   for (const ref of thumbs.values()) frameos.releaseImage(ref)
   thumbs.clear()
   failedThumbs.clear()
+  loadingThumbs.clear()
   thumbOrder = []
   listed = { dir: null, at: 0, entries: [] }
   sizes.clear()
@@ -211,10 +213,21 @@ function entriesOf(dir) {
 function loadThumb(path, size, limit) {
   // A video's is a frame a second in (its first is often black), or its
   // first when it is shorter than that.
-  const still = (at) => frameos.videoFrame(path, { at, keep: true, width: size, height: size, fit: 'cover', storage }).image
+  // In the browser's preview it comes later, and the scene renders again.
+  let loading = false
+  const still = (at) => {
+    const got = frameos.videoFrame(path, { at, keep: true, width: size, height: size, fit: 'cover', storage })
+    if (got.loading) loading = true
+    return got.image
+  }
   const ref = isVideo(path)
-    ? still(1) || still(0)
+    ? still(1) || (loading ? null : still(0))
     : frameos.loadAssetImage(path, { keep: true, width: size, height: size, fit: 'cover', storage })
+  if (loading) {
+    loadingThumbs.add(path)
+    return
+  }
+  loadingThumbs.delete(path)
   if (!ref) {
     failedThumbs.add(path)
     return
@@ -815,10 +828,14 @@ function getInRoom(app, context) {
   const pageKey = `${spot.dir}:${spot.page}:${perPage}:${spot.view}`
   if (missing.length > 0) {
     if (ui.slow) missing.forEach((path) => loadThumb(path, decode, limit))
-    else if (pageKey === lastPageKey) loadThumb(missing[0], decode, limit)
+    else if (pageKey === lastPageKey) {
+      missing.filter((path) => loadingThumbs.has(path)).forEach((path) => loadThumb(path, decode, limit))
+      const one = missing.find((path) => !loadingThumbs.has(path) && !thumbs.has(path) && !failedThumbs.has(path))
+      if (one) loadThumb(one, decode, limit)
+    }
   }
   lastPageKey = pageKey
-  if (!ui.slow && missing.some((path) => !thumbs.has(path) && !failedThumbs.has(path))) frameos.setNextSleep(0.05)
+  if (!ui.slow && missing.some((path) => !thumbs.has(path) && !failedThumbs.has(path) && !loadingThumbs.has(path))) frameos.setNextSleep(0.05)
 
   const go = (change) => {
     Object.assign(spot, change)

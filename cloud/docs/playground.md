@@ -33,15 +33,17 @@ visitor's own browser.
   writes `public/playground-assets/scenes.json` from `repo/scenes/samples`
   and `repo/scenes/gallery`, leaving out the samples that need an API key or
   an account in the frame's settings, or a process on a Pi (its
-  `excludedTemplates`). `leadingTemplates` is the Start menu's order; the
+  `excludedTemplates`). Video plays in the page (`docs/video.md` "The
+  browser"): files put in Files, and URLs whose server lets a page
+  read them; archive.org's films and an `rtsp://` camera do not. `leadingTemplates` is the Start menu's order; the
   first is the window the desktop opens on: the **Welcome**
   (`playground-scenes/Welcome`, one JSX app, its files as files like the
   repo's, `repo/README.md`): the six uses frameos.net's front page names, each
   with four apps that open at a press, a select of the frame's layout, and an
   About page. The select is the frame's own choice, the one the Control Panel
   makes (`frameos.storeAction('layout')`, docs/scene-store.md "Trying a
-  layout"), so the two agree. It lists the desktops alone: in a layout of one
-  app at a time, an app that takes the full screen hides the way back. An app
+  layout"), so the two agree. It lists the desktops, Table of Contents and
+  *No layout* (`none`), where a scene is the whole frame. An app
   offered there has to show something in a browser nobody configured: look at
   it in the playground first. (Immich is the exception, there because people
   ask for it: its settings take a server's address and a key.) When the front page's uses change, change these.

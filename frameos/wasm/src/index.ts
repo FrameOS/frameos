@@ -62,6 +62,7 @@ export {
   type SoundReport,
   type SoundSamples,
 } from './sound'
+export { VIDEO_WORDS, browserVideoUrl, fitRect, videoMime } from './video'
 export {
   PreviewCursor,
   composeCursor,

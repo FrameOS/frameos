@@ -1715,7 +1715,8 @@
       "signatures": [
         {
           "doc": [
-            "What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read."
+            "What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read.",
+            "In the browser's preview loading is true until it was read, and the scene renders again."
           ],
           "wrap": true,
           "args": [
@@ -1729,7 +1730,7 @@
           ],
           "returns": {
             "kind": "object",
-            "ts": "{ width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; error?: string }"
+            "ts": "{ width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; loading?: boolean; error?: string }"
           }
         }
       ]
@@ -1745,7 +1746,8 @@
             "later renders as fetchImage's keep does. timeout is how many seconds it is waited for (1 to 120; 15 for a URL",
             "when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer. whole",
             "(FrameOS 2026.12.3+) is the frame at the video's own size, not scaled or cut to a box: a camera's still to place",
-            "with placeImage (width and height then only bound the decode of a frame far bigger than them)."
+            "with placeImage (width and height then only bound the decode of a frame far bigger than them). In the browser's",
+            "preview the first call answers loading: true and no image, and the scene renders again when the frame is in."
           ],
           "docStyle": "block",
           "wrap": true,
@@ -1770,7 +1772,7 @@
           ],
           "returns": {
             "kind": "object",
-            "ts": "{ image: FrameOSImageRef | null; width?: number; height?: number; error?: string }"
+            "ts": "{ image: FrameOSImageRef | null; width?: number; height?: number; loading?: boolean; error?: string }"
           }
         }
       ]

@@ -22,6 +22,7 @@ const target = join(appDir, "public", "playground-assets", "scenes.json");
 // Samples that cannot run in a browser tab nobody configured: they need an
 // API key or an account in the frame's settings, or a process on a Pi.
 export const excludedTemplates = new Set([
+  // The Internet Archive lets no page on https read its films (docs/video.md "The browser").
   "Archive films",
   "Bird field journal",
   // A YNAB account's Personal Access Token.
@@ -51,15 +52,12 @@ export const excludedTemplates = new Set([
   "PhotoPrism",
   // A Plex account, signed in on the frame, and a Plex Media Server.
   "Plex",
-  // Video plays on a Pi (docs/video.md): the browser's runtime has no ffmpeg.
-  "Slow movie",
   // A Spotify account and an app of one's own on developer.spotify.com.
   "Spotify remote",
   // A tado° account, signed in on the frame.
   "Tado thermostat",
   "Unsplash image",
-  "Video from URL",
-  "Video player",
+  // A browser cannot open an rtsp:// camera (docs/video.md "The browser").
   "Webcam RSTP",
   // A WLED controller on the home network.
   "WLED",
