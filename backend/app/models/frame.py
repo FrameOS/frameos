@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from arq import ArqRedis as Redis
 import time
 from typing import Any, Optional
-from sqlalchemy import JSON
+from sqlalchemy import JSON, false
 from sqlalchemy import ForeignKey, Integer, String, Double, DateTime, Boolean, Text
 from sqlalchemy.orm import Session, mapped_column, object_session
 from app.utils.services import frame_fields, is_service
@@ -457,6 +457,10 @@ class Frame(Base):
     # frame metadata
     status = mapped_column(String(15), nullable=False)
     archived = mapped_column(Boolean, nullable=False, default=False)
+    # The frame enrolled with this backend over the cloud's protocol and is
+    # reached through its management WebSocket alone (models/frame_link.py).
+    # Written by the enrollment, never by a settings save.
+    linked = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     version = mapped_column(String(128), nullable=True)
     width = mapped_column(Integer, nullable=True)
     height = mapped_column(Integer, nullable=True)
@@ -578,6 +582,7 @@ class Frame(Base):
             'server_send_logs': self.server_send_logs,
             'status': self.status,
             'archived': self.archived,
+            'linked': bool(self.linked),
             'version': self.version,
             'width': self.width,
             'height': self.height,
@@ -878,6 +883,13 @@ def is_android_frame(frame: Any) -> bool:
     return getattr(frame, "device", None) == ANDROID_FRAME_DEVICE
 
 
+def is_linked_frame(frame: Any) -> bool:
+    """A frame on the cloud's protocol: it holds a WebSocket to this backend
+    (app/ws/frame_hub.py), and every verb goes over it, never to an address.
+    `is True`: a test double's attribute is not a link."""
+    return getattr(frame, "linked", False) is True
+
+
 def frame_has_shell_access(frame: Any) -> bool:
     """Whether this backend has any way onto the frame besides its admin HTTP
     API. A generic Buildroot card adopted over that API ships no FrameOS
@@ -887,7 +899,7 @@ def frame_has_shell_access(frame: Any) -> bool:
     frame never has a shell, whatever keys or Remote flags its row holds: an
     app runs no sshd and no Remote. Any other rpios frame is SSH-managed by
     definition."""
-    if is_android_frame(frame):
+    if is_android_frame(frame) or is_linked_frame(frame):
         return False
     if (getattr(frame, "mode", None) or "rpios") != "buildroot":
         return True
@@ -936,12 +948,24 @@ async def delete_frame(db: Session, redis: Redis, frame_id: int, project_id: int
         db.query(Metrics).filter_by(project_id=project_id, frame_id=frame_id).delete()
         from .scene_image import SceneImage
         db.query(SceneImage).filter_by(project_id=project_id, frame_id=frame_id).delete()
-
-        cache_key = f'frame:{frame_id}:image'
-        await redis.delete(cache_key)
+        # SQLite hands a deleted frame's id out again: a bearer or a queued
+        # verb left behind would belong to the next frame.
+        from .frame_command import FrameCommand
+        from .frame_link import FrameLink
+        db.query(FrameCommand).filter_by(project_id=project_id, frame_id=frame_id).delete()
+        db.query(FrameLink).filter_by(project_id=project_id, frame_id=frame_id).delete()
+        was_linked = is_linked_frame(frame)
 
         db.delete(frame)
+        # Committed before anything is awaited: the frame may be on its socket
+        # in this very process, and its next message would wait for SQLite's
+        # write lock on the thread that has to let go of it.
         db.commit()
+        await redis.delete(f'frame:{frame_id}:image')
+        if was_linked:
+            from app.utils.frame_link_queue import revoke_link_sessions
+
+            await revoke_link_sessions(redis, frame_id)
         await publish_message(redis, "delete_frame", {"id": frame_id, "project_id": project_id})
         return True
     return False

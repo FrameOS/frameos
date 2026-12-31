@@ -23,7 +23,7 @@ const STYLES: Record<string, string> = {
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const now = new Date()
   return pictureFor(app, 'chapter', dayKey(now), 'ai-scenes/story-of-the-day', (path) => {
-    const key = apiKey()
+    const key = apiKey(app)
     const before = readRecord(app.state.chapter)
     const last = before && before.text && before.text.chapter ? before.text : null
     const total = Math.max(3, Math.min(30, Number(app.config.chapters) || 7))

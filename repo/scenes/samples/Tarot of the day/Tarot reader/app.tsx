@@ -36,7 +36,7 @@ predictions of harm. Answer JSON only:
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const today = dayKey(new Date())
   return pictureFor(app, 'reading', today, 'ai-scenes/tarot-of-the-day', (path) => {
-    const key = apiKey()
+    const key = apiKey(app)
     const { card, reversed } = draw(today)
     const focus = String(app.config.focus || 'the day ahead')
     const reading = askJson(key, String(app.config.textModel || 'gpt-6.1-terra'), SYSTEM, `The card is ${card}${reversed ? ', reversed' : ''}. Focus the reading on ${focus}.`)

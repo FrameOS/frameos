@@ -183,6 +183,17 @@
     ],
     "fields": [
       {
+        "name": "apiKey",
+        "label": "OpenAI API key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "placeholder": "sk-…",
+        "hint": "Left empty, the OpenAI key saved in the service keys is used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "feedUrl",
         "label": "News feed (RSS)",
         "type": "string",

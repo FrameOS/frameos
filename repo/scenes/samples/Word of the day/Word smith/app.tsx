@@ -20,7 +20,7 @@ its meaning and origin accurate. Answer JSON only:
 
 export function get(app: FrameOSApp, context: FrameOSContext) {
   return pictureFor(app, 'word', dayKey(new Date()), 'ai-scenes/word-of-the-day', (path) => {
-    const key = apiKey()
+    const key = apiKey(app)
     const before = readRecord(app.state.word)
     const recent: string[] = before && before.text && Array.isArray(before.text.recent) ? before.text.recent : []
     const kind = KINDS[String(app.config.kind)] || KINDS.delightful

@@ -212,10 +212,20 @@ def _version(text: Any) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", text)[:3]) if isinstance(text, str) else ()
 
 
+def _services(scene: dict[str, Any]) -> list[str]:
+    """The services whose keys a packed scene's apps ask for."""
+    asked: set[str] = set()
+    for app in _apps_with_sources(scene):
+        config = app["sources"].get("config.json")
+        asked.update(json.loads(config).get("settings") or [] if isinstance(config, str) else [])
+    return sorted(asked)
+
+
 def problems(root: Path) -> list[str]:
     """What is wrong with the templates under a folder, in words: a file
     written inside a scenes.json, a path with no file, a file no path names, a
-    scene that is one app whose template does not say the FrameOS it needs."""
+    scene that is one app whose template does not say the FrameOS it needs, a
+    scene that reads a service key and has no field to type one into."""
     found: list[str] = []
     for scenes_path in sorted(root.rglob(SCENES_FILE)):
         folder = scenes_path.parent
@@ -226,6 +236,13 @@ def problems(root: Path) -> list[str]:
                 found.append(f"{scenes_path}: there is no {value}")
         for path in unnamed_files(scenes_path):
             found.append(f"{scenes_path}: no app's sources name ./{path.relative_to(folder).as_posix()}")
+        for scene in load_scenes(scenes_path) if not found else []:
+            fields = scene.get("fields") or []
+            if _services(scene) and not any(f.get("secret") and f.get("access") == "public" for f in fields):
+                found.append(
+                    f"{scenes_path}: reads the service keys of {', '.join(_services(scene))} and has no public secret "
+                    "field for one (docs/service-keys.md \"A sample's own field\")"
+                )
         if any(isinstance(scene, dict) and scene.get("app") for scene in json.loads(_read(scenes_path))):
             template = folder / "template.json"
             says = json.loads(_read(template)).get("frameosVersion") if template.is_file() else None

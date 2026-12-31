@@ -37,6 +37,7 @@ OUTPUTS = {
     "c": REPO / "embedded" / "esp32" / "main" / "fos_cloud_contract_gen.h",
     "ts_cloud": REPO / "cloud" / "apps" / "auth-web" / "src" / "lib" / "cloud-frames-contract.gen.ts",
     "ts_frontend": REPO / "frontend" / "src" / "utils" / "cloudFramesContract.gen.ts",
+    "python": REPO / "backend" / "app" / "utils" / "cloud_frames_contract_gen.py",
     "swift": REPO / "ios" / "FrameOSKit" / "Sources" / "FrameOSKit" / "Generated" / "CloudFramesContract.gen.swift",
     "android": REPO / "android" / "kit" / "src" / "main" / "resources" / "net" / "frameos" / "kit" / "cloud-frames-contract.json",
     "c_store": REPO / "embedded" / "esp32" / "main" / "fos_settings_store_gen.h",
@@ -450,7 +451,8 @@ def ts_json(value, indent=0):
     return json.dumps(value, indent=2)
 
 
-def gen_ts_cloud(doc):
+def provider_table(doc):
+    """What a provider reads of the contract: the cloud and the backend alike."""
     settings = {}
     for name, spec in doc["settings"].items():
         entry = {"rule": spec["rule"], "profiles": {}}
@@ -474,13 +476,29 @@ def gen_ts_cloud(doc):
     asset_storages = {"field": storages["field"], "default": storages["default"], "verbs": storages["verbs"],
                       "defaultListing": storages["defaultListing"],
                       "ids": {k: {"profiles": list(v["profiles"])} for k, v in storages["ids"].items()}}
-    body = {"version": doc["version"], "profiles": doc["profiles"], "settings": settings,
+    return {"version": doc["version"], "profiles": doc["profiles"], "settings": settings,
             "formats": doc["formats"], "verbs": verbs, "errors": errors, "limits": limits,
             "assetStorages": asset_storages}
+
+
+def gen_ts_cloud(doc):
+    body = provider_table(doc)
     return (f"// {BANNER}\n"
             "// The cloud's copy of the verb contract: set_settings rules per profile,\n"
             "// verb table, wire limits, asset storages. Walked by cloud-frames-contract.ts.\n\n"
             f"export const cloudFramesContract = {ts_json(body)} as const;\n")
+
+
+def gen_python(doc):
+    text = json.dumps(provider_table(doc), indent=1)
+    if "'''" in text:
+        raise SystemExit("the contract holds a triple quote")
+    return (f"# {BANNER}\n"
+            "# The self-hosted backend's copy of the verb contract (it is a provider like\n"
+            "# the cloud: docs/convergence-todo.md item 7). Walked by cloud_frames_contract.py.\n"
+            "import json\n"
+            "from typing import Any\n\n"
+            f"CLOUD_FRAMES_CONTRACT: dict[str, Any] = json.loads(r'''{text}''')\n")
 
 
 def gen_ts_frontend(doc):
@@ -716,7 +734,7 @@ def gen_c_store(doc, store):
 def main():
     check = "--check" in sys.argv
     doc = load()
-    outputs = {"nim": gen_nim(doc), "c": gen_c(doc), "ts_cloud": gen_ts_cloud(doc), "ts_frontend": gen_ts_frontend(doc), "swift": gen_swift(doc),
+    outputs = {"nim": gen_nim(doc), "c": gen_c(doc), "ts_cloud": gen_ts_cloud(doc), "ts_frontend": gen_ts_frontend(doc), "python": gen_python(doc), "swift": gen_swift(doc),
                "android": gen_android(doc),
                "c_store": gen_c_store(doc, json.loads(STORE.read_text()))}
     stale = []

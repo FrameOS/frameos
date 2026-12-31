@@ -16,7 +16,7 @@ line in the map).
 | `docs/security-todo.md` | Security findings still open, on every plane | The settings group: the browser preview hands a scene every saved key |
 | `cloud/docs/billing.md` "AI credit" | Four things before `AI_CREDIT_OPEN=1` | The accountant's answer on VAT, the webhook's events, a run in Stripe's test mode |
 | `cloud/docs/accounting-todo.md` §7 | The ledger: what is left of collecting | The OpenAI admin key and a week of `ai-metering-compare.mjs` |
-| `docs/convergence-todo.md` | Fewer parallel systems: one provider protocol on two hosts | Item 7 stage 1, the backend hosts the frames' WebSocket |
+| `docs/convergence-todo.md` | Fewer parallel systems: one provider protocol on two hosts | Item 7 stage 2, adoption is enrollment: one "server to connect to" |
 | `docs/greenfield.md` | The runtime's way from here (steps, the owner's decisions) | `/state` from SPIFFS to LittleFS in place; its status table has the rest |
 | `docs/perf-todo.md` | Speed: taps, animation, the LCD, the Pi | The LCD refill off the CPU, a slideshow's photo change |
 | `docs/ui-todo.md` | JSX UIs and forms on the frame | Clipping to round corners, a checkbox, keyboard layouts |
@@ -39,8 +39,10 @@ Two rules that shape most entries:
   `docs/cloud-frames.md`, parity matrix in `docs/api-triality.md`. Since
   2026-09-07 the direction is that the backend becomes a provider speaking
   the cloud's protocol and the frame sees one "server to connect to"
-  (`docs/convergence-todo.md` item 7); until that lands, "both" still means
-  both.
+  (`docs/convergence-todo.md` item 7). Its first stage is in: a backend hosts
+  the management WebSocket for a Linux frame that enrolls with a claim token
+  (`docs/api-triality.md` "Linked frames"). Until the rest lands, "both"
+  still means both.
 - **The cloud has no shell verbs, on purpose.** Terminal, ping and debug panels
   are backend-only by design, not by omission. A stolen cloud account must not
   become a shell on someone's LAN. `docs/buildroot-privileges.md` audits how

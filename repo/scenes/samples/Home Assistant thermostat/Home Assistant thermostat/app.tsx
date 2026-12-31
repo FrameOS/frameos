@@ -355,7 +355,7 @@ export function get(app, context) {
   const asked = String(frameos.recall('ask') || '')
   if (asked) frameos.remember('ask', null)
 
-  const server = serverOf()
+  const server = serverOf(app.state)
   if (!server) {
     frameos.remember('view', { page: 'setup' })
     return <Setup look={look} />
@@ -1216,7 +1216,7 @@ function Setup({ look }: { look: Look }) {
       head: 'Give it to FrameOS',
       text: small
         ? 'FrameOS: Settings, Home Assistant. The address and the token.'
-        : 'In FrameOS: Settings, Home Assistant. Its address (like http://homeassistant.local:8123) and the token. Every frame of the account uses them.',
+        : "In this scene's settings, or for every scene under Service keys: its address (like http://homeassistant.local:8123) and the token.",
     },
     { head: 'Pick a thermostat', text: small ? 'Here, or in the Thermostat setting.' : "Here on the frame, or by its entity id in this scene's Thermostat setting." },
   ]

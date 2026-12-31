@@ -91,13 +91,16 @@ def deploy_progress_kind_for_frame(frame: Any, mode: str) -> str:
     `full` or `fast` deploy of this frame is: what the backend will actually
     do for it (deploy_frame_task / fast_deploy_frame_task take the same
     branches)."""
-    from app.models.frame import frame_has_shell_access
+    from app.models.frame import frame_has_shell_access, is_linked_frame
     from app.tasks.embedded_firmware import embedded_platform_spec_for_frame
 
     if (getattr(frame, "mode", None) or "rpios") == "embedded":
         if embedded_platform_spec_for_frame(frame)["family"] == "virtual":
             return "virtual"
         return "esp32_full" if mode == "full" else "esp32_fast"
+    if is_linked_frame(frame):
+        # The set_scenes verb and the frame's answers to it, as on the cloud.
+        return "cloud_scenes"
     if not frame_has_shell_access(frame):
         return "admin_push"
     return "linux_full" if mode == "full" else "linux_fast"

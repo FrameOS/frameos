@@ -62,7 +62,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const slot = Math.floor(now.getHours() / every) * every
   const period = `${dayKey(now)}T${pad(slot)}`
   return pictureFor(app, 'painting', period, 'ai-scenes/weather-painted', (path) => {
-    const key = apiKey()
+    const key = apiKey(app)
     const query = String(app.config.location || 'Brussels').trim()
     const place = frameos.fetchJson('https://geocoding-api.open-meteo.com/v1/search?count=1&format=json&name=' + encodeURIComponent(query))
     const hit = place && place.results && place.results[0]

@@ -47,6 +47,9 @@ COMMAND_LABELS: dict[str, str] = {
     "notify_update_available": "Check for a firmware update",
     "set_scenes": "Push scenes",
     "set_settings": "Deploy settings",
+    "set_schedule": "Deploy the schedule",
+    "refresh_service_settings": "Refresh the service keys",
+    "set_display_power": "Turn the display on or off",
 }
 
 

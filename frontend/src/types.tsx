@@ -394,6 +394,8 @@ export interface FrameType {
   server_send_logs?: boolean
   status: string
   archived?: boolean
+  /** Connected to this backend over the cloud's protocol (backend models/frame_link.py): no shell, no address. */
+  linked?: boolean
   version?: string
   width?: number
   height?: number

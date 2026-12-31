@@ -232,7 +232,7 @@ function Setup({ t, z, problem, base }: Look & { problem: string; base: string }
   return (
     <div className={`absolute left-[${z.x + z.pad}px] top-[${z.y + z.pad}px] w-[${z.W - 2 * z.pad}px] h-[${z.H - 2 * z.pad}px] flex flex-col gap-[${z.s(12)}px] overflow-y-auto`}>
       <span className={`text-[${z.s(24)}px] font-bold`}>{problem ? 'Check Home Assistant' : 'Connect Home Assistant'}</span>
-      <span className={line}>{problem || 'This scene lists what is wrong in your Home Assistant. It needs two settings of FrameOS, under Service keys.'}</span>
+      <span className={line}>{problem || "This scene lists what is wrong in your Home Assistant. It needs two settings, in this scene's settings or saved for every scene under Service keys."}</span>
       <span className={line}>{`Home Assistant URL: ${base ? `now ${base}` : 'its address, such as http://homeassistant.local:8123'}.`}</span>
       <span className={line}>Access token: make a long-lived one in your Home Assistant profile, under Security. The user has to be an administrator.</span>
       <span className={`text-[${z.s(14)}px] ${t.muted}`}>On a frame managed by FrameOS Cloud, also turn on Local network access in the frame's settings.</span>
@@ -251,7 +251,7 @@ export function get(app, context) {
   const z = sizesOf(app, context)
   const t = app.frame.color === false ? HIGH : app.frame.paper === true ? INK : COLOR
   const page = (children) => <div className={`relative w-full h-full overflow-hidden ${t.page}`}>{children}</div>
-  const server = serverOf()
+  const server = serverOf(app.state)
   if (!server) return page(<Setup t={t} z={z} problem="" base="" />)
 
   // Home Assistant is asked when the interval is over, or Refresh asks. A tap draws what

@@ -20,9 +20,12 @@
 export type Server = { url: string; token: string }
 
 // The account's Home Assistant, or null when either half is missing.
-export function serverOf(): Server | null {
-  let url = String(frameos.getSetting('homeAssistant', 'url') || '').trim()
-  const token = String(frameos.getSetting('homeAssistant', 'accessToken') || '').trim()
+export function serverOf(state: any): Server | null {
+  // Typed into the scene's settings, else the owner's saved ones. The saved
+  // token goes to the saved address alone, never to one typed here.
+  const typed = String(state.url || '').trim()
+  let url = String(typed || frameos.getSetting('homeAssistant', 'url') || '').trim()
+  const token = String(state.accessToken || (typed ? '' : frameos.getSetting('homeAssistant', 'accessToken')) || '').trim()
   if (!url || !token) return null
   if (!/^https?:\/\//i.test(url)) url = `http://${url}`
   url = url.replace(/\/+$/, '').replace(/\/api$/, '')

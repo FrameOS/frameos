@@ -146,9 +146,14 @@ function pollSightings(app, journal, lat, lng, now) {
   return { newSpecies }
 }
 
+// The key typed into the scene's settings, else the owner's saved one.
+function openaiKey(app) {
+  return app.state.apiKey || frameos.getSetting("openAI", "apiKey") || ""
+}
+
 function openaiRequest(app, method, path, body, timeoutMs, extra) {
   // extra: httpRequest options of its own (saveBase64Field, bodyAsset).
-  const apiKey = frameos.getSetting("openAI", "apiKey") || ""
+  const apiKey = openaiKey(app)
   const options = Object.assign({
     method,
     headers: { "Authorization": `Bearer ${apiKey}` },
@@ -456,7 +461,7 @@ export function get(app, context) {
   if (storageFull) {
     notes.push("the frame's storage is full, no more plates")
   }
-  const hasApiKey = (frameos.getSetting("openAI", "apiKey") || "").length > 0
+  const hasApiKey = openaiKey(app).length > 0
   let drawing = false
 
   if (journal.job && hasApiKey) {
