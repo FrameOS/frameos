@@ -138,6 +138,20 @@ suite "cloud hub verb dispatcher":
       check audit{"event"}.getStr("") == "cloud:audit"
       check audit{"error"}.getStr("") == "unknown_verb"
 
+  test "the provider's notices are no verbs":
+    # What the hub says to a message of ours it refused. An answer to one is
+    # a message it refuses again, and an audit line of it the next log batch.
+    let recorded = Recorded()
+    let ctx = makeContext(recorded)
+    for notice in [%*{"type": "ack", "ok": false, "error": "frame_not_confirmed"},
+                   %*{"type": "ack", "ok": true, "id": "7"},
+                   %*{"type": "error", "error": "rate_limited"}]:
+      let reply = handleCloudVerb(ctx, notice)
+      check reply.ack == nil
+      check reply.extra.len == 0
+    check recorded.audits.len == 0
+    check recorded.events.len == 0
+
   test "a message without a type is refused":
     let recorded = Recorded()
     let reply = handleCloudVerb(makeContext(recorded), %*{"id": "9"})
