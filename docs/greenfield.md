@@ -1241,9 +1241,10 @@ gone, and the UI layer's emit and the boundary go with steps 4 and 5.
 
 On 2026-12-30 the owner asked for the whole step built out, to see what it
 wins and what it loses. Each open sub-step below is a pull request since.
-Four were merged the same day (#1666, #1667, #1670, #1671) and the others
-are open: "Step 5 built out" after the list has them side by side, and what
-ran on boards.
+Four were merged the same day (#1666, #1667, #1670, #1671), and four more
+go in once seen on hardware (#1660, #1663, #1664, #1672: the owner,
+2026-12-31): "Step 5 built out" after the list has them side by side, and
+what ran on boards.
 
 - [ ] **5.1 One host.** `runner.nim` takes `single_scene_host.nim`'s model
   (one owner of scenes, windows and their lifetime), while both are still
@@ -1525,9 +1526,12 @@ ran on boards.
 The owner asked for the whole step as an experiment with numbers: every
 open sub-step as pull requests, to see what each wins and loses. Thirteen
 came of it. Four were merged the same day (#1666, #1667, #1670 and #1671,
-marked in the table) and nine are open. Each of those stands by itself but
-two that sit on another (#1665 on #1661, #1669 on #1664). A fourteenth,
-#1674, came the day after out of #1664's test on hardware. The image is the
+marked in the table). Of the other nine, four go in once seen on hardware
+(#1660, #1663, #1664 and #1672: the owner, 2026-12-31; what they showed
+there is below) and five wait for a decision (#1661, #1662, #1665, #1668
+and #1669). Each stands by itself but two that sit on another (#1665 on
+#1661, #1669 on #1664). A fourteenth, #1674, came the day after out of
+#1664's test on hardware. The image is the
 ESP32-S3's, and "main" in all that follows is main at f3035eb00, before any
 of the thirteen (3,261,232 B, 90.48 % of the slot).
 
@@ -1674,11 +1678,13 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
 - **What it found is bugs.** 34 on main, none of them looked for: three
   only a Pi had and one on a desktop (5.1), eight in the cloud link and a
   ninth when a Pi was linked to a cloud on a bench (5.4), 20 in the damage
-  repaint and one in the zone rule on a board's 32-bit `int` (5.5). They came out of three things: writing one host's rules down
-  beside the other's, holding a fast path to the slow one it stands for,
-  and running the old code against the new on a board's width of `int`.
-  All three can be had without a port. The corpus of the link's rules and
-  the pixel test are worth their pull requests by themselves.
+  repaint and one in the zone rule on a board's 32-bit `int` (5.5). They
+  came out of three things: writing one host's rules down beside the
+  other's, holding a fast path to the slow one it stands for, and running
+  the old code against the new on a board's width of `int`. The link's
+  ninth came out of a fourth: a Pi put through a hub's refusals on a
+  bench. All four can be had without a port. The corpus of the link's
+  rules and the pixel test are worth their pull requests by themselves.
 - **A Pi pays for it.** +108.5 KB of binary on a Pi Zero, one process more,
   2.4 MB of its memory at idle and 6.3 MB after an update check, half a
   second of every start, one thread more in the engine (the agent's
@@ -1692,17 +1698,20 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
 
 **For the owner to decide**, each on its pull request:
 
-1. **5.1 (#1663):** one scene host for +106 KB on a Pi and nothing on an
-   ESP32. What it leaves is each host's render pass and locked pass.
+1. **5.1 (#1663): decided 2026-12-31, it goes in** (seen on a Pi first,
+   above). One scene host for +106 KB on a Pi and nothing on an ESP32. What
+   it leaves is each host's render pass and locked pass.
 2. **5.2 (#1661, #1665):** the agent as the engine's child, not a unit of
    its own, and no fallback inside the engine; whether it lives as long as
    the engine or only while it has work (the Pi Zero's memory and start
    above); and whether the portal, the link watchdog and the zone updater
    follow (2,900 lines, the four threads): without them the agent takes no
    thread out of the engine.
-3. **5.4 (#1664):** eight differences between the two clients are settled
-   there from the spec; the words of an error and the moment of a
-   `scene_ack` are left as each client has them.
+3. **5.4 (#1664): decided 2026-12-31, it goes in** (a board and a Pi
+   linked to a cloud with it first, above). Eight differences between the
+   two clients are settled there from the spec; the words of an error and
+   the moment of a `scene_ack` are left as each client has them. #1669, on
+   it, is not decided.
 4. **5.5 (#1671): decided, merged 2026-12-30.** 20 fixes for +848 B, with
    one glyph in 32 a quarter pixel from where it was drawn before, in every
    scene's text.
