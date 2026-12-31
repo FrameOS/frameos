@@ -49,11 +49,11 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.5 Layers | done | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a box that moved (a window dragged, a popup, a `translate-*`) is a copy of its pixels, its frame included, and what it uncovered its damage; a window's drag runs its `Placed` alone and its press no `get()`; on the Advance 7.0" a window drags at 7.3 fps (3.6 on main before, 2.3 on 2026.12.6), one too big for the desk at 6.2 to 7.0 (1.7); the scene list's pieces a component a scroll runs alone; the DVD logo drawn from kept coverage, its shapes taken from the parse before (2026-12-21). Left: a list's first drag on an ESP32 draws its rows as they come (15 fps on the SenseCAP, 30 to 40 after) |
 | 4.6 Motion without `get()` | done | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style); the glide stays on the UI's timer (no frame to gain) |
 | 4.7 Retire the old path | done | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the UI's SVG emit, pixie's kept parses, `scrollDamage` and the SVG node's UI fields gone (2026-12-20) |
-| 5.1 One host | drafted (#1663, 2026-12-30), not merged | a Pi's runner runs its scenes through the single scene host: seven groups of rules it had a copy of stand once, three bugs only a Pi had are gone; ESP32 ±0, a Pi's binary +106 KB; each host still has its own render pass and locked pass |
+| 5.1 One host | merged (#1663, 2026-12-31), but for each host's render pass | a Pi's runner runs its scenes through the single scene host: seven groups of rules it had a copy of stand once, three bugs only a Pi had are gone; ESP32 ±0, a Pi's binary +106 KB; each host still has its own render pass and locked pass |
 | 5.2 The Pi's system agent in its own process | drafted in part (#1661, #1665), not merged | `frameos system-agent`, the engine's child over a socket pair, with two tenants: what a settings save applies to the system, and the update's status, check and start; the portal, the link watchdog and the zone updater stay in the engine, about 2,900 lines |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
-| 5.4 The device agent in C on both | the link's rules drafted (#1664, #1669), not merged; a Pi's `get_metrics` fixed (#1667, merged); the client not made | nine rules of the cloud link are one set of C both clients compile (−16 B), eight differences between the two settled, six of them bugs; `cloud/*.nim` replaced by C was sized and is not worth making |
-| 5.5 The engine's Nim in C | five modules merged (−26,256 B); two more drafted 2026-12-30 (#1660, #1668: −4,320 B) | the display list's compare was measured in C and not made (−115 B): it is held to its whole render instead (#1671, merged 2026-12-30: 20 rules that left stale pixels, +848 B) and reads its items in place (#1672, a draft, −1,248 B); no module left gains 1.5 KB as a port |
+| 5.4 The device agent in C on both | the link's rules merged (#1664, 2026-12-31), with two fixes a Pi needed (#1667, #1674); a Pi's dial of `ws_url` drafted (#1669); the client not made | nine rules of the cloud link are one set of C both clients compile (−16 B), eight differences between the two settled, six of them bugs; `cloud/*.nim` replaced by C was sized and is not worth making |
+| 5.5 The engine's Nim in C | six modules merged (−28,640 B, the sixth #1660 on 2026-12-31); one more drafted (#1668: −1,936 B) | the display list's compare was measured in C and not made (−115 B): it is held to its whole render instead (#1671, merged 2026-12-30: 20 rules that left stale pixels, +848 B) and reads its items in place (#1672, merged 2026-12-31, −1,248 B); no module left gains 1.5 KB as a port |
 | 5.6 The last Nim module out | sized (2026-12-30), not planned | 1,136 KB of the image is Nim's objects; what a port gains is known for rules alone (0.1) |
 | 5.7 Shared rules from the wasm build | drafted for the canvas rule (#1662), not merged | one C file that the backend asks of the wasm build: 5 copies to 2, +80 B; the cloud's copy goes a release later |
 | 6.1 Drivers as data | in part | the runs as tables (#1311, −4,064 B); the quirks are left |
@@ -108,7 +108,7 @@ What that says of the estimates:
 
 | Goal | State |
 |---|---|
-| One native language on the device, and one engine host | not a goal by itself any more (0.1); two hosts still on main: one scene host for all three is drafted (#1663), each with its own render pass (5.1) |
+| One native language on the device, and one engine host | not a goal by itself any more (0.1); one scene host for all three (#1663, 2026-12-31), each with its own render pass (5.1) |
 | No JSON inside the device | input is values (2.4, 2.5); events, state and the C shell's 1,255 cJSON calls are JSON |
 | The system UI is JavaScript bytecode in its own runtime | **holds** (3.2 to 3.5) |
 | A scene is a module with a manifest, sharing packages; the device keeps the bytecode it compiled | in part: a scene can be one app (1.1); no packages (1.4), no cache (1.5) |
@@ -1242,16 +1242,16 @@ gone, and the UI layer's emit and the boundary go with steps 4 and 5.
 On 2026-12-30 the owner asked for the whole step built out, to see what it
 wins and what it loses. Each open sub-step below is a pull request since.
 Four were merged the same day (#1666, #1667, #1670, #1671), and four more
-go in once seen on hardware (#1660, #1663, #1664, #1672: the owner,
-2026-12-31): "Step 5 built out" after the list has them side by side, and
-what ran on boards.
+the day after, once seen on hardware (#1660, #1663, #1664, #1672): "Step 5
+built out" after the list has them side by side, and what ran on boards.
 
 - [ ] **5.1 One host.** `runner.nim` takes `single_scene_host.nim`'s model
   (one owner of scenes, windows and their lifetime), while both are still
-  Nim. **Drafted (#1663).** A Pi's runner holds a `SingleSceneHost` and hands
-  it what a Pi does its own way in four fields no ESP32 build has (where its
-  scenes are held, how an event is run on one, what a failed start logs, and
-  that a scene switched to always hears the switch).
+  Nim. **Merged (#1663, 2026-12-31).** A Pi's runner holds a
+  `SingleSceneHost` and hands it what a Pi does its own way in four fields
+  no ESP32 build has (where its scenes are held, how an event is run on one,
+  what a failed start logs, and that a scene switched to always hears the
+  switch).
   - **Won:** seven groups of rules the runner had a copy of stand once (the
     parked layout, the layout carried across a switch, a window's scene and
     the ones that failed, a scene's "open" at its start, the switch itself,
@@ -1327,9 +1327,9 @@ what ran on boards.
   client, TLS, storage): the cloud client first (`fos_cloud.c` replacing
   `cloud/*.nim` on the Pi), then the scene store, then the HTTP API. It
   shrinks the Pi's Nim, not the ESP32 image. **The cloud client's rules
-  drafted (#1664, with #1669 on it); the client itself sized and not
-  made.** What the protocol says of a link is one header and one file both
-  clients compile (`frameos/src/frameos/cloud/fos_cloud_link.h`,
+  merged (#1664, 2026-12-31; #1669 after it, a draft); the client itself
+  sized and not made.** What the protocol says of a link is one header and
+  one file both clients compile (`frameos/src/frameos/cloud/fos_cloud_link.h`,
   `fos_url_guard.c`): the redial window, what a rejection is and the three
   that demote, a nonce's length, the id of a message nothing could parse,
   what a status of the enroll and the poll routes means, and plain http only
@@ -1361,7 +1361,7 @@ what ran on boards.
     rules, and they are done. The scene store and the HTTP API were not
     sized.
 - [ ] **5.5 The engine's Nim in C, leaf first**, where a port gains space or
-  speed (0.1). Five merged and two drafted (2026-12-30), each held to
+  speed (0.1). Six merged and one drafted, each held to
   the Nim it replaced by a fuzzer that ran both on the same random input
   (millions of sequences, ASan clean):
 
@@ -1372,7 +1372,7 @@ what ran on boards.
   | the dispatcher's rules, `event_loop.nim` (#1386) | 27,892 | 22,091 (C 1,597, Nim 20,494) | −6,192 |
   | a UI's events, `ui/events.nim` (#1386) | 27,481 | 21,777 (C 14,034, Nim 7,743) | −6,144 |
   | where a UI's boxes go, `ui/layout.nim` (#1593, 2026-12-26) | | C 6,841 for 8,742 of Nim | −1,888 |
-  | a zone's POSIX rule, `lib/tz.nim` (#1660, a draft) | 86 lines | C 160 lines | −2,384 |
+  | a zone's POSIX rule, `lib/tz.nim` (#1660, 2026-12-31) | 86 lines | C 160 lines | −2,384 |
   | a photo's EXIF, `utils/exif.nim` (#1668, a draft) | 4,081 | C 1,917 | −1,936 |
 
   - **The two of 2026-12-30** read bytes the frame did not make (a zone
@@ -1393,10 +1393,10 @@ what ran on boards.
     of C for 1,418 of Nim with 1,040 staying as callbacks, −115 B in
     objects, for a second copy of the item's layout to keep in step. What a
     port would have taken out were the Nim's own copies, and those went
-    without one (#1672: 18 loops read their items through a cursor, a
-    closure made at every compare is a proc, a text's glyphs are walked
-    where they lie): −1,248 B, a compare 13 to 36 % shorter on a host and 2
-    to 84 fewer heap calls a frame.
+    without one (#1672, merged 2026-12-31: 18 loops read their items
+    through a cursor, a closure made at every compare is a proc, a text's
+    glyphs are walked where they lie): −1,248 B, a compare 13 to 36 %
+    shorter on a host and 2 to 84 fewer heap calls a frame.
   - **The test a port needed found more than the port would have** (#1671,
     merged 2026-12-30): for any sequence of UI trees, the buffer a damage
     repaint leaves is the buffer a whole render of the last tree gives, in
@@ -1525,29 +1525,29 @@ what ran on boards.
 
 The owner asked for the whole step as an experiment with numbers: every
 open sub-step as pull requests, to see what each wins and loses. Thirteen
-came of it. Four were merged the same day (#1666, #1667, #1670 and #1671,
-marked in the table). Of the other nine, four go in once seen on hardware
-(#1660, #1663, #1664 and #1672: the owner, 2026-12-31; what they showed
-there is below) and five wait for a decision (#1661, #1662, #1665, #1668
-and #1669). Each stands by itself but two that sit on another (#1665 on
-#1661, #1669 on #1664). A fourteenth, #1674, came the day after out of
-#1664's test on hardware. The image is the
+came of it. Four were merged the same day (#1666, #1667, #1670 and #1671)
+and four the day after, once seen on hardware (#1660, #1663, #1664 and
+#1672; what they showed there is below): the eight are marked in the
+table. Five wait for a decision (#1661, #1662, #1665, #1668 and #1669),
+each by itself but #1665, which sits on #1661. A fourteenth, #1674, came
+the day after out of #1664's test on hardware and is merged too. The
+image is the
 ESP32-S3's, and "main" in all that follows is main at f3035eb00, before any
 of the thirteen (3,261,232 B, 90.48 % of the slot).
 
 | PR | Sub-step | What | S3 image | Elsewhere |
 | --- | --- | --- | --- | --- |
-| #1663 | 5.1 | one scene host, a Pi's runner too | ±0 | a Pi's binary +106 KB (x86-64), wasm +1.5 KB |
+| #1663, merged | 5.1 | one scene host, a Pi's runner too | ±0 | a Pi's binary +106 KB (x86-64), wasm +1.5 KB |
 | #1666, merged | 5.1 | a scene that failed to start keeps the frame's keys on a desktop (found by #1663) | ±0 | |
 | #1661 | 5.2 | the system agent's process, and what a settings save applies to the system | 0 | a Pi's binary +103 KB (x86-64), one process more |
 | #1665 | 5.2 | the update's status, check and start in the agent | 0 | +6 KB |
-| #1664 | 5.4 | the cloud link's rules: one C file set for both clients | −16 | a Pi's binary +5.5 KB |
+| #1664, merged | 5.4 | the cloud link's rules: one C file set for both clients | −16 | a Pi's binary +5.5 KB |
 | #1667, merged | 5.4 | a Pi answers `get_metrics` where the hub reads it | 0 | |
 | #1669 | 5.4 | a Pi dials the enrollment's `ws_url` | 0 | |
-| #1660 | 5.5 | the POSIX time zone rule in C | −2,384 | S31 −2,400 |
+| #1660, merged | 5.5 | the POSIX time zone rule in C | −2,384 | S31 −2,400 |
 | #1668 | 5.5 | the EXIF reader in C | −1,936 | S31 −2,352 |
 | #1671, merged | 5.5 | the damage repaint held to its whole render: 20 rules that left stale pixels | +848 | S31 +592 |
-| #1672 | 5.5 | the display list reads its items in place | −1,248 | S31 −1,040 |
+| #1672, merged | 5.5 | the display list reads its items in place | −1,248 | S31 −1,040 |
 | #1662 | 5.7 | the canvas rule: one C file, asked of the wasm build | +80 | wasm +2.2 KB |
 | #1670, merged | | a test binary runs no setup command (the tests of 5.2 set the dev box's time zone through `sudo`) | 0 | |
 
@@ -1609,7 +1609,8 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
   for 5.58, medians of three). Not seen on it: a settings step through the
   agent, an update started, the hub's `get_metrics`, a frame enrolling.
 - **One pull request at a time (2026-12-31).** The owner asked for #1664
-  and #1672 to be tested as they would merge, then #1660 and #1663.
+  and #1672 to be tested as they would merge, then #1660 and #1663, and
+  merged the four after it.
   - **#1664, a board and a Pi linking to a cloud.** A local cloud of the
     branch at a plain-http address on the LAN, behind a proxy that refuses
     an upgrade, closes a session with a code and changes an answer or a
@@ -1630,7 +1631,8 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
     waits to be confirmed) as an unknown verb, and the audit line of that
     went out in the next log batch, which the hub refused again: 50
     answers in 103 s. The ESP32's client and the cloud's virtual device
-    answer such a notice nothing, and the Pi's does now.
+    answer such a notice nothing, and the Pi's does now (merged
+    2026-12-31).
   - **#1672 against main on two boards**, two rounds in turn (the Advance
     7.0" and the SenseCAP). A UI's frame is 5 and 7 % shorter, a dragged
     page 15 % more pictures a second on the SenseCAP (17.5 and 18.0 to
@@ -1698,7 +1700,7 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
 
 **For the owner to decide**, each on its pull request:
 
-1. **5.1 (#1663): decided 2026-12-31, it goes in** (seen on a Pi first,
+1. **5.1 (#1663): decided, merged 2026-12-31** (seen on a Pi first,
    above). One scene host for +106 KB on a Pi and nothing on an ESP32. What
    it leaves is each host's render pass and locked pass.
 2. **5.2 (#1661, #1665):** the agent as the engine's child, not a unit of
@@ -1707,11 +1709,11 @@ of the thirteen (3,261,232 B, 90.48 % of the slot).
    above); and whether the portal, the link watchdog and the zone updater
    follow (2,900 lines, the four threads): without them the agent takes no
    thread out of the engine.
-3. **5.4 (#1664): decided 2026-12-31, it goes in** (a board and a Pi
-   linked to a cloud with it first, above). Eight differences between the
+3. **5.4 (#1664): decided, merged 2026-12-31** (a board and a Pi linked
+   to a cloud with it first, above). Eight differences between the
    two clients are settled there from the spec; the words of an error and
-   the moment of a `scene_ack` are left as each client has them. #1669, on
-   it, is not decided.
+   the moment of a `scene_ack` are left as each client has them. #1669,
+   after it, is not decided.
 4. **5.5 (#1671): decided, merged 2026-12-30.** 20 fixes for +848 B, with
    one glyph in 32 a quarter pixel from where it was drawn before, in every
    scene's text.
