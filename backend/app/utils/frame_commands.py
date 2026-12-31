@@ -66,12 +66,17 @@ SUPERSEDED_TYPES: frozenset[str] = frozenset(
         "render",
         "reboot",
         "restart_runtime",
+        "set_schedule",
+        "refresh_service_settings",
+        "set_display_power",
     }
 )
 # Never handed to the device as a verb: the device already pulls its scenes
 # and settings on every pass (`/embedded/scenes`, `/embedded/settings`), so
 # a deploy is recorded here as the intention and acked by the checksum the
-# device reports holding on its next pull (ack_pull_backed_commands).
+# device reports holding on its next pull (ack_pull_backed_commands). A linked
+# frame (app/ws/frame_hub.py) pulls neither: there these rows carry their
+# payload and are written to the socket like any other verb.
 PULL_BACKED_TYPES: frozenset[str] = frozenset({"set_scenes", "set_settings"})
 # Every verb the backend may queue; anything else is a programming error,
 # not something to hand a device that would answer unknown_verb.
@@ -85,11 +90,16 @@ QUEUEABLE_TYPES: frozenset[str] = frozenset(
         "notify_update_available",
         "set_scenes",
         "set_settings",
+        "set_schedule",
+        "refresh_service_settings",
+        "set_display_power",
     }
 )
+# The verbs a deploy is made of (`set_schedule` on a linked frame alone).
+DEPLOY_TYPES: frozenset[str] = PULL_BACKED_TYPES | {"set_schedule"}
 # No TTL: a deploy waits for the frame however long it sleeps (the cloud's
 # set_scenes / set_settings pushes carry none either).
-_NO_TTL_TYPES: frozenset[str] = PULL_BACKED_TYPES
+_NO_TTL_TYPES: frozenset[str] = DEPLOY_TYPES
 
 LIVE_STATUSES: tuple[str, ...] = ("pending", "sent")
 
@@ -291,10 +301,18 @@ def spend_older_scene_pushes(db: Session, frame: Frame, newest: FrameCommand) ->
     for row in rows:
         payload = row.payload if isinstance(row.payload, dict) else {}
         preview = payload.get("_preview")
-        if not isinstance(preview, dict) or not preview.get("scenes"):
+        spent = dict(payload)
+        # A linked frame's row carries the whole set. The one it acked last is
+        # kept until a newer one is acked (requeue_link_scenes sends it again
+        # to a frame that lost its store).
+        if "scenes" in payload and (row.status in ("expired", "failed") or newest.status == "acked"):
+            del spent["scenes"]
+        if isinstance(preview, dict) and preview.get("scenes"):
+            spent["_preview"] = {**preview, "scenes": [], "spent": True}
+        if spent == payload:
             continue
         # A new dict: the JSON column only notices a reassignment.
-        row.payload = {**payload, "_preview": {**preview, "scenes": [], "spent": True}}
+        row.payload = spent
         count += 1
     if count:
         db.flush()
@@ -332,17 +350,37 @@ def cancel_frame_command(db: Session, frame: Frame, command_id: str, now: dateti
     return True
 
 
-def drain_frame_commands(db: Session, frame: Frame, now: datetime | None = None) -> list[FrameCommand]:
+def retire_deploy_rows(db: Session, frame: Frame) -> int:
+    """A new deploy replaces the one still waiting, all of its rows: one it
+    has no row of its own for (a schedule changed back) would go out after
+    it otherwise. Does not commit."""
+    count = 0
+    for row in _live_rows(db, frame).filter(FrameCommand.type.in_(tuple(DEPLOY_TYPES))).all():
+        if deploy_id_of(row) is None:
+            continue
+        row.status = "expired"
+        row.error = "superseded"
+        count += 1
+    db.flush()
+    return count
+
+
+def drain_frame_commands(
+    db: Session, frame: Frame, now: datetime | None = None, *, over_socket: bool = False, new_session: bool = False
+) -> list[FrameCommand]:
     """What the device takes on this pull, oldest first, now marked `sent`.
 
     Mirrors the hub's drain on a session start: expire what ran out, requeue
     what was written long enough ago without an ack (or retire it, for the
     at-most-once verbs), then hand over everything pending. Pull-backed rows
     (a deploy) are never handed over; the device's checksums ack those
-    (ack_pull_backed_commands). Does not commit."""
+    (ack_pull_backed_commands) — but over a linked frame's socket
+    (`over_socket`) they carry their payload and go like the rest. A
+    `new_session` has been sent nothing yet, so every row still `sent` was
+    written to a socket that died. Does not commit."""
     now = now or utcnow()
     expire_stale_commands(db, frame, now)
-    cutoff = now - timedelta(seconds=REDELIVER_AFTER_SECONDS)
+    cutoff = now if new_session else now - timedelta(seconds=REDELIVER_AFTER_SECONDS)
     for row in _live_rows(db, frame).filter(FrameCommand.status == "sent").all():
         if row.sent_at is not None and row.sent_at > cutoff:
             continue  # still inside the device's answer window
@@ -355,7 +393,7 @@ def drain_frame_commands(db: Session, frame: Frame, now: datetime | None = None)
     db.flush()
     handed: list[FrameCommand] = []
     for row in _live_rows(db, frame).filter(FrameCommand.status == "pending").all():
-        if row.type in PULL_BACKED_TYPES:
+        if row.type in PULL_BACKED_TYPES and not over_socket:
             continue
         row.status = "sent"
         row.sent_at = now
@@ -497,10 +535,21 @@ def deploy_rows_pending(db: Session, frame: Frame, now: datetime | None = None) 
 def deploy_commands_settled(db: Session, frame: Frame, deploy_id: str) -> bool:
     """True once no live row of this deploy remains: the moment to record the
     deploy as the frame's baseline (the rows carry `_deploy.id`)."""
-    for row in _live_rows(db, frame).filter(FrameCommand.type.in_(tuple(PULL_BACKED_TYPES))).all():
+    for row in _live_rows(db, frame).filter(FrameCommand.type.in_(tuple(DEPLOY_TYPES))).all():
         if deploy_id_of(row) == deploy_id:
             return False
     return True
+
+
+def failed_deploy_row(db: Session, frame: Frame, deploy_id: str) -> FrameCommand | None:
+    """The row of this deploy the frame refused, if there is one: such a
+    deploy is no baseline."""
+    rows = db.query(FrameCommand).filter(
+        FrameCommand.frame_id == int(frame.id),
+        FrameCommand.type.in_(tuple(DEPLOY_TYPES)),
+        FrameCommand.status == "failed",
+    )
+    return next((row for row in rows.all() if deploy_id_of(row) == deploy_id), None)
 
 
 def deploy_snapshot_for(db: Session, frame: Frame, deploy_id: str) -> Optional[dict[str, Any]]:
@@ -619,6 +668,11 @@ def previewed_scenes(db: Session, frame: Frame) -> list[Any] | None:
     _row, preview = _standing_preview(db, frame)
     if preview is None or not isinstance(preview.get("scenes"), list):
         return None
+    return merged_preview_scenes(frame, preview)
+
+
+def merged_preview_scenes(frame: Frame, preview: dict[str, Any]) -> list[Any]:
+    """The saved list with a preview's scenes in it (previewed_scenes)."""
     scenes = [s for s in _preview_scenes(preview) if isinstance(s, dict)]
     saved = [s for s in (frame.scenes or []) if isinstance(s, dict)]
     if preview.get("carried"):

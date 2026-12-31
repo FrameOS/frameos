@@ -131,7 +131,7 @@ DEPLOY_PROGRESS_KINDS: dict[str, dict] = {
     },
     "cloud_scenes": {
         "label": "Push scenes",
-        "planes": ["cloud"],
+        "planes": ["backend", "cloud"],
         "stages": [
             {'on': {'command:acked:set_scenes': 'loading', 'command:sent:set_scenes': 'sending', 'scene_ack': 'rendering', 'scene_ack:unshown': 'done'}, 'stage': 'queued'},
             {'on': {'command:acked:set_scenes': 'loading', 'command:failed:set_scenes': 'error', 'scene_ack': 'rendering', 'scene_ack:unshown': 'done'}, 'stage': 'sending'},

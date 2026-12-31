@@ -20,6 +20,7 @@ from app.utils.frame_secrets import SETTINGS_FINGERPRINTS_KEY, deployed_frame_sn
 from app.utils.frame_settings_adopt import ROTATIONS
 from app.models.frame import (
     ANDROID_FRAME_DEVICE,
+    is_linked_frame,
     frame_has_shell_access,  # noqa: F401 — re-exported for app.api.frames
     Frame,
     cached_app_configs,
@@ -1057,6 +1058,11 @@ async def _frame_admin_request(
     `timeout` (an httpx.Timeout) is passed on only when given, so a fetch
     that takes no such argument — the test doubles — keeps working."""
     extra: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
+    if is_linked_frame(frame):
+        # The frame's own socket carries it (frame_link_transport): no login.
+        return await fetch_frame_http_bytes(
+            frame, redis, path=path, method=method, body=body, headers=headers, **extra
+        )
     auth_headers = await _frame_admin_session_headers(frame, redis, fetch_frame_http_bytes)
     status, response_body, response_headers = await fetch_frame_http_bytes(
         frame, redis, path=path, method=method, body=body, headers={**(headers or {}), **auth_headers}, **extra
@@ -2507,6 +2513,22 @@ async def get_frame_sync_status(
     redis: Redis,
     fetch_frame_http_bytes: FrameFetch,
 ) -> dict[str, Any]:
+    if is_linked_frame(frame):
+        # What a linked frame changes by itself it says in its hello and its
+        # log (frame_hub, frame_settings_adopt): there is no second copy to
+        # read and compare with.
+        return {"sync": {
+            "status": "ok",
+            "has_changes": False,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "last_in_sync_at": _serialize_datetime(frame.last_successful_deploy_at),
+            "backend": {
+                "last_successful_deploy_at": _serialize_datetime(frame.last_successful_deploy_at),
+                "updated_at": None,
+            },
+            "frame": {"id": frame.id, "name": frame.name},
+            "sections": [],
+        }}
     remote_frame = await _load_live_frame_api_payload(frame, redis, fetch_frame_http_bytes)
     adopted = _adopt_frame_written_keys(frame, remote_frame)
     if adopted:
@@ -2538,6 +2560,8 @@ async def apply_frame_sync(
     redis: Redis,
     fetch_frame_http_bytes: FrameFetch,
 ) -> dict[str, Any]:
+    if is_linked_frame(frame):
+        _bad_request("There is nothing to sync with this frame: a deploy sends it what changed")
     remote_frame = await _load_live_frame_api_payload(frame, redis, fetch_frame_http_bytes)
     backend_frame = frame.to_dict()
     baseline_frame = _frame_sync_baseline(frame, backend_frame)

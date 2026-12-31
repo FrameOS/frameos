@@ -11,6 +11,10 @@ Vocabulary: **provider** is the cloud (`https://cloud.frameos.net` by default,
 user-editable, same rules as `docs/cloud-link.md`). **Frame** is the device.
 **Owner** is the provider account that enrolled the frame.
 
+A self-hosted backend is a provider too, for Linux frames that enroll with a
+claim token (`docs/api-triality.md` "Linked frames"); it has no device flow and
+sends none of the ESP32's messages.
+
 ## Principles (inherited, load-bearing)
 
 - **Outbound-only.** The frame initiates every connection, including the

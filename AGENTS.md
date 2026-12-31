@@ -2521,6 +2521,28 @@
   frame`. The SPA's logs panel matches that prefix, so keep it on both
   runtimes.
 
+## The backend speaks the cloud's protocol: `docs/api-triality.md` "Linked frames"
+
+- A frame with `linked` set (`is_linked_frame`) enrolled with a claim token and
+  holds the cloud's management WebSocket to this backend
+  (`backend/app/ws/frame_hub.py`, the port of `cloud/apps/frame-hub`; Linux
+  frames only). It has no address and no shell. **A change to the wire lands in
+  both hubs**, contract and fixtures first (`docs/cloud-frames-contract.json`,
+  `generate_cloud_contract.py`; the backend's walker is
+  `app/utils/cloud_frames_contract.py`).
+- What changes the frame is a queue row (`queue_link_command`,
+  `queue_link_deploy`); a question to it is `link_request`, never a row. A new
+  frame setting on the backend is a line in `_row_settings`
+  (`frame_link_deploy.py`; a test holds it to the contract's Linux keys), and a
+  route that calls the frame's HTTP API works for a linked frame once
+  `frame_link_transport.py` answers its path.
+- Service keys are pulled by the frame and stand in no queue row or log line.
+- **Nothing is awaited with SQLite's write lock held**: the hub and the routes
+  share a process, and the frame's next message would wait for the lock on the
+  thread that has to let go of it (30 s, found with a real frame). Commit first.
+- Redis channels are shared by every database of a Redis, so a message on one
+  says where to look and the key or the row says whether it is so.
+
 ## Virtual frames: both planes, two shapes, `docs/cloud-frames.md` "Virtual frames"
 
 - A virtual frame has no hardware: the control plane renders its scenes and

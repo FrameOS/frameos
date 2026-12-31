@@ -44,6 +44,64 @@ def _failed_task_line(task_id: str | None):
     return (lambda message: deploy_task_log_line(task_id, "failed", message)) if task_id else None
 
 
+# How long a deploy waits for a connected frame before it says "queued". The
+# rows stay on the frame's queue either way.
+LINK_DEPLOY_WAIT_SECONDS = 20.0
+
+
+async def deploy_over_link(
+    db: Session,
+    redis: Redis,
+    id: int,
+    *,
+    job_id: str | None,
+    task_id: str | None,
+    activate_scene: dict[str, Any] | None = None,
+    task_label: str = "fast",
+) -> None:
+    """The deploy for a frame on the cloud's protocol (app/ws/frame_hub.py):
+    its settings, schedule and scenes as rows of its command queue, which its
+    session writes to it now or when it is back. The hub records the deploy
+    once the frame has acked every row."""
+    from app.models.frame_link import FrameLink
+    from app.utils.frame_commands import deploy_commands_settled, failed_deploy_row
+    from app.utils.frame_link_deploy import queue_link_deploy
+    from app.utils.frame_link_queue import link_is_connected
+
+    frame = get_fresh_frame(db, id)
+    link = db.get(FrameLink, id) if frame else None
+    if not frame or link is None:
+        await log(db, redis, id, "stderr", "Frame not found")
+        return
+    await register_active_deploy_job(redis, id, job_id)
+    try:
+        if task_id:
+            await log(db, redis, id, "stdout", deploy_task_log_line(task_id, "started", task_label))
+        deploy_id = await queue_link_deploy(db, redis, frame, link, activate_scene=activate_scene)
+        settled = False
+        if await link_is_connected(redis, id):
+            deadline = asyncio.get_running_loop().time() + LINK_DEPLOY_WAIT_SECONDS
+            while not settled and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.25)
+                db.expire_all()
+                settled = deploy_commands_settled(db, frame, deploy_id)
+            failed = failed_deploy_row(db, frame, deploy_id)
+            if failed is not None:
+                raise RuntimeError(f"The frame refused {failed.type}: {failed.error}")
+        if not settled:
+            await log(db, redis, id, "stdout", "Queued; the frame takes the deploy when it is connected")
+        if task_id:
+            detail = task_label if settled else f"{task_label} queued"
+            await log(db, redis, id, "stdout", deploy_task_log_line(task_id, "completed", detail))
+    except (Exception, asyncio.CancelledError) as exc:
+        await record_task_failure(
+            db, redis, id, exc, frame=get_fresh_frame(db, id), task_line=_failed_task_line(task_id)
+        )
+        raise
+    finally:
+        await clear_active_deploy_job(redis, id, job_id)
+
+
 async def deploy_over_admin_api(
     db: Session,
     redis: Redis,
@@ -123,8 +181,13 @@ async def fast_deploy_frame_task(
     # A frame this backend only reaches over its admin API (an adopted generic
     # Buildroot card: no Remote, no SSH): the fast deploy IS that API — one
     # push of scenes and settings with a runtime reload. SSH would only fail.
-    from app.models.frame import frame_has_shell_access
+    from app.models.frame import frame_has_shell_access, is_linked_frame
 
+    if is_linked_frame(frame):
+        await deploy_over_link(
+            db, redis, id, job_id=job_id, task_id=task_id, activate_scene=activate_scene, task_label="fast"
+        )
+        return
     if not frame_has_shell_access(frame):
         await deploy_over_admin_api(
             db, redis, id, job_id=job_id, task_id=task_id, activate_scene=activate_scene, task_label="fast"

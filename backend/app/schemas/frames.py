@@ -132,6 +132,8 @@ class FrameBase(BaseModel):
     # The deploy / update / restart in flight (or the last one), in the
     # vocabulary of docs/deploy-progress-contract.json: the workspace's bar.
     deploy_progress: Optional[Dict[str, Any]] = None
+    # On the cloud's protocol (models/frame_link.py): reached over its socket.
+    linked: bool = False
     pending_command_types: Optional[List[str]] = None
     # The scene the frame shows for now without holding it in its saved list
     # ({scene_id, name, source: editor|voice, at}; frame_commands

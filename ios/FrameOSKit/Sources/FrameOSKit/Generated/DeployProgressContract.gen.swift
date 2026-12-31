@@ -36,6 +36,7 @@ enum DeployProgressContractSource {
     "cloud_scenes": {
       "label": "Push scenes",
       "planes": [
+        "backend",
         "cloud"
       ],
       "stages": [
