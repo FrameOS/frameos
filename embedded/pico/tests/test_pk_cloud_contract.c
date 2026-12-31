@@ -34,6 +34,22 @@ static pk_json_slice_t slice(const char *text)
     return value;
 }
 
+// One more piece on the end of a text: never past its room, and where it
+// ends now. A test's long message is put together with this.
+static size_t put(char *text, size_t cap, size_t at, const char *piece)
+{
+    size_t len = strlen(piece);
+    if (at >= cap) {
+        return at;
+    }
+    if (len > cap - 1 - at) {
+        len = cap - 1 - at;
+    }
+    memcpy(text + at, piece, len);
+    text[at + len] = '\0';
+    return at + len;
+}
+
 static const char *verdict(const char *settings)
 {
     const char *error = pk_cloud_contract_check_settings(slice(settings));
@@ -172,19 +188,22 @@ static void test_text(void)
     CHECK_STR(verdict("{\"event_map\":[{\"event\":\"button\",\"match\":{\"a\":[1,{\"b\":null}]}}]}"), "ok");
     CHECK_STR(verdict("{\"event_map\":[{\"event\":\"button\",\"match\":{\"a\":[1,}}]}"), "invalid_settings");
     // Nested past the walker's limit: refused, never walked off the stack.
-    char deep[256] = "{\"event_map\":[{\"event\":\"b\",\"match\":{\"a\":";
-    size_t at = strlen(deep);
-    for (int i = 0; i < 40; i++) deep[at++] = '[';
-    for (int i = 0; i < 40; i++) deep[at++] = ']';
-    snprintf(deep + at, sizeof(deep) - at, "}}]}");
+    char deep[256];
+    size_t at = put(deep, sizeof(deep), 0, "{\"event_map\":[{\"event\":\"b\",\"match\":{\"a\":");
+    for (int i = 0; i < 40; i++) at = put(deep, sizeof(deep), at, "[");
+    for (int i = 0; i < 40; i++) at = put(deep, sizeof(deep), at, "]");
+    at = put(deep, sizeof(deep), at, "}}]}");
+    CHECK(at < sizeof(deep) - 1);
     CHECK_STR(verdict(deep), "invalid_settings");
 
     // 33 rules: one over the list's bound.
-    size_t len = (size_t)snprintf(text, sizeof(text), "{\"event_map\":[");
+    size_t len = put(text, sizeof(text), 0, "{\"event_map\":[");
     for (int i = 0; i < 33; i++) {
-        len += (size_t)snprintf(text + len, sizeof(text) - len, "%s{\"event\":\"button\"}", i ? "," : "");
+        if (i) len = put(text, sizeof(text), len, ",");
+        len = put(text, sizeof(text), len, "{\"event\":\"button\"}");
     }
-    snprintf(text + len, sizeof(text) - len, "]}");
+    len = put(text, sizeof(text), len, "]}");
+    CHECK(len < sizeof(text) - 1);
     CHECK_STR(verdict(text), "invalid_settings");
 }
 
