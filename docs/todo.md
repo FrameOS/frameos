@@ -16,7 +16,7 @@ line in the map).
 | `docs/security-todo.md` | Security findings still open, on every plane | The settings group: the browser preview hands a scene every saved key |
 | `cloud/docs/billing.md` "AI credit" | Four things before `AI_CREDIT_OPEN=1` | The accountant's answer on VAT, the webhook's events, a run in Stripe's test mode |
 | `cloud/docs/accounting-todo.md` §7 | The ledger: what is left of collecting | The OpenAI admin key and a week of `ai-metering-compare.mjs` |
-| `docs/convergence-todo.md` | Fewer parallel systems: one provider protocol on two hosts | Item 7 stage 1, the backend hosts the frames' WebSocket |
+| `docs/convergence-todo.md` | Fewer parallel systems: one provider protocol on two hosts | Item 7 stage 2, adoption is enrollment: one "server to connect to" |
 | `docs/greenfield.md` | The runtime's way from here (steps, the owner's decisions) | `/state` from SPIFFS to LittleFS in place; its status table has the rest |
 | `docs/perf-todo.md` | Speed: taps, animation, the LCD, the Pi | The LCD refill off the CPU, a slideshow's photo change |
 | `docs/ui-todo.md` | JSX UIs and forms on the frame | Clipping to round corners, a checkbox, keyboard layouts |
