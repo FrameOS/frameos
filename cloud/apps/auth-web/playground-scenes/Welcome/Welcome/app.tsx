@@ -317,7 +317,7 @@ const Link = ({ href, title, children }) => (
 // ------------------------------------------------------------------ pages
 
 const Uses = ({ known, room }) => {
-  const columns = room >= 760 ? 3 : room >= 480 ? 2 : 1
+  const columns = room >= 880 ? 3 : room >= 480 ? 2 : 1
   return (
     <div className={`grid grid-cols-${columns} gap-3`}>
       {USES.map((use) => (
