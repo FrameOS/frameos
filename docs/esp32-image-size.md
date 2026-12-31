@@ -4299,10 +4299,12 @@ which is what one door is for. What the fields say stays `test_exif.nim`'s.
 **A copy of the photo, gone.** The Nim's reader was an object with the
 bytes in it (`TiffReader(data: data, ...)`), and Nim made that a copy of the
 string: every JPEG with an EXIF block was copied whole to read a few
-hundred bytes of it. From a file that is the first 256 KiB. From
-`fetchImage` it is the download (`mergeParsedExif(metadata,
-downloaded.data)`), megabytes of it on a board whose allocator cannot
-refuse (docs/esp32-memory.md). The C reads the bytes where they lie.
+hundred bytes of it. From a file that is the first 256 KiB, on a board
+too (`loadAssetImage`'s `exif`). From `fetchImage` it is the download
+(`mergeParsedExif(metadata, downloaded.data)`), megabytes of it, where the
+download is kept: on a Pi. A board decodes the picture off the socket and
+keeps none of its bytes, so `fetchImage` answers no `exif` there and nothing
+was copied, on main as with this. The C reads the bytes where they lie.
 
 **What it caps.** Nothing new: the three bounds are the Nim's (the first
 256 KiB of a file, 512 entries a directory, 1024 bytes a text), and no
@@ -4318,8 +4320,19 @@ three runs), a photo with all thirteen fields:
 | with 2 MiB of photo after it | 80 µs | 1.1 µs |
 
 What is left of the 1.1 µs is the JSON of thirteen fields. No board was
-timed: there the copy was a block of the photo's size out of PSRAM and its
-bytes moved, once a photo.
+timed.
+
+**On the bench** (2026-12-31, main's image and this one in turn). A SenseCAP
+Indicator read eight photos from its storage with `loadAssetImage(path,
+{exif: true})`, seven cameras' and one with all thirteen fields: the same
+`exif` and `exifSummary` on both images, and what a host reads. The files
+that fit its storage are 33 KB at most, a copy too small to see in PSRAM's
+low-water mark (2,663,204 bytes free at the least on main, 2,679,236 with
+this). On that board and a 4.2" CrowPanel, `fetchImage(url, {exif: true})`
+of eleven photos, one of 2.7 MB, drew each and answered no `exif` on either
+image, the low-water marks within a few KB of main's. A Pi Zero W read the
+eleven as files and ten of them as downloads, the same 21 answers on release
+2026.12.10 and with this.
 
 ## A color profile's arithmetic in C: −3,104 (2026-12-26)
 
