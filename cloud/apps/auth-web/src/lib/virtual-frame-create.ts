@@ -44,7 +44,17 @@ export const virtualFrameScopes = [
  */
 export async function createVirtualFrame(
   db: Database,
-  input: { accountId: string; height: number; name: string; timezone?: string | null; width: number },
+  input: {
+    // The frame's owner: the account, or the owner of the organization whose
+    // project it is made in.
+    accountId: string;
+    height: number;
+    name: string;
+    // The project it is put in; none is the owner's first.
+    projectId?: string | undefined;
+    timezone?: string | null;
+    width: number;
+  },
 ) {
   // A link like any frame's, so the owner's switches (telemetry, service
   // keys) work on it unchanged — but nothing can dial in as this frame: the
@@ -78,6 +88,7 @@ export async function createVirtualFrame(
       .insert(frames)
       .values({
         accountId: input.accountId,
+        ...(input.projectId ? { projectId: input.projectId } : {}),
         hardware: virtualHardware(input.width, input.height),
         linkedClientId: linkedClient.id,
         name: input.name,

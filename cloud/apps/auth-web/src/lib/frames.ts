@@ -22,6 +22,7 @@ import {
 } from "@frameos-cloud/db";
 import { linkedClientScopes } from "./backend-auth";
 import { frameIsCloudRendered } from "./cloud-rendered";
+import { accountsUsingFrame, isFrameId, usableFrame } from "./frame-access";
 import { holdServerRenderVerb } from "./server-render-state";
 import {
   deleteBlobIfUnreferenced,
@@ -1312,6 +1313,11 @@ export function frameSummary(
     deploy_progress: frame.deployProgress,
     linked_client_id: frame.linkedClientId,
     name: frame.name,
+    // The folder the frame is in (docs/cloud-frames.md "Projects and
+    // sharing"). The list and detail routes say beside it as what the caller
+    // uses the frame (`access`); the workspace files a guest's frames under
+    // "Shared with me" by that, whatever project they are in.
+    project_id: frame.projectId,
     scenes_checksum: frame.scenesChecksum,
     schedule: frame.schedule,
     // Which service-settings groups the owner has GRANTED to this frame's
@@ -1344,30 +1350,21 @@ export function frameSummary(
   };
 }
 
-// Frame ids arrive as raw URL path segments. Postgres throws "invalid input
-// syntax for type uuid" on anything else, which surfaces as a 500 — screen
-// the shape first (same check loadOwnedScene uses for scene ids) so every
-// caller's existing "no such frame" branch returns a clean 404 instead.
-const frameIdPattern = /^[0-9a-f-]{36}$/i;
+// Screening a frame id's shape, and who may use a frame, live in
+// frame-access.ts (the hub reads them too).
+export { isFrameId };
 
-export function isFrameId(value: unknown): value is string {
-  return typeof value === "string" && frameIdPattern.test(value);
-}
-
+// The frame, if this account may USE it: its owner, a member of its
+// organization, or a guest it was shared with (frame-access.ts). The name is
+// from when a frame had one account; `frame.accountId` on the row is still
+// the owner, so a caller that goes on to count a quota or read service keys
+// takes it from the frame, never from the session.
 export async function frameForAccount(
   db: ReturnType<typeof createDb>,
   accountId: string,
   frameId: string,
 ) {
-  if (!isFrameId(frameId)) {
-    return undefined;
-  }
-  const [frame] = await db
-    .select()
-    .from(frames)
-    .where(and(eq(frames.id, frameId), eq(frames.accountId, accountId)))
-    .limit(1);
-  return frame;
+  return usableFrame(db, accountId, frameId);
 }
 
 // The link behind a frame, for callers that need its scopes (frameSummary's
@@ -2342,6 +2339,7 @@ export async function buildScenesPayloadForFrame(
       grantedSettingsGroups: frameSceneAssignments.grantedSettingsGroups,
       id: frameSceneAssignments.id,
       layouts: frameSceneAssignments.layouts,
+      placedByAuthor: frameSceneAssignments.placedByAuthor,
       sceneAccountId: storeScenes.accountId,
       sceneId: frameSceneAssignments.sceneId,
       sceneName: storeScenes.name,
@@ -2361,6 +2359,11 @@ export async function buildScenesPayloadForFrame(
   const assignmentGroups: AssignmentSettingsGroups[] = [];
   let rawBytes = 0;
   const targetVersion = runtimeVersion !== undefined ? runtimeVersion : frameRow.frameosVersion;
+  // Who may use the frame, read once and only for a frame that holds
+  // somebody else's private scene.
+  let users: Promise<Set<string>> | undefined;
+  const frameUsers = () =>
+    (users ??= accountsUsingFrame(db, frameId).then((ids) => new Set(ids)));
   // The version an assignment is sent at, or why it cannot be.
   const versionToSend = async (assignment: (typeof assignments)[number]) => {
     if (assignment.sceneStatus !== "active") {
@@ -2371,10 +2374,16 @@ export async function buildScenesPayloadForFrame(
     // it must stop streaming its future versions to that frame — the
     // assignment re-push and the hub's empty-store resync both come through
     // here, while every HTTP surface already refused the same scene.
-    if (
+    //
+    // Somebody else's private scene goes to a frame only where its own
+    // author put it (placedByAuthor: a guest's or a member's scene on a
+    // frame they use, docs/cloud-frames.md "Projects and sharing"). While
+    // the author still uses the frame it moves like any scene; once they do
+    // not, the frame keeps the version it was sent and gets nothing newer.
+    const othersPrivate =
       assignment.sceneVisibility !== "public" &&
-      assignment.sceneAccountId !== frameRow.accountId
-    ) {
+      assignment.sceneAccountId !== frameRow.accountId;
+    if (othersPrivate && !assignment.placedByAuthor) {
       return { error: "scene_private" };
     }
     const versionRowAt = async (version: number | null) => {
@@ -2421,6 +2430,13 @@ export async function buildScenesPayloadForFrame(
     // the latest version's flags.
     if (versionRow.riskFlags?.includes("shell")) {
       return { error: "scene_not_allowed" };
+    }
+    if (
+      othersPrivate &&
+      versionRow.version !== assignedSceneVersion(frameRow, assignment.sceneId) &&
+      !(await frameUsers()).has(assignment.sceneAccountId)
+    ) {
+      return { error: "scene_private" };
     }
     return { assignment, versionRow };
   };

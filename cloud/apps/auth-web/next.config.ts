@@ -325,6 +325,10 @@ function createNextConfig(phase: string): NextConfig {
         },
         {
           headers: [noStoreHeader],
+          source: "/invite/:path*",
+        },
+        {
+          headers: [noStoreHeader],
           source: "/admin/:path*",
         },
         {

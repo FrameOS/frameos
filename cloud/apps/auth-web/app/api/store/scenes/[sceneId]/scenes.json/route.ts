@@ -5,6 +5,7 @@ import { readBlob } from "../../../../../../src/lib/blobs";
 import {
   canAccessPrivateScene,
   canReadYankedVersion,
+  sessionFrameHoldsVersion,
   canViewPulledScene,
   shareTokenGrantsAccess,
 } from "../../../../../../src/lib/store-auth";
@@ -109,15 +110,24 @@ async function handleGet(request: NextRequest, context: RouteContext) {
       scene.accountId,
     ))
   ) {
+    // Somebody else's private scene on a frame the caller uses: the version
+    // that frame was sent, by number, and nothing newer (store-auth.ts).
+    const held = versionParam(request);
     if (
+      typeof held === "number" &&
+      (await sessionFrameHoldsVersion(db, scene.id, held))
+    ) {
+      // Read as the frame's users read it.
+    } else if (
       !shareTokenGrantsAccess(
         scene.shareToken,
         request.nextUrl.searchParams.get("share"),
       )
     ) {
       return jsonError("scene_not_found", 404);
+    } else {
+      sharedOnly = true;
     }
-    sharedOnly = true;
   }
 
   const requestedVersion = versionParam(request);

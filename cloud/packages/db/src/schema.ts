@@ -979,6 +979,76 @@ export const accountSettings = pgTable(
   }),
 );
 
+// Organizations, projects and shared frames (migration 0098,
+// docs/cloud-frames.md "Projects and sharing"). An organization owns frames
+// and has ONE owner account: that account's plan, quota and service keys are
+// the frames'. Every account has one `personal` organization, made the first
+// time it needs one (the SQL function frameos_personal_project).
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    ownerAccountId: uuid("owner_account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    personal: boolean("personal").default(false).notNull(),
+    ...timestamps,
+  },
+  (table) => ({
+    ownerIdx: index("organizations_owner_idx").on(table.ownerAccountId),
+    personalOwnerUnique: uniqueIndex("organizations_personal_owner_unique")
+      .on(table.ownerAccountId)
+      .where(sql`${table.personal}`),
+  }),
+);
+
+// Who is IN an organization: its owner (role "owner") and whoever accepted a
+// `member` invitation (role "member"). A member uses every frame of every
+// project, the ones added later included. There are no other roles.
+export const organizationMembers = pgTable(
+  "organization_members",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    role: text("role").default("member").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    organizationAccountUnique: uniqueIndex(
+      "organization_members_organization_account_unique",
+    ).on(table.organizationId, table.accountId),
+    accountIdx: index("organization_members_account_idx").on(table.accountId),
+  }),
+);
+
+// A folder of frames inside an organization. It groups; it shares nothing:
+// who may use a frame is the organization's members and the frame's guests.
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    ...timestamps,
+  },
+  (table) => ({
+    organizationIdx: index("projects_organization_idx").on(
+      table.organizationId,
+      table.createdAt,
+    ),
+  }),
+);
+
 // Cloud-managed frames (wire contract: docs/cloud-frames.md at the repo
 // root; design: cloud/docs/cloud-frames.md). A frame is 1:1 with a
 // linked_clients row (client_kind = "frame"). We store only the device's
@@ -987,9 +1057,22 @@ export const frames = pgTable(
   "frames",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    // The owner: who pays for the frame and whose service keys it pulls. The
+    // same account owns the organization the frame's project is in (the
+    // frames_project_guard trigger refuses anything else). Who may USE the
+    // frame is wider: the organization's members and the frame's guests
+    // (auth-web's lib/frame-access.ts).
     accountId: uuid("account_id")
       .notNull()
       .references(() => accounts.id, { onDelete: "cascade" }),
+    // The folder the frame is in (migration 0098). NOT NULL in the database,
+    // optional on insert: the trigger puts a frame inserted without one in
+    // its owner's first project, which is what the `default` keyword this
+    // column's "default" makes an insert send asks for.
+    projectId: uuid("project_id")
+      .notNull()
+      .default(sql`NULL`)
+      .references(() => projects.id),
     linkedClientId: uuid("linked_client_id")
       .notNull()
       .references(() => linkedClients.id, { onDelete: "cascade" }),
@@ -1094,6 +1177,7 @@ export const frames = pgTable(
   },
   (table) => ({
     accountIdx: index("frames_account_idx").on(table.accountId),
+    projectIdx: index("frames_project_idx").on(table.projectId),
     linkedClientUnique: uniqueIndex("frames_linked_client_unique").on(
       table.linkedClientId,
     ),
@@ -1162,6 +1246,13 @@ export const frameEnrollmentTokens = pgTable(
     // the flasher (migration 0090), in the order they were picked; checked at
     // mint like scene_source_frame_id, and installed at the same moment.
     starterSceneIds: jsonb("starter_scene_ids").$type<string[]>(),
+    // The project its frames are put in (migration 0098): the one that was
+    // open when the token was minted. account_id is then that project's
+    // organization's owner, whoever of its members minted the token. NULL:
+    // the owner's first project.
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -1176,12 +1267,111 @@ export const frameEnrollmentTokens = pgTable(
     boundFrameIdx: index("frame_enrollment_tokens_bound_frame_idx")
       .on(table.boundFrameId)
       .where(sql`${table.boundFrameId} is not null`),
+    projectIdx: index("frame_enrollment_tokens_project_idx")
+      .on(table.projectId)
+      .where(sql`${table.projectId} is not null`),
     frameIdx: index("frame_enrollment_tokens_frame_idx")
       .on(table.frameId)
       .where(sql`${table.frameId} is not null`),
     sceneSourceFrameIdx: index("frame_enrollment_tokens_scene_source_frame_idx")
       .on(table.sceneSourceFrameId)
       .where(sql`${table.sceneSourceFrameId} is not null`),
+  }),
+);
+
+// A GUEST on one frame (migration 0098): somebody outside the frame's
+// organization who may use it, and sees nothing else of the organization.
+// Made by accepting a `guest` invitation, or by the owner adding somebody
+// they already share another frame with.
+export const frameShares = pgTable(
+  "frame_shares",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    frameId: uuid("frame_id")
+      .notNull()
+      .references(() => frames.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    invitedByAccountId: uuid("invited_by_account_id").references(
+      () => accounts.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    frameAccountUnique: uniqueIndex("frame_shares_frame_account_unique").on(
+      table.frameId,
+      table.accountId,
+    ),
+    accountIdx: index("frame_shares_account_idx").on(table.accountId),
+    invitedByIdx: index("frame_shares_invited_by_idx")
+      .on(table.invitedByAccountId)
+      .where(sql`${table.invitedByAccountId} is not null`),
+  }),
+);
+
+// A link the owner sends by hand (migration 0098): single use, kept as a
+// hash like a claim token. kind "member" joins the organization; "guest" is
+// put on the frames of invitation_frames. No address is stored, and the
+// cloud mails nothing.
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    createdByAccountId: uuid("created_by_account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedByAccountId: uuid("accepted_by_account_id").references(
+      () => accounts.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    tokenHashUnique: uniqueIndex("invitations_token_hash_unique").on(
+      table.tokenHash,
+    ),
+    organizationIdx: index("invitations_organization_idx").on(
+      table.organizationId,
+    ),
+    createdByIdx: index("invitations_created_by_idx").on(
+      table.createdByAccountId,
+    ),
+    acceptedByIdx: index("invitations_accepted_by_idx")
+      .on(table.acceptedByAccountId)
+      .where(sql`${table.acceptedByAccountId} is not null`),
+  }),
+);
+
+// The frames a `guest` invitation is for.
+export const invitationFrames = pgTable(
+  "invitation_frames",
+  {
+    invitationId: uuid("invitation_id")
+      .notNull()
+      .references(() => invitations.id, { onDelete: "cascade" }),
+    frameId: uuid("frame_id")
+      .notNull()
+      .references(() => frames.id, { onDelete: "cascade" }),
+  },
+  (table) => ({
+    pk: primaryKey({
+      name: "invitation_frames_pkey",
+      columns: [table.invitationId, table.frameId],
+    }),
+    frameIdx: index("invitation_frames_frame_idx").on(table.frameId),
   }),
 );
 
@@ -1220,6 +1410,12 @@ export const frameSceneAssignments = pgTable(
     // isLayout), so a voice turn does not offer it as a scene. Settled with
     // the grants, while the push has the version open.
     isLayout: boolean("is_layout").default(false).notNull(),
+    // The scene's own author put it on this frame (migration 0098,
+    // docs/cloud-frames.md "Projects and sharing"). A private scene goes to
+    // a frame of another account's only with this: a guest's own scene on
+    // the frame it was shared with stays there, while a public scene a
+    // stranger installed stops when it is made private.
+    placedByAuthor: boolean("placed_by_author").default(false).notNull(),
     ...timestamps,
   },
   (table) => ({

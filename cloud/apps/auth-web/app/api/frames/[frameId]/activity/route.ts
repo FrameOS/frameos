@@ -7,7 +7,7 @@ import {
   summarizeAuditActor,
 } from "../../../../../src/lib/audit-labels";
 import { jsonError, requireDatabase } from "../../../../../src/lib/device-flow";
-import { frameForAccount } from "../../../../../src/lib/frames";
+import { frameWithAccess } from "../../../../../src/lib/frame-access";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../src/lib/session";
 
@@ -18,14 +18,15 @@ const maxLimit = 200;
 
 // The frame's slice of the account audit trail: every audit_events row whose
 // target names this frame (target->>'frameId', indexed by migration 0035),
-// scoped to the session's account. Newest first; `?before=<iso>&before_id=`
+// read by everybody who uses the frame. Newest first; `?before=<iso>&before_id=`
 // is the keyset cursor for "load older" (created_at ties broken by id), and
 // `?limit=` caps the page at 200.
 //
 // Rows are rendered server-side with the same label/detail helpers the
 // account activity page uses, so the shared SPA's Activity panel needs no
 // copy of the event vocabulary. Actors are reduced to account / device /
-// system (+ IP, + the account's email when it is the owner's own action).
+// system (+ IP, + the account's email), less what the caller is not shown
+// of other people (below).
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ frameId: string }> },
@@ -47,10 +48,11 @@ export async function GET(
   }
 
   const { frameId } = await params;
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
+  const found = await frameWithAccess(db, session.accountId, frameId);
+  if (!found) {
     return jsonError("invalid_frame", 404);
   }
+  const { access, frame } = found;
 
   const query = request.nextUrl.searchParams;
   const limitRaw = Number.parseInt(query.get("limit") ?? "", 10);
@@ -97,7 +99,9 @@ export async function GET(
     .from(auditEvents)
     .where(
       and(
-        eq(auditEvents.accountId, session.accountId),
+        // A frame's events are filed under its owner, whoever acted
+        // (audit.ts), so everybody who uses the frame reads one trail.
+        eq(auditEvents.accountId, frame.accountId),
         eq(frameTarget, frame.id),
         ...(cursor ? [cursor] : []),
       ),
@@ -133,13 +137,24 @@ export async function GET(
     {
       events: page.map((row, index) => {
         const summary = summaries[index]!;
-        const email = summary.accountId
-          ? emails.get(summary.accountId)
-          : undefined;
+        // Who sees what of an actor (docs/cloud-frames.md "Projects and
+        // sharing"): an address of the network is shown to the person whose
+        // it is and, the frame's own, to the people of its organization; who
+        // acted is named to them too, and to a guest only when it was the
+        // guest.
+        const own = summary.accountId === session.accountId;
+        const email =
+          summary.accountId && (own || access !== "guest")
+            ? emails.get(summary.accountId)
+            : undefined;
+        const ip =
+          own || (summary.kind !== "account" && access !== "guest")
+            ? summary.ip
+            : undefined;
         return {
           actor: {
             kind: summary.kind,
-            ...(summary.ip ? { ip: summary.ip } : {}),
+            ...(ip ? { ip } : {}),
             ...(email ? { email } : {}),
           },
           created_at: row.createdAt.toISOString(),

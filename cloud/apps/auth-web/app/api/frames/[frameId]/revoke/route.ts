@@ -2,7 +2,8 @@ import { recordAuditEvent } from "../../../../../src/lib/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { csrfResponse } from "../../../../../src/lib/csrf";
 import { jsonError, requireDatabase } from "../../../../../src/lib/device-flow";
-import { frameForAccount, revokeFrame } from "../../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../../src/lib/frame-access";
+import { revokeFrame } from "../../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { requireRecentAuth } from "../../../../../src/lib/recent-auth";
 import { readSession } from "../../../../../src/lib/session";
@@ -43,10 +44,11 @@ export async function POST(
   }
 
   const { frameId } = await params;
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
-    return jsonError("invalid_frame", 404);
+  const owned = await frameForMemberOr(db, session.accountId, frameId);
+  if ("error" in owned) {
+    return jsonError(owned.error, owned.status);
   }
+  const { frame } = owned;
 
   await revokeFrame(db, frame);
   await recordAuditEvent(db, {

@@ -30,6 +30,8 @@ const accountPagePrefixes = [
   "/device",
   "/frames",
   "/home",
+  // An invitation link and the page it lands on (app/invite).
+  "/invite",
   "/photos",
   // The scenes library (exactly /scenes: /scenes/<slug> is a public scene
   // page's legacy address and is matched as one before this list).

@@ -22,7 +22,9 @@ import {
   mergeFrameSettings,
   sweepExpiredClaimTokens,
 } from "../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../src/lib/frame-access";
 import { readStarterSceneIds, scenesInstallable } from "../../../../src/lib/frame-provisioning";
+import { projectForMember } from "../../../../src/lib/projects";
 import { frameIsCloudRendered } from "../../../../src/lib/cloud-rendered";
 import { accountLimits, countCloudRenderedFramesForAccount } from "../../../../src/lib/usage";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
@@ -107,10 +109,13 @@ export async function POST(request: NextRequest) {
     return jsonError("api_token_not_allowed", 403);
   }
   if (boundFrameId !== undefined) {
-    boundFrame = await frameForAccount(db, session.accountId, boundFrameId);
-    if (!boundFrame) {
-      return jsonError("invalid_frame", 404);
+    // Its owner's and its organization's members': a guest on a frame does
+    // not get to hand its identity to another board.
+    const owned = await frameForMemberOr(db, session.accountId, boundFrameId);
+    if ("error" in owned) {
+      return jsonError(owned.error, owned.status);
     }
+    boundFrame = owned.frame;
     // A revoked frame's link is dead; re-keying it would resurrect access the
     // owner deliberately took away. Delete it and enroll fresh instead.
     if (boundFrame.status === "revoked") {
@@ -131,6 +136,23 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Whose frame this will be, and in which project (docs/cloud-frames.md
+  // "Projects and sharing"). `project_id` is the project that was open: any
+  // member of its organization may add a frame there, and the frame is the
+  // organization's OWNER's, whose plan counts it. Without one it goes in the
+  // caller's own first project (made at the enrollment if they have none).
+  let ownerAccountId = boundFrame?.accountId ?? session.accountId;
+  let projectId: string | null = null;
+  const requestedProjectId = parseOptionalString(body.project_id);
+  if (requestedProjectId !== undefined && !boundFrame) {
+    const found = await projectForMember(db, session.accountId, requestedProjectId);
+    if (!found) {
+      return jsonError("invalid_project", 404);
+    }
+    ownerAccountId = found.organization.ownerAccountId;
+    projectId = found.project.id;
+  }
+
   // A seed that makes the cloud draw an existing frame it did not draw
   // takes one of the plan's cloud-rendered frames: asked here, where the
   // owner reads the answer, because the enrollment has spent the token by
@@ -142,8 +164,8 @@ export async function POST(request: NextRequest) {
     !frameIsCloudRendered(boundFrame) &&
     frameIsCloudRendered({ hardware: boundFrame.hardware, settings: mergeFrameSettings(boundFrame.settings, seedSettings) })
   ) {
-    const limits = await accountLimits(db, session.accountId);
-    if ((await countCloudRenderedFramesForAccount(db, session.accountId)) >= limits.cloudRenderedFrames) {
+    const limits = await accountLimits(db, ownerAccountId);
+    if ((await countCloudRenderedFramesForAccount(db, ownerAccountId)) >= limits.cloudRenderedFrames) {
       return jsonError("cloud_rendered_frame_quota_exceeded", 403, {
         max_cloud_rendered_frames: limits.cloudRenderedFrames,
       });
@@ -164,7 +186,9 @@ export async function POST(request: NextRequest) {
       session.accountId,
       sceneSourceFrameId,
     );
-    if (!sceneSourceFrame) {
+    // A frame of the same owner: its scenes are that account's to put on
+    // another of its frames, and nobody else's.
+    if (!sceneSourceFrame || sceneSourceFrame.accountId !== ownerAccountId) {
       return jsonError("invalid_scene_source_frame", 404);
     }
   }
@@ -177,7 +201,7 @@ export async function POST(request: NextRequest) {
   const starterSceneIds = readStarterSceneIds(body.scene_ids);
   if (
     starterSceneIds === false ||
-    (starterSceneIds && !(await scenesInstallable(db, session.accountId, starterSceneIds)))
+    (starterSceneIds && !(await scenesInstallable(db, ownerAccountId, starterSceneIds)))
   ) {
     return jsonError("invalid_scenes", 400);
   }
@@ -186,7 +210,7 @@ export async function POST(request: NextRequest) {
   // each boot enrolls a distinct pending frame. Budget capped at the frame
   // quota — a leaked image can never enroll more than the account could
   // hold anyway, and every enrollment still needs owner confirmation.
-  const maxFrames = (await accountLimits(db, session.accountId)).frames;
+  const maxFrames = (await accountLimits(db, ownerAccountId)).frames;
   let maxUses = 1;
   if (body.multi_use === true) {
     maxUses = maxFrames;
@@ -202,8 +226,8 @@ export async function POST(request: NextRequest) {
     maxUses = body.max_uses;
   }
 
-  await sweepExpiredClaimTokens(db, session.accountId);
-  let active = await countActiveClaimTokens(db, session.accountId);
+  await sweepExpiredClaimTokens(db, ownerAccountId);
+  let active = await countActiveClaimTokens(db, ownerAccountId);
   if (active >= maxClaimTokensPerAccount) {
     // At the cap, recycle: a hashed code that was never used is one nobody can
     // read back anyway, so the oldest of those gives way to the one being
@@ -212,7 +236,7 @@ export async function POST(request: NextRequest) {
     // error — with the count, so the message can say something actionable.
     const freed = await evictOldestUnusedClaimTokens(
       db,
-      session.accountId,
+      ownerAccountId,
       active - maxClaimTokensPerAccount + 1,
     );
     if (freed > 0) {
@@ -239,7 +263,7 @@ export async function POST(request: NextRequest) {
   // limit into a lockout.
   if (
     boundFrame === undefined &&
-    (await countFramesForAccount(db, session.accountId)) >= maxFrames
+    (await countFramesForAccount(db, ownerAccountId)) >= maxFrames
   ) {
     return jsonError("frame_quota_exceeded", 403, {
       max_frames: maxFrames,
@@ -281,7 +305,10 @@ export async function POST(request: NextRequest) {
   const [row] = await db
     .insert(frameEnrollmentTokens)
     .values({
-      accountId: session.accountId,
+      // The frame's owner-to-be, who may be another account than the one
+      // minting (a member adding a frame to its organization).
+      accountId: ownerAccountId,
+      projectId,
       boundFrameId: boundFrame?.id ?? null,
       expiresAt,
       maxUses,
