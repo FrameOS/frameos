@@ -1,8 +1,9 @@
 {
   "name": "Welcome",
   "category": "data",
-  "description": "The playground's welcome: what FrameOS is, what the desktop shows and what to try.",
+  "description": "The playground's welcome: what FrameOS is for, apps to try for each use, and the layout to show them in.",
   "version": "1.0.0",
+  "permissions": ["store"],
   "fields": [],
   "output": [
     {

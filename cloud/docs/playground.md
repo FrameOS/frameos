@@ -36,11 +36,16 @@ visitor's own browser.
   `excludedTemplates`). `leadingTemplates` is the Start menu's order; the
   first is the window the desktop opens on: the **Welcome**
   (`playground-scenes/Welcome`, one JSX app, its files as files like the
-  repo's, `repo/README.md`), which says what the visitor is
-  looking at and opens the store, the Terminal, Control Panel and the scene
-  list from its buttons. It is the playground's alone, kept beside this page
-  and not in `repo/scenes`, whose every template also reaches frames and the
-  AI's catalog: its words are about a frame in a browser. Every real-time and interactive
+  repo's, `repo/README.md`): the six uses frameos.net's front page names, each
+  with four apps that open at a press, a select of the frame's layout, and an
+  About page. The select is the frame's own choice, the one the Control Panel
+  makes (`frameos.storeAction('layout')`, docs/scene-store.md "Trying a
+  layout"), so the two agree. It lists the desktops alone: in a layout of one
+  app at a time, an app that takes the full screen hides the way back. An app
+  offered there has to show something in a browser nobody configured: look at
+  it in the playground first. When the front page's uses change, change these.
+  It is the playground's alone, kept beside this page and not in
+  `repo/scenes`, whose every template also reaches frames and the AI's catalog: its words are about a frame in a browser. Every real-time and interactive
   sample is in it (Pixel toys, Color cycling, the Kitchen sink, DVD Logo
   Bounce, the Keyboard and Touch tests, the Terminal, and the store's Real
   time shelf as samples: Form showcase, Map, Now playing, To-do, Colors,

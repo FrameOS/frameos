@@ -1,6 +1,6 @@
 {
   "name": "Welcome",
-  "description": "The playground's welcome: what FrameOS is, what the desktop shows and what to try.",
+  "description": "The playground's welcome: what FrameOS is for, apps to try for each use, and the layout to show them in.",
   "config": null,
   "scenes": "./scenes.json",
   "frameosVersion": "2026.12.3"
