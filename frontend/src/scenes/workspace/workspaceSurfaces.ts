@@ -189,6 +189,12 @@ export type FrameMenuAction =
   // (docs/cloud-frames.md "Signed OTA"). The backend's firmware updates ride
   // its own deploy/OTA drawer instead.
   | 'updateFirmware'
+  // Cloud only (docs/cloud-frames.md "Projects and sharing"): share the frame
+  // with a guest, move it to another project of its organization, and, for a
+  // guest, leave it.
+  | 'share'
+  | 'moveToProject'
+  | 'leave'
 
 export const allowedFrameMenuActions: Record<WorkspaceMode, readonly FrameMenuAction[]> = {
   backend: [
@@ -228,7 +234,20 @@ export const allowedFrameMenuActions: Record<WorkspaceMode, readonly FrameMenuAc
   // answers by dispatching its own turnOff/turnOn events. Listed for the
   // cloud like reboot and render are; the per-device gate below is what
   // decides whether a given frame shows them.
-  cloud: ['delete', 'deploy', 'displayOff', 'displayOn', 'reboot', 'rename', 'render', 'restart', 'updateFirmware'],
+  cloud: [
+    'delete',
+    'deploy',
+    'displayOff',
+    'displayOn',
+    'leave',
+    'moveToProject',
+    'reboot',
+    'rename',
+    'render',
+    'restart',
+    'share',
+    'updateFirmware',
+  ],
 }
 
 /**
@@ -473,6 +492,8 @@ export interface FrameCapabilityInput {
   // `hardware` (the device's own hello payload, enrollment.hardwarePayload).
   hardware?: { platform?: string | null; device?: string | null } | null
   device?: string | null
+  // Cloud: how this account comes to the frame (`guest`: somebody shared it).
+  access?: string | null
   embedded?: { platform?: string | null } | null
   scenes?: readonly { origin?: { storeSceneId?: unknown } | null }[] | null
   // The inputs of isAdminApiOnlyFrame — how (whether) this backend gets a
@@ -625,6 +646,18 @@ const virtualCloudFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateF
 export function isAndroidFrame(frame?: FrameCapabilityInput | null): boolean {
   return frameDisplayDevice(frame) === 'android.frame'
 }
+
+/**
+ * A frame somebody shared with this account (the cloud's `access: "guest"`,
+ * docs/cloud-frames.md "Projects and sharing"). A guest uses the frame; what
+ * is the owner's is hidden, because the cloud refuses it (`guest_not_allowed`).
+ */
+export function isGuestFrame(frame?: FrameCapabilityInput | null): boolean {
+  return frame?.access === 'guest'
+}
+
+/** The owner's alone: the frame's link, where it is filed and who else has it. */
+const guestHiddenMenuActions: readonly FrameMenuAction[] = ['delete', 'moveToProject', 'share']
 
 /** An app cannot reboot its device either: the runtime takes the verb and does nothing with it. */
 const androidFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateFirmware', 'reboot']
@@ -938,6 +971,9 @@ export function frameMenuActionIsAllowed(
     return false
   }
   if (isAndroidFrame(frame) && androidFrameHiddenMenuActions.includes(action)) {
+    return false
+  }
+  if (isGuestFrame(frame) ? guestHiddenMenuActions.includes(action) : action === 'leave') {
     return false
   }
   if (hidesForAdminApiOnly(mode, frame) && adminApiOnlyHiddenMenuActions.includes(action)) {

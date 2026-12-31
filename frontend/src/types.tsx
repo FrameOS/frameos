@@ -157,7 +157,15 @@ export type RenderMode = 'local' | 'remote'
 
 export interface FrameType {
   id: FrameId
-  project_id: number
+  /** The project the frame is in: a number on a self-hosted backend, a uuid
+   * on FrameOS Cloud (docs/cloud-frames.md "Projects and sharing"). */
+  project_id: number | string
+  /** Cloud frames: how this account comes to the frame. A `guest` was put on
+   * this one frame by its owner and may not delete, move or share it. Absent
+   * on a backend, and on hub broadcasts (which go to everybody alike). */
+  access?: 'owner' | 'member' | 'guest'
+  /** Cloud frames shared with this account as a guest: whose frame it is. */
+  shared_by?: { name: string } | null
   name: string
   mode?: 'rpios' | 'buildroot' | 'embedded'
   /** Which control plane manages this frame. Cloud-managed frames are

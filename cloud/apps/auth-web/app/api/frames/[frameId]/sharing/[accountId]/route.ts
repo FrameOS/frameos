@@ -18,7 +18,9 @@ export async function DELETE(
     return opened.response;
   }
   const { accountId, actor, db } = opened.context;
-  const { accountId: guestId, frameId } = await params;
+  const { accountId: named, frameId } = await params;
+  // "me": a guest leaving a frame need not know its own account id.
+  const guestId = named === "me" ? accountId : named;
   const found = await frameWithAccess(db, accountId, frameId);
   if (!found) {
     return jsonError("invalid_frame", 404);

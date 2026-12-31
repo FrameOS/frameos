@@ -21,7 +21,9 @@ export async function DELETE(
     return opened.response;
   }
   const { accountId, actor, db } = opened.context;
-  const { accountId: memberId, organizationId } = await params;
+  const { accountId: named, organizationId } = await params;
+  // "me": a member leaving need not know its own account id.
+  const memberId = named === "me" ? accountId : named;
   const organization = await organizationForMember(db, accountId, organizationId);
   if (!organization) {
     return jsonError("invalid_organization", 404);

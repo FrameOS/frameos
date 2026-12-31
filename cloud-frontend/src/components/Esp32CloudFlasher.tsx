@@ -1,3 +1,4 @@
+import { newFrameProjectFields } from '../../../frontend/src/utils/newFrameProject'
 import { ArrowRightIcon, BoltIcon, CheckCircleIcon, CpuChipIcon } from '@heroicons/react/24/outline'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
@@ -1109,6 +1110,8 @@ export function Esp32CloudFlasher({
                 : {}),
               // Enrollment seeds the frame's time zone from this.
               ...claimTokenTimeZoneFields(),
+              // The project being looked at (the frames home's switcher).
+              ...newFrameProjectFields(),
             }
       ),
       headers: { 'content-type': 'application/json' },

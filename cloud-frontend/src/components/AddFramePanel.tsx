@@ -1,3 +1,4 @@
+import { newFrameProjectFields } from '../../../frontend/src/utils/newFrameProject'
 import {
   ArrowLeftIcon,
   ChevronRightIcon,
@@ -274,6 +275,8 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
         body: JSON.stringify({
           ...(sceneSourceFrameId ? { scene_source_frame_id: sceneSourceFrameId } : {}),
           ...claimTokenTimeZoneFields(),
+          // The project being looked at (the frames home's switcher).
+          ...newFrameProjectFields(),
         }),
         headers: { 'content-type': 'application/json' },
         method: 'POST',
@@ -327,8 +330,14 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
     const response = await fetch('/api/frames/claim-tokens', {
       body: JSON.stringify(
         multiUse
-          ? { multi_use: true, ...(ttlDays ? { ttl_days: ttlDays } : {}), ...sceneSource, ...claimTokenTimeZoneFields() }
-          : { ...sceneSource, ...claimTokenTimeZoneFields() }
+          ? {
+              multi_use: true,
+              ...(ttlDays ? { ttl_days: ttlDays } : {}),
+              ...sceneSource,
+              ...claimTokenTimeZoneFields(),
+              ...newFrameProjectFields(),
+            }
+          : { ...sceneSource, ...claimTokenTimeZoneFields(), ...newFrameProjectFields() }
       ),
       headers: { 'content-type': 'application/json' },
       method: 'POST',

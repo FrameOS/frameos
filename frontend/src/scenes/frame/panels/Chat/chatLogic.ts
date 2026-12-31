@@ -47,7 +47,10 @@ const MAX_RENDER_CHECK_ROUNDS = 2
 const RENDER_CHECK_PREFIX = '[Automatic render check]'
 
 function frameProjectId(frameForm: Partial<FrameType>, frame: FrameType | null | undefined): number | null {
-  return frameForm.project_id ?? frame?.project_id ?? null
+  // A backend's project. The cloud's is a uuid, and its chat routes are not
+  // project-scoped.
+  const projectId = frameForm.project_id ?? frame?.project_id ?? null
+  return typeof projectId === 'number' ? projectId : null
 }
 
 // Whether there is a stored chat list to load: never on a frame's own admin

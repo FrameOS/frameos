@@ -415,6 +415,15 @@ function FrameDashboardHeader({ frame, archived }: { frame: FrameType; archived?
                 Archived
               </span>
             ) : null}
+            {frame.access === 'guest' ? (
+              // Somebody else's frame (the cloud's sharing): say whose.
+              <span
+                title="This frame is shared with you. You can change its scenes and settings; deleting and sharing it are its owner's."
+                className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700"
+              >
+                {frame.shared_by?.name ? `Shared by ${frame.shared_by.name}` : 'Shared with you'}
+              </span>
+            ) : null}
             {connected ? (
               <FrameConnectionDot
                 title={healthy ? 'Frame is healthy and FrameOS Remote connected' : 'FrameOS Remote connected'}

@@ -13,6 +13,7 @@
 
 export type AccountPageKey =
   | 'backends'
+  | 'projects'
   | 'services'
   | 'ssh'
   | 'usage'
@@ -38,6 +39,13 @@ export const accountPages: readonly AccountPage[] = [
     title: 'Linked backends',
     description:
       'Self-managed frames and backends that link to your account for cloud services like login and backups. Cloud-managed frames live under Frames.',
+  },
+  {
+    key: 'projects',
+    label: 'Projects & sharing',
+    title: 'Projects & sharing',
+    description:
+      'Projects are folders for your frames. Members of your organization can use every frame in it; a guest uses only the frames you share with them.',
   },
   {
     key: 'services',

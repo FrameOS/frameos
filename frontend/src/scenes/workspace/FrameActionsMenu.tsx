@@ -4,9 +4,11 @@ import {
   ArchiveBoxIcon,
   ArrowDownTrayIcon,
   ArrowPathIcon,
+  ArrowRightStartOnRectangleIcon,
   ArrowUturnLeftIcon,
   CloudArrowDownIcon,
   CommandLineIcon,
+  FolderIcon,
   LightBulbIcon,
   MoonIcon,
   NoSymbolIcon,
@@ -16,6 +18,7 @@ import {
   RocketLaunchIcon,
   StopCircleIcon,
   TrashIcon,
+  UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import { HourglassIcon } from '../../components/HourglassIcon'
 import { PlayIcon } from '@heroicons/react/24/solid'
@@ -24,7 +27,9 @@ import { Modal } from '../../components/Modal'
 import { TextInput } from '../../components/TextInput'
 import { frameFirmwareUpdateProgress, frameHost, frameUpgradeIsQueued } from '../../decorators/frame'
 import { framesModel } from '../../models/framesModel'
+import { projectsModel } from '../../models/projectsModel'
 import type { FrameType } from '../../types'
+import { frameSharingLogic } from './sharing/frameSharingLogic'
 import { workspaceLogic } from './workspaceLogic'
 import {
   frameMenuActionDisabledReason,
@@ -62,6 +67,9 @@ export function FrameActionsMenu({
     updateFrameFirmware,
   } = useActions(framesModel)
   const { openFrameChangeDrawer, openRenameFrameDialog } = useActions(workspaceLogic)
+  const { openSharing, leaveFrame } = useActions(frameSharingLogic)
+  const { openMoveFrame } = useActions(projectsModel)
+  const { projects } = useValues(projectsModel)
   const frameName = frame.name || frameHost(frame)
   const agentConfigured = Boolean(frame.agent?.agentEnabled && frame.agent.agentSharedSecret)
   // Which verbs exist is a property of the control plane, not of this menu —
@@ -101,6 +109,27 @@ export function FrameActionsMenu({
                 disabled: Boolean(renameDisabledReason),
                 onClick: () => openRenameFrameDialog(frame.id, frameName),
                 icon: <PencilSquareIcon className="h-5 w-5" />,
+              },
+            ]
+          : []),
+        ...(allows('share')
+          ? [
+              {
+                label: 'Share',
+                title: 'Share this frame with somebody: they can change its scenes and settings',
+                onClick: () => openSharing(frame.id),
+                icon: <UserPlusIcon className="h-5 w-5" />,
+              },
+            ]
+          : []),
+        // Nowhere to move with one project.
+        ...(allows('moveToProject') && projects.length > 1
+          ? [
+              {
+                label: 'Move to project',
+                title: 'File this frame under another project',
+                onClick: () => openMoveFrame(frame.id),
+                icon: <FolderIcon className="h-5 w-5" />,
               },
             ]
           : []),
@@ -284,6 +313,19 @@ export function FrameActionsMenu({
                   : 'Hide this frame from the frames list without deleting anything — restore it any time',
                 onClick: () => setFrameArchived(frame.id, !archived),
                 icon: archived ? <ArrowUturnLeftIcon className="h-5 w-5" /> : <ArchiveBoxIcon className="h-5 w-5" />,
+              },
+            ]
+          : []),
+        // A guest's delete: the frame stays its owner's and goes from this list.
+        ...(allows('leave')
+          ? [
+              {
+                label: 'Leave frame',
+                title: frame.shared_by?.name
+                  ? `Stop using this frame, which ${frame.shared_by.name} shares with you`
+                  : 'Stop using this frame, which is shared with you',
+                onClick: () => leaveFrame(frame.id, frameName),
+                icon: <ArrowRightStartOnRectangleIcon className="h-5 w-5" />,
               },
             ]
           : []),

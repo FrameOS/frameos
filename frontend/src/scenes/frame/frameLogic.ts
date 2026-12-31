@@ -2164,7 +2164,8 @@ async function offerServiceKeyDelivery(
   frame: Partial<FrameType> | null,
   scenes: FrameScene[]
 ): Promise<void> {
-  if (!isCloudMode() || !frame || frame.service_settings_enabled !== false) {
+  // A guest's frame gets its OWNER's keys, and the switch is the owner's.
+  if (!isCloudMode() || !frame || frame.service_settings_enabled !== false || frame.access === 'guest') {
     return
   }
   const groups = collectSecretSettingsFromScenes(scenes, appsModel.findMounted()?.values.apps ?? {})

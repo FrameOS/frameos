@@ -53,6 +53,7 @@ import { FrameosShell } from './FrameosShell'
 import { isMobileWorkspaceViewport, sceneMatchesSearch, workspaceLogic } from './workspaceLogic'
 import type { AddScenePage, OverviewFrameSection, WorkspaceUtilityPanel } from './workspaceLogic'
 import { registeredAddFramePanel, registeredFirstRunPanel } from './addFramePanelRegistry'
+import { ProjectSwitcher } from './sharing/ProjectSwitcher'
 import { frameToolDefinitionsForMode } from './frameToolDefinitions'
 import { addFrameFlows, addSceneActionIsAllowed, workspaceMode } from './workspaceSurfaces'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
@@ -222,6 +223,7 @@ function FrameTree(): JSX.Element {
   return (
     <div className="space-y-5">
       <FleetUpdatePermissionModal />
+      <ProjectSwitcher />
       {framesLoading && activeFramesList.length + inactiveFramesList.length + archivedFramesList.length === 0 ? (
         <FrameTreeLoadingPlaceholder />
       ) : (
@@ -1465,6 +1467,23 @@ function SceneKeysNotice({
   const withheld = source ? withheldSettingsGroups(source, frame.service_settings_enabled) : []
   if (!source || (missing.length === 0 && withheld.length === 0)) {
     return null
+  }
+  if (frame.access === 'guest') {
+    // The keys are the frame owner's, and so is the say over which code gets
+    // them (the cloud keeps a guest's push from widening it).
+    const names = [...missing, ...withheld].map((group) => settingsDetails[group]?.title ?? group)
+    const owner = frame.shared_by?.name ?? "the frame's owner"
+    return (
+      <div className="mb-4 rounded-lg border border-amber-300/70 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
+        <div className="font-semibold">
+          Uses {names.join(' and ')} {names.length === 1 ? 'key' : 'keys'} this frame does not give it
+        </div>
+        <div className="mt-1 leading-5">
+          The frame renders this scene without {names.length === 1 ? 'it' : 'them'}. The keys on a shared frame are{' '}
+          {owner}&apos;s: ask them to allow {names.length === 1 ? 'it' : 'them'} for this scene.
+        </div>
+      </div>
+    )
   }
   if (missing.length === 0) {
     const withheldNames = withheld.map((group) => settingsDetails[group]?.title ?? group)

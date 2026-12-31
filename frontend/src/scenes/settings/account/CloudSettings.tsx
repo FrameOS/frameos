@@ -9,6 +9,7 @@ import {
   ClockIcon,
   CodeBracketIcon,
   CommandLineIcon,
+  FolderIcon,
   KeyIcon,
   ServerStackIcon,
   ShieldCheckIcon,
@@ -22,6 +23,7 @@ import { ActivityPage } from './ActivityPage'
 import { BackendsPage } from './BackendsPage'
 import { BackupsPage } from './BackupsPage'
 import { DeveloperPage } from './DeveloperPage'
+import { ProjectsPage } from './ProjectsPage'
 import { SecurityPage } from './SecurityPage'
 import { ServicesPage } from './ServicesPage'
 import { SshKeysPage } from './SshKeysPage'
@@ -31,6 +33,7 @@ import { UsagePage } from './UsagePage'
 // pure data the cloud's tests read, and an icon is a React component.
 const pageIcons: Record<AccountPageKey, ComponentType<SVGProps<SVGSVGElement>>> = {
   backends: ServerStackIcon,
+  projects: FolderIcon,
   services: KeyIcon,
   ssh: CommandLineIcon,
   usage: ChartBarIcon,
@@ -52,6 +55,7 @@ function injectedLogoutUrl(): string {
 
 const pageComponents: Record<AccountPageKey, () => JSX.Element> = {
   backends: BackendsPage,
+  projects: ProjectsPage,
   services: ServicesPage,
   ssh: SshKeysPage,
   usage: UsagePage,

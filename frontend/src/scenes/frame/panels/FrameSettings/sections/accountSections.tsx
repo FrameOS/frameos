@@ -198,6 +198,7 @@ export function CloudServiceSettingsSection(): JSX.Element {
 
   const groups = frame?.service_setting_groups ?? []
   const enabled = frame?.service_settings_enabled === true
+  const guest = frame?.access === 'guest'
 
   // Per-scene grants: the server's assignment list, each scene's declared
   // groups as checkboxes. Loaded on demand (the frame row carries only the
@@ -262,6 +263,38 @@ export function CloudServiceSettingsSection(): JSX.Element {
     } finally {
       setSaving(false)
     }
+  }
+
+  if (guest) {
+    // A shared frame runs on its owner's keys: which scenes get them is the
+    // owner's to say (the cloud refuses a guest the switch and keeps a
+    // guest's push from widening a grant), and the keys saved on THIS account
+    // have nothing to do with it.
+    const owner = frame?.shared_by?.name ?? 'its owner'
+    return (
+      <>
+        <H6 id="frame-settings-service-settings" className="mt-2">
+          Service settings
+        </H6>
+        <div className="pl-2 @md:pl-8 space-y-3">
+          <div className="frameos-muted text-sm">
+            This frame is shared with you, and the API keys its scenes use are {owner}&apos;s, not yours. Which scenes
+            get which key is theirs to decide: a scene you install runs without keys until they allow them.
+          </div>
+          {groups.length > 0 ? (
+            <Field name="_noop" label="Delivered to this frame">
+              <div className="flex w-full flex-wrap gap-2">
+                {groups.map((group) => (
+                  <Tag key={group} color="teal">
+                    {settingsDetails[group]?.title ?? group}
+                  </Tag>
+                ))}
+              </div>
+            </Field>
+          ) : null}
+        </div>
+      </>
+    )
   }
 
   return (
