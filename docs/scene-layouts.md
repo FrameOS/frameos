@@ -139,8 +139,8 @@ Its `app.state.openedOver` then holds the name of the scene the built-in scene
 opened over, for a taskbar to keep that scene's button. Around a built-in
 scene the layout is the instance the scene under it wore, lent while the
 built-in scene shows and handed back with the scene (an ESP32 and the browser
-preview, `single_scene_host`; a Pi's runner parks it at every switch), or made
-afresh when that scene wore none.
+preview; a Pi parks it at every switch; `single_scene_host` for the three), or
+made afresh when that scene wore none.
 
 **On the frame.** Frame settings' Layout section has a Layout select (its row
 on the list names the layout held), and under it that layout's fields, with
@@ -634,7 +634,7 @@ The runtime gives a layout three things and keeps no windows of its own:
   **`app.frame.sceneId`** is the id of the scene it wraps. **`app.frame.windows`**
   is how many may run at once where that is limited (below).
 - **A `<Scene id>` in the layout around the frame's scene is that scene itself**,
-  the host's own instance (`hostSceneFor`: runner.nim, single_scene_host.nim),
+  the host's own instance (`hostSceneFor`: single_scene_host.nim `windowScene`),
   not a copy: it runs on its own `refreshInterval` in its window, and it is the
   same one, state and all, when it comes forward. The scene with the focus is
   the frame's scene and goes in the `<yield />`; a layout brings another forward
@@ -644,8 +644,8 @@ The runtime gives a layout three things and keeps no windows of its own:
   scene in a window wears no layout of its own. Keys go to the scene with the
   focus, then to the layout. A `<Scene>` given props is a copy those props set,
   as anywhere: `<Scene id="clock" city="Oslo" />` twice is two clocks.
-- **One layout instance goes along from scene to scene** (`carryLayout`, the
-  ESP32's parked layout), put on at the switch (`wearLayout`), so the release of
+- **One layout instance goes along from scene to scene** (the host's parked
+  layout, `parkLayoutOf`), put on at the switch (`wearLayout`), so the release of
   the press that switched already reaches the new scene through it: what it
   keeps in `frameos.setState` (which windows are open, where, which is
   minimized) outlives the switch. A push, a deploy or a reload hands that state
@@ -882,6 +882,52 @@ in a window comes to the front at once (`frameos_nim_scene_running`, then
 `selectScene`), and the cache keeps only the scenes running. A board rendered
 on its plane (`docs/server-rendering.md`) has no windows yet: the plane's wasm
 renders one scene a pull.
+
+### One host
+
+Who owns a frame's scenes is one module on every host,
+`frameos/src/frameos/single_scene_host.nim` (the name is from before a Pi held
+one). An ESP32's runtime, the browser preview and, since 2026-12-30, a Pi's
+runner each hold a `SingleSceneHost`: the scene in front, the scenes kept in
+their windows, the layout parked between two scenes (`parkLayoutOf`,
+`takeParked`, `releaseOtherParked`, `dropParkedLayout`), a window's start
+(`windowScene`, what `hostSceneFor` asks), the switch (`selectFromEvent`,
+`makeCurrent`, `ensureScene`), `open` and `close`, and the `EventHost` the
+dispatcher asks. Until then `runner.nim` had a copy of each, and a fix to one
+file was owed to the other.
+
+What a Pi does its own way it hands the host: where its scenes are held
+(`definitionOf`: the registry of scenes.nim, the three native screens
+included), how a scene's event is run and logged (`runScene`), what a failed
+start says in the log (`failed`), and that a scene switched to hears the
+`setCurrentScene` that brought it with state or without (`tellsEverySwitch`).
+After `start()` it answers four of the dispatcher's questions itself:
+`sceneFor` (a Pi builds no scene for an event), `selectScene` (its "Scene not
+found" line, and the scene started at the switch, not at the next pass) and
+the registry's `secretFields` and `holdsScene`. Windowed and with no limit,
+the host keeps every scene a Pi showed. A host's render pass is still its own:
+the runner's `renderSceneImage`, with its overlays and the locked frame's pass
+in it, and the host's `renderScene` for the other two.
+
+Measured against main 3bd850bf4: the ESP32-S3 image is 3,261,232 bytes before
+and after (docs/esp32-image-size.md), the x86-64 runtime 55,247,512 bytes
+before and 55,353,360 after (0.19 % more: the module is new to a Pi's binary),
+`runner.nim` 1,562 lines before and 1,601 after, with `RunnerThread` and its
+57 lines moved in from `types.nim`, and `single_scene_host.nim` 1,102 before
+and 1,221 after. The lines are no fewer: what went is the second copy of each
+rule.
+
+Four things changed on a Pi with it, each to what the other two hosts did and
+docs/events.md "Lifecycle" says. `open` is said at the switch, not from the
+runner's next render pass: a scene the frame left and came back to between two
+passes had heard `close` and no `open` after it, so its sounds stayed paused,
+and a scene gone to and left before a pass heard `close` with no `open` before
+it. A switch to a scene that cannot start goes back to the scene shown, which
+hears `open` again: it had heard `close` and nothing after. `setCurrentScene
+{direction}` from a scene that failed to start walks on from that scene, not
+from the list's first. And the three native screens hear `open`, which they
+ignore. One thing changed in the preview: a scene's sounds stop once it has
+heard `close`, as on a Pi, not before.
 
 ## Control planes
 

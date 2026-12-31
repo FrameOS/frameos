@@ -342,10 +342,8 @@
   default origin on purpose: the producer's entry point says who is talking
   (`eoHttpWrite`, `eoSchedule`, `eoCloud`, `eoScene`, …), never the payload. Do
   not add a `case event` to a host — add a contract column, or a callback to
-  `EventHost`. The ESP32 runtime and the wasm preview share their host
-  (`frameos/single_scene_host.nim`: scene lifetime, lifecycle events, the
-  EventHost): a fix there is a fix for both, and a copy in either file is how
-  the two drift. wasm does not trap on a nil dereference (address 1 is
+  `EventHost`. The `EventHost` is the scene host's (the next bullet), on every
+  host. wasm does not trap on a nil dereference (address 1 is
   readable) — a green preview check says nothing about one. On the ESP32 the C edge is `embedded/esp32/main/fos_events.c`
   (one function for HTTP, schedule, cloud, console and buttons), and scene
   code runs on the render task alone: what reaches the Nim dispatcher from
@@ -380,6 +378,21 @@
   A JS app subscribes in its `config.json` (`events`, `"*"` per the contract's
   `heardByAll`) and hears through `onEvent`: `appsHear` beside `eventListeners`,
   so `sceneListensTo` stays a question no JavaScript answers.
+
+- **One scene host, `frameos/src/frameos/single_scene_host.nim`, for a Pi's
+  runner, the ESP32 and the wasm preview** (docs/scene-layouts.md "One host";
+  greenfield step 5.1): the scene in front, the others in their windows, the
+  layout parked between two scenes, `open` and `close`, a window's start, the
+  switch and the `EventHost`. A fix there is a fix for the three, and a rule of
+  scenes, windows or their lifetime is never written in `runner.nim`,
+  `embedded_runtime.nim` or `wasm_main.nim`. A Pi's runner holds one on its
+  thread and hands it what is a Pi's own: callbacks (`definitionOf` its
+  registry, `runScene`, `failed`, `tellsEverySwitch`) and four of the
+  dispatcher's answers replaced after `start()` (`sceneFor`, `selectScene`,
+  `secretFields`, `holdsScene`). What only a Pi needs there is under `when not
+  defined(frameosEmbedded)`, or a proc no ESP32 code calls, and the image has
+  no byte of it. Still each host's own: its render pass, and with it the
+  locked frame's (`runner.nim` `renderSceneImage`, the host's `renderScene`).
 
 - **Two event maps, one rule shape** (`docs/events.md` "Event map";
   `event_map.nim`, applied by `event_loop.nim` on every host). The
@@ -1635,18 +1648,18 @@
 - **Windows** (`docs/scene-layouts.md` "Windows"; the `Windows 98`, `Tiling`,
   `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy` and `Commander` samples): on a Pi, an ESP32 and in the browser when the
   page turns it on (`frameos_wasm_set_windowed`; the windowed
-  `single_scene_host` is the ESP32's and the browser's), a layout can run the
+  `single_scene_host` is every host's), a layout can run the
   frame's scenes side by side. The runtime adds three things and no
   window manager: `app.frame.scenes` / `sceneId` (each scene with its own
   `settings.windowSize`, which a new window opens at: the ESP32's scene index
   carries it, so keep the three hosts' listings alike), a layout's bare `<Scene id>`
   resolving to the host's own instance (`hostSceneFor`; one with props stays a
   copy), and one layout instance carried across switches and put on at the
-  switch (`carryLayout`, `wearLayout`; `carryLayoutState` across a push or
+  switch (`parkLayoutOf`, `wearLayout`; `carryLayoutState` across a push or
   reload); the focus is the frame's current scene. The built-in scenes are
   windows too: a host that runs scenes side by side keeps one the focus leaves
-  (`builtInScenesStay`, `away`), and the two hosts keep the same rules, so a
-  change to one host's windows is a change to the other's. UI drawn over a
+  (`builtInScenesStay`, `away`), one rule for every host
+  (`single_scene_host.nim`). UI drawn over a
   scene takes the pointer there, its tap included (`uiOverScene`,
   `UiRegion.scene`), and windows pace the frame (`windowsOf` in
   scene_rhythm.nim). Windows, positions and z-order are the layout's own state;

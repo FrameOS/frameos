@@ -736,8 +736,8 @@ when not defined(frameosEmbedded):
 
   proc pauseSceneSounds*(sceneId: string, paused: bool) =
     ## The scene `sceneId` was switched away from (paused) or opened again
-    ## (runner.nim): its sounds of `background: false` stop and go on with
-    ## it, a video's until its picture is drawn again.
+    ## (single_scene_host.lifecycle): its sounds of `background: false` stop
+    ## and go on with it, a video's until its picture is drawn again.
     sweepStopped()
     for sound in sceneSounds.mitems:
       if sound.sceneId != sceneId:

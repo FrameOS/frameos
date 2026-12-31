@@ -61,8 +61,8 @@ suite "async JavaScript on the Pi's runner":
       logger.log = proc(payload: JsonNode) = discard
       logger.enable = proc() = discard
       logger.disable = proc() = discard
-      var runnerThread = RunnerThread(frameConfig: config, scenes: initTable[SceneId, FrameScene](),
-        currentSceneId: sceneId, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
+      var runnerThread = RunnerThread(frameConfig: config,
+        firstSceneId: sceneId, lastRenderAt: 0.0, sleepFuture: none(Future[void]),
         isRendering: false, triggerRenderNext: false, logger: logger)
       let renderLoop = runnerThread.startRenderLoop(maxCycles = 12)
       let messageLoop = runnerThread.startMessageLoop(maxIterations = 2000)

@@ -849,63 +849,6 @@ type
     ## one app reads this service key in its place (FrameScene.settingsFields).
     settingsKey*: string
 
-  RunnerThread* = ref object
-    frameConfig*: FrameConfig
-    logger*: Logger
-    scenes*: Table[SceneId, FrameScene]
-    currentSceneId*: SceneId
-    lastRenderAt*: float
-    ## The `colors` block as last parsed (runner.refreshFrameColorSettings).
-    frameColorSettingsText*: string
-    when not defined(frameosEmbedded) and not defined(frameosWasm):
-      sleepFuture*: Option[Future[void]]
-    isRendering*: bool = false
-    triggerRenderNext*: bool = false
-    forceSceneReload*: bool = false
-    ## The next render:done is logged even while fast-render logging is
-    ## paused: the first render after a boot or a reload is the line the
-    ## control planes end a deploy's progress bar on
-    ## (docs/deploy-progress-contract.json). Set at start and by `reload`.
-    announceNextRender*: bool = false
-    ## Ends startMessageLoop at its next pass. The runtime never sets it; a
-    ## test that is done with the loop does, instead of letting a generous
-    ## `maxIterations` run out at the loop's idle pace (200 ms a pass).
-    stopMessageLoop*: bool = false
-    ## Ends startRenderLoop after the pass at hand, its sleep cut short, the
-    ## same way: a test done with the loop sets it, rather than waiting out
-    ## `maxCycles` at the scenes' own pace.
-    stopRenderLoop*: bool = false
-    ## Native scenes (system/*) initialized since their last "open": the runner
-    ## does not fire it for them a second time.
-    openedByInit*: seq[SceneId]
-    ## The scene event dispatcher (frameos/event_loop.EventLoop, which imports
-    ## this module — hence the base type). Made by the runner on first use.
-    eventLoop*: RootRef
-    controlCodeRender*: AppRoot
-    controlCodeData*: AppRoot
-    localAccessRender*: AppRoot
-    ## The local network access code text (local_access.localAccessPanelText) the last
-    ## render was made for, "" for none; the sleep loop repaints when what
-    ## should be on the panel stops matching it. Runner thread only.
-    localAccessShownFor*: string
-    ## Whether that render actually carries the code (drawing it can fail).
-    localAccessDrawn*: bool
-    # The control QR (where it holds the frame access key) or a cloud link
-    # code went onto the panel's copy of the last render, after it was stored:
-    # the image sinks answer from the stored render while it is up.
-    panelOverlayDrawn*: bool
-    # The recording mark went onto the panel's copy of the last render
-    # (docs/audio.md "Privacy"): the next pass after nothing hears takes it
-    # away. Runner thread only.
-    recordingMarkDrawn*: bool
-    linkCodeRender*: AppRoot
-    linkCodeQrRender*: AppRoot
-    linkCodeQrData*: AppRoot
-    # data/qr regenerates on every get(); cache the rendered image keyed on
-    # the payload so a pending link code costs one QR render, not one per frame.
-    linkCodeQrImage*: Image
-    linkCodeQrKey*: string
-
   RunnerControl* = ref object
     start*: proc(firstSceneId: Option[SceneId])
 
