@@ -40,7 +40,6 @@ export const excludedTemplates = new Set([
   "Home Assistant thermostat",
   "Homey issues",
   "Homey remote",
-  "Immich",
   "Immich videos",
   // A Jellyfin server of one's own, signed in on the frame.
   "Jellyfin",

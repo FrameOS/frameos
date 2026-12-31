@@ -43,7 +43,8 @@ visitor's own browser.
   layout"), so the two agree. It lists the desktops alone: in a layout of one
   app at a time, an app that takes the full screen hides the way back. An app
   offered there has to show something in a browser nobody configured: look at
-  it in the playground first. When the front page's uses change, change these.
+  it in the playground first. (Immich is the exception, there because people
+  ask for it: its settings take a server's address and a key.) When the front page's uses change, change these.
   It is the playground's alone, kept beside this page and not in
   `repo/scenes`, whose every template also reaches frames and the AI's catalog: its words are about a frame in a browser. Every real-time and interactive
   sample is in it (Pixel toys, Color cycling, the Kitchen sink, DVD Logo

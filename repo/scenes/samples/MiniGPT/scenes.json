@@ -12,6 +12,17 @@
     },
     "fields": [
       {
+        "name": "apiKey",
+        "label": "OpenAI API key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "placeholder": "sk-…",
+        "hint": "Left empty, the OpenAI key saved in the service keys is used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "access": "public",
         "label": "Prompt",
         "name": "prompt",
@@ -40,6 +51,19 @@
       }
     ],
     "nodes": [
+      {
+        "id": "state-apiKey",
+        "type": "state",
+        "position": {
+          "x": 755,
+          "y": -407
+        },
+        "data": {
+          "keyword": "apiKey"
+        },
+        "width": 236,
+        "height": 48
+      },
       {
         "data": {
           "codeJS": "(() => {\n  // 32 px, as on a 480 px panel, and the same share of a smaller one, so the\n  // prompt, the answer and the date under them fit a watch; a round panel's\n  // text keeps to the square inside its circle. A bigger panel gets bigger\n  // text from the frame's render scale (docs/jsx-ui.md \"Scale\").\n  const side = Math.min(context.imageWidth || 480, context.imageHeight || 480) * (context.round ? 0.7 : 1)\n  return Math.max(14, Math.min(32, Math.round(side / 15)))\n})()",
@@ -175,6 +199,14 @@
       }
     ],
     "edges": [
+      {
+        "id": "edge-state-apiKey",
+        "source": "state-apiKey",
+        "sourceHandle": "fieldOutput",
+        "target": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
+        "targetHandle": "fieldInput/apiKey",
+        "type": "codeNodeEdge"
+      },
       {
         "id": "minigpt-font-size-to-date",
         "source": "minigpt-font-size",

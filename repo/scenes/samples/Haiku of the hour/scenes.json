@@ -12,6 +12,17 @@
     },
     "fields": [
       {
+        "name": "apiKey",
+        "label": "OpenAI API key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "placeholder": "sk-…",
+        "hint": "Left empty, the OpenAI key saved in the service keys is used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "access": "private",
         "label": "reply",
         "name": "reply",
@@ -46,6 +57,19 @@
       }
     ],
     "nodes": [
+      {
+        "id": "state-apiKey",
+        "type": "state",
+        "position": {
+          "x": 437,
+          "y": -120
+        },
+        "data": {
+          "keyword": "apiKey"
+        },
+        "width": 236,
+        "height": 48
+      },
       {
         "data": {
           "keyword": "render"
@@ -439,6 +463,22 @@
       }
     ],
     "edges": [
+      {
+        "id": "edge-state-apiKey-1",
+        "source": "state-apiKey",
+        "sourceHandle": "fieldOutput",
+        "target": "21fb03cb-a86e-4f9c-a3b6-0a7df144d05c",
+        "targetHandle": "fieldInput/apiKey",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "edge-state-apiKey-2",
+        "source": "state-apiKey",
+        "sourceHandle": "fieldOutput",
+        "target": "ae956e18-ba45-445c-a9e6-272125ecfff2",
+        "targetHandle": "fieldInput/apiKey",
+        "type": "codeNodeEdge"
+      },
       {
         "id": "eb7c87bd-ebd1-4547-916e-d10952195a8d",
         "source": "21fb03cb-a86e-4f9c-a3b6-0a7df144d05c",

@@ -58,7 +58,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const now = new Date()
   const today = dayKey(now)
   return pictureFor(app, 'painting', today, 'ai-scenes/news-painted', (path) => {
-    const key = apiKey()
+    const key = apiKey(app)
     const feed = frameos.fetchText(String(app.config.feedUrl || 'https://feeds.bbci.co.uk/news/world/rss.xml'))
     const news = headlines(feed)
     if (!news.length) throw new Error('No headlines in the news feed')

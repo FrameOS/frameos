@@ -147,8 +147,8 @@ const USES = [
     art: PhotoArt,
     apps: [
       ['nasa-picture-of-the-day', 'NASA photo'],
-      ['89bb1087-7cb1-4a58-92de-27fb70591907', 'Wikimedia'],
-      ['c1d7e9ed-9cd4-4375-b767-ae3b678d935e', 'Masterpieces'],
+      ['b91d14d1-ed3e-520f-bf9a-f88ce4c1cc9a', 'Immich'],
+      ['0d6cebbd-7481-45ba-933c-c18a7ece8396', 'Low poly'],
       ['1963a421-55ab-477b-bb5b-74c2f58f90c0', 'Made in space'],
     ],
   },

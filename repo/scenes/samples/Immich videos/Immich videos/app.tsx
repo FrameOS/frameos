@@ -100,10 +100,13 @@ export function get(app, context) {
   const height = context?.imageHeight ?? app.frame.height
   const k = Math.max(0.6, Math.min(1.6, Math.min(width / 800, height / 480) * 1.15))
   const paper = !!app.frame.paper
-  const server = String(frameos.getSetting('immich', 'url') ?? '').replace(/\/+$/, '')
-  const key = String(frameos.getSetting('immich', 'apiKey') ?? '')
+  // Typed into the scene's settings, else the owner's saved ones. The saved
+  // key goes to the saved address alone, never to one typed here.
+  const typed = String(app.state.url || '').trim()
+  const server = String(typed || frameos.getSetting('immich', 'url') || '').replace(/\/+$/, '')
+  const key = String(app.state.apiKey || (typed ? '' : frameos.getSetting('immich', 'apiKey')) || '').trim()
   if (!server || !key) {
-    return <Message k={k} width={width} paper={paper} title="Immich videos" text="Add your Immich server's address and an API key in the frame's settings (Immich)." />
+    return <Message k={k} width={width} paper={paper} title="Immich videos" text="Add your Immich server's address and an API key in this scene's settings." />
   }
   const filter = `${app.state.mode}|${app.state.albumId}`
   if (filter !== lastFilter) {

@@ -28,9 +28,12 @@ const HOLD_MS = 4000
 
 type Server = { url: string; token: string }
 
-function serverOf(): Server | null {
-  const url = String(frameos.getSetting('homeAssistant', 'url') || '').trim().replace(/\/+$/, '')
-  const token = String(frameos.getSetting('homeAssistant', 'accessToken') || '').trim()
+function serverOf(state: any): Server | null {
+  // Typed into the scene's settings, else the owner's saved ones. The saved
+  // token goes to the saved address alone, never to one typed here.
+  const typed = String(state.url || '').trim()
+  const url = String(typed || frameos.getSetting('homeAssistant', 'url') || '').trim().replace(/\/+$/, '')
+  const token = String(state.accessToken || (typed ? '' : frameos.getSetting('homeAssistant', 'accessToken')) || '').trim()
   return url && token ? { url, token } : null
 }
 
@@ -592,7 +595,7 @@ export function get(app, context) {
 
 function getIn(app, context, z: Sizes) {
   const t = themeOf(app)
-  const server = serverOf()
+  const server = serverOf(app.state)
   if (!server)
     return (
       <SetupScreen t={t} z={z} icon="home" title="Connect Home Assistant"
@@ -601,7 +604,7 @@ function getIn(app, context, z: Sizes) {
           { head: 'Make an access token', text: 'In Home Assistant: your profile, Security tab, Long-lived access tokens, Create token.' },
           {
             head: 'Add it to FrameOS',
-            text: "In FrameOS: Settings, Home Assistant. Fill in the URL and the access token. Every frame of the account uses them.",
+            text: "In this scene's settings, or for every scene under Service keys: the address and the access token.",
             code: 'http://homeassistant.local:8123',
           },
           { head: 'Pick the cards', text: "In this scene's settings, list entities under Cards, one per line. A # line starts a page.", code: 'light.kitchen | Kitchen' },

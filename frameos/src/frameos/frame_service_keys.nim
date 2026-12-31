@@ -16,8 +16,8 @@ const MaxServiceKeysBytes* = 4096
 var
   serviceKeysLoad*: proc(): string {.nimcall, gcsafe, raises: [].}
     ## The keys as the host kept them, `{group: {field: value}}` as JSON text,
-    ## "" for none. nil where the host keeps none (the browser, a plane's
-    ## render of a board): there the frame page offers no Service keys.
+    ## "" for none. nil where the host keeps none (a plane's render of a
+    ## board): there the frame page offers no Service keys.
   serviceKeysSave*: proc(text: string): bool {.nimcall, gcsafe, raises: [].}
     ## Keeps them; false when the host could not.
   typed {.threadvar.}: JsonNode
@@ -27,6 +27,27 @@ var
 proc forgetServiceKeys*() =
   ## The next read asks the host again.
   typed = nil
+
+when not defined(frameosEmbedded):
+  var held {.threadvar.}: string
+  var heldChanged {.threadvar.}: proc() {.nimcall, gcsafe, raises: [].}
+
+  proc holdServiceKeys*(on: bool, changed: proc() {.nimcall, gcsafe, raises: [].} = nil) =
+    ## The browser's host: what is typed is held in the runtime's memory, and
+    ## gone with it (a reload, a Restart). Off: no host, nothing held.
+    ## `changed` is told of every save.
+    held = ""
+    heldChanged = changed
+    forgetServiceKeys()
+    serviceKeysLoad = nil
+    serviceKeysSave = nil
+    if on:
+      serviceKeysLoad = proc(): string {.nimcall, gcsafe, raises: [].} = held
+      serviceKeysSave = proc(text: string): bool {.nimcall, gcsafe, raises: [].} =
+        held = text
+        if not heldChanged.isNil:
+          heldChanged()
+        true
 
 proc serviceKeysTyped*(): JsonNode =
   ## The keys typed on the frame, an empty object for none.

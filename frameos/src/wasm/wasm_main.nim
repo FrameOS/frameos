@@ -18,6 +18,7 @@ import frameos/channels
 import frameos/single_scene_host
 import frameos/scene_listing
 import frameos/frame_settings_hooks
+import frameos/frame_service_keys
 import frameos/relayed_input
 from frameos/input_state import initInputState, CursorHideMs
 import frameos/cursor_sprite
@@ -400,6 +401,7 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
     # until the page asks again.
     host.setWindowed(false)
     framePage = false
+    holdServiceKeys(false)
     urlImagesOneARender = false
     resetInterpretedScenes()
     keepAppMemoryAcrossProcesses()
@@ -677,6 +679,15 @@ proc wasmFrameSettingsAction(action: string) {.nimcall, gcsafe, raises: [].} =
   ## Nothing to scan for or to watch here.
   discard
 
+proc wasmServiceKeysChanged() {.nimcall, gcsafe, raises: [].} =
+  ## A key typed on the page: the scenes on screen are drawn with it at once,
+  ## every window (`eoSystem` is for the scene in focus, the page itself).
+  {.cast(gcsafe).}:
+    try:
+      sendEvent("render", newJObject(), eoPanel)
+    except Exception as error:
+      log("service keys: " & error.msg)
+
 proc frameos_wasm_set_frame_page(enabled: bool) {.exportc, cdecl.} =
   ## Offer the frame page (the gear in the scene settings, a layout's Control
   ## Panel), as on a frame: the playground and the scene workspace's preview
@@ -687,6 +698,7 @@ proc frameos_wasm_set_frame_page(enabled: bool) {.exportc, cdecl.} =
   frameSettingsRead = wasmFrameSettingsRead
   frameSettingsApply = wasmFrameSettingsApply
   frameSettingsAction = wasmFrameSettingsAction
+  holdServiceKeys(enabled, wasmServiceKeysChanged)
 
 proc frameos_wasm_resize(width, height: cint): bool {.exportc, cdecl.} =
   ## A new size for the frame, kept running: what every scene and window holds

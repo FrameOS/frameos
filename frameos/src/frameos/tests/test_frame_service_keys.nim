@@ -53,6 +53,17 @@ suite "frame service keys":
     # A key typed for the plane's address goes there.
     check withServiceKeys(sent, "immich") == %*{"immich": {"url": "https://photos.example", "apiKey": "typed"}}
 
+  test "the browser holds them in memory, until it starts again":
+    holdServiceKeys(true)
+    check serviceKeysTyped() == newJObject()
+    typeServiceKey("unsplash", "accessKey", "typed")
+    check keepServiceKeys()
+    forgetServiceKeys()
+    check withServiceKeys(nil, "unsplash") == %*{"unsplash": {"accessKey": "typed"}}
+    holdServiceKeys(false)
+    check serviceKeysSave.isNil
+    check serviceKeysTyped() == newJObject()
+
   test "typed, kept and taken away":
     typeServiceKey("openAI", "apiKey", "sk-1")
     typeServiceKey("immich", "url", "https://photos.example")

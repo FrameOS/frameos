@@ -13,6 +13,26 @@
     },
     "fields": [
       {
+        "name": "url",
+        "label": "PhotoPrism address",
+        "type": "string",
+        "value": "",
+        "placeholder": "https://photos.example.com",
+        "hint": "Left empty, the PhotoPrism address and password saved in the service keys are used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "appPassword",
+        "label": "PhotoPrism app password",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "In PhotoPrism: Settings, Account, Apps and Devices. An address typed above needs its password here too.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "query",
         "label": "Search",
         "type": "string",
@@ -53,6 +73,32 @@
       }
     ],
     "nodes": [
+      {
+        "id": "state-url",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -40
+        },
+        "data": {
+          "keyword": "url"
+        },
+        "width": 236,
+        "height": 48
+      },
+      {
+        "id": "state-appPassword",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": 40
+        },
+        "data": {
+          "keyword": "appPassword"
+        },
+        "width": 236,
+        "height": 48
+      },
       {
         "id": "127ecf58-b48f-5b50-9810-707252a493d7",
         "type": "event",
@@ -165,6 +211,22 @@
       }
     ],
     "edges": [
+      {
+        "id": "edge-state-url",
+        "source": "state-url",
+        "sourceHandle": "fieldOutput",
+        "target": "926132df-3c86-5bcd-8e72-99f55c254b07",
+        "targetHandle": "fieldInput/url",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "edge-state-appPassword",
+        "source": "state-appPassword",
+        "sourceHandle": "fieldOutput",
+        "target": "926132df-3c86-5bcd-8e72-99f55c254b07",
+        "targetHandle": "fieldInput/appPassword",
+        "type": "codeNodeEdge"
+      },
       {
         "id": "358bde40-95c4-5ec2-ad12-bfda3c6b907e",
         "source": "127ecf58-b48f-5b50-9810-707252a493d7",

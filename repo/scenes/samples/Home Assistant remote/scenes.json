@@ -4,6 +4,26 @@
     "name": "Home Assistant remote",
     "fields": [
       {
+        "name": "url",
+        "label": "Home Assistant address",
+        "type": "string",
+        "value": "",
+        "placeholder": "http://homeassistant.local:8123",
+        "hint": "Left empty, the Home Assistant address and token saved in the service keys are used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "accessToken",
+        "label": "Home Assistant access token",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "In Home Assistant: your profile, Security, Long-lived access tokens. An address typed above needs its token here too.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "cards",
         "label": "Cards",
         "type": "text",
