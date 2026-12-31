@@ -9,9 +9,10 @@
 ## canvas log notes each new frame, so a frame repaints the video's box and
 ## nothing else, and the scene's next render is when the next frame is due.
 ##
-## Only a Linux frame plays (a Raspberry Pi with ffmpeg, Buildroot's images
-## have it). An ESP32 and the browser preview answer every video call with
-## `NoVideoHere` and draw nothing.
+## A Linux frame plays with ffmpeg (a Raspberry Pi, Buildroot's images have
+## it), the browser preview with the page's own `<video>` (video_remote.nim,
+## docs/video.md "The browser"). An ESP32, a preview run as one and a render
+## no page shows answer every video call with `NoVideoHere` and draw nothing.
 ##
 ## Sound (docs/audio.md): a video's soundtrack plays with it at the frame's
 ## volume times the app's `volume`, `muted` plays none (video/soundtrack.nim);
@@ -35,7 +36,7 @@ when defined(frameosEmbedded):
   const NoVideoHere = "Video needs a Raspberry Pi frame: this one cannot play it"
 elif defined(frameosWasm):
   const NoVideoHere = "Video plays on a Raspberry Pi frame, not here"
-    ## The browser preview, and a board or virtual frame its plane renders.
+    ## A preview run as an ESP32, and a board or virtual frame its plane renders.
 
 when defined(frameosEmbedded) or defined(frameosWasm):
   proc noVideoHere(what: string): string =
@@ -47,9 +48,9 @@ when defined(frameosEmbedded) or defined(frameosWasm):
     elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
     else: """{"error":"""" & NoVideoHere & """"}"""
 
+when defined(frameosEmbedded):
   proc closeVideos(runtime: JsAppRuntime) {.raises: [].} = discard
 
-when defined(frameosEmbedded):
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
     ## An ESP32's sound is its firmware's (frameos/sound_embedded.nim):
     ## frameos.audio, frameos.record and seek and release on a sound's ref.
@@ -398,15 +399,22 @@ when defined(frameosWasm):
     ## viewer's network from a public page, a cloud frame's local network
     ## access), as its requests keep them (wasm_main.nim, frameos_library.js).
 
-  proc audioSourceFor(e: JsAppEvalEnv, arg: JsonNode, error: var string): string =
+  proc audioSourceFor(e: JsAppEvalEnv, arg: JsonNode, error: var string, video = false): string =
     ## What the page plays for `arg.src`: an http(s) URL it may reach, or the
-    ## path of a file in the app's assets, whose bytes it is handed.
+    ## path of a file in the app's assets, whose bytes it is handed. `video`:
+    ## a video's, with words for what plays on a Pi alone.
     let src = arg{"src"}.getStr().strip()
     if src.len == 0:
       error = "no src"
       return
     if src.contains("://"):
       let scheme = src.toLowerAscii()
+      if video and not arg{"headers"}.isNil and arg{"headers"}.kind == JObject and arg{"headers"}.len > 0:
+        error = "It takes a header with the request, which a browser's video cannot send: it plays on a Raspberry Pi frame, not here"
+        return
+      if video and (scheme.startsWith("rtsp://") or scheme.startsWith("rtsps://")):
+        error = "A browser cannot open an rtsp:// camera: it plays on a Raspberry Pi frame, not here"
+        return
       if not (scheme.startsWith("http://") or scheme.startsWith("https://")):
         error = "the preview plays http and https sources only"
         return
@@ -974,25 +982,283 @@ when not defined(frameosEmbedded):
         endRecording(i, drop = true)
 
 when defined(frameosWasm):
+  # ------------------------------------------------- the page's video
+
+  const MaxStills = 24
+    ## Stills and probes an app holds at once; the oldest goes.
+
+  proc videoPlaysNow(): bool =
+    ## The page plays video, and this is no preview of an ESP32's frame.
+    remoteVideoOn() and not runsAsEmbedded()
+
+  proc closeVideos(runtime: JsAppRuntime) {.raises: [].} =
+    ## The interpreter goes: its videos and stills stop.
+    try:
+      for video in runtime.videos:
+        video.player.close()
+        runtime.images.del(video.id)
+      for still in runtime.stills:
+        still.player.close()
+    except Exception:
+      discard
+    runtime.videos.setLen(0)
+    runtime.stills.setLen(0)
+
+  proc remoteFit(name: string, other: RemoteFit): RemoteFit =
+    case name
+    of "contain": rfContain
+    of "cover": rfCover
+    of "fill": rfFill
+    else: other
+
+  proc pageGain(e: JsAppEvalEnv, share: float): float =
+    ## What the page plays its sound at: the app's share of the frame's volume.
+    let sound = soundSettings(e.owner.frameConfig)
+    if sound.muted: 0.0 else: share * volumeGain(sound.volume).float / 65536.0
+
+  proc videoJson(video: JsVideo): JsonNode =
+    result = %*{"__frameosType": "imageRef", "id": video.id, "width": 0, "height": 0, "video": video.key,
+      "src": video.src}
+    let player = video.player
+    if player.isNil:
+      result["state"] = %"error"
+      result["error"] = %video.error
+      return
+    result["width"] = %player.shownImage().width
+    result["height"] = %player.shownImage().height
+    let state = player.shownState()
+    result["state"] = %state
+    result["audio"] = %(state == "playing" and not player.muted and player.gain > 0)
+    result["time"] = %(round(player.time * 1000) / 1000)
+    result["duration"] = if player.duration > 0: %(round(player.duration * 1000) / 1000) else: newJNull()
+    result["live"] = %(player.known and player.duration <= 0)
+    result["decoder"] = %"browser"
+    if player.srcWidth > 0:
+      result["videoWidth"] = %player.srcWidth
+      result["videoHeight"] = %player.srcHeight
+    if player.error.len > 0:
+      result["error"] = %player.error
+
+  proc playVideo(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
+    ## `frameos.video(key, options)` as a Pi answers it, played by the page.
+    let runtime = e.runtime
+    let key = arg{"key"}.getStr("video")
+    let src = arg{"src"}.getStr().strip()
+    let storage = arg{"storage"}.getStr()
+    var at = -1
+    var last: Image
+    for i in 0 ..< runtime.videos.len:
+      if runtime.videos[i].key == key:
+        at = i
+    template letGo(i: int) =
+      runtime.videos[i].player.close()
+      runtime.images.del(runtime.videos[i].id)
+      runtime.videos.delete(i)
+    if at >= 0 and (runtime.videos[at].src != src or runtime.videos[at].storage != storage):
+      # Another video under its key: the last frame shows until the new one's first.
+      if not runtime.videos[at].player.isNil:
+        last = runtime.videos[at].player.image
+      letGo(at)
+      at = -1
+    if at < 0:
+      if runtime.videos.len >= MaxVideos:
+        letGo(0)
+      var video = JsVideo(key: key, src: src, storage: storage)
+      let source = audioSourceFor(e, arg, video.error, video = true)
+      if video.error.len > 0:
+        frameos_apps.logError(e.owner, "frameos.video: " & video.error)
+      else:
+        inc runtime.nextImageId
+        video.id = runtime.nextImageId
+        video.player = newRemoteVideo(source, e.owner.scene, arg{"start"}.getFloat(0))
+        if not last.isNil:
+          video.player.placeholder = last
+      runtime.videos.add video
+      at = runtime.videos.high
+    let player = runtime.videos[at].player
+    if not player.isNil:
+      player.loop = arg{"loop"}.getBool(false)
+      player.paused = arg{"paused"}.getBool(false)
+      player.fps = clamp(arg{"fps"}.getFloat(30), 0.1, 60)
+      player.muted = arg{"muted"}.getBool(false)
+      player.gain = pageGain(e, shareArg(arg))
+      runtime.videos[at].fit = arg{"fit"}.getStr()
+      runtime.images[runtime.videos[at].id] = player.shownImage()
+    videoJson(runtime.videos[at])
+
+  proc fillVideos(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, list: DisplayList,
+      scale: float32) =
+    ## The layout's `<img>`s of this app's videos: each its last frame, and
+    ## the page told the size it was laid out at. A frame that comes makes
+    ## the scene due (video_remote.nim); without one it is drawn once a
+    ## second, which says that it is still on show.
+    var taken: seq[RemoteVideo]
+    for item in list.items:
+      if item.kind != dlPicture or item.image.isNil:
+        continue
+      for video in runtime.videos:
+        let player = video.player
+        if player.isNil or (item.image != player.placeholder and item.image != player.image):
+          continue
+        if player notin taken:
+          taken.add player
+          let own = case item.fit
+            of 0: rfFill
+            of 2: rfCover
+            else: rfContain
+          player.take(max(1, round(item.w * scale).int), max(1, round(item.h * scale).int),
+            remoteFit(video.fit, own), epochTime())
+        item.setPicture(player.shownImage())
+        runtime.images[video.id] = player.shownImage()
+        break
+    if taken.len > 0:
+      context.nextSleep = if context.nextSleep < 0: 1.0 else: min(context.nextSleep, 1.0)
+
+  proc stillOf(e: JsAppEvalEnv, arg: JsonNode, key: string, width, height: int, fit: RemoteFit,
+      once: bool, error: var string): int =
+    ## The still `key` of this app's, asked of the page when it is not there.
+    ## `once`: the one there is the answer for good; else each call that
+    ## finds nothing new asks for the next one, the last shown meanwhile.
+    let runtime = e.runtime
+    result = -1
+    for i in 0 ..< runtime.stills.len:
+      if runtime.stills[i].key == key:
+        result = i
+    if result >= 0:
+      template still: untyped = runtime.stills[result]
+      if not still.player.isNil and still.player.state in ["loading", "playing"]:
+        return
+      if not still.told:
+        # What came since the last call: this call's answer.
+        still.told = true
+        still.error = still.player.error
+        if not still.player.image.isNil:
+          still.image = still.player.image
+          still.player.close()
+        elif still.error.len == 0 and width >= 0:
+          still.error = "no frame there"
+        return
+      if once and still.error.len == 0:
+        return
+    let source = audioSourceFor(e, arg, error, video = true)
+    if error.len > 0:
+      return
+    if result < 0:
+      if runtime.stills.len >= MaxStills:
+        # The oldest that is done; while all are on their way this one waits.
+        for i in 0 ..< runtime.stills.len:
+          if runtime.stills[i].told or runtime.stills[i].player.state in ["ended", "error"]:
+            runtime.stills[i].player.close()
+            runtime.stills.delete(i)
+            break
+        if runtime.stills.len >= MaxStills:
+          return -1
+      runtime.stills.add JsStill(key: key)
+      result = runtime.stills.high
+    runtime.stills[result].player.close()
+    runtime.stills[result].told = false
+    let player = newRemoteVideo(source, e.owner.scene, arg{"at"}.getFloat(0), still = true)
+    player.paused = true
+    player.muted = true
+    player.take(max(width, 1), max(height, 1), fit, epochTime())
+    if width <= 0:
+      # The frame at the video's own size (`whole`), or none at all (a probe).
+      player.width = min(width, 0)
+      player.height = 0
+    runtime.stills[result].player = player
+
+  proc videoStillJson(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
+    ## `frameos.videoFrame`: a Pi waits for the frame; here nothing may wait
+    ## for the page, so the first call answers `loading: true` with no image
+    ## and the scene renders again when the frame is in.
+    let
+      context = e.context
+      width = arg{"width"}.getInt(if context.hasImage and not context.image.isNil: context.image.width
+        else: frameos_apps.renderWidth(e.owner.frameConfig))
+      height = arg{"height"}.getInt(if context.hasImage and not context.image.isNil: context.image.height
+        else: frameos_apps.renderHeight(e.owner.frameConfig))
+      fit = remoteFit(arg{"fit"}.getStr(), rfCover)
+      keep = arg{"keep"}.getBool(false)
+      whole = arg{"whole"}.getBool(false)
+      key = ["frame", arg{"src"}.getStr(), arg{"storage"}.getStr(), $arg{"at"}.getFloat(0), $width, $height,
+        $fit, $whole].join("\n")
+    var error = ""
+    let i = e.stillOf(arg, key, (if whole: 0 else: width), (if whole: 0 else: height), fit, keep, error)
+    if error.len > 0:
+      return %*{"image": nil, "error": error}
+    if i < 0:
+      return %*{"image": nil, "loading": true, "error": "opening the video"}
+    template still: untyped = e.runtime.stills[i]
+    if still.image.isNil:
+      if still.told and still.error.len > 0:
+        return %*{"image": nil, "error": still.error}
+      return %*{"image": nil, "loading": true, "error": "opening the video"}
+    let reference =
+      if keep: e.runtime.storeKeptImageJson(e.owner, still.image)
+      else: e.runtime.storeTransientImageJson(still.image)
+    result = %*{"image": reference, "width": still.image.width, "height": still.image.height}
+    if keep:
+      # The app's own now.
+      still.player.close()
+      e.runtime.stills.delete(i)
+
+  proc videoInfoJson(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
+    ## `frameos.videoInfo`: `loading: true` until the page read the source.
+    var error = ""
+    let i = e.stillOf(arg, "info\n" & arg{"src"}.getStr() & "\n" & arg{"storage"}.getStr(), -1, -1, rfContain,
+      true, error)
+    if error.len > 0:
+      return %*{"error": error}
+    if i < 0:
+      return %*{"loading": true, "error": "opening the video"}
+    template still: untyped = e.runtime.stills[i]
+    if still.told and still.error.len > 0:
+      return %*{"error": still.error}
+    if not still.player.known:
+      return %*{"loading": true, "error": "opening the video"}
+    let duration = still.player.duration
+    %*{"width": still.player.srcWidth, "height": still.player.srcHeight,
+      "duration": (if duration > 0: %(round(duration * 1000) / 1000) else: newJNull())}
+
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
-    ## The preview: `frameos.audio` and a seek or a release of one, played
-    ## by the page, and `frameos.record`, heard by its microphone; no video
-    ## (`noVideoHere`).
+    ## The preview: `frameos.video`, `frameos.audio` and a seek or a release
+    ## of one, played by the page, and `frameos.record`, heard by its
+    ## microphone.
     let e = env(ctx)
     let what = toNimString(ctx, op)
-    if e == nil or what notin ["audio", "seek", "release", "record", "stopRecord"]:
-      return nimStringToJS(ctx, if e == nil and what in ["seek", "release"]: "false"
-                                elif e == nil: "null" else: noVideoHere(what))
+    if e == nil:
+      return nimStringToJS(ctx, if what in ["seek", "release"]: "false" else: "null")
+    if what in ["play", "frame", "info"] and not videoPlaysNow():
+      return nimStringToJS(ctx, noVideoHere(what))
     let arg = optionsArg(ctx, argJson)
     try:
-      if what == "audio":
+      case what
+      of "play":
+        return nimStringToJS(ctx, $playVideo(e, arg))
+      of "frame":
+        return nimStringToJS(ctx, $videoStillJson(e, arg))
+      of "info":
+        return nimStringToJS(ctx, $videoInfoJson(e, arg))
+      of "audio":
         return nimStringToJS(ctx, $playAudio(e, arg))
-      if what in ["record", "stopRecord"]:
+      of "record", "stopRecord":
         return nimStringToJS(ctx, $recordJson(e, what, arg))
-      return nimStringToJS(ctx, if seekOrReleaseAudio(e, what, arg): "true" else: "false")
+      of "seek", "release":
+        let id = arg{"id"}.getInt(0)
+        for i in 0 ..< e.runtime.videos.len:
+          if id > 0 and e.runtime.videos[i].id == id:
+            if what == "seek":
+              e.runtime.videos[i].player.seek(arg{"at"}.getFloat(0))
+            else:
+              e.runtime.videos[i].player.close()
+              e.runtime.images.del(id)
+              e.runtime.videos.delete(i)
+            return nimStringToJS(ctx, "true")
+        return nimStringToJS(ctx, if seekOrReleaseAudio(e, what, arg): "true" else: "false")
+      else:
+        return nimStringToJS(ctx, noVideoHere(what))
     except CatchableError as err:
-      frameos_apps.logError(e.owner, "frameos." & (if what in ["record", "stopRecord"]: what else: "audio " & what) &
-        " failed: " & err.msg)
+      frameos_apps.logError(e.owner, "frameos " & what & " failed: " & err.msg)
       return nimStringToJS(ctx, $(%*{"error": err.msg}))
 
 when not defined(frameosEmbedded) and not defined(frameosWasm):

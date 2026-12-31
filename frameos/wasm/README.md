@@ -182,6 +182,8 @@ Helpers for building your own UI are exported too: `evaluateShowIf`, `visiblePub
 
 ## Notes
 
+- `frameos.video` plays with the browser's own decoder (`video: false` turns it off): files, and
+  URLs whose server lets a page read them (CORS). No `rtsp://` (`docs/video.md` "The browser").
 - Scenes that fetch external URLs are subject to browser CORS unless you pass `proxyUrl` (a
   same-origin endpoint that forwards `{method, url, headers, bodyBase64, timeoutMs}` — see
   FrameOS's `/api/frames/{id}/scene_preview_proxy`). Requests go from the browser first and

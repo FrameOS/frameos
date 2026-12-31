@@ -33,7 +33,9 @@ visitor's own browser.
   writes `public/playground-assets/scenes.json` from `repo/scenes/samples`
   and `repo/scenes/gallery`, leaving out the samples that need an API key or
   an account in the frame's settings, or a process on a Pi (its
-  `excludedTemplates`). `leadingTemplates` is the Start menu's order; the
+  `excludedTemplates`). Video plays in the page (`docs/video.md` "The
+  browser"): files put in Files, and URLs whose server lets a page
+  read them; archive.org's films and an `rtsp://` camera do not. `leadingTemplates` is the Start menu's order; the
   first is the window the desktop opens on: the **Welcome**
   (`playground-scenes/Welcome`, one JSX app, its files as files like the
   repo's, `repo/README.md`): the six uses frameos.net's front page names, each

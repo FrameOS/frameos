@@ -6,8 +6,9 @@ A frame on a Raspberry Pi plays video: a folder of files left playing for
 ever, a camera, a stream, Immich's videos, old films. FFmpeg decodes, in a
 process of its own on the other cores, and scales each frame to the size of
 the box it is drawn in; the runtime copies the frame that is due into the
-canvas and repaints that box alone. An ESP32 and the browser preview do not
-play video: every call says so and draws nothing.
+canvas and repaints that box alone. In the preview and the playground the
+browser decodes ("The browser"). An ESP32 does not play video: every call says
+so and draws nothing.
 
 ## The API
 
@@ -68,8 +69,8 @@ export function get(app) {
   restarts a frame after 900 s without a heartbeat.
 
 - **`app.frame.video`** says whether it plays here at all: true on a Linux
-  frame with ffmpeg, false on an ESP32, in the preview, on an Android frame
-  and on a Pi without ffmpeg. A scene offers a film where it is true, never
+  frame with ffmpeg and in the browser, false on an ESP32 and a preview of
+  one, on an Android frame and on a Pi without ffmpeg. A scene offers a film where it is true, never
   by reading an error's words.
 
 A JSX UI draws a video; a root `<svg>`'s `<image href>` of one does not. The
@@ -668,8 +669,45 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   (`frontend/src/utils/sceneNeeds.ts`: a call to `frameos.video`,
   `videoFrame` or `videoInfo`) keeps a video scene out of an ESP32's store
   (`without=video`) and off its Install.
-- **The wasm runtime** (the browser preview, a board or virtual frame its
-  plane renders) answers "Video plays on a Raspberry Pi frame, not here".
+- **The wasm runtime** plays in a page ("The browser", next). A board or
+  virtual frame its plane renders, a preview of an ESP32 and any render with
+  no page answer "Video plays on a Raspberry Pi frame, not here".
+
+## The browser
+
+The preview and the playground play with the page's own decoder, as they do
+sound (`docs/audio.md` "The browser"). The runtime
+(`frameos/src/frameos/video_remote.nim`) says what plays: the source, the box,
+paused, the seeks. The page (`frameos/wasm/src/video.ts`) opens each in a
+hidden `<video>`, draws every new frame scaled to the box, and hands the pixels
+to the worker, which copies them into the video's picture and renders. The
+next frame waits until that one was drawn, so a slow scene drops frames and
+queues none. A video not drawn for 5 s (its scene was switched away from) is
+paused.
+
+- **Files** come from the browser's assets folder (Files, Upload), whole, as
+  a blob. What plays is what the browser decodes: H.264, VP9 and AV1 in MP4 or
+  WebM nearly everywhere; HEVC in some; no AVI, MPEG-2 or WMV.
+- **URLs**: a page may show any site's video, but may read the pixels of one
+  only when its server allows it (CORS), and most do not: those say that the
+  browser cannot play them. Nothing of ours fetches a video for the page. An
+  `http://` video does not play on an https page, nor does a call with
+  `headers`, which a `<video>` cannot send.
+- **archive.org** films play on a page on http alone, as a backend at home is.
+  The page takes a `/download/` address from `s3.us.archive.org`, which lets a
+  page read it but redirects to plain http; the servers behind it have no
+  certificate for https. It serves no ranges, so such a film does not seek past
+  what has loaded, and one whose index is at its end does not start: Archive
+  films picks the Archive's own copies there. (`archive.org/cors/`, readable on
+  https, is too slow and breaks off: measured 2026-12-31.) On https, the
+  playground's too, the call says that it plays on a Pi.
+- **`rtsp://` cameras** do not play: a page cannot open a TCP connection. The
+  call says that it plays on a Pi.
+- **Stills** (`videoFrame`, `videoInfo`) cannot be waited for: the first call
+  answers `loading: true`, and the scene renders again when the page has it.
+- **Sound** is the element's, at the app's share of the frame's volume, muted
+  until the first click or key on the page where the browser asks for one. The
+  frame's mixer, equalizer, `bars` and `wave` do not hear it.
 
 ## The samples
 
@@ -776,4 +814,3 @@ box). All three skip without ffmpeg.
        scaler.
 - **A Pi 5's HEVC** once ffmpeg drives v4l2-request.
 - **Audio**: frames have no speakers; ALSA is not in the image.
-- **The preview**: the browser could play the video itself.

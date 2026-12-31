@@ -148,6 +148,7 @@ describe("FrameOSPreview init", () => {
       resize: false,
       sceneStateSeeded: false,
       sound: false,
+      video: false,
       version: null,
     });
     expect(preview.assetsInfo).toEqual(browserAssets);
@@ -161,6 +162,7 @@ describe("FrameOSPreview init", () => {
       resize: false,
       sceneStateSeeded: false,
       sound: false,
+      video: false,
       version: null,
     });
   });
@@ -178,6 +180,7 @@ describe("FrameOSPreview init", () => {
       resize: false,
       sceneStateSeeded: false,
       sound: false,
+      video: false,
       version: "2026.9.2",
     });
     expect(preview.runtimeInfo).toEqual({
@@ -189,6 +192,7 @@ describe("FrameOSPreview init", () => {
       resize: false,
       sceneStateSeeded: false,
       sound: false,
+      video: false,
       version: "2026.9.2",
     });
   });

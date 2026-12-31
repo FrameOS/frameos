@@ -62,6 +62,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
 when defined(frameosWasm):
   import frameos/sound # docs/audio.md "The browser": the page plays
   import frameos/sound_remote
+  import frameos/video_remote # docs/video.md "The browser": the page decodes
   from frameos/utils/redacted_url import shownName
 when defined(frameosEmbedded):
   import frameos/sound_embedded # docs/audio.md "ESP32": the firmware's player and recorder
@@ -129,6 +130,17 @@ type
       share: float ## the app's `volume`, 0 to 1 of the frame's
       muted: bool ## the app's `muted`: no sound at all
       toldSound: bool ## its `video:sound` line said
+    when defined(frameosWasm):
+      player: RemoteVideo ## the page's (video_remote.nim)
+
+  JsStill = object
+    ## The preview's `frameos.videoFrame` and `videoInfo` (js_video.nim): what
+    ## was asked (`key`), and the page's player that brings it.
+    key, error: string
+    when defined(frameosWasm):
+      player: RemoteVideo
+      image: Image ## the last one that came
+      told: bool ## the app was given what the player brought
 
   JsAudio = object
     ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): a scene's
@@ -298,6 +310,8 @@ type
     canvases: seq[tuple[key: string, id: int]]
       ## `frameos.canvas(key, ...)`: the pictures the app draws into, kept
       ## like the ones above until the interpreter goes (MaxCanvases at most).
+    when defined(frameosWasm):
+      stills: seq[JsStill]
     videos: seq[JsVideo]
       ## `frameos.video(key, ...)`: its videos, playing until the interpreter
       ## goes, the key plays something else or `frameos.releaseVideo`
@@ -3591,8 +3605,10 @@ proc cornerRadiusAt(radius: int, scale: float): int =
   ## none stays none.
   if radius <= 0: 0 else: scaledLength(radius, scale)
 
-when defined(frameosEmbedded) or defined(frameosWasm):
+when defined(frameosEmbedded):
   template videoPlaysHere(): bool = false
+elif defined(frameosWasm):
+  proc videoPlaysHere(): bool = remoteVideoOn() and not runsAsEmbedded()
 else:
   var videoLooked {.threadvar.}: bool
   var videoFound {.threadvar.}: bool
@@ -6597,7 +6613,10 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
   if runtime.jsxMemo.sawUrl and not list.isNil:
     runtime.fillUrlImages(owner, context, list, regionScale, target.input.slow)
   # Its videos: the frame due now, at the size each `<img>` got (js_video.nim).
-  when not defined(frameosEmbedded) and not defined(frameosWasm):
+  when defined(frameosWasm):
+    if runtime.videos.len > 0 and not list.isNil:
+      runtime.fillVideos(owner, context, list, regionScale)
+  elif not defined(frameosEmbedded):
     if runtime.videos.len > 0 and not list.isNil:
       runtime.fillVideos(owner, context, list, regionScale,
         runtime.videoSpots(owner, context, target, requestedWidth, requestedHeight, regionScale))

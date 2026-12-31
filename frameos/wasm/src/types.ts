@@ -125,6 +125,9 @@ export interface PreviewRuntimeInfo {
   /** Whether the page plays the scenes' `frameos.audio` (the `sound`
    * option, 2026.12.7; docs/audio.md "The browser"). */
   sound?: boolean
+  /** Whether the page plays the scenes' `frameos.video` (the `video` option;
+   * docs/video.md "The browser"). */
+  video?: boolean
 }
 
 /** How the runtime's /srv/assets is backed, sent with the worker's `ready` message. */

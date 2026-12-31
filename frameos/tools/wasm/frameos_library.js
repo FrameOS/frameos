@@ -180,7 +180,7 @@ addToLibrary({
     if (Module['frameosLanAccess'] === false && route.target && frameosIsPrivateHost(host)) {
       words = frameosProxyRefusal('local-network', host)
     } else if (route.refusedDirect === 'same-origin') {
-      words = 'The preview plays no sound from its own server.'
+      words = 'The preview plays nothing from its own server.'
     } else if (route.refusedDirect === 'private-network') {
       words = 'The preview cannot play ' + host + ' from this page: it is on your network, and the page is not.'
     } else if (route.refusedDirect) {

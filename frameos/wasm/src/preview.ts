@@ -8,6 +8,7 @@ import { attachKeyboardInput, attachPointerInput, previewHasGesture, writeHostCl
 import { PreviewCursor, type CursorSprite } from './cursor'
 import { pageHasGesture, pickFiles, safeFileName, saveFile, type PreviewFileRequest } from './files'
 import { playTones } from './tones'
+import { PageVideo, type VideoFile, type VideoPlay } from './video'
 import { soundForPage, type SoundFile, type SoundOwner, type SoundPlay, type SoundRecord } from './sound'
 import type {
   FrameOSScene,
@@ -209,6 +210,11 @@ export interface FrameOSPreviewOptions {
    * On by default; false and every scene hears "No sound here", as on a
    * plane's render. `runtimeInfo.sound` says whether the bundle plays. */
   sound?: boolean
+  /** Play the scenes' `frameos.video` with the browser's own decoder
+   * (docs/video.md "The browser"): files from the browser asset folder and
+   * http(s) videos. On by default; `runtimeInfo.video` says whether the
+   * bundle plays. */
+  video?: boolean
 }
 
 interface PendingFrame {
@@ -260,6 +266,8 @@ export class FrameOSPreview {
   private fileRequestShown = false
   /** What the page's player knows this preview by (./sound). */
   private soundOwner: SoundOwner | null = null
+  /** What plays the scenes' videos (./video). */
+  private video: PageVideo | null = null
 
   /** Latest scene info from the runtime (set once `ready` fires). */
   sceneInfo: SceneInfo | null = null
@@ -276,6 +284,7 @@ export class FrameOSPreview {
     cursor: false,
     fileTransfer: false,
     sound: false,
+    video: false,
   }
   /** Latest public state of the current scene. */
   state: Record<string, unknown> = {}
@@ -315,6 +324,12 @@ export class FrameOSPreview {
         wantFile: (path) => this.toRuntime({ type: 'soundFile', path }),
       }
     }
+    if (options.video !== false && typeof document !== 'undefined') {
+      this.video = new PageVideo({
+        report: (report) => this.toRuntime({ type: 'videoReport', report }),
+        frame: (frame) => this.toRuntime({ type: 'videoFrame', ...frame }, [frame.data]),
+      })
+    }
     this.worker.postMessage({
       type: 'init',
       width: options.width,
@@ -341,6 +356,7 @@ export class FrameOSPreview {
       fileTransfer: options.fileTransfer !== false,
       ...(options.storeUrl ? { storeUrl: options.storeUrl } : {}),
       ...(this.soundOwner ? { sound: true, soundRate: soundForPage().rate || 48000 } : {}),
+      ...(this.video ? { video: true } : {}),
     })
   }
 
@@ -365,6 +381,7 @@ export class FrameOSPreview {
           cursor: msg.cursor === true,
           fileTransfer: msg.fileTransfer === true,
           sound: msg.sound === true,
+          video: msg.video === true,
         }
         this.options.onReady?.(msg.sceneInfo, this.assetsInfo, this.runtimeInfo)
         break
@@ -464,6 +481,15 @@ export class FrameOSPreview {
             Array.isArray(msg.records) ? (msg.records as SoundRecord[]) : []
           )
         }
+        break
+      case 'video':
+        this.video?.play(
+          Array.isArray(msg.plays) ? (msg.plays as VideoPlay[]) : [],
+          Array.isArray(msg.files) ? (msg.files as VideoFile[]) : []
+        )
+        break
+      case 'videoTaken':
+        this.video?.taken(Number(msg.id))
         break
       case 'fileRequest':
         this.takeFileRequest(msg)
@@ -876,6 +902,8 @@ export class FrameOSPreview {
       soundForPage().release(this.soundOwner)
       this.soundOwner = null
     }
+    this.video?.destroy()
+    this.video = null
     this.worker?.terminate()
     this.worker = null
     this.pendingFrame = null
