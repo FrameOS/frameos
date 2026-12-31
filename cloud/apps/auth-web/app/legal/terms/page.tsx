@@ -3,7 +3,7 @@ import { getLegalEntity, placeholder } from "../../../src/lib/legal";
 
 export const metadata = { title: "Terms of Service" };
 
-const lastUpdated = "29 December 2026";
+const lastUpdated = "1 January 2027";
 
 export default function TermsPage() {
   const entity = getLegalEntity();
@@ -52,6 +52,13 @@ export default function TermsPage() {
         You must be at least 16 years old. One person or organisation per
         account; do not share credentials with people who should not have your
         access.
+      </p>
+      <p className="copy">
+        To let someone else use a frame, share the frame with them or invite
+        them into your organization: they sign in as themselves. What they do
+        on your frames runs on your plan and with the keys for other services
+        you saved, so you are responsible for whom you let in. You can take
+        anyone off again at any time, and they can leave.
       </p>
 
       <h2 id="costs">3. What it costs</h2>
@@ -157,7 +164,8 @@ export default function TermsPage() {
         licence to host, copy and transmit your content{" "}
         <strong>for the sole purpose of operating the service for you</strong>.
         It ends when you delete the content or your account. We do not use your
-        private content to train models, and we do not show it to anyone else.
+        private content to train models, and we do not show it to anyone but
+        the people you share a frame with.
       </p>
       <p className="copy">
         Publishing a scene to the Scene Store is different, and it is your

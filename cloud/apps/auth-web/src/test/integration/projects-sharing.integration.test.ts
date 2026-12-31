@@ -3,6 +3,7 @@ import { zipSync } from "fflate";
 import { NextRequest } from "next/server";
 import {
   accounts,
+  auditEvents,
   createDb,
   frameEnrollmentTokens,
   frameSceneAssignments,
@@ -18,6 +19,7 @@ import {
   upsertAccountFromIdentity,
 } from "@frameos-cloud/db";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as accountActivity } from "../../../app/api/account/activity/route";
 import { GET as frameActivity } from "../../../app/api/frames/[frameId]/activity/route";
 import { POST as moveFrame } from "../../../app/api/frames/[frameId]/project/route";
 import { POST as revokeFrameRoute } from "../../../app/api/frames/[frameId]/revoke/route";
@@ -55,6 +57,8 @@ import { GET as workspaceRoute, POST as createProjectRoute } from "../../../app/
 import { GET as scenesJson } from "../../../app/api/store/scenes/[sceneId]/scenes.json/route";
 import { framesSharedWith, pairsStillUsable } from "../../lib/frame-access";
 import { buildScenesPayloadForFrame } from "../../lib/frames";
+import { forgetAccountInOtherTrails } from "../../lib/account-erasure";
+import { buildAccountExport } from "../../lib/account-export";
 import { inviteCookieName } from "../../lib/invite-cookie";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { hashSecret } from "../../lib/secrets";
@@ -645,8 +649,9 @@ describe("a guest on a frame", () => {
       { params: Promise.resolve({ accountId: ownerId, frameId: kept.id }) },
     );
     expect(notTheirs.status).toBe(404);
-    const left = await removeFrameGuest(send("DELETE", `/api/frames/${kept.id}/sharing/${guestId}`), {
-      params: Promise.resolve({ accountId: guestId, frameId: kept.id }),
+    // "me": the SPA's Leave frame does not know the account's id.
+    const left = await removeFrameGuest(send("DELETE", `/api/frames/${kept.id}/sharing/me`), {
+      params: Promise.resolve({ accountId: "me", frameId: kept.id }),
     });
     expect(left.status).toBe(200);
     expect((await frameList()).map((frame) => frame.name)).toEqual(["Grandma's frame"]);
@@ -740,13 +745,20 @@ describe("a member of an organization", () => {
       { params: Promise.resolve({ accountId: ownerId, organizationId: organization.id }) },
     );
     expect(keepOwner.status).toBe(409);
+    // An owner does not leave their own organization either.
     as(ownerId);
+    const ownerLeaves = await removeMemberRoute(
+      send("DELETE", `/api/organizations/${organization.id}/members/me`),
+      { params: Promise.resolve({ accountId: "me", organizationId: organization.id }) },
+    );
+    expect(ownerLeaves.status).toBe(409);
+    // A member leaves as "me" (or is removed by id: the same route).
+    as(memberId);
     const removed = await removeMemberRoute(
-      send("DELETE", `/api/organizations/${organization.id}/members/${memberId}`),
-      { params: Promise.resolve({ accountId: memberId, organizationId: organization.id }) },
+      send("DELETE", `/api/organizations/${organization.id}/members/me`),
+      { params: Promise.resolve({ accountId: "me", organizationId: organization.id }) },
     );
     expect(removed.status).toBe(200);
-    as(memberId);
     expect(await frameList()).toEqual([]);
     expect((await getFrame(get(`/api/frames/${first.id}`), frameParams(first.id))).status).toBe(404);
   });
@@ -904,6 +916,97 @@ describe("scenes on a frame more than one person uses", () => {
 });
 
 describe("what goes with an account", () => {
+  it("says in the account's export what it is in and what it shares, by name", async () => {
+    const ownerId = await signIn("Ada");
+    const frame = await seedFrame(ownerId, "Hall");
+    const link = await invite({ frame_ids: [frame.id], kind: "guest" });
+    const guestId = await signIn("Grace");
+    expect((await accept(link.token)).status).toBe(200);
+
+    const owners = (await buildAccountExport(db, ownerId))!;
+    expect(owners.organizations).toEqual([
+      {
+        joinedAt: expect.any(Date),
+        organizationName: "Ada's organization",
+        projects: [{ createdAt: expect.any(Date), name: "My frames" }],
+        role: "owner",
+      },
+    ]);
+    expect(owners.sharing).toEqual({
+      framesSharedByMe: [{ frameName: "Hall", guestName: "Grace", sharedAt: expect.any(Date) }],
+      framesSharedWithMe: [],
+    });
+    // The guest's address is the guest's to export, not the owner's.
+    expect(JSON.stringify(owners.sharing)).not.toContain("@");
+
+    const guests = (await buildAccountExport(db, guestId))!;
+    expect(guests.organizations).toEqual([]);
+    expect(guests.sharing).toEqual({
+      framesSharedByMe: [],
+      framesSharedWithMe: [{ frameName: "Hall", sharedAt: expect.any(Date) }],
+    });
+    // Somebody else's frame is not in the guest's list of frames.
+    expect(guests.frames).toEqual([]);
+  });
+
+  it("keeps what a guest did in the owner's trail, without their address and, once they are gone, without them", async () => {
+    const ownerId = await signIn("Ada");
+    const frame = await seedFrame(ownerId, "Hall");
+    const link = await invite({ frame_ids: [frame.id], kind: "guest" });
+    await renameFrame(send("POST", `/api/frames/${frame.id}`, { name: "By owner" }), frameParams(frame.id));
+    const guestId = await signIn("Grace");
+    expect((await accept(link.token)).status).toBe(200);
+    await renameFrame(send("POST", `/api/frames/${frame.id}`, { name: "By guest" }), frameParams(frame.id));
+
+    const renames = () =>
+      db
+        .select({ accountId: auditEvents.accountId, actor: auditEvents.actor })
+        .from(auditEvents)
+        .where(eq(auditEvents.eventType, "frame.renamed"))
+        .orderBy(auditEvents.createdAt);
+    // Both are the owner's rows; each says who it was and from where.
+    expect(await renames()).toEqual([
+      { accountId: ownerId, actor: expect.objectContaining({ accountId: ownerId, ip: expect.any(String) }) },
+      { accountId: ownerId, actor: expect.objectContaining({ accountId: guestId, ip: expect.any(String) }) },
+    ]);
+
+    // The owner's account page lists both, and an address only for their own.
+    as(ownerId);
+    const page = (await (await accountActivity(get("/api/account/activity"))).json()) as {
+      events: { event_type: string; ip: string | null }[];
+    };
+    expect(
+      page.events.filter((event) => event.event_type === "frame.renamed").map((event) => event.ip),
+    ).toEqual([null, expect.any(String)]);
+
+    // The owner takes the guest off: the trail says whom.
+    const removed = await removeFrameGuest(send("DELETE", `/api/frames/${frame.id}/sharing/${guestId}`), {
+      params: Promise.resolve({ accountId: guestId, frameId: frame.id }),
+    });
+    expect(removed.status).toBe(200);
+    const removal = () =>
+      db
+        .select({ metadata: auditEvents.metadata })
+        .from(auditEvents)
+        .where(eq(auditEvents.eventType, "frame.share_removed"));
+    expect(await removal()).toEqual([{ metadata: { with_account_id: guestId } }]);
+
+    // The guest's account goes: the entries stay and stop saying who.
+    await forgetAccountInOtherTrails(db, guestId);
+    expect(await renames()).toEqual([
+      { accountId: ownerId, actor: expect.objectContaining({ accountId: ownerId, ip: expect.any(String) }) },
+      { accountId: ownerId, actor: { kind: "account" } },
+    ]);
+    expect(await removal()).toEqual([{ metadata: {} }]);
+    expect(JSON.stringify(await db.select().from(auditEvents).where(eq(auditEvents.accountId, ownerId)))).not.toContain(
+      guestId,
+    );
+    // The owner's going changes nothing of their own trail here: that one is
+    // kept and pruned as it always was (scripts/db-cleanup.sh).
+    await forgetAccountInOtherTrails(db, ownerId);
+    expect((await renames())[0]!.actor).toMatchObject({ accountId: ownerId });
+  });
+
   it("takes an owner's organization and frames, and a guest's shares, with the account", async () => {
     const ownerId = await signIn();
     const frame = await seedFrame(ownerId, "Hall");

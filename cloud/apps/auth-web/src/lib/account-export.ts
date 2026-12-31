@@ -10,10 +10,14 @@ import {
   clientBackups,
   createDb,
   frames,
+  frameShares,
   linkedClients,
+  organizationMembers,
+  organizations,
   photoEntries,
   photoShares,
   planWithdrawals,
+  projects,
   providerPayments,
   providerSubscriptions,
   sessions,
@@ -301,6 +305,51 @@ export async function buildAccountExport(
       .orderBy(photoShares.path),
   ]);
 
+  // Projects and sharing (docs/cloud-frames.md "Projects and sharing"): the
+  // organizations the account is in with their projects, the frames other
+  // people shared with it, and the names of those it shares its own with.
+  // Other people appear by name only: their addresses are theirs to export.
+  const [memberships, projectRows, sharedWithMe, sharedByMe] = await Promise.all([
+    db
+      .select({
+        joinedAt: organizationMembers.createdAt,
+        organizationId: organizations.id,
+        organizationName: organizations.name,
+        role: organizationMembers.role,
+      })
+      .from(organizationMembers)
+      .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+      .where(eq(organizationMembers.accountId, accountId))
+      .orderBy(organizationMembers.createdAt),
+    db
+      .select({
+        createdAt: projects.createdAt,
+        name: projects.name,
+        organizationId: projects.organizationId,
+      })
+      .from(projects)
+      .innerJoin(organizations, eq(organizations.id, projects.organizationId))
+      .where(eq(organizations.ownerAccountId, accountId))
+      .orderBy(projects.createdAt),
+    db
+      .select({ frameName: frames.name, sharedAt: frameShares.createdAt })
+      .from(frameShares)
+      .innerJoin(frames, eq(frames.id, frameShares.frameId))
+      .where(eq(frameShares.accountId, accountId))
+      .orderBy(frameShares.createdAt),
+    db
+      .select({
+        frameName: frames.name,
+        guestName: accounts.displayName,
+        sharedAt: frameShares.createdAt,
+      })
+      .from(frameShares)
+      .innerJoin(frames, eq(frames.id, frameShares.frameId))
+      .innerJoin(accounts, eq(accounts.id, frameShares.accountId))
+      .where(eq(frames.accountId, accountId))
+      .orderBy(frameShares.createdAt),
+  ]);
+
   // What the payment provider told us about this account's paid plans: the
   // subscriptions and what was paid, net of tax. The card and the invoices
   // are with the provider, not here.
@@ -408,6 +457,13 @@ export async function buildAccountExport(
     },
     identities,
     linkedClients: clients,
+    organizations: memberships.map(({ organizationId, ...membership }) => ({
+      ...membership,
+      projects: projectRows
+        .filter((project) => project.organizationId === organizationId)
+        .map(({ createdAt, name }) => ({ createdAt, name })),
+    })),
+    sharing: { framesSharedByMe: sharedByMe, framesSharedWithMe: sharedWithMe },
     exportedAt: new Date().toISOString(),
     // A pointer to what this file leaves out, so the omissions are a stated
     // decision rather than something the reader has to notice.

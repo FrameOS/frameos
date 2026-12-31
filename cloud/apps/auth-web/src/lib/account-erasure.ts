@@ -10,8 +10,14 @@
 // shared with another account's fork; once no row names them the sweep
 // timer (scripts/object-store-sweep.sh) collects them.
 
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { frameAssetFiles, frames, photoEntries, type createDb } from "@frameos-cloud/db";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  auditEvents,
+  frameAssetFiles,
+  frames,
+  photoEntries,
+  type createDb,
+} from "@frameos-cloud/db";
 import { logWarn } from "./log";
 import { objectStore } from "./object-store";
 
@@ -49,6 +55,41 @@ export async function accountPrivateObjectKeys(db: Database, accountId: string):
     }
   }
   return [...keys];
+}
+
+/**
+ * What the account did on frames and in organizations that are not its own
+ * is filed in their owners' activity trails (src/lib/audit.ts, docs/
+ * cloud-frames.md "Projects and sharing"), and those outlive it: the rows are
+ * another account's. The entry stays, the owner's record of what happened to
+ * their frame, and stops saying who: the account's id, its sign-in subject
+ * and the IP address go. Its own trail is handled as before (account_id goes
+ * NULL with the account, pruned by scripts/db-cleanup.sh).
+ */
+export async function forgetAccountInOtherTrails(db: Database, accountId: string) {
+  const anotherAccounts = sql`${auditEvents.accountId} is distinct from ${accountId}`;
+  // What sharing files under somebody else. An operator's own actions on an
+  // account (app/api/admin) are the operator's record, not this.
+  const ofSharing = sql`(${auditEvents.target} ? 'frameId'
+    or ${auditEvents.target} ? 'organizationId'
+    or ${auditEvents.target} ? 'projectId'
+    or ${auditEvents.target} ? 'invitationId')`;
+  await db
+    .update(auditEvents)
+    .set({ actor: { kind: "account" } })
+    .where(and(sql`${auditEvents.actor} ->> 'accountId' = ${accountId}`, anotherAccounts, ofSharing));
+  // And where it was the one acted on: taken off a frame, removed from an
+  // organization. That it happened stays; to whom does not.
+  await db
+    .update(auditEvents)
+    .set({ metadata: sql`${auditEvents.metadata} - 'with_account_id'` })
+    .where(
+      and(sql`${auditEvents.metadata} ->> 'with_account_id' = ${accountId}`, anotherAccounts, ofSharing),
+    );
+  await db
+    .update(auditEvents)
+    .set({ target: sql`${auditEvents.target} - 'accountId'` })
+    .where(and(sql`${auditEvents.target} ->> 'accountId' = ${accountId}`, anotherAccounts, ofSharing));
 }
 
 /**

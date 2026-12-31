@@ -12,7 +12,9 @@ import {
   emailVerificationTokens,
   frameDeviceScenes,
   frames,
+  invitations,
   linkedClients,
+  organizations,
   passwordResetTokens,
   sessions,
 } from "@frameos-cloud/db";
@@ -244,6 +246,43 @@ describe.skipIf(!hasPsql)("scripts/db-cleanup.sh", () => {
       .from(aiReplyReports)
       .where(eq(aiReplyReports.accountId, owner));
     expect(kept.map((row) => row.reply).sort()).toEqual(["open 89", "resolved 89"]);
+  });
+
+  it("drops an invitation link once it was used or ran out, and keeps the ones that still work", async () => {
+    const owner = await account();
+    const [organization] = await db
+      .insert(organizations)
+      .values({ name: "cleanup", ownerAccountId: owner })
+      .returning({ id: organizations.id });
+    const now = Date.now();
+    const links = [
+      // Works for six more days.
+      { acceptedAt: null, expiresAt: new Date(now + 6 * day), tokenHash: "live" },
+      // Ran out yesterday: within retention, so the page still says "ran out".
+      { acceptedAt: null, expiresAt: new Date(now - day), tokenHash: "fresh-expired" },
+      // Used yesterday.
+      { acceptedAt: new Date(now - day), expiresAt: new Date(now + 5 * day), tokenHash: "fresh-used" },
+      // Ran out long ago.
+      { acceptedAt: null, expiresAt: new Date(now - 30 * day), tokenHash: "old-expired" },
+      // Used long ago.
+      { acceptedAt: new Date(now - 30 * day), expiresAt: new Date(now - 25 * day), tokenHash: "old-used" },
+    ];
+    await db.insert(invitations).values(
+      links.map((link) => ({
+        ...link,
+        createdByAccountId: owner,
+        kind: "member",
+        organizationId: organization!.id,
+      })),
+    );
+
+    runCleanup({ FRAMEOS_CLOUD_CLEANUP_RETENTION_DAYS: "7" });
+
+    const kept = await db
+      .select({ hash: invitations.tokenHash })
+      .from(invitations)
+      .where(eq(invitations.organizationId, organization!.id));
+    expect(kept.map((row) => row.hash).sort()).toEqual(["fresh-expired", "fresh-used", "live"]);
   });
 
   it("refuses a retention that would delete rows still in their window", async () => {

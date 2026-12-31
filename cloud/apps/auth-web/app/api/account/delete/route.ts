@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   accountPrivateObjectKeys,
   deleteErasedObjects,
+  forgetAccountInOtherTrails,
 } from "../../../../src/lib/account-erasure";
 import { revokeAccountAppleTokens } from "../../../../src/lib/apple-sign-in";
 import { recordAuditEvent } from "../../../../src/lib/audit";
@@ -192,6 +193,7 @@ export async function POST(request: NextRequest) {
   await revokeAccountAppleTokens(db, accountId);
 
   const objectKeys = await accountPrivateObjectKeys(db, accountId);
+  await forgetAccountInOtherTrails(db, accountId);
   await db.delete(accounts).where(eq(accounts.id, accountId));
   await deleteErasedObjects(objectKeys);
 

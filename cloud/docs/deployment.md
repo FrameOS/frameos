@@ -1278,7 +1278,8 @@ settings" on any page.
 
 ## Service Boundaries
 
-Keep the current deployment focused on auth, account sessions, backend linking,
-and backend sync APIs. Do not add organizations, projects, hosted backend
-lifecycle, billing, backups, or storage surfaces until those products are ready
-to be designed and shipped.
+Keep the deployment to what `SCOPE.md` lists as shipped. Do not add hosted
+backend lifecycle or storage surfaces until those products are ready to be
+designed and shipped. Organizations, projects and shared frames are shipped
+in their basic form (`docs/cloud-frames.md` "Projects and sharing"); roles
+and finer permissions are not.

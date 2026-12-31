@@ -236,6 +236,11 @@ export function summarizeAuditActor(actor: unknown): AuditActorSummary {
   if (record.kind === "device" || record.kind === "frame_enrollment") {
     return { kind: "device", ...(ip ? { ip } : {}) };
   }
+  // Somebody whose account is gone (account-erasure.ts
+  // forgetAccountInOtherTrails): a person did it, and no more is kept.
+  if (record.kind === "account") {
+    return { kind: "account" };
+  }
   return { kind: "system", ...(ip ? { ip } : {}) };
 }
 

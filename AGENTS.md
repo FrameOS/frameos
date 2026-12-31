@@ -2543,6 +2543,52 @@
 - Redis channels are shared by every database of a Redis, so a message on one
   says where to look and the key or the row says whether it is so.
 
+## Projects and sharing: cloud only, `cloud/docs/cloud-frames.md` "Projects and sharing"
+
+- On the cloud a frame belongs to an **organization** (one owner account,
+  whose plan, quota and service keys the frame runs on: `frames.account_id`
+  stays the owner) and is filed in one of its **projects**, which group and
+  share nothing. A **member** of the organization uses every frame of it; a
+  **guest** uses the frames shared with them (`frame_shares`) and learns
+  nothing else. Both come in by an invitation link the owner sends by hand
+  (single use, seven days, kept as a hash, no address stored, no mail sent).
+  No roles, no shared projects, no second organization yet (`cloud/SCOPE.md`).
+  One-sided: a backend's organizations and projects are a route prefix, and
+  it shares nothing.
+- **Who may use a frame is one function**, `usableFrame` in
+  `cloud/apps/auth-web/src/lib/frame-access.ts`, behind `frameForAccount`.
+  A new frame route goes through `frameForAccount` and works for members and
+  guests with no word of them; one that is the owner's (delete, revoke,
+  confirm, re-enroll, move, share, the service-settings switch) asks
+  `frameForMemberOr` and answers a guest `403 guest_not_allowed`. Never
+  compare `frame.accountId` with the session's account to decide access: it
+  says whose plan and keys, not who may.
+- **A guest never makes new code receive the owner's keys.** A scene push by
+  a guest keeps at most the key grants the frame's scenes had, by scene and
+  version (`assignScenesToFrame`); a new way to grant keys to a scene on a
+  frame checks who asks.
+- A frame's project is the database's rule (`frames_project_guard`: a project
+  of its owner's organization, the owner's first when none is named), so an
+  insert of a frame needs no project and cannot get a wrong one. What makes
+  frames for somebody (a claim token, a virtual frame) takes `project_id` and
+  files the frame under that project's organization owner.
+- Whatever is filed about a frame is filed under its owner whoever acted
+  (`recordAuditEvent`), and read by everybody who uses the frame with what is
+  another person's (an email address, an IP address) left out for a guest. A
+  new list of people, or of what people did, says who sees whom, and the
+  privacy page says it too. A deleted account's entries in other people's
+  trails lose who it was (`forgetAccountInOtherTrails`): a new place that
+  keeps one person's id in another's rows joins it.
+- The hub sends a frame's events to everybody who uses it
+  (`framesSharedWith`), one summary for all: what differs by reader
+  (`access`, `shared_by`) is the list route's alone.
+- In the SPA the rules are `frontend/src/utils/cloudProjects.ts` (pure: the
+  cloud's tests replay them) under `models/projectsModel.ts`; a guest's menu
+  and panels go by `isGuestFrame` in `workspaceSurfaces.ts`. A component
+  under `cloud-frontend/` or a shared-spa test imports the pure modules,
+  never a model that connects `framesModel` (it drags the whole SPA into the
+  cloud's strict type program).
+
 ## Virtual frames: both planes, two shapes, `docs/cloud-frames.md` "Virtual frames"
 
 - A virtual frame has no hardware: the control plane renders its scenes and

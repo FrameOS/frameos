@@ -128,7 +128,10 @@ export async function GET(request: NextRequest) {
           frame_id: target.frameId ?? null,
           frame_name: target.frameId ? (frameNames.get(target.frameId) ?? null) : null,
           id: row.id,
-          ip: actor.ip ?? null,
+          // The trail holds what members and guests did on the account's
+          // frames too (src/lib/audit.ts): an address of the network is shown
+          // to the person whose it is, never to the frame's owner.
+          ip: actor.accountId && actor.accountId !== accountId ? null : (actor.ip ?? null),
           label: auditEventLabel(row.eventType),
           scene_name: target.sceneId ? (sceneNames.get(target.sceneId) ?? null) : null,
         };

@@ -812,6 +812,169 @@ Not covered: moving a board to a DIFFERENT account. That is a delete plus a
 fresh enrollment, and deliberately so — a bound token is minted by the owner
 of the frame it names, so it can never hand a row to a third party.
 
+## Projects and sharing
+
+Who a frame belongs to, where it is filed and who else may use it. Cloud
+only: a self-hosted backend has organizations and projects in its tables and
+one of each in practice, and no sharing.
+
+### The model
+
+- **An organization owns frames.** It has one owner account, and the frames
+  are that account's in every sense the rest of this document uses:
+  `frames.account_id` is the organization's owner, and the plan, the quota,
+  the service keys and the activity trail a frame runs under are the
+  owner's. Every account gets one organization of its own (`personal`), made
+  the first time it needs one. The tables allow more; nothing makes a second
+  yet.
+- **A project is a folder of frames** inside an organization. It groups and
+  shares nothing. A frame is always in exactly one project, and that
+  project's organization is always its owner's: the database holds both
+  (`frames.project_id NOT NULL`, the `frames_project_guard` trigger), so no
+  route can file a frame under somebody else. A frame inserted without a
+  project (an enrollment by device code, an older writer) is put in its
+  owner's first project by the same trigger, through
+  `frameos_personal_project()`, the one place that makes a personal
+  organization. A frame moves only between projects of its organization:
+  another organization is another owner, which is not a move.
+- **A member** of an organization uses every frame in it, in every project,
+  the ones added later included. The business case, and a household's.
+  There are no roles beyond owner and member: a member may do everything but
+  remove the owner.
+- **A guest** is on single frames (`frame_shares`). The person-to-person
+  case: three frames, one of them lent to a friend. A guest sees those
+  frames under "Shared with me" and nothing else of the organization, not
+  its name, its projects, its other frames or its people.
+- **Projects are not shared.** Sharing a folder would hand over every frame
+  later filed in it, which is the surprise the guest model exists to avoid.
+  Sharing one project with one person is a likely follow-up (a third row
+  kind beside member and guest) and is not built.
+
+`src/lib/frame-access.ts` is the one answer to "may this account use this
+frame, and as what": `usableFrame` behind `frameForAccount` (every frame
+route), `framesUsableBy` for lists, `frameForMemberOr` for what a guest is
+refused.
+
+### What a guest may not do
+
+A guest uses the frame as its owner does: installs, edits and switches
+scenes, changes settings and the schedule, reads its logs, reboots it.
+What is the owner's is refused with `403 guest_not_allowed`, by
+`frameForMemberOr`:
+
+- delete the frame or revoke its link, confirm a pending one, mint a
+  re-enrollment token for it (`claim-tokens` with `frame_id`);
+- move it to another project, share it on, see who else it is shared with;
+- turn "Deliver keys to this frame" on or off.
+
+And one thing is clamped without an error, because it rides an ordinary
+scene push (`assignScenesToFrame`): **a guest cannot make new code receive
+the owner's service keys.** The keys are the owner's account's, a scene is
+code, and a grant is the owner's say that this code may read them. So from
+a guest a scene new to the frame is granted nothing, a scene already there
+keeps at most what it had, and a scene the guest moves to another version
+loses its grant (a store version is immutable, so same scene and same
+version is the same code; the per-scene checksum also covers button maps
+and layouts and is not the test). The owner or a member grants again. The
+SPA says so where it would offer the grant.
+
+What stays each person's own, whoever's frame it is: their private scenes,
+photos, AI budget, API tokens and backups.
+
+### Private scenes on a frame somebody else uses
+
+A private scene is its author's. Put on a frame the author uses, it has to
+keep working for the others who use that frame, and it must not become a
+way to read a stranger's private scene:
+
+- The assignment row remembers that its author put it there
+  (`frame_scene_assignments.placed_by_author`). `buildScenesPayloadForFrame`
+  sends another account's private scene only for such a row.
+- Whoever uses the frame may read that scene at the version the frame holds
+  (`sessionFrameHoldsVersion`, the `scenes.json?version=` route) and keeps
+  it in the list on a save. Nobody but the author can move it to another
+  version (`checkScenesAssignable`: accessible, or already sent).
+- A newer version is sent only while the author still uses the frame
+  (`accountsUsingFrame`). Take the guest off and the frame keeps what it
+  holds and gets nothing newer of theirs.
+- A scene that was public when it was installed and went private later is
+  not this: it was never placed by its author, and it is refused
+  (`scene_private`) as before.
+
+An edit by somebody who is not the author is a fork into their own scenes,
+as an edit of a store scene is.
+
+### Invitations
+
+A link, made by the owner or a member and sent by hand: `/invite/<token>`.
+FrameOS mails nothing and stores no address for it. A link works once, for
+seven days, and is kept as its SHA-256 (`invitations.token_hash`); the
+answer of `POST /api/invitations` is the only time it is readable.
+
+- `{kind: "member", organization_id}`: whoever opens it joins the
+  organization.
+- `{kind: "guest", frame_ids}`: whoever opens it is put on these frames, all
+  of one organization. A person already a guest of one of the
+  organization's frames can be put on another without a link
+  (`POST /api/frames/{id}/sharing {account_id}`); nobody is ever added by an
+  address or an id somebody typed.
+
+`GET /invite/<token>` puts the token in an httpOnly cookie
+(`frameos_invite`, one day) and redirects to `/invite`, so the token is in
+no page's address: not in the analytics, not in a `return_to` through
+sign-in or sign-up, not in a referrer. The page says who invites and to
+what, and accepts on a button (`POST /api/invitations/accept`), never on
+the visit. Somebody who signs up through a link gets no organization of
+their own until they add a frame or make a project.
+
+A link taken back is deleted at once, an accepted or expired one after the
+bookkeeping retention (`scripts/db-cleanup.sh`); the membership or the
+share it made is what remains.
+
+### Routes
+
+| Route | What |
+| --- | --- |
+| `GET /api/projects` | The organizations the account is in, their projects (the backend's shape: `id`, `name`, `organization`, plus `frame_count`) and how many frames are shared with it. |
+| `POST /api/projects`, `PATCH`/`DELETE /api/projects/{id}` | Make, rename, delete (empty, and never an organization's last). |
+| `GET`/`PATCH /api/organizations/{id}` | Members, guests, pending links; rename. |
+| `DELETE /api/organizations/{id}/members/{account\|me}` | Remove a member, or leave. Never the owner. |
+| `POST /api/invitations`, `DELETE /api/invitations/{id}`, `POST /api/invitations/accept` | Make, take back, accept. |
+| `GET`/`POST /api/frames/{id}/sharing`, `DELETE …/sharing/{account\|me}` | Who is on a frame (a guest is told whose it is and nothing else), add a known guest, remove one or leave. |
+| `POST /api/frames/{id}/project` | Move a frame. |
+
+`GET /api/frames` and `GET /api/frames/{id}` add `project_id`, `access`
+(`owner`, `member`, `guest`) and, for a guest, `shared_by: {name}`. Additive:
+the phone apps read frames by the fields they know.
+
+A claim token and a virtual frame take `project_id`, and the frame is the
+project's organization owner's: a member adding a frame to the
+organization's project adds it to the owner's quota, not their own.
+
+### Who is told what
+
+- **The hub** sends a frame's events to its owner's sockets and to everybody
+  else who uses it (`framesSharedWith`, read again at each sweep and when a
+  fleet socket attaches), and closes a browser socket whose account lost the
+  frame (`closeBrowserSocketsWithoutAccess`). One summary for everybody, so
+  `access` is the list's to say, not a broadcast's.
+- **The activity trail** of a frame is filed under its owner whoever acted
+  (`recordAuditEvent`), and everybody who uses the frame reads it. A guest
+  sees other people's entries without their email address or IP.
+- **Members and guests see each other's name and email** where the people
+  of a frame or an organization are listed, which a guest never is shown.
+  The privacy page says so.
+
+### In the workspace
+
+The frames home lists a project switcher once there is more than one thing
+to pick between: All frames, each project, Shared with me
+(`models/projectsModel.ts`, the rules in `utils/cloudProjects.ts`). A frame
+added from there goes in the project being looked at. A frame's menu has
+Share (a guest link, who is on it), Move to project and, for a guest, Leave
+frame in the place of Delete. Settings has Projects & sharing: projects,
+members and member links, guests, links not used yet.
+
 ## Cloud data model (sketch)
 
 New tables, hanging off existing machinery:
@@ -834,6 +997,10 @@ New tables, hanging off existing machinery:
   (account, content sha256) → store scene; rows die with their scene.
 - `frame_telemetry` — recent health/log/metric samples, opt-in per scope,
   aggressively capped and pruned (single Postgres, 8 MB-blob-era budgets).
+- `organizations`, `organization_members`, `projects`, `frame_shares`,
+  `invitations`, `invitation_frames` (migration 0098) — who owns a frame,
+  where it is filed and who else uses it; `frames.project_id`. See
+  "Projects and sharing" above.
 - `enrollment_tokens` — hashed single-use claim tokens with expiry, minted
   by "Add frame". A `bound_frame_id` (distinct from the `frame_id` that
   merely records which frame a token created) turns one into a
@@ -851,7 +1018,7 @@ self-hosted backends; `/account/backends` in the workspace,
 `connected_backends` + `linked_clients` in the schema — one page, four
 names).
 
-The account pages themselves — Backends, Service keys, SSH keys, Usage,
+The account pages themselves — Backends, Projects & sharing, Service keys, SSH keys, Usage,
 Backups, Activity, Security, Developer — are pages of the frames workspace
 SPA since 2026.10 (`frontend/src/scenes/settings/account/`, listed in
 `accountPages.ts`), behind the rail's gear like the self-hosted settings,
