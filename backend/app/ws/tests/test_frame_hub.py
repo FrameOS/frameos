@@ -36,14 +36,15 @@ HARDWARE = {
 class Device:
     """Its own thread reads the socket and answers what `answers` says."""
 
-    def __init__(self, client, token, key, **hello):
+    def __init__(self, client, token, key, answers=None, **hello):
         self.client, self.key, self.token = client, key, token
         self.hello = {
             "frameos_version": "2026.12.8", "hardware": HARDWARE, "states": {}, "active_scene": "",
             "scenes_checksum": "", "scene_count": 0, **hello,
         }
         self.received: list[dict] = []
-        self.answers = {}
+        # Set before the thread starts: a queued command comes right after `ready`.
+        self.answers = answers or {}
         self.close_code = None
 
     def __enter__(self):
@@ -190,8 +191,8 @@ class Bench:
         self.frame_id, self.token = int(answer["frame_id"]), answer["access_token"]
         return self
 
-    def device(self, **hello):
-        return Device(self.client, self.token, self.key, **hello)
+    def device(self, answers=None, **hello):
+        return Device(self.client, self.token, self.key, answers, **hello)
 
     def edit(self, **columns):
         with SessionLocal() as db:
@@ -360,8 +361,7 @@ def test_what_a_dead_socket_took_goes_again_but_a_press_does_not(bench):
     bench.linked()
     press = bench.queue("scene_event", {"name": "button", "payload": {}})
     render = bench.queue("render")
-    with bench.device() as device:
-        device.answers = {"render": False, "scene_event": False}
+    with bench.device(answers={"render": False, "scene_event": False}) as device:
         until(lambda: len(device.received) == 2)
     with bench.device() as device:
         until(lambda: bench.row(render)[0] == "acked")
