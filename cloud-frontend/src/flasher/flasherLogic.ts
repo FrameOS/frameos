@@ -1265,7 +1265,9 @@ export const flasherLogic = kea<flasherLogicType>([
             await usbSet(FLASHER_FRAME_ID, setting.key, setting.value, usb)
           }
           outcome = 'done'
-          actions.setCloudSent(true)
+          // One more frame in the account, once it enrolls. Not the flash
+          // form's "sent" note: nothing was flashed.
+          actions.loadCloudRoom()
           actions.setLinkMessage(
             `The board is “${name}” in your FrameOS Cloud account from its next connection: it shows up under Frames in a moment.` +
               (plan.noWifi ? ' It has no Wi-Fi network yet: give it one below.' : ''),

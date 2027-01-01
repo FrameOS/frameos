@@ -355,6 +355,8 @@ describe("a board that already runs FrameOS, linked with no flash", () => {
     // In the tool's own box, with the way to the frame.
     expect(screen.getByTestId("flasher-link-board").contains(said)).toBe(true);
     expect(said.querySelector("a")?.getAttribute("href")).toBe("/frames");
+    // The flash form's own note is for a frame it flashed.
+    expect(screen.queryByTestId("flasher-cloud-sent")).toBeNull();
     // The port is asked for in the click, before anything else.
     expect(usb.usbStatus.mock.calls[0]![1]).toEqual({ promptIfNeeded: true });
     // No scenes on the code: the board's own stay.
