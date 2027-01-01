@@ -834,12 +834,15 @@ const VOICE_PERMISSION_ROWS: {
 ]
 
 function VoicePermissionsField(): JSX.Element | null {
-  const { voicePermissions, setVoicePermission, voiceChat } = useFrameSettings()
+  const { voicePermissions, setVoicePermission, voiceChat, frame } = useFrameSettings()
   if (!voicePermissions || !voiceChat) {
     return null
   }
+  // What a spoken request may do runs on the owner's account (their AI
+  // budget, their albums): the cloud refuses a guest these switches.
+  const guest = frame.access === 'guest'
   return (
-    <fieldset disabled={voiceChat.disabledReason !== undefined} className="min-w-0 space-y-2">
+    <fieldset disabled={voiceChat.disabledReason !== undefined || guest} className="min-w-0 space-y-2">
       <div className="space-y-1 @md:flex @md:gap-2">
         <Label className="@md:w-1/3">
           Voice chat may
@@ -867,6 +870,11 @@ function VoicePermissionsField(): JSX.Element | null {
               />
             </div>
           ))}
+          {guest ? (
+            <div className="frameos-muted text-xs">
+              This frame is shared with you: {frame.shared_by?.name ?? 'its owner'} decides these.
+            </div>
+          ) : null}
         </div>
       </div>
     </fieldset>

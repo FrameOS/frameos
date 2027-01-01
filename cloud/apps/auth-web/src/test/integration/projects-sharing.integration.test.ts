@@ -5,6 +5,8 @@ import {
   accounts,
   auditEvents,
   createDb,
+  frameCommands,
+  frameDeviceScenes,
   frameEnrollmentTokens,
   frameSceneAssignments,
   frameShares,
@@ -17,10 +19,22 @@ import {
   storeSceneVersions,
   storeScenes,
   upsertAccountFromIdentity,
+  virtualFrames,
 } from "@frameos-cloud/db";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as accountActivity } from "../../../app/api/account/activity/route";
+import { PATCH as yankVersionRoute } from "../../../app/api/account/scenes/[sceneId]/versions/[version]/route";
 import { GET as frameActivity } from "../../../app/api/frames/[frameId]/activity/route";
+import {
+  GET as deviceScenesOffer,
+  POST as deviceScenesAct,
+} from "../../../app/api/frames/[frameId]/device-scenes/route";
+import { POST as frameEvent } from "../../../app/api/frames/[frameId]/event/[eventName]/route";
+import { GET as scenePreview } from "../../../app/api/frames/[frameId]/scene-preview/route";
+import { POST as pushSettings } from "../../../app/api/frames/[frameId]/settings/route";
+import { POST as setTelemetryEnabled } from "../../../app/api/frames/[frameId]/telemetry/enabled/route";
+import { GET as virtualDetails, POST as virtualChange } from "../../../app/api/frames/[frameId]/virtual/route";
+import { POST as setVoicePermissions } from "../../../app/api/frames/[frameId]/voice/permissions/route";
 import { POST as moveFrame } from "../../../app/api/frames/[frameId]/project/route";
 import { POST as revokeFrameRoute } from "../../../app/api/frames/[frameId]/revoke/route";
 import {
@@ -56,7 +70,7 @@ import {
 import { GET as workspaceRoute, POST as createProjectRoute } from "../../../app/api/projects/route";
 import { GET as scenesJson } from "../../../app/api/store/scenes/[sceneId]/scenes.json/route";
 import { framesSharedWith, pairsStillUsable } from "../../lib/frame-access";
-import { buildScenesPayloadForFrame } from "../../lib/frames";
+import { buildScenesPayloadForFrame, carriedScenePreview } from "../../lib/frames";
 import { forgetAccountInOtherTrails } from "../../lib/account-erasure";
 import { buildAccountExport } from "../../lib/account-export";
 import { inviteCookieName } from "../../lib/invite-cookie";
@@ -160,7 +174,7 @@ const frameParams = (frameId: string) => ({ params: Promise.resolve({ frameId })
 
 // A frame row as an enrollment leaves it, without the round trip. No project
 // is named: the database files it in its owner's first one.
-async function seedFrame(accountId: string, name: string, projectId?: string) {
+async function seedFrame(accountId: string, name: string, projectId?: string, frameosVersion = "2026.12.8") {
   const [client] = await db
     .insert(linkedClients)
     .values({
@@ -175,6 +189,7 @@ async function seedFrame(accountId: string, name: string, projectId?: string) {
     .insert(frames)
     .values({
       accountId,
+      frameosVersion,
       linkedClientId: client!.id,
       name,
       ...(projectId ? { projectId } : {}),
@@ -761,6 +776,43 @@ describe("a member of an organization", () => {
     expect(removed.status).toBe(200);
     expect(await frameList()).toEqual([]);
     expect((await getFrame(get(`/api/frames/${first.id}`), frameParams(first.id))).status).toBe(404);
+    // What they handed out and nobody took goes with them: the link to the
+    // frame, and the code that adds a frame to the owner's account.
+    expect(await invitationPreview(db, guestLink.token)).toBeFalsy();
+    expect(await db.select().from(invitations).where(eq(invitations.createdByAccountId, memberId))).toEqual([]);
+    expect(await db.select().from(frameEnrollmentTokens)).toEqual([]);
+    await signIn();
+    expect((await accept(guestLink.token)).status).toBe(404);
+  });
+
+  it("keeps the owner's own codes and links when a member goes, and a link nobody stands behind opens nothing", async () => {
+    const ownerId = await signIn("Olive Owner");
+    const frame = await seedFrame(ownerId, "Lobby");
+    const home = await workspace();
+    const organizationId = home.organizations[0]!.id;
+    const memberLink = await invite({ kind: "member", organization_id: organizationId });
+    const memberId = await signIn("Mel Member");
+    expect((await accept(memberLink.token)).status).toBe(200);
+    const fromMember = await invite({ frame_ids: [frame.id], kind: "guest" });
+
+    as(ownerId);
+    const fromOwner = await invite({ frame_ids: [frame.id], kind: "guest" });
+    expect(
+      (await mintClaimToken(send("POST", "/api/frames/claim-tokens", { project_id: home.projects[0]!.id }))).status,
+    ).toBe(200);
+    expect(await db.select({ by: frameEnrollmentTokens.mintedByAccountId }).from(frameEnrollmentTokens)).toEqual([
+      { by: null },
+    ]);
+
+    // A membership that ends any other way than by the route (an account
+    // deleted takes its links with it; a row removed by hand does not).
+    await db.delete(organizationMembers).where(eq(organizationMembers.accountId, memberId));
+    expect(await invitationPreview(db, fromMember.token)).toBeFalsy();
+    expect(await invitationPreview(db, fromOwner.token)).toMatchObject({ kind: "guest" });
+    expect(await db.select().from(frameEnrollmentTokens)).toHaveLength(1);
+    await signIn();
+    expect((await accept(fromMember.token)).status).toBe(404);
+    expect((await accept(fromOwner.token)).status).toBe(200);
   });
 
   it("stops being a guest of the organization's frames when they join it", async () => {
@@ -820,6 +872,19 @@ describe("scenes on a frame more than one person uses", () => {
     expect((await read(elsewhere.id, 1)).status).toBe(404);
     as(ownerId);
     expect((await read(guestsScene.id, 1)).status).toBe(200);
+
+    // A scene that was anybody's when the owner installed it and is its
+    // author's alone since: the frame keeps it, and nobody reads it there.
+    const authorId = await signIn("Ada Author");
+    const wentPrivate = await createScene(authorId, "Was public", "public");
+    as(ownerId);
+    expect((await assign(frame.id, [{ scene_id: ownersScene.id }, { scene_id: guestsScene.id }, { scene_id: wentPrivate.id }])).status).toBe(200);
+    await db.update(storeScenes).set({ visibility: "private" }).where(eq(storeScenes.id, wentPrivate.id));
+    expect((await read(wentPrivate.id, 1)).status).toBe(404);
+    as(guestId);
+    expect((await read(wentPrivate.id, 1)).status).toBe(404);
+    as(ownerId);
+    expect((await assign(frame.id, [{ scene_id: ownersScene.id }, { scene_id: guestsScene.id }])).status).toBe(200);
 
     // The owner saves the list again: the guest's scene stays. A newer
     // version of it is the guest's to bring.
@@ -912,6 +977,257 @@ describe("scenes on a frame more than one person uses", () => {
       await listFrameScenes(get(`/api/frames/${frame.id}/scenes`), frameParams(frame.id))
     ).json()) as { scenes: { granted_settings_groups: string[]; scene_id: string }[] };
     expect(listed.scenes.map((scene) => scene.granted_settings_groups)).toEqual([[], []]);
+  });
+});
+
+describe("what is the owner's on a frame a guest uses", () => {
+  async function frameWithGuest(frameosVersion?: string) {
+    const ownerId = await signIn("Olive Owner");
+    const frame = await seedFrame(ownerId, "Grandma's frame", undefined, frameosVersion);
+    const link = await invite({ frame_ids: [frame.id], kind: "guest" });
+    const guestId = await signIn("Gus Guest");
+    expect((await accept(link.token)).status).toBe(200);
+    return { frame, guestId, ownerId };
+  }
+
+  const preview = (frameId: string, scenes: Record<string, unknown>[]) =>
+    frameEvent(send("POST", `/api/frames/${frameId}/event/uploadScenes`, { sceneId: scenes[0]!.id, scenes }), {
+      params: Promise.resolve({ eventName: "uploadScenes", frameId }),
+    });
+
+  async function newestPush(frameId: string) {
+    const rows = await db
+      .select({ payload: frameCommands.payload })
+      .from(frameCommands)
+      .where(and(eq(frameCommands.frameId, frameId), eq(frameCommands.type, "set_scenes")));
+    return rows.map((row) => row.payload as { preview?: Record<string, unknown>; scenes?: { id: string }[] }).at(-1)!;
+  }
+
+  const album = `https://cloud.example/api/photos/shared/pk_${"a".repeat(40)}`;
+
+  it("keeps its service keys from a scene a guest previews, then and when it is sent again", async () => {
+    const { frame, guestId, ownerId } = await frameWithGuest();
+    const keyed = await createScene(ownerId, "Unsplash wall", "public", ["data/unsplash"]);
+    as(ownerId);
+    expect((await assign(frame.id, [{ scene_id: keyed.id, settings_groups: ["unsplash"] }])).status).toBe(200);
+
+    // A scene with no origin is held to no list on a frame: a guest's is
+    // given the empty one, under any id, whatever it says of itself.
+    as(guestId);
+    const scenes = [
+      { edges: [], id: "guests-try", name: "A try", nodes: [{ data: { config: { url: album } }, id: "n1" }] },
+      { edges: [], id: "guests-other", name: "Another", nodes: [], origin: { settings: ["unsplash"] } },
+    ];
+    expect((await preview(frame.id, scenes)).status).toBe(200);
+    const pushed = await newestPush(frame.id);
+    const sent = Object.fromEntries(
+      (pushed.scenes as { id: string; origin?: { settings?: unknown } }[]).map((scene) => [scene.id, scene.origin]),
+    );
+    expect(sent["guests-try"]).toEqual({ settings: [] });
+    expect(sent["guests-other"]).toEqual({ settings: [] });
+    expect(pushed.preview).toMatchObject({ by: guestId, scene_id: "guests-try", settings: [] });
+
+    // The owner saves the list: the preview rides along, still without keys.
+    const carried = await carriedScenePreview(db, frame.id, []);
+    expect(carried?.scene).toMatchObject({ id: "guests-try", origin: { settings: [] } });
+    expect(carried?.preview).toMatchObject({ by: guestId, settings: [] });
+
+    // The guest's album link is the guest's: the owner reads the preview
+    // without it, and the guest with it.
+    const read = async () =>
+      JSON.stringify(
+        await (await scenePreview(get(`/api/frames/${frame.id}/scene-preview`), frameParams(frame.id))).json(),
+      );
+    expect(await read()).toContain(album);
+    as(ownerId);
+    const asOwner = await read();
+    expect(asOwner).toContain("guests-try");
+    expect(asOwner).not.toContain(album);
+
+    // The owner's own preview is as it was: no list, and nobody named.
+    expect((await preview(frame.id, [{ edges: [], id: "owners-try", name: "Mine", nodes: [] }])).status).toBe(200);
+    const owners = await newestPush(frame.id);
+    expect(owners.scenes!.find((scene) => scene.id === "owners-try")).toEqual({
+      edges: [],
+      id: "owners-try",
+      name: "Mine",
+      nodes: [],
+    });
+    expect(owners.preview).not.toHaveProperty("by");
+  });
+
+  it("takes no new code from a guest on a FrameOS that holds no scene to its keys", async () => {
+    const { frame, guestId, ownerId } = await frameWithGuest("2026.12.7");
+    const ownersScene = await createScene(ownerId, "Owner clock", "public");
+    const guestsScene = await createScene(guestId, "Guest photos", "private");
+    as(ownerId);
+    expect((await assign(frame.id, [{ scene_id: ownersScene.id }])).status).toBe(200);
+
+    as(guestId);
+    const previewed = await preview(frame.id, [{ edges: [], id: "guests-try", name: "A try", nodes: [] }]);
+    expect(previewed.status).toBe(409);
+    expect(await previewed.json()).toMatchObject({ error: "guest_needs_newer_frameos" });
+    const added = await assign(frame.id, [{ scene_id: ownersScene.id }, { scene_id: guestsScene.id }]);
+    expect(added.status).toBe(409);
+    expect(await added.json()).toMatchObject({ error: "guest_needs_newer_frameos" });
+    // The list as it stands is theirs to post again, and to take from.
+    expect((await assign(frame.id, [{ scene_id: ownersScene.id }])).status).toBe(200);
+
+    // The owner is held to nothing of it, and once the frame is updated
+    // neither is the guest.
+    as(ownerId);
+    expect((await preview(frame.id, [{ edges: [], id: "owners-try", name: "Mine", nodes: [] }])).status).toBe(200);
+    await db.update(frames).set({ frameosVersion: "2026.12.8" }).where(eq(frames.id, frame.id));
+    as(guestId);
+    expect((await assign(frame.id, [{ scene_id: ownersScene.id }, { scene_id: guestsScene.id }])).status).toBe(200);
+  });
+
+  it("takes its keys back from a scene whose author takes the held version back", async () => {
+    const { frame, guestId, ownerId } = await frameWithGuest();
+    const guests = await createScene(guestId, "Guest wall", "private", ["data/unsplash"]);
+    as(guestId);
+    expect((await assign(frame.id, [{ scene_id: guests.id }])).status).toBe(200);
+    as(ownerId);
+    expect((await assign(frame.id, [{ scene_id: guests.id, settings_groups: ["unsplash"] }])).status).toBe(200);
+    expect(await grantsOf(frame.id)).toEqual({ [guests.id]: ["unsplash"] });
+
+    // The guest publishes other code and takes back what the owner looked
+    // at: the frame would move to the new version at its next push.
+    await addVersion(guests.id, 2, ["data/unsplash"]);
+    as(guestId);
+    const yank = (version: number) =>
+      yankVersionRoute(send("PATCH", `/api/account/scenes/${guests.id}/versions/${version}`, { yanked: true }), {
+        params: Promise.resolve({ sceneId: guests.id, version: String(version) }),
+      });
+    expect((await yank(1)).status).toBe(200);
+    expect(await grantsOf(frame.id)).toEqual({ [guests.id]: [] });
+
+    // The owner's save still goes through, on the version there is, and the
+    // keys are theirs to give again.
+    as(ownerId);
+    expect((await assign(frame.id, [{ scene_id: guests.id }])).status).toBe(200);
+    const built = await buildScenesPayloadForFrame(db, frame.id);
+    expect("error" in built ? built.error : built.sceneStates[guests.id]?.version).toBe(2);
+    expect(await grantsOf(frame.id)).toEqual({ [guests.id]: [] });
+    expect((await assign(frame.id, [{ scene_id: guests.id, settings_groups: ["unsplash"] }])).status).toBe(200);
+    expect(await grantsOf(frame.id)).toEqual({ [guests.id]: ["unsplash"] });
+
+    // Taking back a version the frame does not hold changes nothing there.
+    await addVersion(guests.id, 3, ["data/unsplash"]);
+    as(guestId);
+    expect((await yank(3)).status).toBe(200);
+    expect(await grantsOf(frame.id)).toEqual({ [guests.id]: ["unsplash"] });
+  });
+
+  it("keeps a guest from its switches, its view link and the scenes found on it", async () => {
+    const { frame, guestId, ownerId } = await frameWithGuest();
+    await db.insert(virtualFrames).values({ frameId: frame.id, viewToken: "vf_seeded_view_token" });
+    await db.insert(frameDeviceScenes).values({ frameId: frame.id, sceneCount: 1, scenes: [{ id: "found" }] });
+
+    const virtual = async () =>
+      (await (await virtualDetails(get(`/api/frames/${frame.id}/virtual`), frameParams(frame.id))).json()) as {
+        virtual: { image_url: string | null; view_url: string | null; width: number };
+      };
+    const found = async () =>
+      (await (
+        await deviceScenesOffer(get(`/api/frames/${frame.id}/device-scenes`), frameParams(frame.id))
+      ).json()) as { device_scenes: unknown };
+    const listed = async () =>
+      (await (await listFrameScenes(get(`/api/frames/${frame.id}/scenes`), frameParams(frame.id))).json()) as {
+        device_scenes: unknown;
+      };
+
+    const refusals = await Promise.all([
+      setVoicePermissions(
+        send("POST", `/api/frames/${frame.id}/voice/permissions`, { create_scenes: true }),
+        frameParams(frame.id),
+      ),
+      setTelemetryEnabled(
+        send("POST", `/api/frames/${frame.id}/telemetry/enabled`, { enabled: true }),
+        frameParams(frame.id),
+      ),
+      virtualChange(send("POST", `/api/frames/${frame.id}/virtual`, { reset_link: true }), frameParams(frame.id)),
+      deviceScenesAct(send("POST", `/api/frames/${frame.id}/device-scenes`, { action: "dismiss" }), frameParams(frame.id)),
+    ]);
+    expect(await Promise.all(refusals.map(async (response) => [response.status, (await response.json()).error]))).toEqual(
+      refusals.map(() => [403, "guest_not_allowed"]),
+    );
+    // The frame's own page still draws for them, without the link that
+    // shows it to anybody and without what was found on the device.
+    const theirs = await virtual();
+    expect(theirs.virtual).toMatchObject({ image_url: null, view_url: null });
+    expect(theirs.virtual.width).toBeGreaterThan(0);
+    expect((await found()).device_scenes).toBeNull();
+    expect((await listed()).device_scenes).toBeNull();
+    const [token] = await db.select({ token: virtualFrames.viewToken }).from(virtualFrames);
+    expect(token!.token).toBe("vf_seeded_view_token");
+
+    as(ownerId);
+    expect((await virtual()).virtual.view_url).toContain("vf_seeded_view_token");
+    expect((await found()).device_scenes).not.toBeNull();
+    expect((await listed()).device_scenes).not.toBeNull();
+
+    // Scenes the board holds and the cloud does not: a push that would
+    // remove them is the owner's to allow, whatever a guest says.
+    await db
+      .update(frames)
+      .set({
+        hardware: { platform: "esp32-s3", storage: { sceneBytes: { "board-own": 512 }, sceneCount: 1 } },
+        scenesChecksum: "local",
+      })
+      .where(eq(frames.id, frame.id));
+    const clock = await createScene(ownerId, "Clock", "public");
+    as(guestId);
+    const replacing = await assignFrameScenes(
+      send("POST", `/api/frames/${frame.id}/scenes`, { replace_own_scenes: true, scenes: [{ scene_id: clock.id }] }),
+      frameParams(frame.id),
+    );
+    expect([replacing.status, (await replacing.json()).error]).toEqual([403, "guest_not_allowed"]);
+    as(ownerId);
+    const asked = await assign(frame.id, [{ scene_id: clock.id }]);
+    expect([asked.status, (await asked.json()).error]).toEqual([409, "frame_has_own_scenes"]);
+    await db.update(frames).set({ scenesChecksum: "" }).where(eq(frames.id, frame.id));
+
+    // A board the cloud renders for is one of the owner's plan's: not a
+    // guest's to make of it.
+    await db.delete(virtualFrames).where(eq(virtualFrames.frameId, frame.id));
+    await db.update(frames).set({ hardware: { platform: "esp32-s3" } }).where(eq(frames.id, frame.id));
+    as(guestId);
+    const remote = await pushSettings(
+      send("POST", `/api/frames/${frame.id}/settings`, { settings: { render_mode: "remote" } }),
+      frameParams(frame.id),
+    );
+    expect([remote.status, (await remote.json()).error]).toEqual([403, "guest_not_allowed"]);
+  });
+
+  it("does not show a guest who else the frame is shared with", async () => {
+    const { frame, guestId, ownerId } = await frameWithGuest();
+    // Somebody the owner shares another frame with is added to this one by
+    // name: an entry of this frame's trail that says who.
+    as(ownerId);
+    const other = await seedFrame(ownerId, "Office");
+    const second = await invite({ frame_ids: [other.id], kind: "guest" });
+    const otherId = await signIn("Greta Guest");
+    expect((await accept(second.token)).status).toBe(200);
+    as(ownerId);
+    const added = await addFrameGuest(
+      send("POST", `/api/frames/${frame.id}/sharing`, { account_id: otherId }),
+      frameParams(frame.id),
+    );
+    expect(added.status).toBe(201);
+
+    const trail = async () =>
+      JSON.stringify(
+        await (await frameActivity(get(`/api/frames/${frame.id}/activity`), frameParams(frame.id))).json(),
+      );
+    const owners = await trail();
+    expect(owners).toContain("frame.shared");
+    expect(owners).toContain(otherId);
+    as(guestId);
+    const guests = await trail();
+    expect(guests).not.toContain("frame.share");
+    expect(guests).not.toContain("invitation.");
+    expect(guests).not.toContain(otherId);
   });
 });
 

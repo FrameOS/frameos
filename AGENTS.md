@@ -2559,14 +2559,30 @@
   `cloud/apps/auth-web/src/lib/frame-access.ts`, behind `frameForAccount`.
   A new frame route goes through `frameForAccount` and works for members and
   guests with no word of them; one that is the owner's (delete, revoke,
-  confirm, re-enroll, move, share, the service-settings switch) asks
-  `frameForMemberOr` and answers a guest `403 guest_not_allowed`. Never
-  compare `frame.accountId` with the session's account to decide access: it
-  says whose plan and keys, not who may.
+  confirm, re-enroll, move, share, the service-settings, voice and telemetry
+  switches, a virtual frame's view link, the scenes found on the device,
+  whatever spends the owner's plan) asks `frameForMemberOr` and answers a
+  guest `403 guest_not_allowed`. Never compare `frame.accountId` with the
+  session's account to decide access: it says whose plan and keys, not who
+  may.
 - **A guest never makes new code receive the owner's keys.** A scene push by
   a guest keeps at most the key grants the frame's scenes had, by scene and
-  version (`assignScenesToFrame`); a new way to grant keys to a scene on a
-  frame checks who asks.
+  version (`assignScenesToFrame`); a guest's preview goes out with the empty
+  key list on every scene (`withPreviewSettingGrants`), and a later push
+  that carries a preview along stamps the list it first went out with
+  (`withKeptPreviewGrants`); a version its author takes back loses its
+  grant on other people's frames (`withholdKeysOfYankedVersion`); and a
+  frame too old to hold a scene to its list takes no code from a guest
+  (`guest_needs_newer_frameos`). A new way for code to reach a frame, or to
+  grant it keys, checks who asks (`isGuestOnFrame`).
+- **What one person put in a scene is not the next one's to read**: a Photos
+  share link in a scene or a preview somebody else put on a frame reads as a
+  placeholder to the others who use it (`PhotoLinkRedactor`). A new route
+  that serves a frame's scene bodies to its users does the same.
+- What a member handed out ends with the membership: their open invitation
+  links and the claim tokens they minted (`removeMember`,
+  `minted_by_account_id`). A new kind of thing a member makes in the owner's
+  name joins it.
 - A frame's project is the database's rule (`frames_project_guard`: a project
   of its owner's organization, the owner's first when none is named), so an
   insert of a frame needs no project and cannot get a wrong one. What makes

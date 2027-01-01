@@ -45,6 +45,8 @@ export function storeSceneErrorMessage(
     // A frame somebody shared (docs/cloud-frames.md "Projects and sharing").
     case 'guest_not_allowed':
       return 'This frame is shared with you. Only its owner or a member of their organization can do this.'
+    case 'guest_needs_newer_frameos':
+      return 'This frame is shared with you, and its FrameOS is too old for you to put a scene on it. Update FrameOS on it first, or ask its owner to add the scene.'
     // Moderation
     case 'content_rejected': {
       const categories = Array.isArray(detail?.categories) ? ` (${detail.categories.join(', ')})` : ''

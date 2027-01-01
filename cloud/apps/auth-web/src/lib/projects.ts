@@ -1,9 +1,11 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   accounts,
   type createDb,
+  frameEnrollmentTokens,
   frameShares,
   frames,
+  invitations,
   organizationMembers,
   organizations,
   projects,
@@ -428,7 +430,9 @@ export async function organizationPeople(db: Reader, organizationId: string) {
 }
 
 /** Take a member out of an organization (or leave it). Never its owner: the
- *  frames are that account's. Their own shares on its frames go with them. */
+ *  frames are that account's. What they made to let others in goes with
+ *  them: the invitation links nobody used yet, and the claim tokens that
+ *  would still enroll a device as a frame of the owner's. */
 export async function removeMember(
   db: Database,
   organization: { id: string; ownerAccountId: string },
@@ -437,16 +441,40 @@ export async function removeMember(
   if (accountId === organization.ownerAccountId) {
     return "is_owner";
   }
-  const removed = await db
-    .delete(organizationMembers)
-    .where(
-      and(
-        eq(organizationMembers.organizationId, organization.id),
-        eq(organizationMembers.accountId, accountId),
-      ),
-    )
-    .returning({ id: organizationMembers.id });
-  return removed.length > 0 ? "removed" : "not_a_member";
+  return db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(organizationMembers)
+      .where(
+        and(
+          eq(organizationMembers.organizationId, organization.id),
+          eq(organizationMembers.accountId, accountId),
+        ),
+      )
+      .returning({ id: organizationMembers.id });
+    if (removed.length === 0) {
+      return "not_a_member" as const;
+    }
+    await tx
+      .delete(invitations)
+      .where(
+        and(
+          eq(invitations.organizationId, organization.id),
+          eq(invitations.createdByAccountId, accountId),
+          isNull(invitations.acceptedAt),
+        ),
+      );
+    await tx
+      .delete(frameEnrollmentTokens)
+      .where(
+        and(
+          eq(frameEnrollmentTokens.accountId, organization.ownerAccountId),
+          eq(frameEnrollmentTokens.mintedByAccountId, accountId),
+          // A used one is the record of a frame that enrolled.
+          isNull(frameEnrollmentTokens.usedAt),
+        ),
+      );
+    return "removed" as const;
+  });
 }
 
 /** The organization a frame is in. */

@@ -351,6 +351,12 @@ both planes) and in no other, so text that talked the model into copying a
 link into a frame event, a setting or a lookup sends only the placeholder. The MCP servers return scenes as they are:
 their client is the owner's own agent.
 
+On the cloud a frame can be used by more people than its owner
+(`cloud/docs/cloud-frames.md` "Projects and sharing"). An album scene or a
+preview somebody put on such a frame plays there, and the others who use
+the frame read it with the same placeholder where the link is: the frame
+has the link, the people do not.
+
 ### `POST /api/photos/scene`
 
 ```json

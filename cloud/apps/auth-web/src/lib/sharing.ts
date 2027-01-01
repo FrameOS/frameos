@@ -223,7 +223,19 @@ async function invitationByToken(db: Reader, token: unknown) {
     .from(invitations)
     .innerJoin(organizations, eq(organizations.id, invitations.organizationId))
     .innerJoin(accounts, eq(accounts.id, invitations.createdByAccountId))
-    .where(eq(invitations.tokenHash, hashSecret(token)))
+    .where(
+      and(
+        eq(invitations.tokenHash, hashSecret(token)),
+        // A link is its maker's word for the organization: it is one only
+        // while they are in it (removeMember deletes theirs; this is the
+        // same rule where the link is used).
+        sql`(${organizations.ownerAccountId} = ${invitations.createdByAccountId} or exists (
+          select 1 from "organization_members" m
+          where m."organization_id" = "invitations"."organization_id"
+            and m."account_id" = "invitations"."created_by_account_id"
+        ))`,
+      ),
+    )
     .limit(1);
   return row;
 }

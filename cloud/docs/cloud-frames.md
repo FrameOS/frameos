@@ -864,8 +864,19 @@ What is the owner's is refused with `403 guest_not_allowed`, by
 
 - delete the frame or revoke its link, confirm a pending one, mint a
   re-enrollment token for it (`claim-tokens` with `frame_id`);
-- move it to another project, share it on, see who else it is shared with;
-- turn "Deliver keys to this frame" on or off.
+- move it to another project, share it on, see who else it is shared with
+  (the sharing routes, and the frame's activity, which a guest reads without
+  its `frame.share*`, `invitation.*` and `frame.moved` entries);
+- turn "Deliver keys to this frame" on or off;
+- what runs on the owner's account or says what the frame's link may send:
+  what the voice chat may do (`voice/permissions`: the owner's AI budget and
+  albums), log shipping (`telemetry/enabled`), and making a board one the
+  cloud renders for (`render_mode: remote`, one of the plan's places);
+- a virtual frame's view link: a guest is told neither link (`view_url` and
+  `image_url` are `null`) and cannot replace it (`reset_link`). The link
+  shows the frame to whoever holds it, which is sharing it on;
+- the scenes found on the device (`device-scenes`): a guest is offered none
+  and can neither import nor dismiss them.
 
 And one thing is clamped without an error, because it rides an ordinary
 scene push (`assignScenesToFrame`): **a guest cannot make new code receive
@@ -878,8 +889,36 @@ version is the same code; the per-scene checksum also covers button maps
 and layouts and is not the test). The owner or a member grants again. The
 SPA says so where it would offer the grant.
 
+Every other way code reaches a frame is held to the same rule:
+
+- **A preview** ("Preview on frame", `uploadScenes`) is whatever its sender
+  wrote a moment ago, under any id. A guest's goes out with the empty key
+  list on every scene, one with no `origin` too (a scene without a list is
+  held to none, `scene-preview-grants.ts`). The list a preview first went
+  out with is kept beside it (`preview.settings`) and stamped on again when
+  a later push carries the preview along (`withKeptPreviewGrants`), for
+  everybody's previews: before, a scene previewed without keys had them all
+  from the next push on.
+- **A frame below FrameOS 2026.12.8** holds no scene to its list at all. A
+  guest's preview, and a guest's push that brings or moves a scene, is
+  refused there with `409 guest_needs_newer_frameos`; switching scenes,
+  state, settings and a list that changes no code go through. Update the
+  frame, or the owner adds the scene.
+- **Taking a version back** (a yank) moves every unpinned install that held
+  it to the newest version at the next push, with nobody asking. On a frame
+  of somebody else's, where the author put the scene or uses the frame as a
+  guest, the yank clears that install's grant in the same transaction
+  (`withholdKeysOfYankedVersion`); the next save of the list by anybody goes
+  through on the version there is, and the owner grants again. A member's
+  scene keeps its keys: a member grants anyway.
+
 What stays each person's own, whoever's frame it is: their private scenes,
-photos, AI budget, API tokens and backups.
+photos, AI budget, API tokens and backups. A Photos share link is its
+maker's alone (`docs/photos.md`): in a scene or a preview somebody else put
+on the frame, the others who use it read a placeholder where the link is
+(`PhotoLinkRedactor`, on the `scenes.json?version=` route's frame-holds path
+and the `scene-preview` route). The frame itself has the link and plays the
+album.
 
 ### Private scenes on a frame somebody else uses
 
@@ -891,9 +930,10 @@ way to read a stranger's private scene:
   (`frame_scene_assignments.placed_by_author`). `buildScenesPayloadForFrame`
   sends another account's private scene only for such a row.
 - Whoever uses the frame may read that scene at the version the frame holds
-  (`sessionFrameHoldsVersion`, the `scenes.json?version=` route) and keeps
-  it in the list on a save. Nobody but the author can move it to another
-  version (`checkScenesAssignable`: accessible, or already sent).
+  (`sessionFrameHoldsVersion`, the `scenes.json?version=` route: such a row
+  only) and keeps it in the list on a save. Nobody but the author can move
+  it to another version (`checkScenesAssignable`: accessible, or already
+  sent; the author taking the held version back is the one other move).
 - A newer version is sent only while the author still uses the frame
   (`accountsUsingFrame`). Take the guest off and the frame keeps what it
   holds and gets nothing newer of theirs.
@@ -930,6 +970,14 @@ their own until they add a frame or make a project.
 A link taken back is deleted at once, an accepted or expired one after the
 bookkeeping retention (`scripts/db-cleanup.sh`); the membership or the
 share it made is what remains.
+
+A link is its maker's word for the organization, and so is a code that adds
+a frame to it (a claim token a member mints is the owner's account's;
+`frame_enrollment_tokens.minted_by_account_id` says which member). Both end
+with the membership: removing a member deletes the links they made that
+nobody took and the codes they minted (`removeMember`), and a link opens
+only while its maker is the organization's owner or a member
+(`invitationByToken`).
 
 ### Routes
 

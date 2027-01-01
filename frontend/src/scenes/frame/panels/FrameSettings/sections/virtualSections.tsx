@@ -34,27 +34,35 @@ export function CloudVirtualFrameSection(): JSX.Element {
           <Spinner />
         ) : virtual ? (
           <>
-            <VirtualFrameUrlRow label="Link to show the frame" url={virtual.view_url} />
-            <VirtualFrameUrlRow label="The picture alone (PNG)" url={virtual.image_url} />
-            <Field name="_noop" label="Link">
-              <div className="w-full space-y-1">
-                <Button
-                  type="button"
-                  size="small"
-                  color="secondary"
-                  className="inline-flex items-center gap-1.5"
-                  disabled={request !== 'idle'}
-                  onClick={resetLink}
-                >
-                  {request === 'resettingLink' ? <Spinner /> : null}
-                  Replace the link
-                </Button>
-                <p className="frameos-muted text-xs">
-                  Anyone with the link can see this frame&apos;s picture, and nothing else of your account. Replacing it
-                  ends every copy of the old one.
-                </p>
-              </div>
-            </Field>
+            {virtual.view_url && virtual.image_url ? (
+              <>
+                <VirtualFrameUrlRow label="Link to show the frame" url={virtual.view_url} />
+                <VirtualFrameUrlRow label="The picture alone (PNG)" url={virtual.image_url} />
+                <Field name="_noop" label="Link">
+                  <div className="w-full space-y-1">
+                    <Button
+                      type="button"
+                      size="small"
+                      color="secondary"
+                      className="inline-flex items-center gap-1.5"
+                      disabled={request !== 'idle'}
+                      onClick={resetLink}
+                    >
+                      {request === 'resettingLink' ? <Spinner /> : null}
+                      Replace the link
+                    </Button>
+                    <p className="frameos-muted text-xs">
+                      Anyone with the link can see this frame&apos;s picture, and nothing else of your account.
+                      Replacing it ends every copy of the old one.
+                    </p>
+                  </div>
+                </Field>
+              </>
+            ) : (
+              <p className="frameos-muted text-sm">
+                This frame is shared with you. The link that shows it is its owner&apos;s to give.
+              </p>
+            )}
             <Field name="_noop" label="Size in pixels">
               <div className="w-full space-y-1">
                 <div className="flex items-center gap-2">

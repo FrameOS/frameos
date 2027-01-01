@@ -104,6 +104,11 @@ export async function sessionFrameHoldsVersion(
   db: ReturnType<typeof createDb>,
   sceneId: string,
   version: number,
+  // For somebody else's PRIVATE scene: only where its author put it on the
+  // frame. A scene that was public when it was installed and went private
+  // since is refused as it always was. (A yanked version of a scene the
+  // caller may read anyway needs no such mark.)
+  { placedByAuthor = false }: { placedByAuthor?: boolean } = {},
 ) {
   const session = await readSession();
   if (!session?.accountId) {
@@ -120,6 +125,7 @@ export async function sessionFrameHoldsVersion(
       and(
         framesUsableBy(session.accountId),
         eq(frameSceneAssignments.sceneId, sceneId),
+        ...(placedByAuthor ? [eq(frameSceneAssignments.placedByAuthor, true)] : []),
       ),
     );
   return held.some(

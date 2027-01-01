@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { recordAuditEvent } from "../../../../../../src/lib/audit";
 import { csrfResponse } from "../../../../../../src/lib/csrf";
 import { jsonError, readJsonObject, requireDatabase } from "../../../../../../src/lib/device-flow";
-import { frameForAccount } from "../../../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../../../src/lib/frame-access";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../../src/lib/session";
 import { readVoicePermissions, voicePermissionsPatch } from "../../../../../../src/lib/voice-permissions";
@@ -43,11 +43,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return response;
   }
   const { frameId } = await params;
-  // Owner-only: frameForAccount is the ownership check.
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
-    return jsonError("invalid_frame", 404);
+  // What the voice chat may do runs on the owner's account (their AI budget,
+  // their albums): the owner's and its organization's members' switches,
+  // never a guest's (frame-access.ts).
+  const owned = await frameForMemberOr(db, session.accountId, frameId);
+  if ("error" in owned) {
+    return jsonError(owned.error, owned.status);
   }
+  const { frame } = owned;
 
   const body = await readJsonObject(request);
   const { patch, invalid } = voicePermissionsPatch(body);

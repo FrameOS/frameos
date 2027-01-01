@@ -69,6 +69,12 @@ CREATE INDEX "frames_project_idx" ON "frames" ("project_id");
 ALTER TABLE "frame_enrollment_tokens" ADD COLUMN "project_id" uuid REFERENCES "projects"("id") ON DELETE SET NULL;
 CREATE INDEX "frame_enrollment_tokens_project_idx" ON "frame_enrollment_tokens" ("project_id") WHERE "project_id" IS NOT NULL;
 
+-- Who minted a claim token when that is not the account it is filed under: a
+-- member adding a frame to the owner's organization. A member who is taken
+-- out, or whose account goes, takes the tokens they made along.
+ALTER TABLE "frame_enrollment_tokens" ADD COLUMN "minted_by_account_id" uuid REFERENCES "accounts"("id") ON DELETE CASCADE;
+CREATE INDEX "frame_enrollment_tokens_minted_by_idx" ON "frame_enrollment_tokens" ("minted_by_account_id") WHERE "minted_by_account_id" IS NOT NULL;
+
 CREATE TABLE "frame_shares" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "frame_id" uuid NOT NULL REFERENCES "frames"("id") ON DELETE CASCADE,
@@ -180,7 +186,13 @@ UPDATE "frames" SET "project_id" = "frameos_personal_project"("account_id") WHER
 ALTER TABLE "frames" ALTER COLUMN "project_id" SET NOT NULL;
 
 -- A private scene on a frame of another account's: only where its own author
--- put it (a guest's or a member's scene on a frame they use). Rows from
--- before are private scenes on their author's own frames, which need no mark.
+-- put it (a guest's or a member's scene on a frame they use), and the people
+-- who use a frame read a private scene it holds only where its author put it.
+-- Until now nobody but a frame's owner put a scene on it, so the owner's own
+-- scenes on their frames are marked; somebody else's scene there is not.
 ALTER TABLE "frame_scene_assignments"
   ADD COLUMN "placed_by_author" boolean DEFAULT false NOT NULL;
+UPDATE "frame_scene_assignments" AS a
+  SET "placed_by_author" = true
+  FROM "frames" AS f, "store_scenes" AS s
+  WHERE f."id" = a."frame_id" AND s."id" = a."scene_id" AND s."account_id" = f."account_id";

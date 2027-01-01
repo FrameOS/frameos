@@ -103,6 +103,16 @@ export async function GET(
         // (audit.ts), so everybody who uses the frame reads one trail.
         eq(auditEvents.accountId, frame.accountId),
         eq(frameTarget, frame.id),
+        // Who else the frame is shared with, and where its owner files it,
+        // is not a guest's to read (docs/cloud-frames.md "What a guest may
+        // not do"): those entries name accounts and projects.
+        ...(access === "guest"
+          ? [
+              sql`${auditEvents.eventType} not like 'frame.share%'`,
+              sql`${auditEvents.eventType} not like 'invitation.%'`,
+              sql`${auditEvents.eventType} <> 'frame.moved'`,
+            ]
+          : []),
         ...(cursor ? [cursor] : []),
       ),
     )

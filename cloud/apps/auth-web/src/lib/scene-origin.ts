@@ -102,6 +102,33 @@ export function withSceneSettingGrants<T>(scenes: readonly T[], granted: readonl
   });
 }
 
+function previewOriginOf(scene: unknown): { settings?: unknown } | undefined {
+  const origin = (scene as { origin?: unknown } | null)?.origin;
+  return origin && typeof origin === "object" ? (origin as { settings?: unknown }) : undefined;
+}
+
+/** The list a pushed preview scene was held to, if it was held to one: kept
+ *  beside the scene on its command row (`preview.settings`), because the
+ *  scene kept there is the one that was asked for, without it. */
+export function previewGrantsOf(scene: unknown): string[] | undefined {
+  const settings = previewOriginOf(scene)?.settings;
+  return Array.isArray(settings)
+    ? settings.filter((group): group is string => typeof group === "string")
+    : undefined;
+}
+
+/** A kept preview scene as it is sent again with a later push
+ *  (frames.ts carriedScenePreview): held to the list it was first sent with.
+ *  Without this a scene previewed with no keys had them all from the next
+ *  push of anything on. */
+export function withKeptPreviewGrants<T extends Record<string, unknown>>(scene: T, settings: unknown): T {
+  if (!Array.isArray(settings)) {
+    return scene;
+  }
+  const granted = settings.filter((group): group is string => typeof group === "string").sort();
+  return { ...scene, origin: { ...previewOriginOf(scene), settings: granted } };
+}
+
 // The template interchange zip with every scene in scenes.json stamped. Only
 // the three files frameos reads survive (same as the other rebuildZip*
 // helpers in store.ts); the manifest and image bytes are copied through.

@@ -1253,6 +1253,13 @@ export const frameEnrollmentTokens = pgTable(
     projectId: uuid("project_id").references(() => projects.id, {
       onDelete: "set null",
     }),
+    // Who minted it when that is not account_id (migration 0098): a member
+    // adding a frame to the owner's organization. Taken out of it, or gone,
+    // the member takes the tokens they made along (removeMember).
+    mintedByAccountId: uuid("minted_by_account_id").references(
+      () => accounts.id,
+      { onDelete: "cascade" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -1261,6 +1268,9 @@ export const frameEnrollmentTokens = pgTable(
     tokenHashUnique: uniqueIndex(
       "frame_enrollment_tokens_token_hash_unique",
     ).on(table.tokenHash),
+    mintedByIdx: index("frame_enrollment_tokens_minted_by_idx")
+      .on(table.mintedByAccountId)
+      .where(sql`${table.mintedByAccountId} is not null`),
     accountIdx: index("frame_enrollment_tokens_account_idx").on(
       table.accountId,
     ),

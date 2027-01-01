@@ -308,6 +308,7 @@ export async function POST(request: NextRequest) {
       // The frame's owner-to-be, who may be another account than the one
       // minting (a member adding a frame to its organization).
       accountId: ownerAccountId,
+      mintedByAccountId: session.accountId === ownerAccountId ? null : session.accountId,
       projectId,
       boundFrameId: boundFrame?.id ?? null,
       expiresAt,

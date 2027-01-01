@@ -118,7 +118,8 @@ export default function PrivacyPage() {
         owner and the members also see by whom. That record is kept with the
         frame&rsquo;s owner. Your private scenes stay yours, but a scene you
         put on a shared frame can be read, at the version the frame has, by
-        the others who use that frame.
+        the others who use that frame, without the link to a Photos album in
+        it: the frame plays the album, and they are not given the link.
       </p>
       <p className="copy">
         A scene can be drawn on our servers instead of on the frame: for a

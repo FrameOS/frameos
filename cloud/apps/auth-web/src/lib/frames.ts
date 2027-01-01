@@ -38,7 +38,7 @@ import { commandTtlForFrame } from "./frame-sleep";
 import { deployProgressKindForCommand, startDeployProgress } from "./deploy-progress";
 import { requiredSettingsForScenes } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { scenesForFrame } from "./retired-apps";
-import { withSceneSettingGrants, withStoreSceneOrigin } from "./scene-origin";
+import { withKeptPreviewGrants, withSceneSettingGrants, withStoreSceneOrigin } from "./scene-origin";
 import { sceneEventMapsOf, withSceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, versionIsLayout, withSceneLayouts } from "./scene-layouts";
 import { nimSceneNames } from "./store";
@@ -402,6 +402,17 @@ export const STORE_PERMISSION_FROM = "2026.11.15";
 // written for it and newer alone, so the hub's firmware-change resync brings
 // them to a frame that updates.
 export const SCENE_KEY_GRANTS_FROM = "2026.12.8";
+
+// On a FrameOS from before that, every scene reads every key the frame holds,
+// so a guest puts no code on one (docs/cloud-frames.md "What a guest may not
+// do"): the owner's keys would be the guest's scene's to read.
+export const guestNeedsNewerFrameos = "guest_needs_newer_frameos";
+export const guestNeedsNewerFrameosDetail = `This frame is shared with you, and its FrameOS is older than ${SCENE_KEY_GRANTS_FROM}. Update it first, or ask its owner to put the scene on it.`;
+
+/** Whether this frame's FrameOS holds a scene to the keys it was granted. */
+export function frameHoldsScenesToGrants(frame: { frameosVersion: string | null }): boolean {
+  return frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, frame.frameosVersion);
+}
 
 /** The three-way answer above, for any floor. */
 export function frameSupportsSettingsFrom(
@@ -1675,7 +1686,7 @@ export type ScenePreview = {
 export async function scenePreviewScene(
   db: ReturnType<typeof createDb>,
   frameId: string,
-): Promise<{ preview: ScenePreview; scene: Record<string, unknown> } | null> {
+): Promise<{ by: string | undefined; preview: ScenePreview; scene: Record<string, unknown> } | null> {
   const preview = (await scenePreviewsByFrame(db, [frameId])).get(frameId);
   if (!preview) {
     return null;
@@ -1702,7 +1713,8 @@ export async function scenePreviewScene(
   if (!scene || typeof scene !== "object" || Array.isArray(scene)) {
     return null;
   }
-  return { preview, scene: scene as Record<string, unknown> };
+  const by = (meta as Record<string, unknown>).by;
+  return { by: typeof by === "string" ? by : undefined, preview, scene: scene as Record<string, unknown> };
 }
 
 function isSceneBundlePayload(
@@ -1762,12 +1774,15 @@ export async function carriedScenePreview(
   return {
     preview: {
       carried: true,
+      ...(typeof record.by === "string" ? { by: record.by } : {}),
       name: typeof record.name === "string" && record.name ? record.name : "Preview",
       scene,
       scene_id: sceneId,
+      ...(Array.isArray(record.settings) ? { settings: record.settings } : {}),
       source: previewSource(record.source),
     },
-    scene: scene as Record<string, unknown>,
+    // Sent again held to the keys it was first sent with.
+    scene: withKeptPreviewGrants(scene as Record<string, unknown>, record.settings),
   };
 }
 
