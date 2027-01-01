@@ -150,6 +150,22 @@ describe("Next.js security headers", () => {
     }
   });
 
+  it("lets the dev server's flasher ask the workspace's origin who is signed in", async () => {
+    // Two host names tried on a dev server are plain http, which `https:`
+    // does not cover (cloud/docs/flasher.md "Inside FrameOS Cloud").
+    vi.stubEnv("FRAMEOS_CLOUD_APP_URL", "http://cloud.frameos.test:3200");
+    vi.stubEnv("FRAMEOS_ACCOUNT_APP_URL", "");
+    try {
+      expect(await contentSecurityPolicy(PHASE_DEVELOPMENT_SERVER)).toMatch(
+        /connect-src 'self' https:[^;]* http:\/\/cloud\.frameos\.test:3200;/,
+      );
+      // Production's is https already, and the build's env names nothing.
+      expect(await contentSecurityPolicy(PHASE_PRODUCTION_SERVER)).toContain("connect-src 'self' https:;");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("lets the preview play https streams and its own files", async () => {
     // frameos.audio in the preview plays a station's https stream and the
     // preview's assets as blob: URLs (frameos/wasm/src/sound.ts).

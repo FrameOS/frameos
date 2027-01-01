@@ -50,7 +50,14 @@ describe("surface routing", () => {
       kind: "redirect",
       url: "https://flash.frameos.net/?board=custom",
     });
-    expectRoute("https://cloud.frameos.net/flash", {
+    // /flash on the workspace's host is the cloud's own copy, which the page
+    // gives to someone signed in (app/flash); nothing under it is a page.
+    expect(resolveSurfaceRoute(new URL("https://cloud.frameos.net/flash?tool=link"))).toBeUndefined();
+    expectRoute("https://cloud.frameos.net/flash/anything", {
+      kind: "redirect",
+      url: "https://flash.frameos.net/",
+    });
+    expectRoute("https://scenes.frameos.net/flash", {
       kind: "redirect",
       url: "https://flash.frameos.net/",
     });

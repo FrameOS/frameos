@@ -1,6 +1,9 @@
 import { EMBEDDED_ESP32_S3, EMBEDDED_ESP32_S31 } from '../../../frontend/src/devices'
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
-import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
+import type {
+  EmbeddedProvisioningSetting,
+  ProvisioningCommands,
+} from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
 import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/utils/sceneApp'
 import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
@@ -160,13 +163,21 @@ function setting(key: EmbeddedUsbConfigKey, value: string, secret = false) {
 }
 
 /**
+ * What makes a board a frame of a FrameOS Cloud account, as the cloud's own
+ * flasher sends it: the address to dial and a single-use claim code. Sent
+ * after everything else: either key starts the board's cloud link, which is
+ * then the board the lines before made it.
+ */
+export function accountLinkSettings(cloudUrl: string, claimToken: string): EmbeddedProvisioningSetting[] {
+  return [setting('cloud_url', cloudUrl), setting('claim_token', claimToken, true)]
+}
+
+/**
  * The console commands that make a stock release image this standalone frame,
  * in order: the board bundle first (`set hardware` applies panel, wiring,
  * buttons, SD slot and battery sensing in one), then what overrides it.
- * No `backend`, and no `cloud_url` either: a frame with no plane, unless the
- * person added it to their FrameOS Cloud account in the cloud's own window
- * (`account`, cloudLink.ts): then the address to dial and the claim code that
- * makes the board that frame, as the cloud's own flasher sends them.
+ * No `backend`, and no `cloud_url` either: a frame with no plane. One for a
+ * FrameOS Cloud account gets its link after these (accountLinkSettings).
  *
  * Then the layout, as the frame's own choice (`set layout`, the frame page's
  * Layout): the scene switcher the board opens on as its home wears the
@@ -177,8 +188,7 @@ function setting(key: EmbeddedUsbConfigKey, value: string, secret = false) {
  */
 export function standaloneProvisioning(
   choices: StandaloneChoices,
-  layout: Pick<FlasherLayout, 'id'> | null = null,
-  account: { cloudUrl: string; claimToken: string } | null = null
+  layout: Pick<FlasherLayout, 'id'> | null = null
 ): ProvisioningCommands {
   const settings = []
   const board = standaloneBoard(choices.board)
@@ -203,12 +213,6 @@ export function standaloneProvisioning(
     settings.push(setting('time_zone', choices.timeZone))
   }
   settings.push(setting('layout', layout?.id || '-'))
-  if (account) {
-    // Last: either key starts the board's cloud link, which is then the
-    // board the lines before made it.
-    settings.push(setting('cloud_url', account.cloudUrl))
-    settings.push(setting('claim_token', account.claimToken, true))
-  }
   return {
     settings,
     wifi: choices.wifi && choices.wifi.ssid ? { ssid: choices.wifi.ssid, password: choices.wifi.password } : null,

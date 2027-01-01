@@ -4,9 +4,8 @@ import { networkInterfaces } from "node:os";
 // The address a frame is told to dial (`cloud_url` in an ESP32's NVS, an SD
 // image, an install command): the deployment's public URL, and on a dev
 // server reached as localhost this machine's LAN address. Read by the frames
-// SPA's shell (app/frames) and by the flasher's approval page
-// (app/device/flasher), which hands it to flash.frameos.net with the claim
-// code.
+// SPA's shell (app/frames), where Add frame and the cloud's copy of the
+// flasher (app/flash) take it from.
 
 export const localHosts = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 

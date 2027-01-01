@@ -19,6 +19,7 @@ import {
 } from "../../../../../../frontend/src/utils/sceneApp";
 import { esp32SceneStoreScenes, esp32SceneStoreScenesFor } from "../../lib/scenes-patch";
 import {
+  accountLinkSettings,
   CUSTOM_BOARD,
   LAYOUT_PLACES,
   STANDALONE_MAX_SCENES,
@@ -258,16 +259,17 @@ describe("standaloneProvisioning for a frame of an account", () => {
     expect(keys).not.toContain("claim_token");
   });
 
-  it("ends with the cloud's address and the claim code, a secret, for an account's", () => {
-    const plan = standaloneProvisioning(choices, null, { claimToken: "FRCT_abcdefghijklmnop", cloudUrl: cloud });
-    expect(plan.settings.slice(-3)).toEqual([
-      // No layout of the frame's own: what its scenes wear is the account's.
-      { key: "layout", secret: false, value: "-" },
+  it("gets the cloud's address and the claim code, a secret, after everything else", () => {
+    const plan = standaloneProvisioning(choices, null);
+    // No layout of the frame's own: what its scenes wear is the account's.
+    expect(plan.settings.at(-1)).toEqual({ key: "layout", secret: false, value: "-" });
+    expect(plan.settings[0]).toMatchObject({ key: "hardware", value: "seeed_reterminal_e1002" });
+    expect(plan.wifi).toEqual({ password: "secret", ssid: "Home" });
+    // Either key starts the board's cloud link: the address first.
+    expect(accountLinkSettings(cloud, "FRCT_abcdefghijklmnop")).toEqual([
       { key: "cloud_url", secret: false, value: cloud },
       { key: "claim_token", secret: true, value: "FRCT_abcdefghijklmnop" },
     ]);
-    expect(plan.settings[0]).toMatchObject({ key: "hardware", value: "seeed_reterminal_e1002" });
-    expect(plan.wifi).toEqual({ password: "secret", ssid: "Home" });
   });
 });
 

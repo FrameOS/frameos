@@ -60,6 +60,18 @@ export const cloudAppsBasePath = '/apps'
 export const cloudPhotosBasePath = '/photos'
 
 /**
+ * The flasher as a page of the workspace, beside the mount as well
+ * (cloud/docs/flasher.md "Inside FrameOS Cloud"; flasher/cloudLink.ts
+ * FLASHER_CLOUD_PAGE is the same path). `tool` opens on one of its board
+ * tools: `link` adds a board that already runs FrameOS, without a flash.
+ */
+export const cloudFlashPath = '/flash'
+
+export function cloudFlashUrl(tool?: 'link'): string {
+  return tool ? `${cloudFlashPath}?tool=${tool}` : cloudFlashPath
+}
+
+/**
  * The workspace URLs before August 2026 doubled the segment
  * (/frames/frames/<id>, /frames/scenes/<frameId>/<sceneId>), and until
  * 2026.10 the apps and photos pages sat under the mount (/frames/apps/…,

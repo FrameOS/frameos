@@ -1,19 +1,19 @@
-// flash.frameos.net and a FrameOS Cloud account (cloud/docs/flasher.md "A frame
-// for a FrameOS Cloud account"). The flasher's page is served as to a stranger:
-// its host takes the session cookie off every request, and nothing here gives
-// it one. What it may know of the account is one answer, signed in or not
-// (FLASHER_ACCOUNT_PATH, on the cloud's origin). Adding a frame is done by the
-// person, in a window of the cloud's origin (FLASHER_CLOUD_PAGE): this page
-// says what it would add, that window shows it, and the claim code made at
-// their click comes back as a message to this window alone.
+// The flasher and a FrameOS Cloud account (cloud/docs/flasher.md "Inside
+// FrameOS Cloud"). One page at two addresses:
 //
-// Read by both sides, so it reaches nothing of the flasher or the workspace.
+// - On its own host (flash.frameos.net) it is served as to a stranger: the
+//   host takes the session cookie off every request, because the page takes
+//   jobs from pages it does not know (the bridge). All it may know of an
+//   account is one answer, signed in or not (FLASHER_ACCOUNT_PATH, on the
+//   cloud's origin). With a yes it moves to the cloud's copy, keeping what
+//   its address says.
+// - As the cloud's own page (FLASHER_CLOUD_PAGE on the cloud's origin, the
+//   workspace around it) the session is the browser's, and a frame is added
+//   to the account with the route Add frame uses. That copy takes no job from
+//   another page.
 
-/** Every message of the two windows says so: neither takes another's for one. */
-export const FLASHER_CLOUD_SOURCE = 'frameos-flasher-cloud'
-
-/** The window the flasher opens, on the cloud's origin. `?signin=1`: only sign in. */
-export const FLASHER_CLOUD_PAGE = '/device/flasher'
+/** The cloud's own copy of the flasher, on the cloud's origin. */
+export const FLASHER_CLOUD_PAGE = '/flash'
 
 /** Answers `{ signed_in }` to the flasher's origin, with the browser's session. */
 export const FLASHER_ACCOUNT_PATH = '/api/flasher/account'
@@ -21,37 +21,14 @@ export const FLASHER_ACCOUNT_PATH = '/api/flasher/account'
 /** As many as a cloud frame holds (maxScenesPerFrame). */
 export const FLASHER_CLOUD_MAX_SCENES = 250
 
-export interface FlasherCloudScene {
-  /** The store's scene id: what the claim code carries. */
-  id: string
-  /** What the window shows for it. */
-  title: string
+export interface FlasherCloud {
+  /** Where that cloud's pages are. */
+  url: string
+  /** This page is the cloud's own copy: its requests carry the browser's session. */
+  inside: boolean
+  /** Inside: the address a board is told to dial (`cloud_url`). */
+  enrollUrl: string | null
 }
-
-/** What the flasher would add: shown to the person before anything is made. */
-export interface FlasherCloudRequest {
-  name: string
-  timeZone: string | null
-  /** The hardware preset, for the window to name; "" for another board. */
-  board: string
-  scenes: FlasherCloudScene[]
-}
-
-export type FlasherCloudMessage =
-  /** Window to flasher: it is open and signed in, send the request. */
-  | { source: typeof FLASHER_CLOUD_SOURCE; type: 'ready' }
-  /** Flasher to window. */
-  | { source: typeof FLASHER_CLOUD_SOURCE; type: 'request'; request: FlasherCloudRequest }
-  /** Window to flasher: the person added the frame. `cloudUrl` is what the board dials. */
-  | { source: typeof FLASHER_CLOUD_SOURCE; type: 'approved'; claimToken: string; cloudUrl: string }
-  | { source: typeof FLASHER_CLOUD_SOURCE; type: 'cancelled' }
-  /** Window to flasher, from the page opened to sign in. */
-  | { source: typeof FLASHER_CLOUD_SOURCE; type: 'signed-in' }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const BOARD = /^[A-Za-z0-9._-]{0,64}$/
-// A claim code as the cloud makes one: a prefix, an underscore, base64url.
-const TOKEN = /^[A-Za-z0-9_.~-]{16,512}$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -69,75 +46,27 @@ function httpOrigin(value: unknown): string | null {
   }
 }
 
-/** A request as another window sent it, or null: its text is anybody's. */
-export function parseFlasherCloudRequest(value: unknown): FlasherCloudRequest | null {
-  if (!isRecord(value)) {
+/**
+ * The FrameOS Cloud this copy of the flasher belongs to; null for a copy that
+ * says none. Inside the cloud's workspace that is the page's own origin, and
+ * its config says where a board enrolls (cloud_origin, what Add frame writes
+ * to a board). On the flasher's own host the shell names the cloud
+ * (FRAMEOS_FLASHER_CLOUD, auth-web app/flash).
+ */
+export function flasherCloud(): FlasherCloud | null {
+  if (typeof window === 'undefined') {
     return null
   }
-  const { name, timeZone, board, scenes } = value
-  if (typeof name !== 'string' || name.length > 200 || /[\r\n\0]/.test(name)) {
-    return null
-  }
-  if (timeZone !== null && (typeof timeZone !== 'string' || timeZone.length > 64)) {
-    return null
-  }
-  if (typeof board !== 'string' || !BOARD.test(board)) {
-    return null
-  }
-  if (!Array.isArray(scenes) || scenes.length > FLASHER_CLOUD_MAX_SCENES) {
-    return null
-  }
-  const listed: FlasherCloudScene[] = []
-  for (const scene of scenes) {
-    if (!isRecord(scene) || typeof scene.id !== 'string' || !UUID.test(scene.id)) {
-      return null
+  const app = (window as { FRAMEOS_APP_CONFIG?: unknown }).FRAMEOS_APP_CONFIG
+  if (isRecord(app) && app.cloud_signed_in === true) {
+    const enrollUrl = httpOrigin(app.cloud_origin)
+    if (enrollUrl) {
+      return { url: window.location.origin, inside: true, enrollUrl }
     }
-    if (typeof scene.title !== 'string' || scene.title.length > 200) {
-      return null
-    }
-    listed.push({ id: scene.id, title: scene.title })
   }
-  return { name, timeZone, board, scenes: listed }
-}
-
-/** A message of the two windows, or null for anything else a window is sent. */
-export function parseFlasherCloudMessage(data: unknown): FlasherCloudMessage | null {
-  if (!isRecord(data) || data.source !== FLASHER_CLOUD_SOURCE) {
-    return null
-  }
-  const source = FLASHER_CLOUD_SOURCE
-  switch (data.type) {
-    case 'ready':
-    case 'cancelled':
-    case 'signed-in':
-      return { source, type: data.type }
-    case 'request': {
-      const request = parseFlasherCloudRequest(data.request)
-      return request ? { source, type: 'request', request } : null
-    }
-    case 'approved': {
-      const cloudUrl = httpOrigin(data.cloudUrl)
-      return typeof data.claimToken === 'string' && TOKEN.test(data.claimToken) && cloudUrl
-        ? { source, type: 'approved', claimToken: data.claimToken, cloudUrl }
-        : null
-    }
-    default:
-      return null
-  }
-}
-
-/** What an approval was given for: a name, a time zone or a scene changed
- * after it, and the claim code no longer says what is on the page. */
-export function flasherCloudRequestKey(request: FlasherCloudRequest): string {
-  return JSON.stringify([request.name.trim(), request.timeZone, request.scenes.map((scene) => scene.id)])
-}
-
-/** The FrameOS Cloud this copy of the flasher belongs to, as its shell says
- * (auth-web app/flash); null for a copy that says none. */
-export function flasherCloud(): { url: string } | null {
-  const config = typeof window === 'undefined' ? null : (window as { FRAMEOS_FLASHER_CLOUD?: unknown }).FRAMEOS_FLASHER_CLOUD
+  const config = (window as { FRAMEOS_FLASHER_CLOUD?: unknown }).FRAMEOS_FLASHER_CLOUD
   const url = isRecord(config) ? httpOrigin(config.url) : null
-  return url ? { url } : null
+  return url ? { url, inside: false, enrollUrl: null } : null
 }
 
 /** Whether this browser is signed in to that cloud; null when it could not be asked. */
@@ -151,71 +80,136 @@ export async function flasherCloudSignedIn(cloudUrl: string): Promise<boolean | 
   }
 }
 
-export type FlasherCloudAnswer =
-  | { type: 'approved'; claimToken: string; cloudUrl: string }
-  | { type: 'signed-in' }
-  /** Closed, or the person said no. */
-  | { type: 'cancelled' }
-  /** The browser opened no window. */
-  | { type: 'blocked' }
+/** The cloud's copy of this page, with what this page's address says (the
+ * board of a frameos.net link, the choices after the #). */
+export function flasherCloudPageUrl(cloudUrl: string, here: { search: string; hash: string }): string {
+  const page = new URL(FLASHER_CLOUD_PAGE, cloudUrl)
+  page.search = here.search
+  page.hash = here.hash
+  return page.href
+}
 
-const WINDOW_NAME = 'frameos-flasher-cloud'
-const WINDOW_FEATURES = 'popup,width=560,height=760'
-const CLOSED_POLL_MS = 500
+/** The cloud's sign-in page, which goes on to its copy of this page. */
+export function flasherCloudSignInUrl(cloudUrl: string, here: { search: string; hash: string }): string {
+  const login = new URL('/login', cloudUrl)
+  login.searchParams.set('return_to', `${FLASHER_CLOUD_PAGE}${here.search}${here.hash}`)
+  return login.href
+}
+
+/** How the page leaves for another address: one place, which a test replaces. */
+export const flasherNavigation = {
+  replace(url: string): void {
+    window.location.replace(url)
+  },
+}
+
+// A signed-in visitor of the flasher's own host is sent to the cloud's copy
+// once. Should that copy ever send them back (the two disagreeing about the
+// session), the page stays where it is instead of going round.
+const SENT_KEY = 'frameos-flasher-sent-to-cloud'
+const SENT_AGAIN_AFTER_MS = 60_000
+
+export function flasherWasJustSentToCloud(now = Date.now()): boolean {
+  try {
+    const sent = Number(window.sessionStorage.getItem(SENT_KEY))
+    return Number.isFinite(sent) && sent > 0 && now - sent < SENT_AGAIN_AFTER_MS
+  } catch {
+    return false
+  }
+}
+
+export function noteFlasherSentToCloud(now = Date.now()): void {
+  try {
+    window.sessionStorage.setItem(SENT_KEY, String(now))
+  } catch {
+    // No storage: the page may go round once more, and the server ends it.
+  }
+}
+
+/** How many frames the account has of how many it may have. */
+export interface FlasherAccountRoom {
+  count: number
+  max: number
+}
 
 /**
- * Open the cloud's window, inside a click, and answer once with what came of
- * it. With a request the window asks the person to add that frame; without,
- * it only signs them in. Only that window, at the cloud's origin, is heard,
- * and the request goes to that origin alone. Returns what stops listening.
+ * The account's room for one more frame, from the cloud's own copy of the
+ * page (GET /api/account/usage, the browser's session): asked before a board
+ * is flashed, so a full account is said then and not once the firmware is on
+ * it. Null when it is not known, which stops nothing: the claim code's route
+ * has the last word.
  */
-export function openFlasherCloudWindow(
-  cloudUrl: string,
-  request: FlasherCloudRequest | null,
-  onAnswer: (answer: FlasherCloudAnswer) => void
-): () => void {
-  const origin = new URL(cloudUrl).origin
-  const page = new URL(FLASHER_CLOUD_PAGE, cloudUrl)
-  if (!request) {
-    page.searchParams.set('signin', '1')
+export async function flasherAccountRoom(): Promise<FlasherAccountRoom | null> {
+  try {
+    const response = await fetch('/api/account/usage')
+    const data: unknown = response.ok ? await response.json() : null
+    const usage = isRecord(data) && isRecord(data.usage) ? data.usage : null
+    const frames = usage && isRecord(usage.frames) ? usage.frames : null
+    return frames && typeof frames.count === 'number' && typeof frames.max_count === 'number'
+      ? { count: frames.count, max: frames.max_count }
+      : null
+  } catch {
+    return null
   }
-  const opened = window.open(page, WINDOW_NAME, WINDOW_FEATURES)
-  if (!opened) {
-    onAnswer({ type: 'blocked' })
-    return () => undefined
+}
+
+/** What to say when the account is full; null when there is room, or none is known. */
+export function accountFullMessage(room: FlasherAccountRoom | null): string | null {
+  return room && room.count >= room.max
+    ? `Your account has ${room.count} of its ${room.max} frames. Remove a frame, or change your plan, before adding another.`
+    : null
+}
+
+/** What an error of the claim-code route means, in words. */
+export function claimTokenErrorMessage(error: string | undefined): string {
+  switch (error) {
+    case 'login_required':
+      return 'You are no longer signed in to FrameOS Cloud. Sign in again, then try once more.'
+    case 'frame_quota_exceeded':
+      return "You've reached the frame limit for this account."
+    case 'claim_token_quota_exceeded':
+      // Unused single-use codes are recycled at the cap, so this is a cap
+      // full of SD-card images' codes (AddFramePanel says the same).
+      return 'Every outstanding claim code belongs to an SD-card image, so none can be recycled. Enrol or expire one of those images before adding another frame.'
+    case 'invalid_scenes':
+      return 'One of the picked scenes is no longer in the Scene store. Load this page again and pick the scenes once more.'
+    case 'rate_limited':
+      return 'Too many tries. Wait a minute and try again.'
+    default:
+      return 'FrameOS Cloud could not add the frame. Are you still signed in?'
   }
-  let done = false
-  const stop = (): void => {
-    done = true
-    window.removeEventListener('message', onMessage)
-    window.clearInterval(poll)
+}
+
+/** What the new frame is: its name, its zone, and the store's scenes it starts with. */
+export interface FlasherClaim {
+  name: string
+  timeZone: string | null
+  sceneIds: string[]
+}
+
+/**
+ * A single-use claim code for a new frame of the signed-in account: the
+ * cloud's own copy of the page only, with the route Add frame uses
+ * (same origin, the browser's session). Throws with words for the person.
+ */
+export async function mintFlasherClaimToken(claim: FlasherClaim): Promise<string> {
+  let response: Response
+  try {
+    response = await fetch('/api/frames/claim-tokens', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: claim.name.trim(),
+        ...(claim.sceneIds.length > 0 ? { scene_ids: claim.sceneIds.slice(0, FLASHER_CLOUD_MAX_SCENES) } : {}),
+        ...(claim.timeZone ? { timezone: claim.timeZone } : {}),
+      }),
+    })
+  } catch {
+    throw new Error('FrameOS Cloud could not be reached to add the frame.')
   }
-  const answer = (result: FlasherCloudAnswer): void => {
-    if (!done) {
-      stop()
-      onAnswer(result)
-    }
+  const data = (await response.json().catch(() => ({}))) as { claim_token?: unknown; error?: unknown }
+  if (!response.ok || typeof data.claim_token !== 'string' || !data.claim_token) {
+    throw new Error(claimTokenErrorMessage(typeof data.error === 'string' ? data.error : undefined))
   }
-  function onMessage(event: MessageEvent): void {
-    if (event.origin !== origin || event.source !== opened) {
-      return
-    }
-    const message = parseFlasherCloudMessage(event.data)
-    if (message?.type === 'ready' && request) {
-      const reply: FlasherCloudMessage = { source: FLASHER_CLOUD_SOURCE, type: 'request', request }
-      opened?.postMessage(reply, origin)
-    } else if (message?.type === 'approved') {
-      answer({ type: 'approved', claimToken: message.claimToken, cloudUrl: message.cloudUrl })
-    } else if (message?.type === 'signed-in' || message?.type === 'cancelled') {
-      answer({ type: message.type })
-    }
-  }
-  window.addEventListener('message', onMessage)
-  // A window closed by hand says nothing.
-  const poll = window.setInterval(() => {
-    if (opened.closed) {
-      answer({ type: 'cancelled' })
-    }
-  }, CLOSED_POLL_MS)
-  return stop
+  return data.claim_token
 }
