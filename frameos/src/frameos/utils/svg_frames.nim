@@ -104,9 +104,13 @@ type
     dirty: seq[PixelBox]
       ## Boxes that hold neither this frame nor the next: a draw given up
       ## there for a press (DrawDropped), drawn again by the next render.
+    serial: uint32
+      ## Counted up with every whole frame recorded (renderKept), 0 for any
+      ## other record: of two, the newer frame has the higher one.
 
 var
   heldFrames: seq[HeldFrame] ## oldest first
+  heldSerial: uint32 ## the last whole frame's `serial`
   panelBuffer: pointer
   panelGeneration: uint32
   panelHeld: HeldFrame
@@ -150,6 +154,9 @@ when defined(testing):
   var svgFramePixelsForTest* = 0
     ## Pixels the last renderSvgFrame repainted (test_svg_frames.nim).
   var svgFrameMovedForTest* = false
+  var svgFrameBandsForTest* = 0
+    ## The scrolls whose window came from another buffer as whole rows though
+    ## it is not the panel's width (renderKept `banded`).
     ## Whether it moved a box's pixels (a scroll) before.
   var svgFrameRectsForTest*: seq[tuple[x, y, w, h: int]]
     ## The boxes it repainted, and after them the box whose pixels it moved.
@@ -339,6 +346,19 @@ proc moveRows(target: Image, source: pointer, r: PixelBox, dx, dy: int) =
   ## `source`: the target's own buffer (rows taken before they are written
   ## over: from the far end when moving down), or another of the panel's.
   if r.w <= 0:
+    return
+  if source != target.bufferPointer and dx == 0 and r.x == 0 and r.w == target.stride and r.h > 1 and
+      target.format != pfGray4:
+    # Whole rows out of another buffer, back to back there and here: one
+    # block, which an ESP32 copies by DMA (as copyRectInRaw's).
+    let
+      bpp = target.bytesPerPixel
+      bytes = r.h * target.stride * bpp
+      dst = target.pixelAddr(target.dataIndex(0, r.y))
+      src = cast[ptr UncheckedArray[byte]](source)[target.dataIndex(0, r.y - dy) * bpp].addr
+      copier = blockCopier
+    if copier.isNil or not copier(dst, src, csize_t(bytes)):
+      copyMem(dst, src, bytes)
     return
   for k in 0 ..< r.h:
     let
@@ -1297,6 +1317,7 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
     rects = @[(x: 0, y: 0, w: target.width, h: target.height)]
     base: HeldFrame # the frame the buffer holds after any copy
     copied = false # pixels came in from another buffer
+    caught: HeldFrame # that buffer's frame, when a scroll's pixels came from it
     moved = (x: 0, y: 0, w: 0, h: 0) # the box whose pixels moved (a scroll)
     scrolled = false # a box scrolled: the other buffers hold other steps of it
     leapt = false # by most of it: drawn whole, nothing compared
@@ -1319,6 +1340,73 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       # A box that scrolled: its pixels moved where the content went, and
       # only what scrolled in and what else changed drawn. Pixel for pixel
       # what the repaint would draw, or not done (scrollMove).
+      #
+      # On an LCD's three buffers this one is two or three steps of the
+      # scroll behind, and the newest frame another buffer holds is one: the
+      # window's pixels come from there, moved by that one step (a copy
+      # between two buffers, whole rows of it one block), what this buffer
+      # is behind on around the window comes with them, and what is drawn is
+      # one step's strip, not three. Moved in its own buffer, a screen of
+      # text scrolled was 30 ms of rows moved and three steps of glyphs
+      # drawn, every frame (an ESP32-S3, 2027-01-02).
+      if not looked:
+        let other = newestHeldFrame(target)
+        if not other.isNil and other.serial > held.serial:
+          let theirs = other.scrollOf(source, target)
+          let t = theirs.s
+          if t.found and target.movesExactly(t.dx, t.dy) and
+              theirs.rects.area + (t.w - abs(t.dx)) * (t.h - abs(t.dy)) div MoveCost < theirs.still.area:
+            let window = (x: t.x, y: t.y, w: t.w, h: t.h)
+            # Around the window: where this buffer's frame is not the one
+            # drawn now, the other's pixels (its own differences from now are
+            # drawn below). Little around it: all of it, and nothing compared.
+            var
+              behind = @[(x: 0, y: 0, w: target.width, h: target.height)]
+              around = true # all that is around the window comes in
+            if whole - t.w * t.h > 4 * CatchUpArea:
+              let found = held.damageOf(source, target.width, target.height)
+              if not found.full:
+                behind = found.rects
+                around = false
+            let
+              inner = (x: t.x + max(t.dx, 0), y: t.y + max(t.dy, 0), w: t.w - abs(t.dx), h: t.h - abs(t.dy))
+              beside = target.width - inner.w
+              # A window moved up or down that is nearly the panel's width (a
+              # page's padding beside it): its rows come whole, one block as a
+              # window of the panel's width is, and the little beside it is
+              # put back as it is there. Its own rows alone were a copy a row,
+              # slower between two buffers than the move in one (45 ms against
+              # 35 for a padded screen of text on an ESP32-S3, 2027-01-02).
+              banded = t.dx == 0 and beside > 0 and beside * 4 <= inner.w and inner.h > 1 and
+                not target.isView and target.width == target.stride and target.format != pfGray4
+            probe(phCopy):
+              if banded:
+                target.moveRows(other.buffer, (0, inner.y, target.width, inner.h), 0, t.dy)
+                for side in [(x: 0, y: inner.y, w: inner.x, h: inner.h),
+                    (x: inner.x + inner.w, y: inner.y, w: beside - inner.x, h: inner.h)]:
+                  # (A narrow column is two cache lines a row, here and there:
+                  # not copied twice.)
+                  if side.w > 0 and not around:
+                    behind.add side
+                when defined(testing):
+                  inc svgFrameBandsForTest
+              else:
+                target.moveRows(other.buffer, inner, t.dx, t.dy)
+              for r in behind:
+                for piece in r.minus([window]):
+                  target.copyRectIn(other.buffer, piece)
+            looked = true
+            scrolled = true
+            copied = true
+            # Written while it was copied (the buffer on the glass: the
+            # loading mark, a press lit at once): the copies may hold that,
+            # and the frame is drawn whole, as after any copy.
+            if panelBufferGeneration(other.buffer) == other.generation.int64:
+              rects = theirs.rects
+              # Outside the copies the pixels are still this buffer's own.
+              rects.add canvasRectsOf(held.canvases, source, target.width, target.height)
+              moved = window
+              caught = other
       let (s, after, still) =
         if looked: (DlScroll(), newSeq[tuple[x, y, w, h: int]](), newSeq[tuple[x, y, w, h: int]]())
         else: held.scrollOf(source, target)
@@ -1350,7 +1438,7 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       # interpreters went for want of room and took their onClick with them
       # (2026-11-07). `base` is assigned once on any path now.
       if rects.area < whole:
-        base = held
+        base = if caught.isNil: held else: caught
       else:
         # Boxes that overlap add up to the frame without covering it, and
         # from here on that sum means the frame is drawn whole: so it is.
@@ -1462,6 +1550,9 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       heldFrames.delete(stale)
   let frame = HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: target.isView,
     origin: target.origin, width: target.width, height: target.height)
+  if not target.isView:
+    inc heldSerial
+    frame.serial = heldSerial
   source.recordOf(frame)
   keep(frame)
   true
