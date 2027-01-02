@@ -59,9 +59,14 @@ when defined(frameosEmbedded):
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
 const
-  MaxRepaints = 6
+  MaxRepaints = 12
     ## Boxes a frame repaints at most (pixie's damageRects joins the rest):
-    ## each costs a look at every element's bounds, and those over it.
+    ## each costs a look at every element's bounds, and those over it. Two
+    ## joined are also all that lies between them drawn, and what is under
+    ## them: a box that covers its own repaint hides its backdrop there, two
+    ## in one repaint do not. (6 until 2027-01: nine squares in other colours
+    ## were six repaints, their backdrop painted under them, 25 ms where the
+    ## squares are 7.)
   CatchUpArea = 4096
     ## Damage against a buffer's own frame this large (in pixels) is worth
     ## a second damageRects, against the newest frame, to copy instead of
