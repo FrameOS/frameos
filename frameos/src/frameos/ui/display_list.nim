@@ -1274,6 +1274,12 @@ proc repaint(list: DisplayList, placed: Placed, first, last: int, d: Vec2, windo
         boxes.addBox(r)
         inc result
 
+proc unseen(list: DisplayList, placed: Placed, k: int, d: Vec2, window: Rect): bool {.inline.} =
+  ## Whether item `k`, moved by `d`, touches no pixel of `window`: `repaint`
+  ## has no box for it.
+  let r = list.boundsIn(placed, k).shifted(d).cut(window)
+  r.w <= 0 or r.h <= 0
+
 proc strays(list: DisplayList, placed: Placed, first, last: int, box: Rect): bool =
   ## Whether an item of [first, last) can touch a pixel outside `box`.
   for k in first ..< last:
@@ -1314,9 +1320,27 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
   of dlText:
     if item.outlineWidth > 0:
       return false
+    # Moved up or down alone (a list scrolled) with nothing turned: a glyph
+    # lands on the same x both times, whatever its own is, and on a y that
+    # its line's alone decides (the sums below, with nothing of the glyph's x
+    # left in them). So a line is asked once, and the rest of it only whether
+    # its glyph comes from the cache, which is its path's and the scale's to
+    # say (a translation leaves what fromGlyphCache reads of a transform as
+    # it was). Asked glyph by glyph, a screen of text was 1,500 pairs of
+    # transforms a scroll step: 21 ms of an ESP32-S3's frame (2027-01-02).
+    let lines = ma[0, 0] == mb[0, 0] and ma[1, 0] == mb[1, 0] and ma[2, 0] == mb[2, 0] and
+      ma[0, 1] == 0 and mb[0, 1] == 0
+    var
+      lineY = 0'f32
+      asked = false
     for g in item.glyphs.lying:
       if g.path.isNil:
         return false
+      if lines:
+        if not g.path.fromGlyphCache(ma):
+          return false
+        if asked and g.y == lineY:
+          continue
       for strike in [0'f32, g.strike]:
         let
           ta = ma * translate(vec2(g.x + strike, g.y))
@@ -1327,6 +1351,8 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
           return false
         if g.strike == 0:
           break
+      lineY = g.y
+      asked = true
     true
   of dlFill:
     if item.stamp > 0 or item.path.isNil:
@@ -1344,6 +1370,31 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
     item.exactBounds(ma).w >= 0 and item.exactBounds(mb).w >= 0
   else:
     false
+
+when defined(testing):
+  proc textMovesForTest*(item: DlItem, ma, mb: Mat3): bool =
+    ## `movable`'s answer for a text (the tests).
+    item.movable(ma, mb, 0, 0)
+
+  proc textMovesGlyphByGlyph*(item: DlItem, ma, mb: Mat3): bool =
+    ## The same with every glyph asked, as `movable` was written before it
+    ## asked a line once: the tests hold the two to one answer.
+    if item.outlineWidth > 0:
+      return false
+    for g in item.glyphs.lying:
+      if g.path.isNil:
+        return false
+      for strike in [0'f32, g.strike]:
+        let
+          ta = ma * translate(vec2(g.x + strike, g.y))
+          tb = mb * translate(vec2(g.x + strike, g.y))
+        if not g.path.fromGlyphCache(ta) or
+            glyphPlace(tb[2, 0]) - glyphPlace(ta[2, 0]) != 4 * int(round(tb[2, 0] - ta[2, 0])) or
+            glyphPlace(tb[2, 1]) - glyphPlace(ta[2, 1]) != 4 * int(round(tb[2, 1] - ta[2, 1])):
+          return false
+        if g.strike == 0:
+          break
+    true
 
 proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlItem, int32)],
     next: DisplayList, placedB: Placed, width, height: int, most = 1'f32): DlScroll =
@@ -1463,7 +1514,12 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
     if k < a1:
       let ga = placedA.groupAt(k)
       var by: Vec2
-      ok = movedBy(ga.m, gb.m, by) and by == d and
+      # One out of the window both times (most of a long list) moves as it
+      # likes: a miss of it has no box, so it is not asked. Asked, every glyph
+      # of every row was looked up in the glyph cache at every step (134 ms a
+      # frame of a 40-row list on an ESP32-S3, 2027-01-02).
+      ok = next.unseen(placedB, i, Still, window) and previous.unseen(placedA, k, d, window) or
+        movedBy(ga.m, gb.m, by) and by == d and
         (ga.clip == window or ga.clip.w == gb.clip.w and ga.clip.h == gb.clip.h and
           gb.clip.x - ga.clip.x == d.x and gb.clip.y - ga.clip.y == d.y and min(ga.clip.x, gb.clip.x) >= 0 and
           min(ga.clip.y, gb.clip.y) >= 0) and

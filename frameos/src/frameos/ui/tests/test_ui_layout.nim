@@ -635,6 +635,62 @@ suite "ui layout":
           if kept[x, y] != whole[x, y]: same = false
       check same
 
+  test "a text moved up or down is asked a line at a time, with a glyph's own answer":
+    # Whether a text draws the same pixels moved (a scroll moves them then)
+    # is every glyph's quarter pixel before and after. Moved up or down
+    # alone, a line's glyphs share the answer, and one of them is asked:
+    # held here to the answer of every glyph asked, over texts as they are
+    # laid out and moves of every kind (whole pixels and not, sideways too,
+    # scaled, turned, places a hair off a quarter pixel).
+    let words = "The quick brown fox jumps over the lazy dog, twice. " &
+      "Pack my box with five dozen liquor jugs! 0123456789"
+    var regions: seq[UiRegion]
+    let list = layoutUi(el("div", "w-full h-full bg-white text-black p-3",
+      el("p", "text-base", txt(words & " " & words)),
+      el("p", "text-sm font-bold", txt(words)),
+      el("p", "text-xs text-center", txt(words))), 260, 400, UiInput(), regions, UiMemo())
+    var texts: seq[DlItem]
+    for item in list.items:
+      if item.kind == dlText and item.glyphs.len > 0: texts.add item
+    check texts.len >= 3
+    let budget = glyphCacheBudget
+    glyphCacheBudget = 128 * 1024
+    var
+      seed = 12345'u32
+      yes, no = 0
+    proc next(): uint32 =
+      seed = seed * 1664525'u32 + 1013904223'u32
+      seed shr 8
+    proc pick[T](values: openArray[T]): T = values[int(next() mod uint32(values.len))]
+    const
+      Fractions = [0'f32, 0, 0, 0.25, 0.5, 0.75, 0.125, 0.1249999, 0.1250001, 0.3749, 0.62501, 1'f32 / 3]
+      Scales = [1'f32, 1, 1, 1.25, 1.5, 2, 0.5]
+      Steps = [0'f32, 0, 1, -1, 7, -13, 40, 0.5, 0.25, -2.75]
+    for round in 0 ..< 4000:
+      let
+        item = texts[int(next() mod uint32(texts.len))]
+        scale = pick(Scales)
+        turned = next() mod 23 == 0
+        origin = vec2(float32(int(next() mod 600) - 300) + pick(Fractions),
+          float32(int(next() mod 2000) - 1000) + pick(Fractions))
+        by = vec2((if next() mod 3 == 0: pick(Steps) else: 0'f32), pick(Steps))
+      var ma = translate(origin) * scale(vec2(scale, scale))
+      if turned:
+        ma = ma * rotate(0.1'f32)
+      var mb = ma
+      mb[2, 0] = ma[2, 0] + by.x
+      mb[2, 1] = ma[2, 1] + by.y
+      let (got, want) = (item.textMovesForTest(ma, mb), item.textMovesGlyphByGlyph(ma, mb))
+      if got != want:
+        checkpoint "a text at " & $origin & " scaled " & $scale & " moved by " & $by & ": " & $got &
+          ", every glyph asked " & $want
+      check got == want
+      if want: inc yes else: inc no
+    glyphCacheBudget = budget
+    # Both answers are there to hold: a move by whole pixels, and one that
+    # is not (or a glyph a hair from a quarter pixel's edge).
+    check yes > 400 and no > 400
+
   test "a tree that did not change comes back as the same nodes":
     # React's diff, without its API: the second layout of an equal tree (a
     # new walk of the same JSX) takes every node back, laid out and emitted.
