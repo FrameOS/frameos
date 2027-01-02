@@ -1274,6 +1274,12 @@ proc repaint(list: DisplayList, placed: Placed, first, last: int, d: Vec2, windo
         boxes.addBox(r)
         inc result
 
+proc unseen(list: DisplayList, placed: Placed, k: int, d: Vec2, window: Rect): bool {.inline.} =
+  ## Whether item `k`, moved by `d`, touches no pixel of `window`: `repaint`
+  ## has no box for it.
+  let r = list.boundsIn(placed, k).shifted(d).cut(window)
+  r.w <= 0 or r.h <= 0
+
 proc strays(list: DisplayList, placed: Placed, first, last: int, box: Rect): bool =
   ## Whether an item of [first, last) can touch a pixel outside `box`.
   for k in first ..< last:
@@ -1463,7 +1469,12 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
     if k < a1:
       let ga = placedA.groupAt(k)
       var by: Vec2
-      ok = movedBy(ga.m, gb.m, by) and by == d and
+      # One out of the window both times (most of a long list) moves as it
+      # likes: a miss of it has no box, so it is not asked. Asked, every glyph
+      # of every row was looked up in the glyph cache at every step (134 ms a
+      # frame of a 40-row list on an ESP32-S3, 2027-01-02).
+      ok = next.unseen(placedB, i, Still, window) and previous.unseen(placedA, k, d, window) or
+        movedBy(ga.m, gb.m, by) and by == d and
         (ga.clip == window or ga.clip.w == gb.clip.w and ga.clip.h == gb.clip.h and
           gb.clip.x - ga.clip.x == d.x and gb.clip.y - ga.clip.y == d.y and min(ga.clip.x, gb.clip.x) >= 0 and
           min(ga.clip.y, gb.clip.y) >= 0) and
