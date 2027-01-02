@@ -4159,17 +4159,33 @@ proc fillWholePixels(image: Image, path: Path, color: Color, transform: Mat3, ru
     else:
       fillUnsafe(image.data, rgbx, start, len)
     return true
+  # A box (most of them: a square box is one): the same run in every row.
+  # Opaque, stored as that run, as fillHits stores it; see-through, its two
+  # crossings are made once and not once a row. Made and sorted a row, with
+  # the walk of them, a box was 2.6 us a row on an ESP32-S3 beside its
+  # pixels: 5 ms of a frame of nine squares (2027-01-02).
+  let box = edges.len == 2 and edges[0].top == edges[1].top and edges[0].bottom == edges[1].bottom and
+    edges[0].dir != edges[1].dir
+  if box and (blendMode == OverwriteBlend or rgbx.a == 255):
+    let
+      x0 = clamp(min(edges[0].x, edges[1].x).int, 0, image.width)
+      x1 = clamp(max(edges[0].x, edges[1].x).int, 0, image.width)
+    if x1 > x0:
+      for y in y0 ..< y1:
+        image.spanFill(rgbx, x0, x1, y)
+    return true
   var hits: seq[(Fixed32, int16)]
   for y in y0 ..< y1:
-    hits.setLen(0)
-    for e in edges:
-      if e.top <= y and y < e.bottom:
-        let at = cast[Fixed32](clamp(e.x.int, 0, image.width) * 256)
-        var k = hits.len
-        hits.add (at, e.dir.int16)
-        while k > 0 and hits[k - 1][0] > at:
-          swap(hits[k - 1], hits[k])
-          dec k
+    if not box or y == y0:
+      hits.setLen(0)
+      for e in edges:
+        if e.top <= y and y < e.bottom:
+          let at = cast[Fixed32](clamp(e.x.int, 0, image.width) * 256)
+          var k = hits.len
+          hits.add (at, e.dir.int16)
+          while k > 0 and hits[k - 1][0] > at:
+            swap(hits[k - 1], hits[k])
+            dec k
     if hits.len >= 2:
       image.fillHits(rgbx, 0, y, hits, hits.len, rule, blendMode)
   true
