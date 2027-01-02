@@ -3715,6 +3715,12 @@ proc newGlyphPath*(face: GlyphSource, rune: int32, size: float32, bounds: Rect):
 proc isGlyph*(path: Path): bool {.inline, raises: [].} =
   not path.glyphFace.isNil
 
+proc sameGlyphPath*(a, b: Path): bool {.inline, raises: [].} =
+  ## Whether two glyph paths name the same glyph of the same face at the same
+  ## size: a fill of one is a fill of the other.
+  not a.isNil and not b.isNil and not a.glyphFace.isNil and a.glyphFace == b.glyphFace and
+    a.glyphRune == b.glyphRune and a.glyphSize == b.glyphSize
+
 proc glyphOutline*(path: Path): Path {.raises: [PixieError], rarely.} =
   ## A glyph path's outline, made now and not kept; any other path itself.
   if path.glyphFace.isNil:

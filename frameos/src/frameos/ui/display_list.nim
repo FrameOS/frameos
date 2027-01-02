@@ -945,8 +945,12 @@ proc samePlace(a, b: Placement): bool {.inline.} =
   a.m == b.m and a.clip == b.clip
 
 proc sameGlyph(a, b: DlGlyph): bool {.inline.} =
-  a.path == b.path and a.image == b.image and a.x == b.x and a.y == b.y and a.color == b.color and
-    a.strike == b.strike
+  ## A glyph path is made for every glyph of every text set (layout.nim
+  ## glyphPath), so two of one letter are two objects that name the same
+  ## glyph: held to be the same object, no letter of a text set again was
+  ## ever the same, and a clock's whole line was drawn for its last digit.
+  a.x == b.x and a.y == b.y and a.color == b.color and a.strike == b.strike and a.image == b.image and
+    (a.path == b.path or sameGlyphPath(a.path, b.path))
 
 proc sameGlyphs(a, b: DlItem): bool {.raises: [].} =
   if a.glyphs.len != b.glyphs.len:
@@ -958,8 +962,23 @@ proc sameGlyphs(a, b: DlItem): bool {.raises: [].} =
 
 proc textDamage(a, b: DlItem, ga, gb: Placement, boxes: var seq[Rect]) =
   ## Two sets of one element's text in the same place: the glyphs that differ,
-  ## where they were and where they are.
+  ## where they were and where they are. Where most of them do (another
+  ## colour, other words), the two texts whole: a box a glyph was a measure
+  ## and a join with every box so far for each, twice, and then as many boxes
+  ## as there are words for pixelBoxes to join again, to say what the texts'
+  ## own bounds say (14 labels in another colour: 20 ms of an ESP32-S3's
+  ## frame, 2027-01-02).
   let n = max(a.glyphs.len, b.glyphs.len)
+  var differ = 0
+  for k in 0 ..< n:
+    if not (k < a.glyphs.len and k < b.glyphs.len and sameGlyph(a.glyphs[k], b.glyphs[k])):
+      inc differ
+  if differ == 0:
+    return
+  if differ > 4 and differ * 2 > n:
+    boxes.addBox(a.boundsUnder(ga.m, ga.clip))
+    boxes.addBox(b.boundsUnder(gb.m, gb.clip))
+    return
   for k in 0 ..< n:
     let
       inA = k < a.glyphs.len
