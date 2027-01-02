@@ -22,6 +22,7 @@ import {
   provisionOverUsb,
   type EmbeddedProvisioningPlan,
 } from "../../../../../../frontend/src/scenes/workspace/EmbeddedReleaseFlasher";
+import { planWithLateSettings } from "../../../../../../frontend/src/scenes/workspace/embeddedFlashRun";
 import type { FrameType } from "../../../../../../frontend/src/types";
 import { overrideReleaseSigningKeyForTests } from "../../../../../../frontend/src/utils/releaseSigning";
 import { mergedImage } from "./esp32ImageFixtures";
@@ -276,6 +277,40 @@ describe("EmbeddedReleaseFlasher", () => {
     const { container } = render(<EmbeddedReleaseFlasher frame={embeddedC3Frame()} />);
 
     await waitFor(() => expect(container.textContent).toBe(""));
+  });
+});
+
+// What is made only once the firmware is on the board (a single-use claim
+// code, cloud/docs/flasher.md "Inside FrameOS Cloud") is sent after the
+// plan's own settings, and asked for once.
+describe("planWithLateSettings", () => {
+  it("is the plan itself when nothing is made late", async () => {
+    const setup = { plan: plan() };
+    expect(await planWithLateSettings(setup)).toBe(setup.plan);
+  });
+
+  it("sends what was made late after the plan's settings, and keeps the Wi-Fi", async () => {
+    const lateSettings = vi.fn(async () => [
+      { key: "cloud_url" as const, value: "https://cloud.example", secret: false },
+      { key: "claim_token" as const, value: "FRCT_abcdefghijklmnop", secret: true },
+    ]);
+    const base = plan();
+    const merged = await planWithLateSettings({ plan: base, lateSettings });
+    expect(lateSettings).toHaveBeenCalledTimes(1);
+    expect(merged.settings.map((setting) => setting.key)).toEqual([
+      ...base.settings.map((setting) => setting.key),
+      "cloud_url",
+      "claim_token",
+    ]);
+    expect(merged.wifi).toEqual(base.wifi);
+    // The plan handed in is left as it was: a second board gets a code of its own.
+    expect(base.settings).toHaveLength(5);
+  });
+
+  it("sends the board nothing when what is made late fails", async () => {
+    await expect(
+      planWithLateSettings({ plan: plan(), lateSettings: () => Promise.reject(new Error("no room")) }),
+    ).rejects.toThrow("no room");
   });
 });
 

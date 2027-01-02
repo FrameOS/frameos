@@ -17,6 +17,7 @@ import type { ReactElement } from 'react'
 import { Esp32CloudFlasher } from './Esp32CloudFlasher'
 import { LinkRunningFrameForm, takeStashedLinkCode } from './LinkRunningFrameForm'
 import { PicoCloudSetup } from './PicoCloudSetup'
+import { cloudFlashUrl } from '../routes'
 import { SdImageBuilder } from './SdImageBuilder'
 import { VirtualFrameForm } from './VirtualFrameForm'
 
@@ -90,7 +91,8 @@ const pathChoices: {
     title: 'SD card image (Raspberry Pi)',
   },
   {
-    description: 'Already have FrameOS on your network? Approve the short code the frame shows to link it here.',
+    description:
+      'Already runs FrameOS? Approve the short code the frame shows, or link an ESP32 over its USB cable, with no flash.',
     icon: QrCodeIcon,
     key: 'link',
     title: 'Link a frame that already runs',
@@ -503,6 +505,16 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
               Link a frame that already runs
             </h3>
             <LinkRunningFrameForm initialCode={stashedLinkCode} />
+            {/* A board with keys alone has a long way to that code, and one
+                with no screen has none: over the cable the board is told
+                where its account is (flasher/boardLink.ts). */}
+            <p className="frameos-muted mt-3 text-xs" data-testid="add-frame-link-usb">
+              An ESP32 whose code you cannot get to?{' '}
+              <a className="font-semibold underline" href={cloudFlashUrl('link')}>
+                Link it over its USB cable
+              </a>
+              : nothing is flashed, and it keeps its Wi-Fi and its scenes.
+            </p>
           </section>
         ) : null}
 
@@ -513,6 +525,14 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
               Flash an ESP32 from this browser
             </h3>
             <Esp32CloudFlasher cloudOrigin={cloudOrigin} sceneSourceFrameId={sceneSourceFrameId || undefined} />
+            <p className="frameos-muted mt-3 text-xs" data-testid="add-frame-flash-page">
+              For an ESP32-S3 or ESP32-S31 there is a page of its own too, with a time zone to pick and the tools for a
+              board that already runs FrameOS:{' '}
+              <a className="font-semibold underline" href={cloudFlashUrl()}>
+                Flash a frame
+              </a>
+              .
+            </p>
           </section>
         ) : null}
 

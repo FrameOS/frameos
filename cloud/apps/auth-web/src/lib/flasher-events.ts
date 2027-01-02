@@ -18,8 +18,9 @@ export type FlasherEventName = (typeof flasherEventNames)[number];
 
 // Properties that are one of a few words.
 const choices: Record<string, readonly string[]> = {
-  // How the page was reached: on its own, or opened by a backend's USB card.
-  entry: ["page", "bridge"],
+  // How the page was reached: on its own, opened by a backend's USB card, or
+  // as the cloud's own copy (cloud/docs/flasher.md "Inside FrameOS Cloud").
+  entry: ["page", "bridge", "cloud"],
   // What it was doing: a standalone frame, a backend's job, a setup file;
   // or on FrameOS Cloud, a board added (Add frame), a frame's board flashed
   // again ("Redeploy to this board"), a frame's USB card's update.
@@ -27,7 +28,8 @@ const choices: Record<string, readonly string[]> = {
   kind: ["setup", "update", "provision"],
   outcome: ["done", "written", "failed", "cancelled"],
   usb: ["yes", "blocked", "no"],
-  tool: ["connect", "wifi", "restart"],
+  // `link`: a board that already runs FrameOS added to an account, no flash.
+  tool: ["connect", "wifi", "restart", "link"],
   // The set of scenes picked: a preset, or "hand" for one picked by hand.
   preset: ["best", "apps", "starter", "interactive", "paper", "everything", "store", "hand"],
 };
@@ -40,7 +42,10 @@ const keyPattern = /^[A-Za-z0-9._-]{1,64}$/;
 const numbers = ["scenes", "scene_bytes", "seconds"] as const;
 const maxNumber = 1_000_000_000;
 
-const flags = ["board_from_link"] as const;
+// `cloud`: the flasher's page added the frame to a FrameOS Cloud account
+// (cloud/docs/flasher.md "Inside FrameOS Cloud"). Whether, never whose: the
+// event still names no person.
+const flags = ["board_from_link", "cloud"] as const;
 
 const visitPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

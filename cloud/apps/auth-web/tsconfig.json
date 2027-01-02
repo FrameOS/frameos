@@ -263,6 +263,8 @@
     "src/test/shared-spa/flasher-standalone.test.ts",
     // Mounts the flasher's page (FlasherApp, flasherLogic), same reason.
     "src/test/shared-spa/flasher-form.test.tsx",
+    // The same page, with a FrameOS Cloud account to add the frame to.
+    "src/test/shared-spa/flasher-cloud-form.test.tsx",
     // Holds the cloud's list of Pico boards to the hardware presets
     // (esp32Hardware.ts), same reason.
     "src/test/shared-spa/pico-boards.test.ts",

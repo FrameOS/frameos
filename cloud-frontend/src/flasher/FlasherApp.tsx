@@ -2,15 +2,16 @@ import { useActions, useValues } from 'kea'
 import clsx from 'clsx'
 import type { ChangeEvent, DragEvent, ReactNode } from 'react'
 import { Listbox } from '@headlessui/react'
-import { CheckIcon, ChevronUpDownIcon, EyeIcon, EyeSlashIcon } from '@heroicons/react/20/solid'
+import { CheckIcon, ChevronUpDownIcon } from '@heroicons/react/20/solid'
 
 import { Spinner } from '../../../frontend/src/components/Spinner'
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
 import { PortAgainPrompt } from '../../../frontend/src/scenes/workspace/PortAgainPrompt'
 import { NOT_A_LOGIN } from '../../../frontend/src/utils/notALogin'
 import { SceneChecklist } from '../components/SceneChecklist'
+import { WifiPasswordInput as SharedWifiPasswordInput } from '../components/WifiPasswordInput'
 import { esp32Panels } from '../lib/generated-devices'
-import { FLASHER_FRAME_ID, flasherLogic } from './flasherLogic'
+import { FLASHER_FRAME_ID, LINK_TOOL_ID, flasherLogic } from './flasherLogic'
 import type { FlasherLayout } from './sampleCatalog'
 import { FLASHER_SAMPLES_URL } from './sampleList'
 import { CUSTOM_BOARD, sceneBytesLabel, standaloneBoard, standaloneBoards, standaloneHostname } from './standalone'
@@ -25,6 +26,8 @@ const secondaryButtonClass =
 const inputClass =
   'frameos-inset w-full rounded-lg border px-3 py-2 text-sm text-[color:var(--tool-strong)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400'
 const mutedClass = 'frame-tool-muted text-sm leading-6'
+/** The account's frames, from the cloud's own copy of the page. */
+const FRAMES_PAGE = '/frames'
 
 function Card({ title, children }: { title?: string; children: ReactNode }): JSX.Element {
   return (
@@ -45,45 +48,20 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
   )
 }
 
-/** A Wi-Fi password, masked until its eye is pressed. */
-function WifiPasswordInput({
-  label,
-  value,
-  shown,
-  onChange,
-  onToggle,
-}: {
+/** A Wi-Fi password, masked until its eye is pressed, in this page's look. */
+function WifiPasswordInput(props: {
   label: string
   value: string
   shown: boolean
   onChange: (password: string) => void
   onToggle: () => void
 }): JSX.Element {
-  const Icon = shown ? EyeSlashIcon : EyeIcon
-  const action = shown ? 'Hide the password' : 'Show the password'
   return (
-    <span className="relative block">
-      <input
-        className={clsx(inputClass, 'pr-10')}
-        aria-label={label}
-        type={shown ? 'text' : 'password'}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        value={value}
-        {...NOT_A_LOGIN}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <button
-        type="button"
-        className="frame-tool-muted absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-lg transition hover:text-[color:var(--tool-strong)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-        aria-label={action}
-        title={action}
-        onClick={onToggle}
-      >
-        <Icon className="h-5 w-5" aria-hidden />
-      </button>
-    </span>
+    <SharedWifiPasswordInput
+      {...props}
+      inputClassName={inputClass}
+      buttonClassName="frame-tool-muted hover:text-[color:var(--tool-strong)]"
+    />
   )
 }
 
@@ -380,8 +358,12 @@ function ScenePicker(): JSX.Element {
     sceneRoom,
     scenesIssue,
     uploadSeconds,
+    cloudWanted,
+    cloudScenes,
   } = useValues(flasherLogic)
   const { applyPreset, togglePicked, setGroupPicked, setQuery } = useActions(flasherLogic)
+  // What the Scene store does not carry of the picks: a cloud frame gets the store's.
+  const notInStore = chosenScenes.samples.length - cloudScenes.length
   const presetShown = presets.find((option) => option.key === preset) ?? null
   return (
     <div className="space-y-3">
@@ -412,11 +394,22 @@ function ScenePicker(): JSX.Element {
             {presetShown ? presetShown.description : 'Picked by hand.'}
             {noRoom.length > 0 ? ` ${noRoom.length} more from this set do not fit on the board.` : ''}
           </div>
-          <LayoutPicker />
+          {cloudWanted ? null : <LayoutPicker />}
           <div
             className={clsx('text-sm', scenesIssue ? 'font-semibold text-red-500' : 'text-[color:var(--tool-strong)]')}
           >
             {scenesIssue ??
+              (cloudWanted
+                ? `${cloudScenes.length} scene${
+                    cloudScenes.length === 1 ? '' : 's'
+                  } from the Scene store. FrameOS Cloud installs them once the frame is online; none go over the cable.${
+                    notInStore > 0
+                      ? ` ${notInStore} of the picked ${
+                          notInStore === 1 ? 'is' : 'are'
+                        } not in the Scene store and ${notInStore === 1 ? 'is' : 'are'} left out.`
+                      : ''
+                  } Pick a layout for them in FrameOS Cloud.`
+                : null) ??
               `${chosenScenes.scenes} scene${chosenScenes.scenes === 1 ? '' : 's'}${
                 chosenScenes.layouts.length > 0
                   ? ` and ${chosenScenes.layouts.length} layout${chosenScenes.layouts.length === 1 ? '' : 's'}`
@@ -463,6 +456,67 @@ function ScenePicker(): JSX.Element {
   )
 }
 
+/** A frame for an account or for nobody (cloud/docs/flasher.md "Inside FrameOS
+ * Cloud"). On the cloud's own copy of the page: the choice. On the flasher's
+ * host, which has no session: the way to that copy, through the sign-in for
+ * someone not signed in. */
+function CloudChoice(): JSX.Element | null {
+  const { cloud, cloudSignedIn, cloudWanted, cloudSignInUrl, cloudPageUrl, cloudFull, busy } = useValues(flasherLogic)
+  const { setAddToCloud } = useActions(flasherLogic)
+  if (!cloud || cloudSignedIn === null) {
+    return null
+  }
+  return (
+    <div className="frameos-inset space-y-2 rounded-xl border p-3" data-testid="flasher-cloud">
+      <div className="text-sm font-semibold text-[color:var(--tool-strong)]">FrameOS Cloud</div>
+      {cloud.inside ? (
+        <>
+          <label className="flex items-center gap-2 text-sm text-[color:var(--tool-strong)]">
+            <input
+              type="checkbox"
+              checked={cloudWanted}
+              disabled={busy}
+              onChange={(event) => setAddToCloud(event.target.checked)}
+            />
+            Add this frame to my FrameOS Cloud account
+          </label>
+          <div className="frame-tool-muted text-xs leading-5">
+            {cloudWanted
+              ? 'The frame links to your account the first time it is online, and you manage it and its scenes here. Untick this for a frame with no account.'
+              : 'The frame runs by itself, with no account. Tick this to add it to your FrameOS Cloud account.'}
+          </div>
+          {cloudWanted && cloudFull ? (
+            <div className="text-xs font-semibold text-red-500" data-testid="flasher-cloud-full">
+              {cloudFull} Or untick the box for a frame with no account.
+            </div>
+          ) : null}
+        </>
+      ) : cloudSignedIn ? (
+        <>
+          <div className="frame-tool-muted text-xs leading-5">
+            You are signed in to FrameOS Cloud. Flashed on this page the frame gets no account: continue in FrameOS
+            Cloud to add it to yours. Your choices come along, the Wi-Fi is entered there.
+          </div>
+          <a className={secondaryButtonClass} href={cloudPageUrl ?? undefined}>
+            Continue in FrameOS Cloud
+          </a>
+        </>
+      ) : (
+        <>
+          <div className="frame-tool-muted text-xs leading-5">
+            This frame will have no account: it does not show up in FrameOS Cloud. If you have an account there, sign
+            in: this page then opens inside FrameOS Cloud and adds the frame to your account as it is flashed. Your
+            choices come along, the Wi-Fi is entered there.
+          </div>
+          <a className={secondaryButtonClass} href={cloudSignInUrl ?? undefined}>
+            Sign in to FrameOS Cloud
+          </a>
+        </>
+      )}
+    </div>
+  )
+}
+
 function StandaloneCard(): JSX.Element {
   const {
     board,
@@ -479,19 +533,31 @@ function StandaloneCard(): JSX.Element {
     standaloneIssue,
     scenesIssue,
     choices,
+    cloudWanted,
+    cloudSent,
+    cloudFull,
   } = useValues(flasherLogic)
-  const { setBoard, setPanel, setPins, setName, setSsid, setPassword, togglePasswordShown, setTimeZone, runSetup } =
-    useActions(flasherLogic)
+  const {
+    setBoard,
+    setPanel,
+    setPins,
+    setName,
+    setSsid,
+    setPassword,
+    togglePasswordShown,
+    setTimeZone,
+    runSetup,
+  } = useActions(flasherLogic)
   const chosen = standaloneBoard(board)
   const custom = board === CUSTOM_BOARD
   return (
-    <Card title="Set up a standalone frame">
+    <Card title={cloudWanted ? 'Set up a frame for your FrameOS Cloud account' : 'Set up a standalone frame'}>
       <div className={mutedClass}>
-        For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick
-        below and works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug
-        it in and come back to this page. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark
-        it or send it to someone.
+        {cloudWanted
+          ? 'For an ESP32-S3 or ESP32-S31 frame. It is added to your FrameOS Cloud account as it is flashed, with the scenes you pick below, and you manage it there. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark it or send it to someone.'
+          : 'For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick below and works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug it in and come back to this page. This page’s address keeps your choices, except the Wi-Fi, so you can bookmark it or send it to someone.'}
       </div>
+      <CloudChoice />
       <Field
         label="Board"
         hint={
@@ -596,7 +662,9 @@ function StandaloneCard(): JSX.Element {
         <button
           type="button"
           className={primaryButtonClass}
-          disabled={busy || !usbSupported || Boolean(standaloneIssue) || Boolean(scenesIssue)}
+          disabled={
+            busy || !usbSupported || Boolean(standaloneIssue) || Boolean(scenesIssue) || (cloudWanted && Boolean(cloudFull))
+          }
           onClick={runSetup}
         >
           Flash FrameOS & set it up
@@ -604,11 +672,21 @@ function StandaloneCard(): JSX.Element {
         {standaloneIssue && board ? <span className="frame-tool-muted text-xs">{standaloneIssue}</span> : null}
       </div>
       <div className="frame-tool-muted text-xs leading-5">
-        This installs the latest FrameOS release on the board, after checking its signature, then sends these settings,
-        your Wi-Fi and the scenes over the cable. On its first start the board prepares its storage, which can take a
-        few minutes. Keep it plugged in until it is done.
+        {cloudWanted
+          ? 'This installs the latest FrameOS release on the board, after checking its signature, then sends these settings, your Wi-Fi and the link to your account over the cable. FrameOS Cloud sends the scenes once the frame is online.'
+          : 'This installs the latest FrameOS release on the board, after checking its signature, then sends these settings, your Wi-Fi and the scenes over the cable.'}{' '}
+        On its first start the board prepares its storage, which can take a few minutes. Keep it plugged in until it is
+        done.
       </div>
       <RunStatus />
+      {cloudSent ? (
+        <div className="text-sm leading-6 text-[color:var(--tool-strong)]" data-testid="flasher-cloud-sent">
+          The frame shows up in your account once it is online.{' '}
+          <a className="underline" href={FRAMES_PAGE}>
+            Open your frames
+          </a>
+        </div>
+      ) : null}
     </Card>
   )
 }
@@ -668,6 +746,12 @@ function BoardToolsCard(): JSX.Element {
     usbLogs,
     usbSupported,
     lastRun,
+    cloud,
+    name,
+    linkName,
+    linkConfirm,
+    linkMessage,
+    linkDone,
   } = useValues(flasherLogic)
   const {
     connectBoard,
@@ -678,13 +762,75 @@ function BoardToolsCard(): JSX.Element {
     applyToolWifi,
     restartBoard,
     runUpdate,
+    setLinkName,
+    linkBoard,
   } = useActions(flasherLogic)
   return (
     <Card title="Board tools">
       <div className={mutedClass}>
         For a board that already runs FrameOS: see its log, change its Wi-Fi, or update its firmware without losing its
         settings and scenes.
+        {cloud && !cloud.inside
+          ? ' Signed in to FrameOS Cloud, this page can also add such a board to your account without flashing it.'
+          : ''}
       </div>
+      {cloud?.inside ? (
+        <div className="frameos-inset space-y-2 rounded-xl border p-3" id={LINK_TOOL_ID} data-testid="flasher-link-board">
+          <div className="text-sm font-semibold text-[color:var(--tool-strong)]">
+            Add a board that already runs FrameOS to your account
+          </div>
+          <div className="frame-tool-muted text-xs leading-5">
+            Nothing is flashed: the board keeps its Wi-Fi, its settings and its scenes, and becomes a frame of your
+            FrameOS Cloud account. For a frame that was set up with no account, and for one whose own page you cannot
+            reach to link it by its code.
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <Field label="Its name in FrameOS Cloud">
+              <input
+                className={inputClass}
+                value={linkName}
+                placeholder={name.trim() || 'FrameOS'}
+                {...NOT_A_LOGIN}
+                onChange={(event) => setLinkName(event.target.value)}
+              />
+            </Field>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={busy || toolBusy || !usbSupported}
+              onClick={() => linkBoard(false)}
+            >
+              Link this board to my account
+            </button>
+          </div>
+          {linkConfirm ? (
+            <div className="space-y-2 text-sm leading-6 text-[color:var(--tool-strong)]" data-testid="flasher-link-confirm">
+              <div>{linkConfirm}</div>
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                disabled={busy || toolBusy || !usbSupported}
+                onClick={() => linkBoard(true)}
+              >
+                Take it from the backend and link it
+              </button>
+            </div>
+          ) : null}
+          {linkMessage ? (
+            <div className="text-sm leading-6 text-[color:var(--tool-strong)]" data-testid="flasher-link-message">
+              {linkMessage}
+              {linkDone ? (
+                <>
+                  {' '}
+                  <a className="underline" href={FRAMES_PAGE}>
+                    Open your frames
+                  </a>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -758,8 +904,43 @@ function BoardToolsCard(): JSX.Element {
   )
 }
 
-export function FlasherApp(): JSX.Element {
+/** The flasher itself, at either address: what it sets up, a setup file, the tools. */
+function FlasherBody(): JSX.Element {
   const { mode, job, waitingForBridge, problem, usbSupported, usbBlockedHere } = useValues(flasherLogic)
+  return (
+    <>
+      {!usbSupported ? (
+        <Card>
+          <div className="text-sm font-semibold text-red-500">
+            {usbBlockedHere
+              ? 'This page cannot use USB here. Open it in a tab of its own.'
+              : 'This browser cannot talk to USB devices. Open this page in Chrome or Edge on a computer.'}
+          </div>
+        </Card>
+      ) : null}
+      {mode === 'bridge' && waitingForBridge ? (
+        <Card>
+          <div className="flex items-center gap-2 text-sm">
+            <Spinner /> Waiting for the FrameOS page that opened this window…
+          </div>
+        </Card>
+      ) : null}
+      {problem && mode === 'bridge' ? (
+        <Card>
+          <div className="text-sm font-semibold text-red-500">{problem}</div>
+        </Card>
+      ) : null}
+      {job ? <JobCard /> : mode === 'bridge' ? null : <StandaloneCard />}
+      {!job && mode !== 'bridge' ? <SetupFileCard /> : null}
+      <BoardToolsCard />
+    </>
+  )
+}
+
+const SIGNATURE_NOTE =
+  'This page only installs official FrameOS releases, and checks each one’s signature in your browser first. Your settings and Wi-Fi password go straight to the board over the cable and are never uploaded.'
+
+export function FlasherApp(): JSX.Element {
   const dark = typeof document !== 'undefined' && document.documentElement.dataset.frameosTheme === 'dark'
   return (
     <div className={clsx('frame-tool-panel min-h-screen', dark && 'frameos-theme-dark')}>
@@ -778,34 +959,9 @@ export function FlasherApp(): JSX.Element {
             .
           </p>
         </header>
-        {!usbSupported ? (
-          <Card>
-            <div className="text-sm font-semibold text-red-500">
-              {usbBlockedHere
-                ? 'This page cannot use USB here. Open it in a tab of its own.'
-                : 'This browser cannot talk to USB devices. Open this page in Chrome or Edge on a computer.'}
-            </div>
-          </Card>
-        ) : null}
-        {mode === 'bridge' && waitingForBridge ? (
-          <Card>
-            <div className="flex items-center gap-2 text-sm">
-              <Spinner /> Waiting for the FrameOS page that opened this window…
-            </div>
-          </Card>
-        ) : null}
-        {problem && mode === 'bridge' ? (
-          <Card>
-            <div className="text-sm font-semibold text-red-500">{problem}</div>
-          </Card>
-        ) : null}
-        {job ? <JobCard /> : mode === 'bridge' ? null : <StandaloneCard />}
-        {!job && mode !== 'bridge' ? <SetupFileCard /> : null}
-        <BoardToolsCard />
+        <FlasherBody />
         <footer className="frame-tool-muted pb-8 text-xs leading-5">
-          This page only installs official FrameOS releases, and checks each one’s signature in your browser first. Your
-          settings and Wi-Fi password go straight to the board over the cable and are never uploaded. It counts visits
-          and flashes without cookies and without anything that identifies you.{' '}
+          {SIGNATURE_NOTE} It counts visits and flashes without cookies and without anything that identifies you.{' '}
           <a className="underline" href="https://cloud.frameos.net/legal/privacy">
             Privacy
           </a>
@@ -815,6 +971,36 @@ export function FlasherApp(): JSX.Element {
           </a>
         </footer>
       </main>
+    </div>
+  )
+}
+
+/**
+ * The cloud's own copy of the flasher (cloud/docs/flasher.md "Inside FrameOS
+ * Cloud"): the same cards with the workspace around them, which brings the
+ * theme and the way back to the frames.
+ */
+export function FlasherInCloud(): JSX.Element {
+  return (
+    <div className="frame-tool-panel mx-auto max-w-3xl space-y-5 pb-8" data-testid="flasher-in-cloud">
+      <header className="space-y-2">
+        <h1 className="frameos-strong text-3xl font-bold tracking-normal text-slate-950">Flash a frame</h1>
+        <p className={mutedClass}>
+          Install FrameOS on an ESP32 frame from this browser, over a USB cable, and add it to your account as it is
+          flashed. A board that already runs FrameOS is added without a flash, under Board tools. For a board FrameOS
+          Cloud draws for (an ESP32-C3, a Samsung EMDX on a USB stick), use Add frame on{' '}
+          <a className="underline" href={FRAMES_PAGE}>
+            your frames
+          </a>
+          . Guide:{' '}
+          <a className="underline" href="https://frameos.net/guide/flasher" target="_blank" rel="noreferrer">
+            frameos.net/guide/flasher
+          </a>
+          .
+        </p>
+      </header>
+      <FlasherBody />
+      <footer className="frame-tool-muted text-xs leading-5">{SIGNATURE_NOTE}</footer>
     </div>
   )
 }

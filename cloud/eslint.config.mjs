@@ -183,6 +183,7 @@ export default tseslint.config(
       "**/src/test/shared-spa/flasher-bridge-opener.test.ts",
       "**/src/test/shared-spa/flasher-standalone.test.ts",
       "**/src/test/shared-spa/flasher-form.test.tsx",
+      "**/src/test/shared-spa/flasher-cloud-form.test.tsx",
       // Holds the cloud's Pico boards to esp32Hardware's presets; out of the
       // tsconfig too.
       "**/src/test/shared-spa/pico-boards.test.ts",

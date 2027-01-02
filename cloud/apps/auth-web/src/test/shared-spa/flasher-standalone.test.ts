@@ -19,6 +19,7 @@ import {
 } from "../../../../../../frontend/src/utils/sceneApp";
 import { esp32SceneStoreScenes, esp32SceneStoreScenesFor } from "../../lib/scenes-patch";
 import {
+  accountLinkSettings,
   CUSTOM_BOARD,
   LAYOUT_PLACES,
   STANDALONE_MAX_SCENES,
@@ -235,6 +236,40 @@ describe("standaloneProvisioning", () => {
     expect(standaloneHostname("Kitchen Frame")).toBe("kitchen-frame");
     expect(standaloneHostname("  ***  ")).toBe("frameos");
     expect(standaloneHostname("a".repeat(40))).toHaveLength(31);
+  });
+});
+
+// cloud/docs/flasher.md "A frame for a FrameOS Cloud account": the claim code
+// the person approved in the cloud's own window (flasher-cloud-link.test.ts,
+// flasher-cloud-form.test.tsx).
+describe("standaloneProvisioning for a frame of an account", () => {
+  const cloud = "https://cloud.example";
+  const choices = {
+    board: "seeed_reterminal_e1002",
+    name: "Kitchen",
+    panel: "",
+    pins: "",
+    timeZone: "Europe/Brussels",
+    wifi: { password: "secret", ssid: "Home" },
+  };
+
+  it("has no cloud in it for a frame with no account", () => {
+    const keys = standaloneProvisioning(choices, { id: "layout-reterminal" }).settings.map((setting) => setting.key);
+    expect(keys).not.toContain("cloud_url");
+    expect(keys).not.toContain("claim_token");
+  });
+
+  it("gets the cloud's address and the claim code, a secret, after everything else", () => {
+    const plan = standaloneProvisioning(choices, null);
+    // No layout of the frame's own: what its scenes wear is the account's.
+    expect(plan.settings.at(-1)).toEqual({ key: "layout", secret: false, value: "-" });
+    expect(plan.settings[0]).toMatchObject({ key: "hardware", value: "seeed_reterminal_e1002" });
+    expect(plan.wifi).toEqual({ password: "secret", ssid: "Home" });
+    // Either key starts the board's cloud link: the address first.
+    expect(accountLinkSettings(cloud, "FRCT_abcdefghijklmnop")).toEqual([
+      { key: "cloud_url", secret: false, value: cloud },
+      { key: "claim_token", secret: true, value: "FRCT_abcdefghijklmnop" },
+    ]);
   });
 });
 

@@ -1586,10 +1586,11 @@ const USB_LOGS_TIMEOUT_MS = 15000
 const USB_REBOOT_COMMAND_TIMEOUT_MS = 10000
 
 /** `usb_api status` — parsed device status JSON. */
-export async function usbStatus(frameId: FrameId): Promise<EmbeddedUsbStatus> {
+export async function usbStatus(frameId: FrameId, options?: EmbeddedUsbApiCommandOptions): Promise<EmbeddedUsbStatus> {
   const result = await runEmbeddedUsbApiCommand(frameId, 'status', {
     timeoutMs: USB_STATUS_TIMEOUT_MS,
     mirrorOutput: false,
+    ...options,
   })
   try {
     return JSON.parse(result.text ?? '') as EmbeddedUsbStatus

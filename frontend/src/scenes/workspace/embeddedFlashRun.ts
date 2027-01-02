@@ -367,6 +367,10 @@ export interface BoardSetup {
   configuredPlatform: string
   configuredFlashSize?: string | null
   plan: ProvisioningCommands
+  /** Settings made only once the firmware is on the board and it answers,
+   * sent after the plan's: a single-use claim code, which a flash that
+   * failed should not have spent. */
+  lateSettings?: () => Promise<EmbeddedProvisioningSetting[]>
   /** Sent before the Wi-Fi reboot, read once the board answers; none, and
    * the frame gets them once it connects (a backend's) or has none yet. */
   scenes: () => Promise<unknown[]>
@@ -391,6 +395,15 @@ export type BoardSetupOutcome =
       skipped: EmbeddedUsbConfigKey[]
       scenesUploaded: boolean
     }
+
+/** The plan with what is only made now sent after it (BoardSetup.lateSettings). */
+export async function planWithLateSettings(
+  setup: Pick<BoardSetup, 'plan' | 'lateSettings'>
+): Promise<ProvisioningCommands> {
+  return setup.lateSettings
+    ? { ...setup.plan, settings: [...setup.plan.settings, ...(await setup.lateSettings())] }
+    : setup.plan
+}
 
 /**
  * Flash a BLANK board from the published release and provision it over the
@@ -526,10 +539,11 @@ export async function flashAndSetUpBoard(reporter: FlashReporter, setup: BoardSe
       undefined,
       firstBootWaitMs
     )
-    const { skipped } = await provisionOverUsb(reporter.frameId, setup.plan, port, reporter.setMessage)
+    const plan = await planWithLateSettings(setup)
+    const { skipped } = await provisionOverUsb(reporter.frameId, plan, port, reporter.setMessage)
     appendBrowserFlashLog(
       reporter.frameId,
-      `Provisioned ${setup.plan.settings.length - skipped.length} of ${setup.plan.settings.length} setting(s) over USB.`
+      `Provisioned ${plan.settings.length - skipped.length} of ${plan.settings.length} setting(s) over USB.`
     )
     const notice = skippedSettingsNotice(skipped)
     if (notice) {

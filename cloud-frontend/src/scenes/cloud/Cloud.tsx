@@ -32,7 +32,7 @@ interface CloudSceneProps {
 // apiFetch, whose cloud branch redirects to the Next.js /login page on the
 // first 401 (with return_to back to this route). See
 // frontend/src/utils/apiFetch.ts and cloud/docs/cloud-frames.md.
-function CloudGate({ children }: { children: ReactNode }) {
+export function CloudGate({ children }: { children: ReactNode }) {
   useMountedLogic(socketLogic)
   useMountedLogic(appsModel)
   useMountedLogic(fontsModel)

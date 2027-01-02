@@ -2633,6 +2633,36 @@
   over the cable, and on the cloud's Add frame the store's scenes by id on the
   claim token (`scene_ids`, `starterScenes.ts`, installed by
   `frame-provisioning.ts` as the frame enrolls; docs/cloud-frames.md "A3").
+  The sets ("Best for Sticky", "Real Applications") are one table for both,
+  `flasher/scenePresets.ts` over `scenePicks.ts`: the cloud reads a set off
+  it and looks each sample up in the store by its title
+  (`components/starterPresets.ts`). A set is changed there, never in a list
+  of the cloud's own.
+- **One flasher at two addresses** (`cloud/docs/flasher.md` "Inside FrameOS
+  Cloud"). `flash.frameos.net` is the page for anybody and has no session,
+  because it takes jobs from pages it does not know (the bridge). `/flash` on
+  the workspace's origin is the cloud's own copy, for someone signed in
+  (`app/flash/route.ts` decides; the SPA's `flash` page,
+  `scenes/cloud/CloudFlash.tsx`, draws the same form inside the workspace):
+  it adds the frame to the account as it is flashed, the claim code made
+  late (`BoardSetup.lateSettings`), and takes no bridge job. Keep the two
+  apart: never give the flasher's host a route that writes with the session
+  (a browser-made claim code enrolls its frame active, with the account's
+  service keys), never put it in `getAppOrigins`, and never let the cloud's
+  copy listen for a job. All the flasher's own host may know of an account is
+  one yes or no (`GET /api/flasher/account`, readable by the flasher's origin
+  alone), with which it sends a signed-in visitor to the cloud's copy. A
+  frame for an account is sent no scenes over the cable: its picks ride the
+  claim code as store ids.
+- **A board that already runs FrameOS joins an account over USB with no
+  flash** (the doc's "A board that already runs FrameOS"): Board tools on the
+  cloud's copy reads `usb_api status`, `flasher/boardLink.ts` decides what
+  the board is sent or why not (an account holds it, a backend holds it, the
+  cloud would draw for it), and the firmware starts its link at `set
+  cloud_url` + `set claim_token`. A change to what the console's status says
+  of who holds a board, or to when the firmware uses a claim code, is a
+  change to that table. Cloud-only by nature: a backend's USB card already
+  sends a frame's settings without a flash.
 
 ## Upload to frame: `docs/upload-to-frame.md`
 
