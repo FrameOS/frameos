@@ -588,6 +588,46 @@ suite "ui layout":
         if kept[x, y] != whole[x, y]: same = false
     check same
 
+  test "a square box in another colour is repainted in its own pixels, over nothing":
+    # On whole pixels a square box touches its pixels and none around them,
+    # so those are its damage, and there it hides what is under it: the page
+    # behind a box that changed was painted under it first, every pixel of
+    # the box twice (and with the pixel counted around it, a box beside it).
+    proc page(box: string): SvgNode =
+      el("div", "relative w-full h-full bg-slate-900",
+        el("div", "absolute top-[30px] w-[100px] h-[60px] " & box))
+    proc changedTo(a, b: string): tuple[damage: DlDamage, drawn: int, same: bool] =
+      let memo = UiMemo()
+      var regions: seq[UiRegion]
+      let
+        before = layoutUi(page(a), 300, 200, UiInput(), regions, memo)
+        changed = layoutUi(page(b), 300, 200, UiInput(), regions, memo)
+      var placedA, placedB: Placed
+      before.place(300, 200, placedA)
+      changed.place(300, 200, placedB)
+      result.damage = diffLists(before, placedA, before.versionsOf, changed, placedB)
+      let kept = before.picture(300, 200)
+      dlItemsDrawnForTest = 0
+      for box in result.damage.boxes:
+        let r = (x: int(floor(box.x)), y: int(floor(box.y)), w: int(ceil(box.x + box.w)) - int(floor(box.x)),
+          h: int(ceil(box.y + box.h)) - int(floor(box.y)))
+        changed.renderInto(kept.view(r.x, r.y, r.w, r.h), r.x, r.y, placedB, 300, 200)
+      result.drawn = dlItemsDrawnForTest
+      let whole = layoutUi(page(b), 300, 200).picture(300, 200)
+      result.same = true
+      for y in 0 ..< 200:
+        for x in 0 ..< 300:
+          if kept[x, y] != whole[x, y]: result.same = false
+    let onPixels = changedTo("left-[40px] bg-red-500", "left-[40px] bg-sky-500")
+    check not onPixels.damage.full and onPixels.damage.boxes == @[rect(40, 30, 100, 60)]
+    check onPixels.drawn == 1 # the box: the page is hidden under it
+    check onPixels.same
+    # A see-through box keeps what is under it.
+    let sheer = changedTo("left-[40px] bg-red-500/50", "left-[40px] bg-sky-500/50")
+    check sheer.damage.boxes == @[rect(40, 30, 100, 60)]
+    check sheer.drawn == 2
+    check sheer.same
+
   test "an <svg> in a UI that changed one element is that element's box":
     # The tree reads an <svg> anew at every render, so it is never the same
     # item: the whole of it was damage, and a chess board drew all its

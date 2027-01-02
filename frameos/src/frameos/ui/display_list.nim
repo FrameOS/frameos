@@ -345,13 +345,15 @@ proc glyphBounds(item: DlItem, g: DlGlyph, m: Mat3, clip: Rect): Rect =
       r
   b.cut(clip)
 
+proc exactBounds(item: DlItem, m: Mat3): Rect {.raises: [].}
+
 proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
   ## The pixels the item can touch on the target, `m` its units onto the
   ## target's pixels and `clip` where it shows (w < 0: all); w = 0 for none.
   let k = keyOf(m)
   if item.bounds.w >= 0 and item.boundsFor == k:
     return item.bounds.cut(clip)
-  if item.bounds.w >= 0 and item.boundsFor[0] == k[0] and item.boundsFor[1] == k[1] and
+  if item.kind != dlRect and item.bounds.w >= 0 and item.boundsFor[0] == k[0] and item.boundsFor[1] == k[1] and
       item.boundsFor[2] == k[2] and item.boundsFor[3] == k[3]:
     # Only moved since it was measured (a box that moved, a scroll): those
     # bounds moved, a hair wider for the rounding of the sums. An item seen in
@@ -369,7 +371,18 @@ proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
     b = if item.path.isNil: rect(0, 0, 0, 0)
         else: pathBounds(item.path, m * translate(vec2(item.x, item.y)), item.stamp)
   of dlRect:
-    b = if item.w == 0 or item.h == 0: rect(0, 0, 0, 0) else: squareBounds(item.x, item.y, item.w, item.h, m)
+    if item.w == 0 or item.h == 0:
+      b = rect(0, 0, 0, 0)
+    else:
+      # On whole pixels it touches its own and none around them (pixie fills
+      # it as runs, fillWholePixels): its box, so that a box in another
+      # colour is repainted in its own pixels, and there hides what is under
+      # it (hidesBand). With the pixel any other fill may blend into around
+      # it, its backdrop was painted under every box that changed, and then
+      # the box: each of its pixels twice.
+      b = item.exactBounds(m)
+      if b.w < 0:
+        b = squareBounds(item.x, item.y, item.w, item.h, m)
   of dlGradient:
     b = if item.shape.isNil: rect(0, 0, 0, 0) else: pathBounds(item.shape, m)
   of dlStroke:
@@ -1225,7 +1238,7 @@ type
     rects*: seq[Rect]   ## then repainted: what scrolled in, and everything else that changed
     leap*: bool         ## it moved by `most` of its size or more: nothing looked at
 
-proc exactBounds(item: DlItem, m: Mat3): Rect =
+proc exactBounds(item: DlItem, m: Mat3): Rect {.raises: [].} =
   ## The pixels a square box or a shape along the axes covers under `m`, all
   ## on whole pixels (w < 0: not such an item, or not so placed).
   result = rect(0, 0, -1, -1)
