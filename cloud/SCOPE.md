@@ -18,13 +18,19 @@ E2E (`scripts/e2e-frameos.sh`), and the accounting module — a double-entry
 ledger in `packages/ledger`, AI metering, the per-account AI switch and
 daily cap, AI credit (built, not open yet), plans and subscriptions, paid plans sold through
 Stripe (`docs/billing.md`), and `/admin/billing`
-(`docs/accounting-todo.md`, which also holds the billing todo).
+(`docs/accounting-todo.md`, which also holds the billing todo), and
+organizations, projects and shared frames (`docs/cloud-frames.md` "Projects
+and sharing": an organization owns frames, its members use all of them, a
+guest uses the frames shared with them, invitation links bring both in).
 
 Keep out until there is a concrete product design (scope names for these
 are already reserved in the device-flow allowlist, but no feature
 endpoints exist):
 
-- Cloud organizations, projects, memberships, and invitations.
+- Roles and permissions inside an organization (there is an owner and
+  members, nothing finer), sharing one project with one person, moving a
+  frame to another organization, service keys per project, and making a
+  second organization.
 - Hosted backend lifecycle.
 - Storage and asset backup billing (config backups have fixed caps only).
 - Placeholder service packages or UI packages.

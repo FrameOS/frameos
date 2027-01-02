@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recordAuditEvent } from "../../../../../../src/lib/audit";
-import { frameForAccount } from "../../../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../../../src/lib/frame-access";
 import { readSession } from "../../../../../../src/lib/session";
 import { POST } from "./route";
 
@@ -23,9 +23,12 @@ vi.mock("../../../../../../src/lib/session", () => ({
 vi.mock("../../../../../../src/lib/audit", () => ({
   recordAuditEvent: vi.fn(() => Promise.resolve()),
 }));
-vi.mock("../../../../../../src/lib/frames", async (importOriginal) => ({
+// Whose switches these are is frame-access.ts's answer (the owner and the
+// members of the frame's organization, never a guest), held through the real
+// tables by src/test/integration/projects-sharing.integration.test.ts.
+vi.mock("../../../../../../src/lib/frame-access", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  frameForAccount: vi.fn(),
+  frameForMemberOr: vi.fn(),
 }));
 vi.mock("../../../../../../src/lib/device-flow", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -33,7 +36,7 @@ vi.mock("../../../../../../src/lib/device-flow", async (importOriginal) => ({
 }));
 
 const sessionMock = vi.mocked(readSession);
-const frameMock = vi.mocked(frameForAccount);
+const frameMock = vi.mocked(frameForMemberOr);
 const auditMock = vi.mocked(recordAuditEvent);
 
 const frameId = "11111111-2222-3333-4444-555555555555";
@@ -67,7 +70,7 @@ function post(body: unknown) {
 beforeEach(() => {
   updates = [];
   sessionMock.mockResolvedValue({ accountId, providerSubject: "subject" } as never);
-  frameMock.mockResolvedValue(frameRow());
+  frameMock.mockResolvedValue({ frame: frameRow() } as never);
   auditMock.mockClear();
 });
 
@@ -98,7 +101,9 @@ describe("POST /api/frames/[frameId]/voice/permissions", () => {
   });
 
   it("keeps the switches it was not sent, and writes nothing for a save that changes nothing", async () => {
-    frameMock.mockResolvedValue(frameRow({ voicePermissions: { create_scenes: true, use_scenes: false } }));
+    frameMock.mockResolvedValue({
+      frame: frameRow({ voicePermissions: { create_scenes: true, use_scenes: false } }),
+    } as never);
     const same = await post({ use_scenes: false });
     await expect(same.json()).resolves.toEqual({
       status: "unchanged",
@@ -127,8 +132,14 @@ describe("POST /api/frames/[frameId]/voice/permissions", () => {
   it("is the owner's alone", async () => {
     sessionMock.mockResolvedValueOnce(null as never);
     expect((await post({ use_scenes: false })).status).toBe(401);
-    frameMock.mockResolvedValueOnce(null as never);
+    frameMock.mockResolvedValueOnce({ error: "invalid_frame", status: 404 });
     expect((await post({ use_scenes: false })).status).toBe(404);
+    // Somebody the frame is shared with: the AI budget and the albums a
+    // spoken request uses are the owner's.
+    frameMock.mockResolvedValueOnce({ error: "guest_not_allowed", status: 403 });
+    const guest = await post({ use_scenes: false });
+    expect(guest.status).toBe(403);
+    await expect(guest.json()).resolves.toEqual({ error: "guest_not_allowed" });
     expect(updates).toEqual([]);
   });
 });

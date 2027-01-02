@@ -14,6 +14,7 @@ import {
 } from "../../../../../../../src/lib/device-flow";
 import { rateLimitResponse } from "../../../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../../../src/lib/session";
+import { withholdKeysOfYankedVersion } from "../../../../../../../src/lib/frame-scenes";
 import { syncLatestVersion } from "../../../../../../../src/lib/store-version-write";
 
 export const runtime = "nodejs";
@@ -102,6 +103,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   // index advertised (and whose `?v=N` cover URL names it) hands the pointer
   // to the one the download route now serves by default, and unyanking a
   // newer one hands it back.
+  const authorAccountId = session.accountId;
   const outcome = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(storeSceneVersions)
@@ -115,6 +117,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .returning({ version: storeSceneVersions.version });
     if (!updated) {
       return undefined;
+    }
+    // A frame of somebody else's that held this version moves to other code
+    // by this: the scene keeps no service keys of theirs there.
+    if (body.yanked) {
+      await withholdKeysOfYankedVersion(tx, {
+        accountId: authorAccountId,
+        sceneId: scene.id,
+        version: versionNumber,
+      });
     }
     return { latestVersion: await syncLatestVersion(tx, scene.id) };
   });

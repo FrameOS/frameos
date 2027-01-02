@@ -17,11 +17,15 @@ import {
   sceneStateEventCommand,
   type SceneEventCommand,
 } from "../../../../../../src/lib/frame-events";
+import { isGuestOnFrame } from "../../../../../../src/lib/frame-access";
 import {
   buildScenesPayloadForFrame,
   enqueueFrameCommand,
   frameContractProfile,
   frameForAccount,
+  frameHoldsScenesToGrants,
+  guestNeedsNewerFrameos,
+  guestNeedsNewerFrameosDetail,
   maxScenesPayloadBytes,
   supersedePendingCommands,
 } from "../../../../../../src/lib/frames";
@@ -35,6 +39,7 @@ import { heldBesideOwnScenes } from "../../../../../../src/lib/own-scenes";
 import { deviceSceneIdForFrame } from "../../../../../../src/lib/scene-images";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { scenesForFrame } from "../../../../../../src/lib/retired-apps";
+import { previewGrantsOf } from "../../../../../../src/lib/scene-origin";
 import { withPreviewSettingGrants } from "../../../../../../src/lib/scene-preview-grants";
 import {
   previewListUnavailableDetail,
@@ -308,6 +313,13 @@ export async function POST(
           scenes: compiled,
         });
       }
+      // A guest's preview is code of the guest's own: it reads none of the
+      // owner's service keys, and does not go to a frame whose FrameOS
+      // would let it (docs/cloud-frames.md "What a guest may not do").
+      const guest = await isGuestOnFrame(db, session.accountId, frame);
+      if (guest && !frameHoldsScenesToGrants(frame)) {
+        return jsonError(guestNeedsNewerFrameos, 409, { detail: guestNeedsNewerFrameosDetail });
+      }
       // In the form this frame's firmware reads: an older one gets a retired
       // Nim app's keyword back (data/immich), as the assignment push does.
       const bundle = scenesForFrame(scenes, frame.frameosVersion);
@@ -322,10 +334,8 @@ export async function POST(
       }
       // ...and a store scene among the previewed with the service keys its
       // install was granted, none when it is not installed.
-      const delivered = sceneListWithPreview(
-        assigned.scenes,
-        await withPreviewSettingGrants(db, frame, assigned.scenes, bundle),
-      );
+      const previewed = await withPreviewSettingGrants(db, frame, assigned.scenes, bundle, { guest });
+      const delivered = sceneListWithPreview(assigned.scenes, previewed);
       // The same digest the assignment push uses (buildScenesPayloadForFrame):
       // the device stores it opaquely and echoes it in scene_ack, which is
       // how the workspace can tell this ad-hoc set apart from the assigned one.
@@ -337,14 +347,24 @@ export async function POST(
       // bundle is spent (scenePreviewsByFrame): the shown scene's name.
       const shownScene = (scenes as { id: string; name?: unknown }[]).find((scene) => scene.id === sceneId) ??
         (scenes as { id: string; name?: unknown }[])[0];
+      // The keys the shown scene was sent with, for when a later push sends
+      // it again (scene-preview-grants.ts withKeptPreviewGrants).
+      const shownSettings = previewGrantsOf(
+        previewed.find((scene) => (scene as { id?: unknown } | null)?.id === shownScene?.id),
+      );
       payload = {
         checksum,
         preview: {
+          // Whose preview it is, when not the owner's: its Photos links read
+          // as placeholders to anybody else who uses the frame (the
+          // scene-preview route).
+          ...(session.accountId === frame.accountId ? {} : { by: session.accountId }),
           name: typeof shownScene?.name === "string" && shownScene.name ? shownScene.name : "Preview",
           // The shown scene itself, for the preview row's "Install"; only the
           // newest push keeps it (enqueueFrameCommand trims the rest).
           scene: shownScene ?? null,
           scene_id: sceneId ?? shownScene?.id ?? null,
+          ...(shownSettings ? { settings: shownSettings } : {}),
           source: "editor",
         },
         scenes: delivered,

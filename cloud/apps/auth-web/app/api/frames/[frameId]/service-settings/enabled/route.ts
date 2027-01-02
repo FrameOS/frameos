@@ -11,9 +11,9 @@ import {
 } from "../../../../../../src/lib/device-flow";
 import {
   enqueueServiceSettingsRefresh,
-  frameForAccount,
   frameServiceSettingsScope,
 } from "../../../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../../../src/lib/frame-access";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../../src/lib/session";
 
@@ -56,11 +56,13 @@ export async function POST(
     return response;
   }
   const { frameId } = await params;
-  // Owner-only: frameForAccount is the ownership check.
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
-    return jsonError("invalid_frame", 404);
+  // The owner's keys: the owner's and its organization's members' switch,
+  // never a guest's (frame-access.ts).
+  const owned = await frameForMemberOr(db, session.accountId, frameId);
+  if ("error" in owned) {
+    return jsonError(owned.error, owned.status);
   }
+  const { frame } = owned;
 
   const body = await readJsonObject(request);
   if (typeof body.enabled !== "boolean") {

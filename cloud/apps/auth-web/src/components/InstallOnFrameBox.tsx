@@ -4,6 +4,9 @@ import { MonitorUp } from "lucide-react";
 import { useState } from "react";
 
 export type InstallableFrame = {
+  // As what the visitor uses the frame (frame-access.ts). A guest's install
+  // is granted no API key: the keys are the owner's to give.
+  access?: "owner" | "member" | "guest";
   connected: boolean;
   id: string;
   name: string;
@@ -59,9 +62,9 @@ export function InstallOnFrameBox({
         body: JSON.stringify({
           scene_id: sceneId,
           scene_version: sceneVersion,
-          settings_groups: granted.filter((key) =>
-            declaredSettingsGroups.some((group) => group.key === key),
-          ),
+          settings_groups: guest
+            ? []
+            : granted.filter((key) => declaredSettingsGroups.some((group) => group.key === key)),
           ...(replaceOwnScenes ? { replace_own_scenes: true } : {}),
         }),
         headers: { "content-type": "application/json" },
@@ -93,6 +96,7 @@ export function InstallOnFrameBox({
   }
 
   const selected = frames.find((frame) => frame.id === frameId);
+  const guest = selected?.access === "guest";
 
   return (
     <section className="card install-box">
@@ -108,7 +112,14 @@ export function InstallOnFrameBox({
             Adds <strong>{sceneName}</strong>{" "}to the frame&apos;s scenes and
             deploys it. Scenes already on the frame stay.
           </p>
-          {declaredSettingsGroups.length > 0 ? (
+          {declaredSettingsGroups.length > 0 && guest ? (
+            <p className="copy">
+              This scene asks for API keys ({declaredSettingsGroups.map((group) => group.title).join(", ")}).{" "}
+              {selected?.name ?? "This frame"} is shared with you and runs on its owner&apos;s keys: the scene is
+              installed without them until its owner allows them.
+            </p>
+          ) : null}
+          {declaredSettingsGroups.length > 0 && !guest ? (
             <fieldset className="install-box__grants">
               <legend>This scene asks for your API keys</legend>
               <p className="copy">
@@ -219,6 +230,10 @@ export function InstallOnFrameBox({
 
 function installError(code: string | undefined, max: number | undefined) {
   switch (code) {
+    case "guest_needs_newer_frameos":
+      return "This frame is shared with you, and its FrameOS is too old for you to put a scene on it. Update FrameOS on it first, or ask its owner to add the scene.";
+    case "guest_not_allowed":
+      return "This frame is shared with you, and it has scenes of its own that installing would remove. That is for its owner to decide.";
     case "login_required":
       return "Your session expired. Sign in again and retry.";
     case "frame_not_active":

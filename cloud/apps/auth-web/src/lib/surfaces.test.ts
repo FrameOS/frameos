@@ -307,6 +307,8 @@ describe("surface routing", () => {
       ["/account/developer", "/account/developer"],
       ["/admin/scenes", "/admin/scenes"],
       ["/device", "/device"],
+      ["/invite", "/invite"],
+      ["/invite/FRIN_abc", "/invite/FRIN_abc"],
     ]) {
       expectRoute(`https://cloud.frameos.net${legacy}`, {
         kind: "redirect",
@@ -467,6 +469,8 @@ describe("surface routing", () => {
       "/scenes?page=cloud",
       "/admin/scenes",
       "/device",
+      "/invite",
+      "/invite/FRIN_abc",
     ]) {
       expect(
         resolveSurfaceRoute(new URL(`https://cloud.frameos.net${path}`)),

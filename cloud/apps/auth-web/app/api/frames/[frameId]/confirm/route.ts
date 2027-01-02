@@ -6,7 +6,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { csrfResponse } from "../../../../../src/lib/csrf";
 import { jsonError, requireDatabase } from "../../../../../src/lib/device-flow";
 import { applyProvisioningScenes } from "../../../../../src/lib/frame-provisioning";
-import { frameForAccount, frameSummary } from "../../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../../src/lib/frame-access";
+import { frameSummary } from "../../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../src/lib/session";
 
@@ -50,10 +51,11 @@ export async function POST(
   }
 
   const { frameId } = await params;
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
-    return jsonError("invalid_frame", 404);
+  const owned = await frameForMemberOr(db, session.accountId, frameId);
+  if ("error" in owned) {
+    return jsonError(owned.error, owned.status);
   }
+  const { frame } = owned;
   if (frame.status === "revoked") {
     return jsonError("frame_revoked", 409);
   }

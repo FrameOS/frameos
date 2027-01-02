@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonError, requireDatabase } from "../../../../../src/lib/device-flow";
 import { csrfResponse } from "../../../../../src/lib/csrf";
 import { discardScenePreview, frameForAccount, scenePreviewScene } from "../../../../../src/lib/frames";
+import { hasPhotoShareLink, PhotoLinkRedactor } from "../../../../../src/lib/photos/share-links-in-scenes";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../src/lib/session";
 
@@ -34,11 +35,19 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!frame) {
     return jsonError("invalid_frame", 404);
   }
-  const preview = await scenePreviewScene(db, frame.id);
-  if (!preview) {
+  const found = await scenePreviewScene(db, frame.id);
+  if (!found) {
     return jsonError("no_preview", 404);
   }
-  return NextResponse.json(preview);
+  const { by, preview, scene } = found;
+  // A Photos share link is its maker's alone (docs/photos.md): to anybody
+  // else who uses the frame it reads as a placeholder. A preview from before
+  // the pusher was kept, or the voice chat's, is the owner's.
+  const theirs = (by ?? frame.accountId) !== session.accountId;
+  return NextResponse.json({
+    preview,
+    scene: theirs && hasPhotoShareLink(scene) ? new PhotoLinkRedactor().redact(scene) : scene,
+  });
 }
 
 // The preview row's "Discard": the preview is over, so the push of the

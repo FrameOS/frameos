@@ -111,6 +111,14 @@ DELETE FROM frame_enrollment_tokens
 WHERE (used_at IS NOT NULL AND used_at < now() - make_interval(days => :'retention_days'::int))
    OR expires_at < now() - make_interval(days => :'retention_days'::int);
 
+-- Invitation links (docs/cloud-frames.md "Projects and sharing"): one that
+-- was used or ran out has nothing left to do (one taken back is deleted
+-- there and then). Who a link let in is the membership or the share it
+-- made, never this row.
+DELETE FROM invitations
+WHERE (accepted_at IS NOT NULL AND accepted_at < now() - make_interval(days => :'retention_days'::int))
+   OR expires_at < now() - make_interval(days => :'retention_days'::int);
+
 DELETE FROM frame_commands
 WHERE status IN ('acked', 'failed', 'expired')
   AND created_at < now() - make_interval(days => :'retention_days'::int);

@@ -25,6 +25,7 @@ import {
   frameMetrics,
   frames,
   frameSceneAssignments,
+  frameShares,
   linkedClients,
   sessions,
   storeScenes,
@@ -3840,6 +3841,57 @@ describe("browser socket", () => {
     device.ws.close();
     lateDevice.ws.close();
     otherDevice.ws.close();
+    fleet.ws.close();
+  });
+
+  // cloud/docs/cloud-frames.md "Projects and sharing": a guest's page hears
+  // the frame like its owner's, and stops when the share is taken away.
+  it("streams a shared frame to a guest's sockets, until the share ends", async () => {
+    const { frame, privateKey, token } = await createFrameFixture();
+    const kept = await createFrameForAccount(frame.accountId);
+    const [guest] = await db.insert(accounts).values({ displayName: "Guest" }).returning();
+    const guestSession = await createBrowserSession(guest!.id);
+    const frameUpdate = (id: string) => (msg: Record<string, unknown>) =>
+      msg.event === "update_frame" && (msg.data as Record<string, unknown>).id === id;
+
+    // Not shared yet: no socket on the frame for a stranger.
+    expect(
+      await expectUpgradeRejected(`/api/frames/${frame.id}/updates`, {
+        cookie: `frameos_cloud_session=${guestSession}`,
+      }),
+    ).toBe(403);
+
+    await db.insert(frameShares).values({ accountId: guest!.id, frameId: frame.id });
+    // The fleet socket opens after the share: the hub reads who uses what
+    // as it attaches.
+    const fleet = await openFleetBrowser(guestSession);
+    const browser = await openBrowser(frame.id, guestSession);
+    await hub.sweep();
+
+    const device = await openDevice(token);
+    await handshake(device, privateKey);
+    await fleet.next(frameUpdate(frame.id), "the guest's fleet socket hears the shared frame");
+    await browser.next(frameUpdate(frame.id), "the guest's frame socket hears it");
+
+    // The owner's other frame is none of the guest's business.
+    const keptDevice = await openDevice(kept.token);
+    await handshake(keptDevice, kept.privateKey);
+    await expect(
+      fleet.next(frameUpdate(kept.frame.id), "a frame that was not shared", 500),
+    ).rejects.toThrow(/Timed out/);
+
+    // The share ends: the frame socket is closed at the next sweep and the
+    // fleet socket hears no more of the frame.
+    await db.delete(frameShares).where(eq(frameShares.frameId, frame.id));
+    await hub.sweep();
+    expect(await browser.closed).toBe(4401);
+    device.send({ id: randomUUID(), metrics: { cpu: 5 }, type: "metrics" });
+    await expect(
+      fleet.next((msg) => msg.event === "new_metrics", "metrics after the share ended", 500),
+    ).rejects.toThrow(/Timed out/);
+
+    device.ws.close();
+    keptDevice.ws.close();
     fleet.ws.close();
   });
 

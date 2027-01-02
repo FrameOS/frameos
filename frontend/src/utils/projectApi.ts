@@ -130,7 +130,8 @@ export function projectApiPathForProject(projectId: number | null | undefined, p
 }
 
 /** The cloud and a frame's own admin UI serve unscoped /api paths: there is
- * no project to look up, and the cloud has no /api/projects at all. Every
+ * no project to look up, and the cloud's projects are folders of frames, not
+ * a prefix of its routes (models/projectsModel.ts). Every
  * caller that resolves a URL itself (an XHR upload, an <img> fetch) goes
  * through here, not only apiFetch, so the check lives here. */
 export function hasProjectScope(): boolean {

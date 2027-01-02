@@ -369,6 +369,9 @@ async function enrollWithClaimToken(
         .insert(frames)
         .values({
           accountId: token.accountId,
+          // The project that was open when the token was minted; without
+          // one the database puts the frame in its owner's first.
+          ...(token.projectId ? { projectId: token.projectId } : {}),
           frameosVersion: input.frameosVersion ?? null,
           hardware: input.hardware,
           linkedClientId: linkedClient.id,

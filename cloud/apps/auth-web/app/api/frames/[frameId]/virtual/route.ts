@@ -5,6 +5,7 @@ import { recordAuditEvent } from "../../../../../src/lib/audit";
 import { csrfResponse } from "../../../../../src/lib/csrf";
 import { jsonError, readJsonObject, requireDatabase } from "../../../../../src/lib/device-flow";
 import { getCloudBaseUrl } from "../../../../../src/lib/env";
+import { isGuestOnFrame } from "../../../../../src/lib/frame-access";
 import { frameForAccount } from "../../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../src/lib/session";
@@ -32,6 +33,16 @@ export const runtime = "nodejs";
 //   -> 200 {"virtual": {…}} — a new size is drawn at once; `reset_link`
 //      replaces the view link's secret, and every copy of the old link stops
 //      working with that request.
+/** What the route says of the frame: to a guest, without its links. */
+function detailsFor(
+  guest: boolean,
+  frame: Parameters<typeof virtualFrameDetails>[0],
+  virtual: Parameters<typeof virtualFrameDetails>[1],
+) {
+  const details = virtualFrameDetails(frame, virtual, getCloudBaseUrl());
+  return guest ? { ...details, image_url: null, view_url: null } : details;
+}
+
 async function ownedVirtualFrame(frameId: string) {
   const refused = (response: NextResponse) => ({ ok: false as const, response });
   const session = await readSession();
@@ -54,6 +65,10 @@ async function ownedVirtualFrame(frameId: string) {
     accountId: session.accountId,
     db,
     frame,
+    // The view link shows the frame to whoever holds it, for as long as it
+    // stands: handing the frame on, which is its owner's and the members'
+    // (docs/cloud-frames.md "What a guest may not do").
+    guest: await isGuestOnFrame(db, session.accountId, frame),
     ok: true as const,
     providerSubject: session.providerSubject,
     virtual,
@@ -77,7 +92,7 @@ export async function GET(
     return owned.response;
   }
   return NextResponse.json(
-    { virtual: virtualFrameDetails(owned.frame, owned.virtual, getCloudBaseUrl()) },
+    { virtual: detailsFor(owned.guest, owned.frame, owned.virtual) },
     // The answer holds the view link.
     { headers: { "cache-control": "no-store" } },
   );
@@ -115,6 +130,9 @@ export async function POST(
   }
   if (body.reset_link !== undefined && typeof body.reset_link !== "boolean") {
     return jsonError("invalid_reset_link", 400);
+  }
+  if (body.reset_link === true && owned.guest) {
+    return jsonError("guest_not_allowed", 403);
   }
   const current = virtualFrameSize(frame.hardware);
   const width = body.width === undefined ? current.width : body.width;
@@ -161,7 +179,7 @@ export async function POST(
   }
 
   return NextResponse.json(
-    { virtual: virtualFrameDetails(frame, virtual, getCloudBaseUrl()) },
+    { virtual: detailsFor(owned.guest, frame, virtual) },
     { headers: { "cache-control": "no-store" } },
   );
 }

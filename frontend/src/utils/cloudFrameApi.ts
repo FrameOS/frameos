@@ -384,6 +384,10 @@ export function cloudSceneDeployErrorMessage(code: string | null | undefined, st
       return `A frame can have up to ${CLOUD_FRAME_MAX_SCENES} scenes. Remove one first`
     case 'frame_has_own_scenes':
       return "This frame has scenes of its own that FrameOS Cloud does not hold, and this would remove them. Import them on the frame's page first"
+    case 'guest_needs_newer_frameos':
+      return 'This frame is shared with you, and its FrameOS is too old for you to put a scene on it. Update FrameOS on it first, or ask its owner to add the scene'
+    case 'guest_not_allowed':
+      return 'This frame is shared with you, and this is for its owner to do'
     default:
       return code ? `Failed to push the scenes (${code})` : `Failed to push the scenes (HTTP ${status})`
   }

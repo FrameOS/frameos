@@ -106,6 +106,22 @@ export default function PrivacyPage() {
         public only when you publish it.
       </p>
       <p className="copy">
+        You can share a frame with someone, or invite them into your
+        organization, with a link you send them yourself: we send no mail for
+        it and are never told their address. Whoever opens the link sees your
+        display name and the names of the frames it is for. People who use a
+        frame together see each other: the members of an organization see one
+        another&rsquo;s display name and email address and those of the guests
+        on its frames, and a guest sees the display name of the frame&rsquo;s
+        owner. Everyone who uses a frame sees what is on it (its scenes,
+        settings, logs and pictures) and what was done to it and when; the
+        owner and the members also see by whom. That record is kept with the
+        frame&rsquo;s owner. Your private scenes stay yours, but a scene you
+        put on a shared frame can be read, at the version the frame has, by
+        the others who use that frame, without the link to a Photos album in
+        it: the frame plays the album, and they are not given the link.
+      </p>
+      <p className="copy">
         A scene can be drawn on our servers instead of on the frame: for a
         virtual frame, for a frame set to render on the server, and for a
         preview in the AI chat. The scene then asks the services it shows
@@ -301,6 +317,11 @@ export default function PrivacyPage() {
           ask again. Strictly necessary for a function you asked for.
         </li>
         <li>
+          <strong>Invitation cookie</strong> — holds the invitation link you
+          opened until you have answered it, a day at most, so that it
+          survives signing in or signing up. Strictly necessary.
+        </li>
+        <li>
           <strong>Analytics storage</strong> — set by PostHog only after you
           accept. Declining leaves it unset.
         </li>
@@ -397,6 +418,16 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Frame logs and metrics</strong> — 30 days.
+        </li>
+        <li>
+          <strong>Invitation links</strong> — a week after they were used or
+          ran out. One you take back is deleted at once.
+        </li>
+        <li>
+          <strong>What you did on someone else&rsquo;s frame</strong> — the
+          entry stays in that frame&rsquo;s activity for its owner. When you
+          delete your account it stops saying who it was: your account, your
+          sign-in and your IP address are taken out of it.
         </li>
         <li>
           <strong>Voice recordings</strong> — not kept. The text of what was

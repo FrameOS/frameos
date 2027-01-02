@@ -12,6 +12,7 @@ import {
   requireDatabase,
 } from "../../../../../src/lib/device-flow";
 import { deviceScenesSummary } from "../../../../../src/lib/device-scenes";
+import { isGuestOnFrame } from "../../../../../src/lib/frame-access";
 import {
   assignedSceneVersion,
   assignScenesToFrame,
@@ -85,11 +86,14 @@ export async function GET(
   // What the frame was already running when it joined (`scenes_get`), for
   // the workspace's import banner: names and the verdict, never a scene body.
   // null when the frame reported nothing. Acted on at /device-scenes.
-  const [deviceScenes] = await db
-    .select()
-    .from(frameDeviceScenes)
-    .where(eq(frameDeviceScenes.frameId, frame.id))
-    .limit(1);
+  // The owner's and the members' to act on: a guest is offered nothing.
+  const [deviceScenes] = (await isGuestOnFrame(db, session.accountId, frame))
+    ? []
+    : await db
+        .select()
+        .from(frameDeviceScenes)
+        .where(eq(frameDeviceScenes.frameId, frame.id))
+        .limit(1);
   // The newest version of each scene that this frame runs: the latest, or an
   // older one when that needs a newer FrameOS (store-offered.ts).
   const runnable = await Promise.all(

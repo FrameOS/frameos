@@ -17,7 +17,8 @@ import { confirmDialog } from '../../../../utils/confirmDialogLogic'
 /** The `virtual` object of GET/POST /api/frames/{id}/virtual. */
 export interface CloudVirtualFrame {
   height: number
-  image_url: string
+  /** null to a guest, like `view_url`: the links are the owner's to give. */
+  image_url: string | null
   /** Seconds between renders while someone is looking. */
   interval_seconds: number
   /** The least a plan allows. */
@@ -25,7 +26,7 @@ export interface CloudVirtualFrame {
   render_error: string | null
   render_ms: number | null
   rendered_at: string | null
-  view_url: string
+  view_url: string | null
   viewed_at: string | null
   width: number
 }
@@ -75,8 +76,8 @@ function isCloudVirtualFrame(value: unknown): value is CloudVirtualFrame {
   }
   const record = value as Record<string, unknown>
   return (
-    typeof record.view_url === 'string' &&
-    typeof record.image_url === 'string' &&
+    (typeof record.view_url === 'string' || record.view_url === null) &&
+    (typeof record.image_url === 'string' || record.image_url === null) &&
     typeof record.width === 'number' &&
     typeof record.height === 'number'
   )

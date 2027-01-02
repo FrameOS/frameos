@@ -20,6 +20,11 @@ import {
   scenePreviewsByFrame,
   supersedePendingCommands,
 } from "../../../../src/lib/frames";
+import {
+  frameAccessFields,
+  frameForMemberOr,
+  frameWithAccess,
+} from "../../../../src/lib/frame-access";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { requireRecentAuth } from "../../../../src/lib/recent-auth";
 import { readSession } from "../../../../src/lib/session";
@@ -49,10 +54,11 @@ export async function GET(
   // frameForAccount screens the uuid shape itself, so a malformed id lands in
   // the same "invisible, not forbidden" 404 as someone else's frame.
   const { frameId } = await params;
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
+  const found = await frameWithAccess(db, session.accountId, frameId);
+  if (!found) {
     return jsonError("invalid_frame", 404);
   }
+  const { access, frame } = found;
   const [pendingTypes, previews] = await Promise.all([
     pendingCommandTypesByFrame(db, [frame.id]),
     scenePreviewsByFrame(db, [frame.id]),
@@ -60,6 +66,7 @@ export async function GET(
   return NextResponse.json({
     frame: {
       ...frameSummary(frame, await linkedClientForFrame(db, frame)),
+      ...(await frameAccessFields(db, frame, access)),
       last_metrics: frame.lastMetrics,
       last_state: frame.lastState,
       pending_command_types: pendingTypes.get(frame.id) ?? [],
@@ -204,11 +211,14 @@ export async function DELETE(
     return stale;
   }
 
+  // The owner's and its organization's members': a guest leaves a frame
+  // (DELETE …/sharing/{own id}), and never takes it from the others.
   const { frameId } = await params;
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
-    return jsonError("invalid_frame", 404);
+  const owned = await frameForMemberOr(db, session.accountId, frameId);
+  if ("error" in owned) {
+    return jsonError(owned.error, owned.status);
   }
+  const { frame } = owned;
 
   // Already-revoked frames just need the row gone; revoking twice is
   // harmless but revokeFrame also NOTIFYs the hub, so skip the noise.
@@ -217,7 +227,8 @@ export async function DELETE(
   }
   await db.delete(frames).where(eq(frames.id, frame.id));
   await recordAuditEvent(db, {
-    accountId: session.accountId,
+    // The row is gone, so the trail cannot find its owner by it.
+    accountId: frame.accountId,
     actor: {
       accountId: session.accountId,
       providerSubject: session.providerSubject,

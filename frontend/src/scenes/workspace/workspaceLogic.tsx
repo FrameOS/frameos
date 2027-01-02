@@ -1,6 +1,7 @@
 import { MakeLogicType, actions, afterMount, connect, events, kea, listeners, path, reducers, selectors } from 'kea'
 import { actionToUrl, router, urlToAction } from 'kea-router'
 import { framesModel } from '../../models/framesModel'
+import { projectsModel } from '../../models/projectsModel'
 import { frameHost, frameIsActive } from '../../decorators/frame'
 import { FrameScene, FrameType, FrameId } from '../../types'
 import { frameAssetFolderExpansionKey } from './expansionKeys'
@@ -967,6 +968,7 @@ export interface workspaceLogicValues {
   archivedFramesList: FrameType[] // framesModel
   frames: Record<FrameId, FrameType> // framesModel
   framesList: FrameType[] // framesModel
+  frameInProjectFilter: (frame: FrameType) => boolean // projectsModel
   allSceneOptions: WorkspaceSceneOption[]
   chatDrawerSelection: ChatDrawerSelection | null
   filteredOverviewFrames: FrameType[]
@@ -1224,8 +1226,16 @@ export interface workspaceLogicMeta {
       selectedSceneIdsByFrame: Record<FrameId, string>
     ) => string | null
     selectedScene: (selectedFrame: FrameType | null, selectedSceneId: string | null) => FrameScene | null
-    orderedActiveFramesList: (activeFramesList: FrameType[], frameOrderSnapshot: FrameId[]) => FrameType[]
-    orderedArchivedFramesList: (archivedFramesList: FrameType[], frameOrderSnapshot: FrameId[]) => FrameType[]
+    orderedActiveFramesList: (
+      activeFramesList: FrameType[],
+      frameOrderSnapshot: FrameId[],
+      frameInProjectFilter: (frame: FrameType) => boolean
+    ) => FrameType[]
+    orderedArchivedFramesList: (
+      archivedFramesList: FrameType[],
+      frameOrderSnapshot: FrameId[],
+      frameInProjectFilter: (frame: FrameType) => boolean
+    ) => FrameType[]
     homeActiveFramesList: (
       orderedActiveFramesList: FrameType[],
       frameOrderSnapshot: FrameId[],
@@ -1264,7 +1274,12 @@ export type workspaceLogicType = MakeLogicType<workspaceLogicValues, workspaceLo
 export const workspaceLogic = kea<workspaceLogicType>([
   path(['src', 'scenes', 'workspace', 'workspaceLogic']),
   connect(() => ({
-    values: [framesModel, ['activeFramesList', 'archivedFramesList', 'framesList', 'frames']],
+    values: [
+      framesModel,
+      ['activeFramesList', 'archivedFramesList', 'framesList', 'frames'],
+      projectsModel,
+      ['frameInProjectFilter'],
+    ],
   })),
   actions({
     setSearch: (search: string) => ({ search }),
@@ -1636,19 +1651,23 @@ export const workspaceLogic = kea<workspaceLogicType>([
         selectedSceneId: workspaceLogicValues['selectedSceneId']
       ): FrameScene | null => selectedFrame?.scenes?.find((scene) => scene.id === selectedSceneId) ?? null,
     ],
+    // The frames home lists the project picked (the cloud's project switcher,
+    // models/projectsModel.ts; everything elsewhere, where there is none).
     orderedActiveFramesList: [
-      (s) => [s.activeFramesList, s.frameOrderSnapshot],
+      (s) => [s.activeFramesList, s.frameOrderSnapshot, s.frameInProjectFilter],
       (
         activeFramesList: workspaceLogicValues['activeFramesList'],
-        frameOrderSnapshot: workspaceLogicValues['frameOrderSnapshot']
-      ): FrameType[] => applyFrameOrderSnapshot(activeFramesList, frameOrderSnapshot),
+        frameOrderSnapshot: workspaceLogicValues['frameOrderSnapshot'],
+        frameInProjectFilter: workspaceLogicValues['frameInProjectFilter']
+      ): FrameType[] => applyFrameOrderSnapshot(activeFramesList.filter(frameInProjectFilter), frameOrderSnapshot),
     ],
     orderedArchivedFramesList: [
-      (s) => [s.archivedFramesList, s.frameOrderSnapshot],
+      (s) => [s.archivedFramesList, s.frameOrderSnapshot, s.frameInProjectFilter],
       (
         archivedFramesList: workspaceLogicValues['archivedFramesList'],
-        frameOrderSnapshot: workspaceLogicValues['frameOrderSnapshot']
-      ): FrameType[] => applyFrameOrderSnapshot(archivedFramesList, frameOrderSnapshot),
+        frameOrderSnapshot: workspaceLogicValues['frameOrderSnapshot'],
+        frameInProjectFilter: workspaceLogicValues['frameInProjectFilter']
+      ): FrameType[] => applyFrameOrderSnapshot(archivedFramesList.filter(frameInProjectFilter), frameOrderSnapshot),
     ],
     homeActiveFramesList: [
       (s) => [s.orderedActiveFramesList, s.frameOrderSnapshot, s.frameActiveSnapshot],

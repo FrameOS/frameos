@@ -6,6 +6,7 @@ import { getCloudBaseUrl } from "../../../../src/lib/env";
 import { allowedFrameSettings, frameSummary, isValidTimeZoneName } from "../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { readSession } from "../../../../src/lib/session";
+import { projectForMember } from "../../../../src/lib/projects";
 import { createVirtualFrame, VirtualFrameQuotaError } from "../../../../src/lib/virtual-frame-create";
 import { virtualFrameDetails } from "../../../../src/lib/virtual-frame-view";
 import {
@@ -64,10 +65,26 @@ export async function POST(request: NextRequest) {
   const timezoneCandidate = parseOptionalString(body.timezone);
   const timezone = timezoneCandidate && isValidTimeZoneName(timezoneCandidate) ? timezoneCandidate : null;
 
+  // The project that was open (docs/cloud-frames.md "Projects and
+  // sharing"): the frame is then its organization's owner's, whose plan it
+  // counts against, whoever of the members makes it.
+  let ownerAccountId = session.accountId;
+  let projectId: string | undefined;
+  const requestedProjectId = parseOptionalString(body.project_id);
+  if (requestedProjectId !== undefined) {
+    const found = await projectForMember(db, session.accountId, requestedProjectId);
+    if (!found) {
+      return jsonError("invalid_project", 404);
+    }
+    ownerAccountId = found.organization.ownerAccountId;
+    projectId = found.project.id;
+  }
+
   let created: Awaited<ReturnType<typeof createVirtualFrame>>;
   try {
     created = await createVirtualFrame(db, {
-      accountId: session.accountId,
+      accountId: ownerAccountId,
+      projectId,
       height: height as number,
       name,
       timezone,
@@ -92,6 +109,7 @@ export async function POST(request: NextRequest) {
     {
       frame: {
         ...frameSummary(created.frame, created.linkedClient),
+        access: created.frame.accountId === session.accountId ? "owner" : "member",
         last_metrics: null,
         last_state: null,
         pending_command_types: [],

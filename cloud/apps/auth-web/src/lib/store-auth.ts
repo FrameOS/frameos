@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { type createDb, frameSceneAssignments, frames } from "@frameos-cloud/db";
 import { authenticateLinkedClient, linkedClientHasScope } from "./backend-auth";
+import { framesUsableBy } from "./frame-access";
 import { assignedSceneVersion } from "./frames";
 import { readSession } from "./session";
 import { storePublishScope } from "./store";
@@ -89,6 +90,26 @@ export async function canReadYankedVersion(
   ) {
     return true;
   }
+  return sessionFrameHoldsVersion(db, scene.id, version);
+}
+
+// Whether a frame the signed-in account may use (its own, its organization's
+// or one shared with it: frame-access.ts) was sent this version of the scene.
+// What a frame holds, the people who use the frame may read: the workspace
+// draws a frame's scenes from the versions it was sent, a private scene
+// somebody else put there included (docs/cloud-frames.md "Projects and
+// sharing"). That version and no other: a newer one is its author's until a
+// push of theirs moves the frame to it.
+export async function sessionFrameHoldsVersion(
+  db: ReturnType<typeof createDb>,
+  sceneId: string,
+  version: number,
+  // For somebody else's PRIVATE scene: only where its author put it on the
+  // frame. A scene that was public when it was installed and went private
+  // since is refused as it always was. (A yanked version of a scene the
+  // caller may read anyway needs no such mark.)
+  { placedByAuthor = false }: { placedByAuthor?: boolean } = {},
+) {
   const session = await readSession();
   if (!session?.accountId) {
     return false;
@@ -102,13 +123,14 @@ export async function canReadYankedVersion(
     .innerJoin(frames, eq(frames.id, frameSceneAssignments.frameId))
     .where(
       and(
-        eq(frames.accountId, session.accountId),
-        eq(frameSceneAssignments.sceneId, scene.id),
+        framesUsableBy(session.accountId),
+        eq(frameSceneAssignments.sceneId, sceneId),
+        ...(placedByAuthor ? [eq(frameSceneAssignments.placedByAuthor, true)] : []),
       ),
     );
   return held.some(
     (row) =>
       row.sceneVersion === version ||
-      assignedSceneVersion(row, scene.id) === version,
+      assignedSceneVersion(row, sceneId) === version,
   );
 }

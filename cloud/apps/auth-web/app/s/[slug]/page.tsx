@@ -26,6 +26,7 @@ import {
   hasDatabaseUrl,
 } from "../../../src/lib/env";
 import { formatDate, formatDateTime } from "../../../src/lib/format";
+import { frameAccessColumn, framesUsableBy } from "../../../src/lib/frame-access";
 import { readSession } from "../../../src/lib/session";
 import {
   canAccessPrivateScene,
@@ -307,19 +308,22 @@ export default async function ScenePage({
       ? requestedVersionRow
       : null;
 
-  // The signed-in visitor's cloud frames, for "Install on a frame". Only an
-  // active, non-pulled scene can be pushed; the box is skipped otherwise.
+  // The cloud frames the signed-in visitor uses (their own, their
+  // organization's, the ones shared with them), for "Install on a frame".
+  // Only an active, non-pulled scene can be pushed; the box is skipped
+  // otherwise.
   const installableFrames =
     session?.accountId && scene.status === "active"
       ? await db
           .select({
+            access: frameAccessColumn(session.accountId),
             connected: frames.connected,
             id: frames.id,
             name: frames.name,
             status: frames.status,
           })
           .from(frames)
-          .where(eq(frames.accountId, session.accountId))
+          .where(framesUsableBy(session.accountId))
           .orderBy(desc(frames.connected), frames.name)
       : null;
   const framesUrl = new URL("/frames/", getAccountBaseUrl()).toString();

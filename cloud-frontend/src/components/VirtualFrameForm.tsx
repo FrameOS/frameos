@@ -1,3 +1,4 @@
+import { newFrameProjectFields } from '../../../frontend/src/utils/newFrameProject'
 import { ArrowRightIcon, CheckCircleIcon, ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { useState } from 'react'
 import type { FormEvent, ReactElement } from 'react'
@@ -77,6 +78,8 @@ export function VirtualFrameForm(): ReactElement {
       height: choice ? choice.height : Number(height),
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(browserTimeZone() ? { timezone: browserTimeZone() } : {}),
+      // The project being looked at (the frames home's switcher).
+      ...newFrameProjectFields(),
       width: choice ? choice.width : Number(width),
     }
     setSubmitting(true)

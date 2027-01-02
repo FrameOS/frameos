@@ -22,6 +22,7 @@ import {
 } from "@frameos-cloud/db";
 import { linkedClientScopes } from "./backend-auth";
 import { frameIsCloudRendered } from "./cloud-rendered";
+import { accountsUsingFrame, isFrameId, usableFrame } from "./frame-access";
 import { holdServerRenderVerb } from "./server-render-state";
 import {
   deleteBlobIfUnreferenced,
@@ -37,7 +38,7 @@ import { commandTtlForFrame } from "./frame-sleep";
 import { deployProgressKindForCommand, startDeployProgress } from "./deploy-progress";
 import { requiredSettingsForScenes } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { scenesForFrame } from "./retired-apps";
-import { withSceneSettingGrants, withStoreSceneOrigin } from "./scene-origin";
+import { withKeptPreviewGrants, withSceneSettingGrants, withStoreSceneOrigin } from "./scene-origin";
 import { sceneEventMapsOf, withSceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, versionIsLayout, withSceneLayouts } from "./scene-layouts";
 import { nimSceneNames } from "./store";
@@ -431,6 +432,17 @@ export const STORE_PERMISSION_FROM = "2026.11.15";
 // written for it and newer alone, so the hub's firmware-change resync brings
 // them to a frame that updates.
 export const SCENE_KEY_GRANTS_FROM = "2026.12.8";
+
+// On a FrameOS from before that, every scene reads every key the frame holds,
+// so a guest puts no code on one (docs/cloud-frames.md "What a guest may not
+// do"): the owner's keys would be the guest's scene's to read.
+export const guestNeedsNewerFrameos = "guest_needs_newer_frameos";
+export const guestNeedsNewerFrameosDetail = `This frame is shared with you, and its FrameOS is older than ${SCENE_KEY_GRANTS_FROM}. Update it first, or ask its owner to put the scene on it.`;
+
+/** Whether this frame's FrameOS holds a scene to the keys it was granted. */
+export function frameHoldsScenesToGrants(frame: { frameosVersion: string | null }): boolean {
+  return frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, frame.frameosVersion);
+}
 
 /** The three-way answer above, for any floor. */
 export function frameSupportsSettingsFrom(
@@ -1350,6 +1362,11 @@ export function frameSummary(
     deploy_progress: frame.deployProgress,
     linked_client_id: frame.linkedClientId,
     name: frame.name,
+    // The folder the frame is in (docs/cloud-frames.md "Projects and
+    // sharing"). The list and detail routes say beside it as what the caller
+    // uses the frame (`access`); the workspace files a guest's frames under
+    // "Shared with me" by that, whatever project they are in.
+    project_id: frame.projectId,
     scenes_checksum: frame.scenesChecksum,
     schedule: frame.schedule,
     // Which service-settings groups the owner has GRANTED to this frame's
@@ -1382,30 +1399,21 @@ export function frameSummary(
   };
 }
 
-// Frame ids arrive as raw URL path segments. Postgres throws "invalid input
-// syntax for type uuid" on anything else, which surfaces as a 500 — screen
-// the shape first (same check loadOwnedScene uses for scene ids) so every
-// caller's existing "no such frame" branch returns a clean 404 instead.
-const frameIdPattern = /^[0-9a-f-]{36}$/i;
+// Screening a frame id's shape, and who may use a frame, live in
+// frame-access.ts (the hub reads them too).
+export { isFrameId };
 
-export function isFrameId(value: unknown): value is string {
-  return typeof value === "string" && frameIdPattern.test(value);
-}
-
+// The frame, if this account may USE it: its owner, a member of its
+// organization, or a guest it was shared with (frame-access.ts). The name is
+// from when a frame had one account; `frame.accountId` on the row is still
+// the owner, so a caller that goes on to count a quota or read service keys
+// takes it from the frame, never from the session.
 export async function frameForAccount(
   db: ReturnType<typeof createDb>,
   accountId: string,
   frameId: string,
 ) {
-  if (!isFrameId(frameId)) {
-    return undefined;
-  }
-  const [frame] = await db
-    .select()
-    .from(frames)
-    .where(and(eq(frames.id, frameId), eq(frames.accountId, accountId)))
-    .limit(1);
-  return frame;
+  return usableFrame(db, accountId, frameId);
 }
 
 // The link behind a frame, for callers that need its scopes (frameSummary's
@@ -1727,7 +1735,7 @@ export type ScenePreview = {
 export async function scenePreviewScene(
   db: ReturnType<typeof createDb>,
   frameId: string,
-): Promise<{ preview: ScenePreview; scene: Record<string, unknown> } | null> {
+): Promise<{ by: string | undefined; preview: ScenePreview; scene: Record<string, unknown> } | null> {
   const preview = (await scenePreviewsByFrame(db, [frameId])).get(frameId);
   if (!preview) {
     return null;
@@ -1754,7 +1762,8 @@ export async function scenePreviewScene(
   if (!scene || typeof scene !== "object" || Array.isArray(scene)) {
     return null;
   }
-  return { preview, scene: scene as Record<string, unknown> };
+  const by = (meta as Record<string, unknown>).by;
+  return { by: typeof by === "string" ? by : undefined, preview, scene: scene as Record<string, unknown> };
 }
 
 function isSceneBundlePayload(
@@ -1814,12 +1823,15 @@ export async function carriedScenePreview(
   return {
     preview: {
       carried: true,
+      ...(typeof record.by === "string" ? { by: record.by } : {}),
       name: typeof record.name === "string" && record.name ? record.name : "Preview",
       scene,
       scene_id: sceneId,
+      ...(Array.isArray(record.settings) ? { settings: record.settings } : {}),
       source: previewSource(record.source),
     },
-    scene: scene as Record<string, unknown>,
+    // Sent again held to the keys it was first sent with.
+    scene: withKeptPreviewGrants(scene as Record<string, unknown>, record.settings),
   };
 }
 
@@ -2391,6 +2403,7 @@ export async function buildScenesPayloadForFrame(
       grantedSettingsGroups: frameSceneAssignments.grantedSettingsGroups,
       id: frameSceneAssignments.id,
       layouts: frameSceneAssignments.layouts,
+      placedByAuthor: frameSceneAssignments.placedByAuthor,
       sceneAccountId: storeScenes.accountId,
       sceneId: frameSceneAssignments.sceneId,
       sceneName: storeScenes.name,
@@ -2410,6 +2423,11 @@ export async function buildScenesPayloadForFrame(
   const assignmentGroups: AssignmentSettingsGroups[] = [];
   let rawBytes = 0;
   const targetVersion = runtimeVersion !== undefined ? runtimeVersion : frameRow.frameosVersion;
+  // Who may use the frame, read once and only for a frame that holds
+  // somebody else's private scene.
+  let users: Promise<Set<string>> | undefined;
+  const frameUsers = () =>
+    (users ??= accountsUsingFrame(db, frameId).then((ids) => new Set(ids)));
   // The version an assignment is sent at, or why it cannot be.
   const versionToSend = async (assignment: (typeof assignments)[number]) => {
     if (assignment.sceneStatus !== "active") {
@@ -2420,10 +2438,16 @@ export async function buildScenesPayloadForFrame(
     // it must stop streaming its future versions to that frame — the
     // assignment re-push and the hub's empty-store resync both come through
     // here, while every HTTP surface already refused the same scene.
-    if (
+    //
+    // Somebody else's private scene goes to a frame only where its own
+    // author put it (placedByAuthor: a guest's or a member's scene on a
+    // frame they use, docs/cloud-frames.md "Projects and sharing"). While
+    // the author still uses the frame it moves like any scene; once they do
+    // not, the frame keeps the version it was sent and gets nothing newer.
+    const othersPrivate =
       assignment.sceneVisibility !== "public" &&
-      assignment.sceneAccountId !== frameRow.accountId
-    ) {
+      assignment.sceneAccountId !== frameRow.accountId;
+    if (othersPrivate && !assignment.placedByAuthor) {
       return { error: "scene_private" };
     }
     const versionRowAt = async (version: number | null) => {
@@ -2470,6 +2494,13 @@ export async function buildScenesPayloadForFrame(
     // the latest version's flags.
     if (versionRow.riskFlags?.includes("shell")) {
       return { error: "scene_not_allowed" };
+    }
+    if (
+      othersPrivate &&
+      versionRow.version !== assignedSceneVersion(frameRow, assignment.sceneId) &&
+      !(await frameUsers()).has(assignment.sceneAccountId)
+    ) {
+      return { error: "scene_private" };
     }
     return { assignment, versionRow };
   };

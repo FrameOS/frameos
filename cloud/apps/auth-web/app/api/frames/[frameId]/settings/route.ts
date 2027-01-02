@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { csrfResponse } from '../../../../../src/lib/csrf'
 import { jsonError, readJsonObject, requireDatabase } from '../../../../../src/lib/device-flow'
 import { planeKeepsSceneState } from '../../../../../src/lib/cloud-rendered'
+import { isGuestOnFrame } from '../../../../../src/lib/frame-access'
 import { logWarn } from '../../../../../src/lib/log'
 import {
   enqueueFrameSettingsPush,
@@ -116,6 +117,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const renderedBefore = frameIsCloudRendered(frame)
   const renderedAfter = frameIsCloudRendered({ hardware: frame.hardware, settings: mergedSettings ?? frame.settings })
   const turningOn = renderedAfter && !renderedBefore
+  // One of the plan's cloud-rendered frames is the owner's to spend, or a
+  // member's (docs/cloud-frames.md "What a guest may not do").
+  if (turningOn && (await isGuestOnFrame(db, session.accountId, frame))) {
+    return jsonError('guest_not_allowed', 403)
+  }
 
   const writeSettings = async (tx: Pick<typeof db, 'update'>) => {
     if (typeof settings.name === 'string' || mergedSettings) {

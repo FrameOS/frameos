@@ -9,19 +9,25 @@
 // pass a frame row already resolved through frameForAccount. Everything after
 // that lives here.
 
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, ne, or } from "drizzle-orm";
 import {
   createDb,
   frames,
   frameSceneAssignments,
+  frameShares,
   storeScenes,
 } from "@frameos-cloud/db";
 import { recordAuditEvent } from "./audit";
+import { accountsUsingFrame, frameForMember, isGuestOnFrame } from "./frame-access";
 import {
   assignedSceneVersion,
   assignmentVersionToSend,
   buildScenesPayloadForFrame,
   enqueueFrameCommand,
+  type FramesDatabase,
+  frameHoldsScenesToGrants,
+  guestNeedsNewerFrameos,
+  guestNeedsNewerFrameosDetail,
   enqueueServiceSettingsRefreshIfScoped,
   frameContractProfile,
   grantedServiceSettingGroupsUnion,
@@ -162,6 +168,108 @@ export function resolveGrantedSettingsGroups({
   );
 }
 
+// What a GUEST's push may ask of a scene's grant (frame-access.ts): what the
+// scene has here already, narrowed if the guest says so, and nothing for a
+// scene that is new here. A scene's code reads the keys it is granted and
+// can send them anywhere, and the keys are the frame's owner's: who gets
+// them is the owner's to say, or a member of the owner's organization.
+// Whether the scene's CODE stayed the same is asked once the payload is
+// built (guestMovedScenes).
+function guestKeepsGrants({
+  existing,
+  explicit,
+}: {
+  existing?: { grantedSettingsGroups: unknown } | undefined;
+  explicit?: readonly string[] | undefined;
+}): string[] | null {
+  if (!existing) {
+    return [];
+  }
+  const had = readServiceSettingGroups(existing.grantedSettingsGroups) ?? null;
+  if (explicit === undefined) {
+    return had;
+  }
+  const asked = normalizeSettingsGroups(explicit);
+  // NULL: a row from before grants, read as "all it declares", which the
+  // guest's shorter list is inside of.
+  return had === null ? asked : asked.filter((group) => had.includes(group));
+}
+
+// The scenes of a built payload that are not the code the frame held before
+// the push: new here, another version, or no record of what was held. A
+// store version never changes, so the same scene at the same version is the
+// same code, whatever button map or layout the install wears. A guest's push
+// leaves the others without keys.
+function guestMovedScenes(
+  frame: { assignedSceneState: unknown },
+  sceneStates: Record<string, { version: number }>,
+): Set<string> {
+  const moved = new Set<string>();
+  for (const [sceneId, state] of Object.entries(sceneStates)) {
+    if (assignedSceneVersion(frame, sceneId) !== state.version) {
+      moved.add(sceneId);
+    }
+  }
+  return moved;
+}
+
+/**
+ * A version its author took back (yanked) moves an unpinned install that
+ * held it to the newest one, at the next push of any kind, with nobody
+ * asking. On a frame of somebody else's that the author put the scene on, or
+ * uses as a guest, that is the author moving the scene to other code: it
+ * loses its keys there, as when the guest pushes the other version
+ * (guestMovedScenes). A member of the frame's organization grants keys
+ * anyway, so their scene keeps them. Run with the yank, in its transaction.
+ */
+export async function withholdKeysOfYankedVersion(
+  db: FramesDatabase,
+  { accountId, sceneId, version }: { accountId: string; sceneId: string; version: number },
+): Promise<void> {
+  const installs = await db
+    .select({
+      assignedSceneState: frames.assignedSceneState,
+      assignmentId: frameSceneAssignments.id,
+      frameId: frames.id,
+    })
+    .from(frameSceneAssignments)
+    .innerJoin(frames, eq(frames.id, frameSceneAssignments.frameId))
+    .where(
+      and(
+        eq(frameSceneAssignments.sceneId, sceneId),
+        isNull(frameSceneAssignments.sceneVersion),
+        ne(frames.accountId, accountId),
+        or(
+          eq(frameSceneAssignments.placedByAuthor, true),
+          exists(
+            db
+              .select({ id: frameShares.id })
+              .from(frameShares)
+              .where(and(eq(frameShares.frameId, frames.id), eq(frameShares.accountId, accountId))),
+          ),
+        ),
+      ),
+    );
+  const withheld: string[] = [];
+  for (const install of installs) {
+    // No record of what the frame holds is a frame that gets the newest.
+    const held = assignedSceneVersion(install, sceneId);
+    if (held !== undefined && held !== version) {
+      continue;
+    }
+    if (await frameForMember(db, accountId, install.frameId)) {
+      continue;
+    }
+    withheld.push(install.assignmentId);
+  }
+  if (withheld.length > 0) {
+    await db
+      .update(frameSceneAssignments)
+      .set({ grantedSettingsGroups: [] })
+      .where(inArray(frameSceneAssignments.id, withheld));
+  }
+}
+
 // The same before the version is open and its declaration known: what the row
 // is written with, for the payload built from it.
 function requestedSettingsGroups({
@@ -233,6 +341,16 @@ export type AssignScenesOutcome =
 // assignment transaction that has to become a throw or the delete+insert
 // commits anyway.
 class PayloadBuildError extends Error {}
+
+// A guest's push that brings code to a frame whose FrameOS holds no scene to
+// its grants (frames.ts frameHoldsScenesToGrants).
+class GuestNeedsNewerFrameosError extends Error {}
+// A push by a guest that would remove scenes the frame holds and the cloud
+// does not: there is no copy to bring back, so the yes is the owner's or a
+// member's, never a guest's `replace_own_scenes`.
+class GuestOwnScenesError extends Error {}
+export const guestOwnScenesDetail =
+  "This frame has scenes of its own that FrameOS Cloud does not hold, and this would remove them. That is for its owner to decide.";
 
 /** The frame's current assignments, in render order — the starting point for
  *  any change that is a delta rather than a wholesale replacement. */
@@ -374,7 +492,7 @@ function frameUpdateRequired(
 async function checkScenesAssignable(
   db: Database,
   accountId: string,
-  frame: { assignedSceneState: unknown; frameosVersion?: string | null | undefined },
+  frame: { assignedSceneState: unknown; frameosVersion?: string | null | undefined; id: string },
   requested: RequestedScene[],
   latestSceneIds: ReadonlySet<string>,
 ): Promise<AssignScenesFailure | null> {
@@ -404,9 +522,6 @@ async function checkScenesAssignable(
     }
     const accessible =
       scene.accountId === accountId || scene.visibility === "public";
-    if (!accessible) {
-      return { code: "invalid_scene", detail: { scene_id: sceneId }, status: 400 };
-    }
     // The version this push actually carries (the pin, the held version of
     // an unpinned assignment, else the newest — the same resolution as
     // buildScenesPayloadForFrame) — not store_scenes.risk_flags, which is
@@ -449,6 +564,22 @@ async function checkScenesAssignable(
       };
     }
     const alreadySent = assignedSceneVersion(frame, sceneId) === version.version;
+    // Somebody else's private scene stays on a frame at the version the frame
+    // was sent, whoever posts the list: the frame is shared, and a scene one
+    // of its people put there is not the next one's to drop by saving
+    // (docs/cloud-frames.md "Projects and sharing"). Adding it, or moving it
+    // to another version, is its author's: so is taking the held version
+    // back, which moves the frame to the newest one while the author still
+    // uses it (buildScenesPayloadForFrame), whoever saves the list next.
+    const heldWasTakenBack =
+      wanted !== null && sceneVersion === null && version.version !== wanted;
+    if (
+      !accessible &&
+      !alreadySent &&
+      !(heldWasTakenBack && (await accountsUsingFrame(db, frame.id)).includes(scene.accountId))
+    ) {
+      return { code: "invalid_scene", detail: { scene_id: sceneId }, status: 400 };
+    }
     if (
       !alreadySent &&
       !frameosVersionSatisfies(version.frameosVersion, frame.frameosVersion)
@@ -525,6 +656,11 @@ export async function assignScenesToFrame(
     seen.add(entry.sceneId);
   }
 
+  // A guest on the frame installs, edits and switches scenes like anybody,
+  // and hands no code the owner's service keys (guestKeepsGrants).
+  const guest = await isGuestOnFrame(db, accountId, frame);
+  const askedGrant = guest ? guestKeepsGrants : requestedSettingsGroups;
+
   const latestSceneIds = new Set(
     requested.filter((entry) => entry.latest).map((entry) => entry.sceneId),
   );
@@ -559,10 +695,32 @@ export async function assignScenesToFrame(
           eventMaps: frameSceneAssignments.eventMaps,
           grantedSettingsGroups: frameSceneAssignments.grantedSettingsGroups,
           layouts: frameSceneAssignments.layouts,
+          placedByAuthor: frameSceneAssignments.placedByAuthor,
           sceneId: frameSceneAssignments.sceneId,
         })
         .from(frameSceneAssignments)
         .where(eq(frameSceneAssignments.frameId, frame.id));
+      // The scenes of this push that are the pusher's own: their author put
+      // them here, which is what lets a private one stay on a frame of
+      // another account's (frames.ts versionToSend).
+      const ownScenes = new Set(
+        requested.length === 0
+          ? []
+          : (
+              await tx
+                .select({ id: storeScenes.id })
+                .from(storeScenes)
+                .where(
+                  and(
+                    eq(storeScenes.accountId, accountId),
+                    inArray(
+                      storeScenes.id,
+                      requested.map((entry) => entry.sceneId),
+                    ),
+                  ),
+                )
+            ).map((row) => row.id),
+      );
       const existingByScene = new Map(
         existingRows.map((row) => [row.sceneId, row]),
       );
@@ -576,6 +734,9 @@ export async function assignScenesToFrame(
             position,
             sceneId: entry.sceneId,
             sceneVersion: entry.sceneVersion,
+            placedByAuthor:
+              ownScenes.has(entry.sceneId) ||
+              (existingByScene.get(entry.sceneId)?.placedByAuthor ?? false),
             // The owner's button maps: the caller's, else what this scene
             // had here (a scene update, a reorder or a grant never drops
             // them), else none. Written before the payload is built, which
@@ -593,22 +754,59 @@ export async function assignScenesToFrame(
             // (`origin.settings`), and a row without one reads as "all it
             // declares". It keeps to what the version declares by itself;
             // the row is narrowed to that below.
-            grantedSettingsGroups: requestedSettingsGroups({
+            grantedSettingsGroups: askedGrant({
               existing: existingByScene.get(entry.sceneId),
               explicit: entry.settingsGroups,
             }),
           })),
         );
       }
-      const built = await buildScenesPayloadForFrame(tx, frame.id, {
+      let built = await buildScenesPayloadForFrame(tx, frame.id, {
         latestSceneIds,
       });
       if ("error" in built) {
         throw new PayloadBuildError(built.error);
       }
-      if (!replaceOwnScenes && !besideOwnScenes) {
+      // A guest's push that changed what a scene IS (another version, an
+      // edit) leaves that scene without keys: its grant was given to the
+      // code the frame held. The payload carries each scene's grant, so it
+      // is built again without them.
+      const withheld = new Set<string>();
+      if (guest) {
+        const moved = guestMovedScenes(frame, built.sceneStates);
+        if (moved.size > 0 && !frameHoldsScenesToGrants(frame)) {
+          throw new GuestNeedsNewerFrameosError();
+        }
+        for (const assignment of built.assignments) {
+          if (
+            moved.has(assignment.sceneId) &&
+            grantedSettingsGroupsForAssignment(assignment).length > 0
+          ) {
+            withheld.add(assignment.sceneId);
+          }
+        }
+      }
+      if (withheld.size > 0) {
+        await tx
+          .update(frameSceneAssignments)
+          .set({ grantedSettingsGroups: [] })
+          .where(
+            and(
+              eq(frameSceneAssignments.frameId, frame.id),
+              inArray(frameSceneAssignments.sceneId, [...withheld]),
+            ),
+          );
+        built = await buildScenesPayloadForFrame(tx, frame.id, { latestSceneIds });
+        if ("error" in built) {
+          throw new PayloadBuildError(built.error);
+        }
+      }
+      if (!besideOwnScenes && (guest || !replaceOwnScenes)) {
         const removed = await ownScenesRemovedBy(tx, frame, built.scenes);
         if (removed > 0) {
+          if (guest) {
+            throw new GuestOwnScenesError();
+          }
           throw new OwnScenesError(removed);
         }
       }
@@ -621,11 +819,12 @@ export async function assignScenesToFrame(
       }[] = [];
       for (const assignment of built.assignments) {
         const entry = requested.find((r) => r.sceneId === assignment.sceneId);
-        const granted = resolveGrantedSettingsGroups({
-          declared: assignment.declaredSettingsGroups,
-          existing: existingByScene.get(assignment.sceneId),
-          explicit: entry?.settingsGroups,
-        });
+        const granted = withheld.has(assignment.sceneId)
+          ? []
+          : (askedGrant({
+              existing: existingByScene.get(assignment.sceneId),
+              explicit: entry?.settingsGroups,
+            })?.filter((group) => assignment.declaredSettingsGroups.includes(group)) ?? null);
         await tx
           .update(frameSceneAssignments)
           .set({
@@ -664,6 +863,22 @@ export async function assignScenesToFrame(
     }
     if (error instanceof PayloadBuildError) {
       return { ok: false, failure: { code: error.message, status: 400 } };
+    }
+    if (error instanceof GuestNeedsNewerFrameosError) {
+      return {
+        ok: false,
+        failure: {
+          code: guestNeedsNewerFrameos,
+          detail: { detail: guestNeedsNewerFrameosDetail },
+          status: 409,
+        },
+      };
+    }
+    if (error instanceof GuestOwnScenesError) {
+      return {
+        ok: false,
+        failure: { code: "guest_not_allowed", detail: { detail: guestOwnScenesDetail }, status: 403 },
+      };
     }
     throw error;
   }

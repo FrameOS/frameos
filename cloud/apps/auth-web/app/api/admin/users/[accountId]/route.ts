@@ -7,6 +7,7 @@ import { closeOutSubscriptionForDeletedAccount } from "@frameos-cloud/ledger";
 import {
   accountPrivateObjectKeys,
   deleteErasedObjects,
+  forgetAccountInOtherTrails,
 } from "../../../../../src/lib/account-erasure";
 import { revokeAccountAppleTokens } from "../../../../../src/lib/apple-sign-in";
 import { recordAuditEvent } from "../../../../../src/lib/audit";
@@ -139,6 +140,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   // The account's photos and frame snapshots leave the bucket with it
   // (src/lib/account-erasure.ts).
   const objectKeys = await accountPrivateObjectKeys(db, accountId);
+  // What it did on other people's frames stops saying who.
+  await forgetAccountInOtherTrails(db, accountId);
   const [deleted] = await db
     .delete(accounts)
     .where(eq(accounts.id, accountId))

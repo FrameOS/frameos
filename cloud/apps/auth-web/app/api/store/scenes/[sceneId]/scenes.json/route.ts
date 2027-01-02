@@ -5,6 +5,7 @@ import { readBlob } from "../../../../../../src/lib/blobs";
 import {
   canAccessPrivateScene,
   canReadYankedVersion,
+  sessionFrameHoldsVersion,
   canViewPulledScene,
   shareTokenGrantsAccess,
 } from "../../../../../../src/lib/store-auth";
@@ -12,7 +13,7 @@ import {
   jsonError,
   requireDatabase,
 } from "../../../../../../src/lib/device-flow";
-import { hasPhotoShareLink } from "../../../../../../src/lib/photos/share-links-in-scenes";
+import { hasPhotoShareLink, PhotoLinkRedactor } from "../../../../../../src/lib/photos/share-links-in-scenes";
 import {
   identityRateLimitResponse,
   rateLimitResponse,
@@ -101,6 +102,8 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   // not served (store-photo-links.ts): album scenes saved before the sharing
   // link was closed for them still have one.
   let sharedOnly = false;
+  // Read because a frame the caller uses holds it, not as its author.
+  let heldOnly = false;
   if (
     !isPublic &&
     !(await canAccessPrivateScene(
@@ -109,15 +112,25 @@ async function handleGet(request: NextRequest, context: RouteContext) {
       scene.accountId,
     ))
   ) {
+    // Somebody else's private scene on a frame the caller uses: the version
+    // that frame was sent, by number, and nothing newer (store-auth.ts).
+    const held = versionParam(request);
     if (
+      typeof held === "number" &&
+      (await sessionFrameHoldsVersion(db, scene.id, held, { placedByAuthor: true }))
+    ) {
+      // Read as the frame's users read it.
+      heldOnly = true;
+    } else if (
       !shareTokenGrantsAccess(
         scene.shareToken,
         request.nextUrl.searchParams.get("share"),
       )
     ) {
       return jsonError("scene_not_found", 404);
+    } else {
+      sharedOnly = true;
     }
-    sharedOnly = true;
   }
 
   const requestedVersion = versionParam(request);
@@ -185,6 +198,10 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   if (sharedOnly && hasPhotoShareLink(scenes)) {
     return photoLinkRefusal(403);
   }
+  // A Photos share link is its maker's alone (docs/photos.md): to the others
+  // who use the frame, the album scene somebody put on it reads with a
+  // placeholder where the link is.
+  const readable = heldOnly && hasPhotoShareLink(scenes) ? new PhotoLinkRedactor().redact(scenes) : scenes;
 
   // Each scene leaves with its `origin` (store page, uuid, THIS version) —
   // the workspace hydrates cloud frames from here and keeps the stamp as the
@@ -192,7 +209,7 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   // before a built-in Nim app was retired names it (data/immich); it reads
   // as the JavaScript app that replaced it (retired-apps.ts).
   const served = withRetiredAppsReplaced(
-    withStoreSceneOrigin(scenes, {
+    withStoreSceneOrigin(readable, {
       id: scene.id,
       slug: scene.slug,
       version: version.version,

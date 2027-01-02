@@ -1,10 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordAuditEvent } from "../../../../../../src/lib/audit";
-import {
-  enqueueServiceSettingsRefresh,
-  frameForAccount,
-} from "../../../../../../src/lib/frames";
+import { frameForMemberOr } from "../../../../../../src/lib/frame-access";
+import { enqueueServiceSettingsRefresh } from "../../../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../../src/lib/session";
 import { POST } from "./route";
@@ -32,7 +30,13 @@ vi.mock("../../../../../../src/lib/frames", async (importOriginal) => ({
   enqueueServiceSettingsRefresh: vi.fn(() =>
     Promise.resolve({ id: "cmd-1" } as never),
   ),
-  frameForAccount: vi.fn(),
+}));
+// Who may flip the switch is frame-access.ts's answer (the owner and the
+// members of the frame's organization, never a guest), held through the real
+// tables by src/test/integration/projects-sharing.integration.test.ts.
+vi.mock("../../../../../../src/lib/frame-access", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  frameForMemberOr: vi.fn(),
 }));
 vi.mock("../../../../../../src/lib/device-flow", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -40,7 +44,7 @@ vi.mock("../../../../../../src/lib/device-flow", async (importOriginal) => ({
 }));
 
 const sessionMock = vi.mocked(readSession);
-const frameMock = vi.mocked(frameForAccount);
+const frameMock = vi.mocked(frameForMemberOr);
 const enqueueMock = vi.mocked(enqueueServiceSettingsRefresh);
 const auditMock = vi.mocked(recordAuditEvent);
 const rateLimitMock = vi.mocked(rateLimitResponse);
@@ -102,10 +106,7 @@ beforeEach(() => {
     providerSubject: "subject",
   } as never);
   frameMock.mockResolvedValue({
-    accountId,
-    id: frameId,
-    linkedClientId,
-    status: "active",
+    frame: { accountId, id: frameId, linkedClientId, status: "active" },
   } as never);
   enqueueMock.mockClear();
   auditMock.mockClear();
@@ -181,10 +182,7 @@ describe("POST /api/frames/[frameId]/service-settings/enabled", () => {
 
   it("skips the nudge for a frame that is not active", async () => {
     frameMock.mockResolvedValue({
-      accountId,
-      id: frameId,
-      linkedClientId,
-      status: "pending",
+      frame: { accountId, id: frameId, linkedClientId, status: "pending" },
     } as never);
 
     const response = await post({ enabled: true });
@@ -205,12 +203,23 @@ describe("POST /api/frames/[frameId]/service-settings/enabled", () => {
   });
 
   it("404s a frame the session does not own", async () => {
-    frameMock.mockResolvedValue(undefined as never);
+    frameMock.mockResolvedValue({ error: "invalid_frame", status: 404 });
 
     const response = await post({ enabled: true });
 
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({ error: "invalid_frame" });
+  });
+
+  it("refuses a guest: the keys are the owner's", async () => {
+    frameMock.mockResolvedValue({ error: "guest_not_allowed", status: 403 });
+
+    const response = await post({ enabled: true });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: "guest_not_allowed" });
+    expect(updates).toHaveLength(0);
+    expect(enqueueMock).not.toHaveBeenCalled();
   });
 
   it("400s a body without a boolean `enabled`", async () => {

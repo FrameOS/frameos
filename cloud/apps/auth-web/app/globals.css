@@ -550,6 +550,22 @@ html.theme-dark .button-primary {
   max-width: 760px;
 }
 
+/* The frames an invitation is for (app/invite). */
+.invitation-frames {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitation-frames li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
 .device-code-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

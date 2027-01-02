@@ -12,6 +12,7 @@ import {
   importDeviceScenes,
 } from "../../../../../src/lib/device-scene-import";
 import { deviceScenesSummary } from "../../../../../src/lib/device-scenes";
+import { frameForMemberOr, isGuestOnFrame } from "../../../../../src/lib/frame-access";
 import { frameForAccount } from "../../../../../src/lib/frames";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readSession } from "../../../../../src/lib/session";
@@ -50,11 +51,15 @@ export async function GET(
   if (!frame) {
     return jsonError("invalid_frame", 404);
   }
-  const [row] = await db
-    .select()
-    .from(frameDeviceScenes)
-    .where(eq(frameDeviceScenes.frameId, frame.id))
-    .limit(1);
+  // The scenes a frame joined with are its owner's to import or let go (the
+  // POST below): a guest is offered nothing.
+  const [row] = (await isGuestOnFrame(db, session.accountId, frame))
+    ? []
+    : await db
+        .select()
+        .from(frameDeviceScenes)
+        .where(eq(frameDeviceScenes.frameId, frame.id))
+        .limit(1);
   return NextResponse.json({ device_scenes: deviceScenesSummary(row) });
 }
 
@@ -96,10 +101,14 @@ export async function POST(
     return response;
   }
   const { frameId } = await params;
-  const frame = await frameForAccount(db, session.accountId, frameId);
-  if (!frame) {
-    return jsonError("invalid_frame", 404);
+  // The import makes the frame's scenes private scenes of whoever asks, once,
+  // and a dismissal drops them for everybody: the owner's and the members'
+  // (docs/cloud-frames.md "What a guest may not do").
+  const owned = await frameForMemberOr(db, session.accountId, frameId);
+  if ("error" in owned) {
+    return jsonError(owned.error, owned.status);
   }
+  const { frame } = owned;
   const body = await readJsonObject(request);
   const action = body.action === undefined ? "import" : body.action;
   const actor = {

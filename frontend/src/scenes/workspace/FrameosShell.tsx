@@ -45,6 +45,7 @@ import { frameChangeDrawerKind, photosLibraryIsAvailable } from './workspaceSurf
 import { AiElsewhereNote } from './AiElsewhereNote'
 import { AiPromptBox } from './AiPromptBox'
 import { FrameRenameModal } from './FrameActionsMenu'
+import { FrameMoveModal, FrameSharingModal } from './sharing/FrameSharing'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
 import { getFrameControlFrameId } from '../../utils/frameControlMode'
 import { isCloudMode } from '../../utils/cloudMode'
@@ -803,6 +804,8 @@ export function FrameosShell({
       </main>
       {workspaceRightPanel}
       <FrameRenameModal />
+      <FrameSharingModal />
+      <FrameMoveModal />
     </div>
   )
 }

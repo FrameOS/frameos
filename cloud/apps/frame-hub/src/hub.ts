@@ -66,6 +66,11 @@ import {
   verifyFrameSignature,
 } from "../../auth-web/src/lib/frames";
 import {
+  framesSharedWith,
+  pairsStillUsable,
+  usableFrame,
+} from "../../auth-web/src/lib/frame-access";
+import {
   foldDeployProgress,
   failDeployProgress,
   foldDeployProgressCommand,
@@ -568,6 +573,35 @@ export async function startFrameHub(
   // are covered automatically (no subscription list to refresh, no race).
   const frameBrowserSockets = new Map<string, Set<BrowserConnection>>();
   const accountBrowserSockets = new Map<string, Set<BrowserConnection>>();
+  // The frames somebody uses who does not own them (a member of the frame's
+  // organization, a guest: frame-access.ts), for the accounts with a fleet
+  // socket open: frame id → those accounts. A frame's owner is on its row;
+  // everybody else is looked up here, never per event. Read again on every
+  // sweep and when a fleet socket opens, so a frame shared a moment ago
+  // reaches the person's open page within a sweep, and one taken away stops.
+  let sharedAudience = new Map<string, Set<string>>();
+  let sharedAudienceLoading: Promise<void> | undefined;
+  let sharedAudienceStale = false;
+  function refreshSharedAudience(): Promise<void> {
+    if (sharedAudienceLoading) {
+      // One read at a time; a socket that opened during it gets the next.
+      sharedAudienceStale = true;
+      return sharedAudienceLoading;
+    }
+    sharedAudienceLoading = (async () => {
+      try {
+        do {
+          sharedAudienceStale = false;
+          sharedAudience = await framesSharedWith(db, [...accountBrowserSockets.keys()]);
+        } while (sharedAudienceStale);
+      } catch (error) {
+        logError("browser.shared_audience_failed", { error: errorField(error) });
+      } finally {
+        sharedAudienceLoading = undefined;
+      }
+    })();
+    return sharedAudienceLoading;
+  }
   // frame id → when the last connected/disconnected audit row was written.
   // In-memory on purpose: the hub is single-instance (see the boot sweep
   // below), and losing the map on restart only costs one extra pair of rows.
@@ -619,6 +653,14 @@ export async function startFrameHub(
     const message = browserEvent(event, data);
     sendToConnections(frameBrowserSockets.get(frame.id), message);
     sendToConnections(accountBrowserSockets.get(frame.accountId), message);
+    const others = sharedAudience.get(frame.id);
+    if (others) {
+      for (const accountId of others) {
+        if (accountId !== frame.accountId) {
+          sendToConnections(accountBrowserSockets.get(accountId), message);
+        }
+      }
+    }
   }
 
   // Device-side audit trail: the hub is the only party that sees a frame
@@ -3746,9 +3788,9 @@ export async function startFrameHub(
       }
     }
 
-    // Fleet view: one socket for every frame the account owns, including
-    // frames enrolled after the socket opened (membership is resolved per
-    // event at broadcast time).
+    // Fleet view: one socket for every frame the account may use, including
+    // frames enrolled or shared after the socket opened (an owner's are
+    // resolved per event at broadcast time, the others' by sharedAudience).
     if (pathname === browserAccountPath) {
       const session = await authenticateBrowserSession(db, req.headers.cookie);
       if (!session) {
@@ -3763,6 +3805,7 @@ export async function startFrameHub(
       wss.handleUpgrade(req, socket, head, (ws) => {
         trackConnection(ws);
         attachBrowserSocket(ws, accountBrowserSockets, session.accountId, session);
+        void refreshSharedAudience();
       });
       return;
     }
@@ -3779,12 +3822,10 @@ export async function startFrameHub(
         rejectUpgrade(socket, 401, "unauthorized");
         return;
       }
-      const [frame] = await db
-        .select({ accountId: frames.accountId, id: frames.id })
-        .from(frames)
-        .where(eq(frames.id, frameId))
-        .limit(1);
-      if (!frame || frame.accountId !== session.accountId) {
+      // Its owner, a member of its organization or a guest on it: the rule
+      // every route asks (frame-access.ts).
+      const frame = await usableFrame(db, session.accountId, frameId);
+      if (!frame) {
         // 403 either way; the not-found case stays indistinguishable so the
         // endpoint does not confirm which frame ids exist.
         rejectUpgrade(socket, 403, "forbidden");
@@ -3926,6 +3967,31 @@ export async function startFrameHub(
     }
   }
 
+  // A frame can stop being somebody's while their page is open: a guest
+  // taken off it, a member out of its organization, the frame deleted. The
+  // fleet sockets follow sharedAudience; a socket on one frame is asked
+  // again here and closed, as a revoked session's is.
+  async function closeBrowserSocketsWithoutAccess() {
+    const pairs: { accountId: string; frameId: string }[] = [];
+    for (const [frameId, set] of frameBrowserSockets) {
+      for (const accountId of new Set([...set].map((connection) => connection.accountId))) {
+        pairs.push({ accountId, frameId });
+      }
+    }
+    if (pairs.length === 0) {
+      return;
+    }
+    const usable = await pairsStillUsable(db, pairs);
+    for (const [frameId, set] of frameBrowserSockets) {
+      for (const connection of set) {
+        if (!usable.has(`${frameId}:${connection.accountId}`)) {
+          logInfo("browser.frame_access_ended", { accountId: connection.accountId, frameId });
+          connection.ws.close(closeAuthFailed, "access_ended");
+        }
+      }
+    }
+  }
+
   // Fallback sweep in case a NOTIFY was missed, plus global expiry of
   // pending/sent commands whose TTL passed while no one was draining them,
   // plus the browser-session revocation recheck.
@@ -3993,6 +4059,8 @@ export async function startFrameHub(
       }
     }
     await closeRevokedBrowserSockets();
+    await closeBrowserSocketsWithoutAccess();
+    await refreshSharedAudience();
   }
 
   // Guarded: a tick that outlives the interval (a slow database, many frames

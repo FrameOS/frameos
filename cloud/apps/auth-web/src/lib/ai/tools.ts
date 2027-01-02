@@ -38,6 +38,7 @@ import type { ResponsesToolDefinition } from "./openai";
 import { retireAppsInScenes, withRetiredAppsReplaced } from "../retired-apps";
 import { formatLintIssues, lintScenes, type LintIssue } from "./scene-lint";
 import { sceneAppKey, sceneEdges, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
+import { framesUsableBy } from "../frame-access";
 import { currentSceneAssignments, maxScenesForFrame } from "../frame-scenes";
 import {
   declaredServiceSettingGroups,
@@ -2025,7 +2026,9 @@ export async function executeTool(
       const rows = await ctx.db
         .select()
         .from(frames)
-        .where(eq(frames.accountId, ctx.accountId))
+        // Every frame the account may use (frame-access.ts): the ones it
+        // can open in the workspace are the ones the chat can name.
+        .where(framesUsableBy(ctx.accountId))
         .orderBy(desc(frames.lastSeenAt));
       const result = rows.map((frame) => {
         const hardware = (frame.hardware ?? {}) as JsonObject;
@@ -2209,7 +2212,7 @@ export async function executeTool(
           .where(
             and(
               eq(frameSceneAssignments.sceneId, storeScenes.id),
-              eq(frames.accountId, ctx.accountId),
+              framesUsableBy(ctx.accountId),
             ),
           ),
       );
@@ -2248,7 +2251,7 @@ export async function executeTool(
           .where(
             and(
               eq(frameSceneAssignments.sceneId, scene.id),
-              eq(frames.accountId, ctx.accountId),
+              framesUsableBy(ctx.accountId),
             ),
           );
         const numbered = pins

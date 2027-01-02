@@ -12,6 +12,11 @@ import { withSceneSettingGrants } from "./scene-origin";
 // not reads no key: installing it is where a key is granted (the same as a
 // preview asked for on the frame's own screen, frames.ts). The account's own
 // scenes, and scenes from no store, are the owner's and stay without a list.
+//
+// A GUEST's preview reads no key at all, whatever it says it is: the scene is
+// what the guest wrote a moment ago, under any id, and the keys are the
+// owner's (docs/cloud-frames.md "What a guest may not do"). The caller
+// refuses a guest's preview on a frame too old to hold a scene to its list.
 
 type SceneOrigin = { settings?: unknown; storeSceneId?: unknown };
 
@@ -37,9 +42,17 @@ export async function withPreviewSettingGrants(
   frame: { accountId: string; frameosVersion: string | null },
   assigned: readonly unknown[],
   preview: readonly unknown[],
+  { guest = false }: { guest?: boolean } = {},
 ): Promise<unknown[]> {
   if (!frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, frame.frameosVersion)) {
     return [...preview];
+  }
+  if (guest) {
+    // Written on every scene, one with no `origin` too: a scene without a
+    // list is not held to one.
+    return preview.map((scene) =>
+      scene && typeof scene === "object" ? { ...scene, origin: { ...originOf(scene), settings: [] } } : scene,
+    );
   }
   const ids = [...new Set(preview.map(storeSceneIdOf))].filter((id): id is string => !!id && uuid.test(id));
   const own = new Set(
