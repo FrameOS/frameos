@@ -32,6 +32,20 @@ vi.mock(
     Esp32CloudFlasher: () => <div data-testid="esp32-flasher" />,
   }),
 );
+// The Pico's setup has its own tests (cloud-pico-setup.test.tsx); here it is
+// a path of the panel, handed the cloud's address and the scene source.
+vi.mock(
+  "../../../../../../cloud-frontend/src/components/PicoCloudSetup",
+  () => ({
+    PicoCloudSetup: (props: { cloudOrigin: string; sceneSourceFrameId?: string }) => (
+      <div
+        data-testid="pico-setup"
+        data-cloud-origin={props.cloudOrigin}
+        data-scene-source={props.sceneSourceFrameId ?? ""}
+      />
+    ),
+  }),
+);
 
 const fetchMock = vi.fn<typeof fetch>();
 const onClose = vi.fn();
@@ -260,7 +274,9 @@ describe("AddFramePanel", () => {
     expect(screen.getByRole("button", { name: /sd card image/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /link a frame/i })).toBeDefined();
     expect(screen.getByRole("button", { name: /flash an esp32/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /raspberry pi pico w/i })).toBeDefined();
     expect(screen.queryByTestId("esp32-flasher")).toBeNull();
+    expect(screen.queryByTestId("pico-setup")).toBeNull();
     expect(screen.queryByTestId("sd-builder")).toBeNull();
     expect(screen.queryByText(/FRAMEOS_CLAIM_TOKEN/)).toBeNull();
 
@@ -280,6 +296,57 @@ describe("AddFramePanel", () => {
     openPath(/sd card image/i);
     expect(screen.getByTestId("sd-builder")).toBeDefined();
     expect(screen.queryByTestId("esp32-flasher")).toBeNull();
+  });
+
+  // A Raspberry Pi Pico W (a Pimoroni Inky Frame): a thin client FrameOS Cloud
+  // draws for, set up over USB with a claim code like an ESP32.
+  describe("a Pico", () => {
+    function withFrames() {
+      fetchMock.mockImplementation((input) => {
+        if (String(input).endsWith("/api/frames")) {
+          return Promise.resolve(
+            Response.json({ frames: [{ id: "f-1", name: "Hallway", status: "active" }] }),
+          );
+        }
+        return Promise.resolve(
+          Response.json({ claim_token: "FRCT_from_server", expires_at: "2030-01-01T00:00:00Z" }),
+        );
+      });
+    }
+
+    it("says who draws its scenes before the path is opened", () => {
+      renderPanel();
+
+      const choice = screen.getByRole("button", { name: /raspberry pi pico w/i });
+      expect(choice.textContent).toMatch(/Pimoroni Inky Frame/);
+      expect(choice.textContent).toMatch(/FrameOS Cloud draws its scenes/);
+      expect(choice.textContent).toMatch(/Paid plans/);
+    });
+
+    it("opens its setup against the injected cloud origin, and nothing else", () => {
+      renderPanel();
+
+      openPath(/raspberry pi pico w/i);
+
+      const setup = screen.getByTestId("pico-setup");
+      expect(setup.getAttribute("data-cloud-origin")).toBe("https://account.frameos.net");
+      expect(setup.getAttribute("data-scene-source")).toBe("");
+      expect(screen.queryByTestId("esp32-flasher")).toBeNull();
+      expect(screen.queryByText(/FRAMEOS_CLAIM_TOKEN/)).toBeNull();
+    });
+
+    it("can start with another frame's scenes: it enrolls with a claim code", async () => {
+      withFrames();
+      renderPanel();
+      openPath(/raspberry pi pico w/i);
+
+      const picker = (await screen.findByLabelText("Copy scenes from")) as HTMLSelectElement;
+      // Like the ESP32's path, its own scene picker is the other answer.
+      expect(picker.options[0]?.textContent).toBe("No frame: pick them below");
+      fireEvent.change(picker, { target: { value: "f-1" } });
+
+      expect(screen.getByTestId("pico-setup").getAttribute("data-scene-source")).toBe("f-1");
+    });
   });
 
   // "Link a frame that already runs" used to be a paragraph pointing at

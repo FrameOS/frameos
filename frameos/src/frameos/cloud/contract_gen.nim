@@ -7,12 +7,14 @@ const CloudContractSettings* = @[
     Rule(kind: rkString, minLen: 1, maxLen: 256),
   profiles: @[
     ProfileSpec(profile: "linux"),
-    ProfileSpec(profile: "esp32")]),
+    ProfileSpec(profile: "esp32"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "rotate", rule:
     Rule(kind: rkInt, intEnum: @[0, 90, 180, 270]),
   profiles: @[
     ProfileSpec(profile: "linux"),
-    ProfileSpec(profile: "esp32", restart: true)]),
+    ProfileSpec(profile: "esp32", restart: true),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "scaling_mode", rule:
     Rule(kind: rkString, strEnum: @["contain", "cover", "stretch", "center"]),
   profiles: @[
@@ -22,7 +24,8 @@ const CloudContractSettings* = @[
     Rule(kind: rkNumber, hasMin: true, min: 0.0, hasMax: true, max: 4.0),
   profiles: @[
     ProfileSpec(profile: "linux", since: "2026.10.22"),
-    ProfileSpec(profile: "esp32", since: "2026.10.22")]),
+    ProfileSpec(profile: "esp32", since: "2026.10.22"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "frame_settings_on_screen", rule:
     Rule(kind: rkBool),
   profiles: @[
@@ -32,7 +35,8 @@ const CloudContractSettings* = @[
     Rule(kind: rkString, minLen: 1, maxLen: 64, format: sfIanaZone),
   profiles: @[
     ProfileSpec(profile: "linux"),
-    ProfileSpec(profile: "esp32", since: "2026.8.34")]),
+    ProfileSpec(profile: "esp32", since: "2026.8.34"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "timezone_data", companion: "timezone", rule:
     Rule(kind: rkAnyOf, children: @[
       Rule(kind: rkObject, open: true),
@@ -43,7 +47,8 @@ const CloudContractSettings* = @[
     Rule(kind: rkBool),
   profiles: @[
     ProfileSpec(profile: "linux"),
-    ProfileSpec(profile: "esp32", since: "2026.8.31")]),
+    ProfileSpec(profile: "esp32", since: "2026.8.31"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "flip", rule:
     Rule(kind: rkString, strEnum: @["", "horizontal", "vertical", "both"]),
   profiles: @[
@@ -121,7 +126,8 @@ const CloudContractSettings* = @[
           Rule(kind: rkString, maxLen: 32)]))]),
   profiles: @[
     ProfileSpec(profile: "linux", since: "2026.8.31", restart: true),
-    ProfileSpec(profile: "esp32", since: "2026.10.4")]),
+    ProfileSpec(profile: "esp32", since: "2026.10.4"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "colors", rule:
     Rule(kind: rkObject, keys: @[
       KeyRule(name: "dither", rule:
@@ -181,7 +187,8 @@ const CloudContractSettings* = @[
                   Rule(kind: rkNumber, hasMin: true, min: -100.0, hasMax: true, max: 100.0))])]))]))]),
   profiles: @[
     ProfileSpec(profile: "linux", since: "2026.10.2"),
-    ProfileSpec(profile: "esp32", since: "2026.10.2")]),
+    ProfileSpec(profile: "esp32", since: "2026.10.2"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "device_config", rule:
     Rule(kind: rkObject, minKeys: 1, keys: @[
       KeyRule(name: "partial", rule:
@@ -233,7 +240,8 @@ const CloudContractSettings* = @[
           KeyRule(name: "as", rule:
             Rule(kind: rkObject, open: true)),
           KeyRule(name: "emit", rule:
-            Rule(kind: rkString, strEnum: @["render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat"]))])]))]),
+            Rule(kind: rkString, strEnum: @["render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat"]))])])),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "device", rule:
     Rule(kind: rkString, minLen: 1, maxLen: 64, format: sfDriverKey),
   profiles: @[
@@ -249,11 +257,13 @@ const CloudContractSettings* = @[
   SettingSpec(key: "deep_sleep", rule:
     Rule(kind: rkBool),
   profiles: @[
-    ProfileSpec(profile: "esp32")]),
+    ProfileSpec(profile: "esp32"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "deep_sleep_on_battery", rule:
     Rule(kind: rkBool),
   profiles: @[
-    ProfileSpec(profile: "esp32")]),
+    ProfileSpec(profile: "esp32"),
+    ProfileSpec(profile: "pico")]),
   SettingSpec(key: "awake_after_input_seconds", rule:
     Rule(kind: rkInt, hasMin: true, min: 0.0, hasMax: true, max: 3600.0),
   profiles: @[

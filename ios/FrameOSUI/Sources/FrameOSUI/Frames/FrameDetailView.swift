@@ -222,9 +222,11 @@ struct FrameDetailView: View {
                 NavigationLink {
                     FrameSettingsView(frameId: frameId)
                 } label: { Label("Settings", systemImage: "slider.horizontal.3") }
-                NavigationLink {
-                    ScheduleView(frameId: frameId, scenes: model.listedScenes)
-                } label: { Label("Schedule", systemImage: "calendar") }
+                if app.service?.offersSchedule(frame) ?? true {
+                    NavigationLink {
+                        ScheduleView(frameId: frameId, scenes: model.listedScenes)
+                    } label: { Label("Schedule", systemImage: "calendar") }
+                }
                 NavigationLink {
                     ButtonMapView(frameId: frameId, scenes: model.listedScenes)
                 } label: { Label("Button actions", systemImage: "button.programmable") }
@@ -233,9 +235,11 @@ struct FrameDetailView: View {
                         VoicePermissionsView(frameId: frameId)
                     } label: { Label("Voice chat", systemImage: "mic") }
                 }
-                NavigationLink {
-                    AssetsView(frameId: frameId, folder: "")
-                } label: { Label("Files", systemImage: "folder") }
+                if app.service?.offersFiles(frame) ?? true {
+                    NavigationLink {
+                        AssetsView(frameId: frameId, folder: "")
+                    } label: { Label("Files", systemImage: "folder") }
+                }
                 NavigationLink {
                     LogsView(frameId: frameId)
                 } label: { Label("Logs", systemImage: "text.alignleft") }
@@ -245,6 +249,9 @@ struct FrameDetailView: View {
                 NavigationLink {
                     ChatView(frameId: frameId, chatId: nil)
                 } label: { Label("Ask AI about this frame", systemImage: "sparkles") }
+            } footer: {
+                // A Pico on the cloud: why there is no Schedule and no Files.
+                if let note = app.service?.thinClientNote(frame) { Text(note) }
             }
 
             Section {
@@ -375,7 +382,7 @@ struct FrameDetailView: View {
                 }
                 .disabled(FrameUpdate.inFlight(frame))
             }
-            if !frame.isEmbedded {
+            if app.service?.offersDisplayPower(frame) ?? !frame.isEmbedded {
                 Button {
                     Task { await model.run(app, "Screen on") { try await $0.setDisplay($1, on: true) } }
                 } label: { Label("Turn screen on", systemImage: "sun.max") }
@@ -398,6 +405,7 @@ struct FrameDetailView: View {
     func deviceWords(_ frame: Frame) -> String {
         if let board = frame.hardware["board"]?.stringValue, !board.isEmpty { return board }
         if let device = frame.device ?? frame.hardware["device"]?.stringValue, !device.isEmpty { return device }
+        if frame.isPico { return "Raspberry Pi Pico" }
         return frame.isEmbedded ? "ESP32" : (frame.mode ?? "Raspberry Pi")
     }
 }

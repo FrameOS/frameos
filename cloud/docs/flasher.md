@@ -198,8 +198,8 @@ reads what the board says of itself first (`usb_api status`) and
 | no plane holds it | the two keys, and that is all |
 | a backend holds it (`config.backendUrl`) | asked first; then `backend` and `api_key` emptied, `frame_id` 0 and a restart, as the console says a frame is handed back, and the two keys once it answers again |
 | an account holds it (`cloud.state` `enrolled`) | nothing: the firmware uses a claim code only while no account holds the board, and the console has no unlink. The words say to unlink it on the frame's own page, or to flash it |
-| an ESP32-C3 or a classic ESP32 | nothing: a board the cloud draws for counts against the plan's cloud-rendered frames, which Add frame checks |
-| a Pico, or no FrameOS | nothing |
+| an ESP32-C3, a classic ESP32 or a Pico | nothing: a board the cloud draws for counts against the plan's cloud-rendered frames, which Add frame checks (a Pico's path there is this link over the cable with that check, `PicoCloudSetup.tsx`) |
+| no FrameOS | nothing |
 
 The code carries a name, the browser's time zone and no scenes: the board's
 own stay, and the account offers to take them in (`docs/cloud-frames.md`

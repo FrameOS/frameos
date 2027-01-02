@@ -67,9 +67,18 @@ public struct Frame: Identifiable, Hashable, Sendable, Decodable {
     public var isEmbedded: Bool {
         if mode == "embedded" { return true }
         if let platform = hardware["platform"]?.stringValue?.lowercased() {
-            return platform.hasPrefix("esp32")
+            return platform.hasPrefix("esp32") || platform.hasPrefix("pico")
         }
         return false
+    }
+
+    /// A Raspberry Pi Pico W / Pico 2 W (the Pimoroni Inky Frames): the thin
+    /// client its control plane draws every picture for. The cloud's
+    /// `hardware.platform` or a backend's `embedded.platform` says "pico-w" /
+    /// "pico-2w" (the SPA's isPicoPlatform).
+    public var isPico: Bool {
+        let reported = hardware["platform"]?.stringValue ?? raw["embedded"]?["platform"]?.stringValue ?? ""
+        return reported.lowercased().hasPrefix("pico")
     }
 
     public func deviceConfigValue(_ camel: String, _ snake: String) -> JSONValue? {

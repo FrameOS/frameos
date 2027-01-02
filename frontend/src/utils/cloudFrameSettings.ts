@@ -19,6 +19,10 @@ import { buttonRoles, contractEventSpecs, defaultKeyboardLayout, keyboardLayouts
 type SendableKey<P> = { [K in keyof P]: P[K] extends { companion: string } ? never : K }[keyof P]
 type LinuxKey = SendableKey<typeof cloudFramesContractSettings.linux>
 type Esp32Key = SendableKey<typeof cloudFramesContractSettings.esp32>
+// A thin client's profile is a cut of the ESP32's: no key of its own, so the
+// form's key type (below) needs no third member. `Extract` keeps that true
+// in the types: a pico key no other profile has would not be sendable.
+type PicoKey = Extract<SendableKey<typeof cloudFramesContractSettings.pico>, LinuxKey | Esp32Key>
 export type CloudFrameSettingKey = LinuxKey | Esp32Key
 
 interface ContractEntry {
@@ -29,6 +33,7 @@ interface ContractEntry {
 
 const linuxEntries = cloudFramesContractSettings.linux as Readonly<Record<string, ContractEntry>>
 const esp32Entries = cloudFramesContractSettings.esp32 as Readonly<Record<string, ContractEntry>>
+const picoEntries = cloudFramesContractSettings.pico as Readonly<Record<string, ContractEntry>>
 
 /**
  * The keys a profile takes at exactly firmware floor `since` (null = every
@@ -585,6 +590,31 @@ export const esp32PaletteCloudFrameSettingKeys: readonly Esp32Key[] = esp32KeysS
 
 export function cloudFrameSupportsEsp32Palette(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(esp32PaletteCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+/**
+ * What a Pico thin client takes (the contract's `pico` profile,
+ * docs/cloud-frames-contract.json `thinProfiles`): the settings of a board
+ * its plane draws for. The firmware refuses the whole push on any other key,
+ * and so does the settings route (`setting_not_allowed`), so a save sends
+ * these and nothing else. Never listed by hand: the contract is the list.
+ */
+export const picoCloudFrameSettingKeys: readonly PicoKey[] = (Object.keys(picoEntries) as PicoKey[]).filter(
+  (key) => !picoEntries[key]?.companion
+)
+
+/**
+ * The keys a Pico cloud frame reporting `frameosVersion` can be sent: the
+ * base set, then each gated batch its firmware knows, in floor order (none
+ * has a floor today; a key added to the profile later gets one).
+ */
+export function picoCloudFrameSettingKeysForVersion(frameosVersion: string | null | undefined): CloudFrameSettingKey[] {
+  return keysForVersion(picoEntries, frameosVersion) as CloudFrameSettingKey[]
+}
+
+/** Whether a Pico on the cloud takes this setting at all. For the form: what it does not take it does not draw. */
+export function picoCloudFrameTakesSetting(key: string): boolean {
+  return (picoCloudFrameSettingKeys as readonly string[]).includes(key)
 }
 
 /** Every key any profile takes: what the form binds and diffs on. */

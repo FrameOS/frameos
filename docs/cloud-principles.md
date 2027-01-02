@@ -61,8 +61,9 @@ table, and the protocol summary.
    §0.2). The same entitlement covers a **virtual frame**, which has no
    hardware at all and exists since 2026-11 (`docs/cloud-frames.md` "Virtual
    frames"): there the cloud is the device by the owner's choice, which the
-   form says before the frame is made. An ESP32-C3 links and
-   is drawn for; a Pico cannot link yet (`docs/convergence-todo.md` item 3).
+   form says before the frame is made. An ESP32-C3 and a
+   Pico link and are drawn for (`docs/cloud-frames.md` "Hardware the cloud
+   renders for").
 
 ## Permission scopes
 

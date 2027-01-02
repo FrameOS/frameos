@@ -122,3 +122,23 @@ export function isUsbSilenceError(error: unknown): boolean {
   const detail = error instanceof Error ? error.message : String(error)
   return /Timed out waiting for USB command (?:response|ready)/i.test(detail)
 }
+
+/**
+ * Whether the Pico firmware card has a file to offer: both control planes
+ * list the release's .uf2 files and serve them (`GET /api/frames/firmware`,
+ * `?platform=pico-w|pico-2w`); a device's own admin bundle serves no listing.
+ */
+export function uf2DownloadIsAvailable(uf2: boolean, mode: WorkspaceMode): boolean {
+  return uf2 && mode !== 'frameAdmin'
+}
+
+/**
+ * The cloud's panel under the USB card, as the card's hints quote its name
+ * (quotes included): the one way a board becomes a cloud frame from here.
+ * An ESP32's flashes the release image and links the board; nothing in a
+ * browser writes a Pico's flash, so a Pico's only links it, over its console.
+ * The panel is the cloud bundle's (`usbRelink`), and so is its name.
+ */
+export function cloudRelinkPanelQuoted(uf2: boolean): string {
+  return uf2 ? '“Link this board again”' : '“Redeploy to this board”'
+}

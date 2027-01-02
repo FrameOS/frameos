@@ -2,6 +2,7 @@ import type { FrameType } from '../../../../types'
 import {
   allowedFrameSettingsSections,
   isEsp32CloudFrame,
+  isPicoCloudFrame,
   isPicoPlatform,
   isVirtualCloudFrame,
   workspaceMode,
@@ -9,24 +10,41 @@ import {
 } from '../../../workspace/workspaceSurfaces'
 
 /**
- * The five surfaces the per-frame Settings panel is rendered on.
+ * The six surfaces the per-frame Settings panel is rendered on.
  *
- * `workspaceMode()` knows three planes; the cloud plane splits in three. A
+ * `workspaceMode()` knows three planes; the cloud plane splits in four. A
  * cloud-managed ESP32 accepts a strictly narrower set of pushed settings
  * than a cloud-managed Linux frame, and `set_settings` refuses the WHOLE push
  * on the first key the device does not know. Rendering a field the device
  * cannot apply is therefore not a cosmetic slip: it takes the rest of the save
  * down with it. A cloud virtual frame (no hardware, drawn by the cloud) takes
  * the Linux keys and has nothing most of them could act on — no panel, no
- * buttons, no board — so it draws its own short panel.
+ * buttons, no board — so it draws its own short panel. A Pico on the cloud
+ * (`cloudPico`) is a thin client: the cloud draws its scenes and its firmware
+ * takes the ten keys of the contract's `pico` profile
+ * (picoCloudFrameSettingKeys), so its panel is those and the cloud's own
+ * sections.
  */
-export type FrameSettingsSurface = 'backend' | 'frameAdmin' | 'cloudLinux' | 'cloudEsp32' | 'cloudVirtual'
+export type FrameSettingsSurface =
+  | 'backend'
+  | 'frameAdmin'
+  | 'cloudLinux'
+  | 'cloudEsp32'
+  | 'cloudVirtual'
+  | 'cloudPico'
 
 /** The surfaces a workspace mode can resolve to. */
 export const surfacesForWorkspaceMode: Record<WorkspaceMode, readonly FrameSettingsSurface[]> = {
   backend: ['backend'],
   frameAdmin: ['frameAdmin'],
-  cloud: ['cloudLinux', 'cloudEsp32', 'cloudVirtual'],
+  cloud: ['cloudLinux', 'cloudEsp32', 'cloudVirtual', 'cloudPico'],
+}
+
+/** The surfaces of a frame FrameOS Cloud manages: what the form pushes with `set_settings`. */
+export const cloudFrameSettingsSurfaces: readonly FrameSettingsSurface[] = surfacesForWorkspaceMode.cloud
+
+export function isCloudFrameSettingsSurface(surface: FrameSettingsSurface): boolean {
+  return cloudFrameSettingsSurfaces.includes(surface)
 }
 
 export function frameSettingsSurfaceFor(
@@ -36,6 +54,9 @@ export function frameSettingsSurfaceFor(
   if (mode === 'cloud') {
     if (isVirtualCloudFrame(frame, mode)) {
       return 'cloudVirtual'
+    }
+    if (isPicoCloudFrame(frame, mode)) {
+      return 'cloudPico'
     }
     return isEsp32CloudFrame(frame, mode) ? 'cloudEsp32' : 'cloudLinux'
   }
@@ -189,10 +210,36 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
       'The button beep GPIO under the buttons is disabled below esp32BuzzerCloudFrameSettingsMinVersion (2026.10.12).',
   },
   {
+    key: 'cloud-pico-base',
+    title: 'Frame settings (the pico profile)',
+    anchor: 'frame-settings-info',
+    surfaces: ['cloudPico'],
+    nav: [],
+    navNote: 'The first thing the cloud panel renders, so a link to it scrolls nowhere.',
+    conditions:
+      "Name, scale, rotation, time zone and debug logging: the pico profile's own five of the block every cloud frame opens on. No scaling mode, auto-rotate, waveform or settings on the screen: the profile has no such key, and the firmware refuses the whole push on one.",
+  },
+  {
+    key: 'cloud-pico-power',
+    title: 'Power',
+    anchor: 'frame-settings-power',
+    surfaces: ['cloudPico'],
+    conditions:
+      'Deep sleep alone (stay powered, only on battery, always), as the backend draws it for a Pico (PowerSettingsFields profile "pico"): the firmware has no wake-check interval and no battery ADC. Pushed as `deep_sleep` / `deep_sleep_on_battery`.',
+  },
+  {
+    key: 'cloud-pico-palette',
+    title: 'Palette',
+    anchor: 'frame-settings-palette',
+    surfaces: ['cloudPico'],
+    conditions:
+      'The color field renders only for a panel in withCustomPalette (the Spectra 6 Inky Frame); the others get a line saying the palette is fixed. The cloud dithers with it: the board is sent the packed picture.',
+  },
+  {
     key: 'cloud-service-settings',
     title: 'Service settings',
     anchor: 'frame-settings-service-settings',
-    surfaces: ['cloudLinux', 'cloudEsp32', 'cloudVirtual'],
+    surfaces: ['cloudLinux', 'cloudEsp32', 'cloudVirtual', 'cloudPico'],
     nav: [],
     navNote: 'Account-level keys and per-scene grants, not a frame setting the nav indexes.',
   },
@@ -208,7 +255,7 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
     key: 'layouts',
     title: 'Layouts',
     anchor: 'frame-settings-layouts',
-    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32', 'cloudVirtual'],
+    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32', 'cloudVirtual', 'cloudPico'],
     conditions:
       "Which layout each scene wears; saved with the form as the scenes' `layout`, so every surface that saves scenes has it.",
   },
@@ -216,7 +263,7 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
     key: 'cloud-telemetry',
     title: 'Log shipping',
     anchor: 'frame-settings-telemetry',
-    surfaces: ['cloudLinux', 'cloudEsp32', 'cloudVirtual'],
+    surfaces: ['cloudLinux', 'cloudEsp32', 'cloudVirtual', 'cloudPico'],
     conditions:
       'Renders only when the frame row carries the telemetry flag (every row the link endpoint builds does; a broadcast-only row does not).',
   },
@@ -371,9 +418,9 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
     key: 'colors',
     title: 'Colors',
     anchor: 'frame-settings-colors',
-    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32'],
+    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32', 'cloudPico'],
     conditions:
-      'Collapsed behind a summary line by default. The automatic fit and the frame-wide correction (docs/asset-color-profiles.md); a cloud frame needs 2026.10.2 or newer on either profile, older ones get a note.',
+      'Collapsed behind a summary line by default. The automatic fit and the frame-wide correction (docs/asset-color-profiles.md); a cloud frame needs 2026.10.2 or newer on either profile, older ones get a note. A Pico has no floor: the cloud applies them as it draws.',
   },
   {
     key: 'sound',
@@ -423,7 +470,7 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
     key: 'button-actions',
     title: 'Button actions',
     anchor: 'frame-settings-button-actions',
-    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32'],
+    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32', 'cloudPico'],
     conditions:
       'The frame\'s event map (docs/events.md "Event map"): what a press does whatever scene shows. A cloud frame needs 2026.10.20 or newer on either profile, older ones render disabled with a note; one that reported its board preset\'s map and was never pushed one shows it read-only until Edit actions. The actions on offer follow the frame (frameActionKindsFor): Display on / off only where the driver powers the panel (displayPowerDevices), Voice chat only on a frame with a microphone and then for a long press alone.',
   },
@@ -486,7 +533,8 @@ export function frameSettingsNavDrift(mode: WorkspaceMode): { missing: string[];
 
 /**
  * Which set of Power controls a backend-managed embedded frame gets, by its
- * `embedded.platform`:
+ * `embedded.platform` (a Pico on the cloud gets the 'pico' set too, as its
+ * own section, `cloud-pico-power`):
  *
  *  - 'esp32': all of them (deep sleep, the wake-check interval, the battery
  *    ADC pin, divider and enable pin).

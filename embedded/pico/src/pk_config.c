@@ -7,6 +7,7 @@
 #include "hardware/sync.h"
 #include "pico/stdlib.h"
 
+#include "pk_cloud_store.h"
 #include "pk_flash_layout.h"
 
 #define PK_CONFIG_MAGIC 0x504B4346u // "PKCF"
@@ -104,9 +105,35 @@ static bool load_from(uint32_t offset)
     return true;
 }
 
+// The cloud link's sector: a blob pk_cloud_store.c reads and writes.
+static bool cloud_link_save(void)
+{
+    static_assert(PK_CLOUD_BLOB_SIZE <= FLASH_SECTOR_SIZE, "cloud link blob too large");
+    static uint8_t page_buffer[((PK_CLOUD_BLOB_SIZE + FLASH_PAGE_SIZE - 1) / FLASH_PAGE_SIZE) * FLASH_PAGE_SIZE];
+    const uint8_t *current = (const uint8_t *)(XIP_BASE + PK_FLASH_CLOUD_OFFSET);
+    memset(page_buffer, 0xFF, sizeof(page_buffer));
+    if (pk_cloud_link_encode(pk_cloud_link(), page_buffer, sizeof(page_buffer)) == 0) return false;
+    if (memcmp(current, page_buffer, PK_CLOUD_BLOB_SIZE) == 0) return true; // spare the erase cycle
+    // A board that never had a link and still has none keeps its sector
+    // erased: nothing to write.
+    static pk_cloud_link_t stored;
+    static const pk_cloud_link_t none;
+    if (!pk_cloud_link_decode(current, PK_CLOUD_BLOB_SIZE, &stored) &&
+        memcmp(pk_cloud_link(), &none, sizeof(none)) == 0) {
+        return true;
+    }
+    uint32_t interrupts = save_and_disable_interrupts();
+    flash_range_erase(PK_FLASH_CLOUD_OFFSET, FLASH_SECTOR_SIZE);
+    flash_range_program(PK_FLASH_CLOUD_OFFSET, page_buffer, sizeof(page_buffer));
+    restore_interrupts(interrupts);
+    return memcmp(current, page_buffer, PK_CLOUD_BLOB_SIZE) == 0;
+}
+
 void pk_config_load(void)
 {
     pk_config_defaults(&s_config);
+    // No blob there (a board from before the link, a torn write): no link.
+    pk_cloud_link_decode((const uint8_t *)(XIP_BASE + PK_FLASH_CLOUD_OFFSET), PK_CLOUD_BLOB_SIZE, pk_cloud_link());
     if (load_from(PK_FLASH_CONFIG_OFFSET)) return;
     // Firmware from before 2026-10-21 kept it in the last sector
     // (pk_flash_layout.h): carried over once, to where an RP2350 update
@@ -122,10 +149,13 @@ bool pk_config_save(void)
     // Flash programming needs page-aligned, page-multiple writes.
     static uint8_t page_buffer[((sizeof(pk_config_blob_t) + FLASH_PAGE_SIZE - 1) /
                                 FLASH_PAGE_SIZE) * FLASH_PAGE_SIZE];
+    // The cloud link is saved with the config: one call keeps both, and
+    // each sector is written only when what it holds changed.
+    bool link_saved = cloud_link_save();
     const pk_config_blob_t *current = (const pk_config_blob_t *)(XIP_BASE + PK_FLASH_CONFIG_OFFSET);
     if (current->magic == PK_CONFIG_MAGIC && current->version == PK_CONFIG_VERSION &&
         memcmp(&current->config, &s_config, sizeof(s_config)) == 0) {
-        return true; // nothing changed: spare the erase cycle
+        return link_saved; // nothing changed: spare the erase cycle
     }
 
     memset(page_buffer, 0xFF, sizeof(page_buffer));
@@ -143,7 +173,7 @@ bool pk_config_save(void)
     restore_interrupts(interrupts);
 
     current = (const pk_config_blob_t *)(XIP_BASE + PK_FLASH_CONFIG_OFFSET);
-    return memcmp(current, page_buffer, sizeof(pk_config_blob_t)) == 0;
+    return memcmp(current, page_buffer, sizeof(pk_config_blob_t)) == 0 && link_saved;
 }
 
 void pk_config_factory_reset(void)
@@ -153,8 +183,11 @@ void pk_config_factory_reset(void)
     flash_range_erase(PK_FLASH_STATE_OFFSET, FLASH_SECTOR_SIZE);
     // Or the next boot would carry the old settings over again.
     flash_range_erase(PK_FLASH_LEGACY_CONFIG_OFFSET, FLASH_SECTOR_SIZE);
+    // The link and the key it was made with: a reset board is a new frame.
+    flash_range_erase(PK_FLASH_CLOUD_OFFSET, FLASH_SECTOR_SIZE);
     restore_interrupts(interrupts);
     pk_config_defaults(&s_config);
+    pk_cloud_link_defaults(pk_cloud_link());
 }
 
 bool pk_config_wifi_ready(void)

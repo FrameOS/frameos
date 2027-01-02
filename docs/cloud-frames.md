@@ -620,11 +620,12 @@ table with the scope each verb requires; and the wire limits per profile.
 `frameos/tools/generate_cloud_contract.py` turns it into committed tables —
 `frameos/src/frameos/cloud/contract_gen.nim` (Linux runtime),
 `embedded/esp32/main/fos_cloud_contract_gen.h` (ESP32, its profile only),
+`embedded/pico/src/pk_cloud_contract_gen.h` (Pico, its profile only),
 `cloud/apps/auth-web/src/lib/cloud-frames-contract.gen.ts` (cloud) and
 `frontend/src/utils/cloudFramesContract.gen.ts` (SPA: keys, floors, restart
 flags) — and `--check` fails CI when they are stale. Each consumer keeps a
 ~100-line walker of the table (`contract.nim`, `fos_cloud_contract.c`,
-`cloud-frames-contract.ts`); the two cross-field rules the language cannot
+`pk_cloud_contract.c`, `cloud-frames-contract.ts`); the two cross-field rules the language cannot
 say (a palette's `colorNames` count, duplicate GPIO pins) are listed under
 `extraChecks` and hand-written in each.
 
@@ -632,10 +633,18 @@ say (a palette's `colorNames` count, duplicate GPIO pins) are listed under
 `set_settings` object in, the verdict per profile out (`ok`, or the error
 token the push is refused with), plus verb-table cases. The Linux runtime
 (`test_cloud_contract.nim`, through the real handler), the firmware
-(`main/tests/test_fos_cloud_contract.c`, built on the host with cJSON) and
-the cloud (`cloud-frames-contract.test.ts`, also the SPA's lists) all run
-it — three implementations, one verdict per case. A rule that drifts fails
-in CI instead of on a customer's frame.
+(`main/tests/test_fos_cloud_contract.c`, built on the host with cJSON), the
+Pico's (`embedded/pico/tests/test_pk_cloud_contract.c`, its profile's
+verdicts) and the cloud (`cloud-frames-contract.test.ts`, also the SPA's
+lists) all run it: one verdict per case, whoever walks the table. A rule
+that drifts fails in CI instead of on a customer's frame.
+
+A profile named in the contract's `thinProfiles` (`pico`) is a board that
+runs no scene: its plane draws for it. It takes a subset of what the full
+profiles take, never a key or a verb of its own (the generator refuses one),
+and it stands outside the parity the full profiles are held to: a setting
+both a Pi and an ESP32 take is not owed to a board with nothing to apply it
+to.
 
 | Profile | Implements | Answers `unsupported_verb` for |
 |---|---|---|
@@ -646,6 +655,7 @@ frame, from the FrameOS backend's `/embedded/settings` payload when one is
 configured, in which case the nudge is refused `backend_managed` because the
 provider is not that frame's settings source; the copy lives in RAM and is
 re-pulled every boot), `notify_update_available` (signed cloud OTA: manifest + download from the provider, minisign Ed25519 over BLAKE2b-512 verified against the baked key before the boot slot switches), `scenes_get` (from firmware **2026.11.17**: the scenes its store holds) | `set_display_power` (e-paper holds its image unpowered and has no backlight, so the firmware's display layer exposes nothing to switch) |
+| Pico (thin client: Raspberry Pi Pico W / Pico 2 W, from firmware **2026.12.11**) | `set_scenes` and `set_current_scene` (acked and nothing kept: the cloud holds the scenes, their state and which one shows, "Hardware the cloud renders for"; either asks the board for its next picture now), `set_settings` (`name`, `rotate`, `debug`, `deep_sleep`, `deep_sleep_on_battery` are the board's; `render_scale`, `timezone` with or without `timezone_data`, `palette`, `colors` and `event_map` are checked by the same rules and are the cloud's to draw with; any other key refuses the whole push, `setting_not_allowed`), `refresh_service_settings` (nothing to fetch: the cloud renders with the account's keys; a new picture is asked for), `get_state` (the `state` message: what the board is and shows), `render`, `scene_event` (the cloud holds the event and sends `render` in its place, so the board only ever hears `render`), `reboot`, `restart_runtime` (the same thing) | every other verb: no schedule (`set_schedule`), no files (`assets_list` and the asset verbs, `image_get`), nothing asked on demand (`get_logs`, `get_metrics`: its log and a metrics sample are pushed at each check-in), no update over the air (`notify_update_available`: its firmware is a `.uf2` copied onto the board), `scenes_get`, `scenes_patch`, `set_display_power`, the `lan_access_*` verbs. The cloud does not queue these for a Pico: a route answers `409 unsupported_verb` or `404 unsupported_event`, and what would queue by itself is recorded as failed with `unsupported_verb` (`enqueueFrameCommand`). One message is 6 KB at most (`PK_CLOUD_MESSAGE_MAX`, the cloud's `picoMaxMessageBytes`); a longer one is acked `message_too_large` under its id, and a settings push that would be longer is refused by the route before it is kept or queued (`400 settings_too_large_for_device`, `frameSettingsRefusal`) |
 
 The ESP32 profile is a subset because the firmware has no scheduler, no log
 buffer and no metrics buffer to expose, and updates itself from its own
@@ -1513,6 +1523,41 @@ matters. Revoking the frame in the owner's account is what invalidates a
 stolen token; the provider rejects the next connection and the device demotes
 itself.
 
+### A Pico from the Add frame panel
+
+A Raspberry Pi Pico W or Pico 2 W (the Pimoroni Inky Frames) joins the same
+way, by flow A, with two differences (`embedded/pico/README.md` "FrameOS
+Cloud"; firmware **2026.12.11**).
+
+There is nothing for a browser to write: a Pico's firmware is a `.uf2` file
+copied onto the drive the board shows while BOOTSEL is held. The panel
+downloads the release's file for the board picked (`GET
+/api/frames/firmware?platform=pico-w|pico-2w`, which lists and streams a
+release's `.uf2` beside the ESP32 images), checks it against the release
+signature like every image a browser flasher handles, and saves it. Then,
+over WebSerial and the same framed `usb_api` console an ESP32 answers on, it
+tells the board: no backend (`set backend ""`: a board that has one is drawn
+for by it, and spends no claim code), the hardware preset, `cloud_url`,
+`claim_token`, and the Wi-Fi (`cloud-frontend/src/components/PicoCloudSetup.tsx`).
+A firmware from before the link says so (`unknown key`), and the panel says
+to copy the new file first. A frame's *Link this board again* is the same
+steps with a claim token bound to the frame (A2), and leaves the preset as
+it is.
+
+The board is a thin client on every plan (`localRenderSupported: false`,
+`renderMode: "remote"` in what it reports), so enrollment is where the plan
+is asked: an account with no frame left that the cloud draws for gets `403
+cloud_rendered_frame_quota_exceeded`, the board keeps the code and asks
+again, and its panel says the plan has no room. It keeps no socket open: it
+checks in ("Hardware the cloud renders for", "A Pico checks in"). The Pico
+profile is the smallest of the three ("Device profiles").
+
+**Secrets at rest on a Pico.** As on an ESP32 without flash encryption: the
+key seed, the access token, the claim token before it is spent and the Wi-Fi
+password are in the flash in plain text, never printed or echoed, erased by
+a demotion (but for the key) or a factory reset. An RP2040 has no flash
+encryption to turn on.
+
 ## Virtual frames
 
 A **virtual frame** is a frame with no hardware. The provider renders its
@@ -1603,8 +1648,7 @@ the account owns.
 
 Not there yet: assets (a scene that reads the frame's own files finds none)
 and a palette to quantize the picture to. The same entitlement covers the
-hardware the cloud renders for (below); the Pico still cannot link to a
-provider at all.
+hardware the cloud renders for (below), a Pico among it.
 
 A self-hosted backend's virtual frame can also show on a Samsung EMDX color
 e-paper display on the owner's network (the frame's `device`
@@ -1618,7 +1662,9 @@ owner's network.
 
 `docs/server-rendering.md` is the spec, shared with the self-hosted backend.
 On the cloud it covers an ESP32-C3 or a classic ESP32 (no runtime of its own:
-a report with `localRenderSupported: false`) and any ESP32 whose owner set
+a report with `localRenderSupported: false`), a Raspberry Pi Pico W or
+Pico 2 W (the same report, platform `pico-w` / `pico-2w`; firmware
+2026.12.11 on, "A Pico checks in" below) and any ESP32 whose owner set
 `render_mode` to `"remote"` in Settings → Power ("Render scenes"), firmware
 2026.11.7 on. The Add frame flasher offers a classic ESP32 as a bare panel on
 its VSPI pins, and only the panels whose picture fits beside its Wi-Fi (96,000
@@ -1724,6 +1770,26 @@ POST, the same, with {nowMs, edges?, events?} (at most 16 KiB) when the device h
   heard a command, a settings push or an update notice. The internal-RAM
   floors it dials on (48 KB free, 20 KB in one block) are a starting point:
   measure them on a board (`docs/esp32-memory.md`).
+- **A Pico checks in.** The same turn, by the same clock (the Pico's build
+  compiles `fos_checkin.c` itself): one TLS session at a time on a heap with
+  room for one, so the pull, then the socket. It dials after a pass (every
+  time before it cuts its power on battery, where its `sleep` says when the
+  RTC wakes it; else at most once a minute), once a minute while it waits
+  awake, and at once after a picture a verb asked for, so that picture's
+  `render:done` is on the log before the next minute and a push's progress
+  ends when the panel has drawn. In the session it answers the challenge,
+  takes what was queued (each verb acked; a `render`, a scene switch or a
+  settings push asks for the next picture, taken once the socket is down),
+  sends its log ring as `log_batch` and one `metrics` sample where the
+  scopes are granted, says `sleep` with `reason: "checkin"` (`battery` or
+  `always` before a power cut) and closes. Its buttons ride the pull as the
+  backend's Pico sends them (`{nowMs, edges: [{label, action, atMs}]}`); what a key
+  means is the preset's button map, which the cloud reads off the board's
+  `hardwarePreset` unless the owner saved an `event_map` of their own
+  (`presetEventMap` in `server-render.ts`). Its pull says `rotate` and the
+  panel's own `width` and `height`, as an ESP32's. It keeps the picture's
+  ETag in RAM: a cold boot's first pull is a whole picture, and the hash it
+  keeps in flash still spares the panel the refresh of one it shows.
 
 ## Provider-side HTTP API (account-authenticated)
 

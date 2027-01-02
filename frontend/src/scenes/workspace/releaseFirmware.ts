@@ -2,7 +2,7 @@ import type { FrameType } from '../../types'
 import { apiFetch } from '../../utils/apiFetch'
 import { downloadBlob } from '../../utils/objectUrl'
 import { Blake2b512, ReleaseSignatureError, verifyReleaseDigest } from '../../utils/releaseSigning'
-import { firmwareDownloadFileName } from './picoFirmware'
+import { firmwareDownloadFileName, isPicoPlatform } from './picoFirmware'
 
 // The published release, as a browser flasher reaches it: the listing, the
 // merged image for a platform, and that image's signature.
@@ -122,9 +122,11 @@ export interface FirmwareSource {
   image(platform: string, listing: ReleaseFirmwareListing, log: (message: string) => void): Promise<ReleaseImage>
 }
 
-/** `frameos-<version>-<platform>.bin`: the name a release image's signature
- * must have been made for (its trusted comment), built from the release tag
- * and the platform the flasher chose, never read off the download. */
+/** `frameos-<version>-<platform>.bin`, or `.uf2` for the Pico family, whose
+ * image is a file a person copies onto the board's BOOTSEL drive: the name a
+ * release image's signature must have been made for (its trusted comment),
+ * built from the release tag and the platform the flasher chose, never read
+ * off the download. */
 export function releaseImageAssetName(release: string | null | undefined, platform: string): string {
   const version = (release ?? '').replace(/^v/, '')
   if (!/^\d+(\.\d+)*$/.test(version)) {
@@ -133,7 +135,7 @@ export function releaseImageAssetName(release: string | null | undefined, platfo
       'signature_unavailable'
     )
   }
-  return `frameos-${version}-${platform}.bin`
+  return `frameos-${version}-${platform}.${isPicoPlatform(platform) ? 'uf2' : 'bin'}`
 }
 
 /** Check an image's bytes against its .minisig: signed by the FrameOS

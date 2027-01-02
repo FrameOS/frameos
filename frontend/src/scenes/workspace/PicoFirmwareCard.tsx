@@ -14,11 +14,14 @@ import { firmwareSizeLabel, picoBoardLabel } from './picoFirmware'
 // There is no flasher to build here. A Pico's flash is written by its UF2
 // bootloader, which shows up as a USB drive; copying a file onto a drive is
 // the one thing a web page cannot do for a person, so the ceiling is a
-// same-origin download of the release asset (through the backend's release
+// same-origin download of the release asset (through the plane's release
 // pipe, like the ESP32 flashers' bytes) and steps short enough to follow with
 // the board in one hand.
 //
-// Self-hosted backend only: FrameOS Cloud publishes no pico assets.
+// Both planes: a backend's Pico and one enrolled into FrameOS Cloud get the
+// same card over the same route (`GET /api/frames/firmware`). Only the last
+// line differs: a backend's step 2 tells the board which frame it is, the
+// cloud's leaves a board that is linked alone and links any other again.
 
 const RELEASES_URL = 'https://github.com/FrameOS/frameos/releases/latest'
 
@@ -44,6 +47,7 @@ export function PicoFirmwareCard({ frame }: { frame: FrameType }): JSX.Element {
     latestRelease,
     downloadBusy,
     firmwareNotice,
+    cloudManaged,
   } = useValues(logic)
   const { downloadFirmware } = useActions(logic)
   const expectedFileName = `frameos-<version>-${uf2Platform}.uf2`
@@ -78,8 +82,8 @@ export function PicoFirmwareCard({ frame }: { frame: FrameType }): JSX.Element {
         </div>
       ) : releaseListingFailed ? (
         <div className="frameos-warning-button rounded-xl border px-3 py-2 text-sm leading-5">
-          Could not look up the latest FrameOS release from this backend. Download <code>{expectedFileName}</code> from
-          the <ReleasesLink>GitHub releases page</ReleasesLink> instead.
+          Could not look up the latest FrameOS release. Download <code>{expectedFileName}</code> from the{' '}
+          <ReleasesLink>GitHub releases page</ReleasesLink> instead.
         </div>
       ) : (
         <div className="flex items-center gap-2 text-sm font-semibold text-[color:var(--tool-strong)]">
@@ -109,7 +113,11 @@ export function PicoFirmwareCard({ frame }: { frame: FrameType }): JSX.Element {
         </li>
         <li>
           The drive disappears and the board restarts into FrameOS on its own.{' '}
-          <span className="frame-tool-muted">It does not know which frame it is yet. That is step 2.</span>
+          <span className="frame-tool-muted">
+            {cloudManaged
+              ? 'A board that was this frame already still is: new firmware keeps its settings and its link. A new or erased board is linked in step 2.'
+              : 'It does not know which frame it is yet. That is step 2.'}
+          </span>
         </li>
       </ol>
     </div>

@@ -67,11 +67,13 @@ public enum FrameSound {
 
     /// Whether the frame makes sounds, so its settings offer the volume: any
     /// Linux frame but a virtual one, and an ESP32 board that reports sounds
-    /// (else its preset, or a buzzer pin someone set).
+    /// (else its preset, or a buzzer pin someone set). Never a board whose
+    /// profile takes no volume (a Pico has no speaker and no buzzer).
     public static func present(_ frame: Frame, plane: PlaneKind) -> Bool {
         if frame.hardware["platform"]?.stringValue == "virtual" { return false }
         switch plane {
         case .cloud:
+            if !CloudSettingsContract.shared.takes("volume", frame: frame) { return false }
             if CloudSettingsContract.profile(for: frame) != "esp32" { return true }
             if let reported = frame.hardware["sounds"], case .bool(let sounds) = reported { return sounds }
             let preset = frame.hardware["hardwarePreset"]?.stringValueIfString ?? ""
@@ -148,6 +150,7 @@ public enum FrameSound {
         if frame.hardware["platform"]?.stringValue == "virtual" { return false }
         switch plane {
         case .cloud:
+            if !CloudSettingsContract.shared.takes("microphone_off", frame: frame) { return false }
             if CloudSettingsContract.profile(for: frame) != "esp32" { return !inputs(frame).isEmpty }
             return Microphone.present(frame, plane: .cloud) || frame.hardware["microphone"] == .bool(true)
         case .backend:

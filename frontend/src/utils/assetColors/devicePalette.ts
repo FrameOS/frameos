@@ -166,15 +166,16 @@ export function customPaletteOf(frame: Pick<FrameType, 'palette'>): RgbTriplet[]
  * the one in its enrollment hardware report, never a form value: the cloud
  * fills no `device` for an ESP32, and a Pi reports the driver it runs. An
  * ESP32 reports its panel as the bare waveshare key (`EPD_7in3e`) where the
- * tables say `waveshare.EPD_7in3e`. Backend-managed frames carry no
- * hardware report and keep their own `device`.
+ * tables say `waveshare.EPD_7in3e`, and so does a Pico (an Inky Frame's glass
+ * is a Waveshare panel's: embedded/pico/src/pk_config_keys.c). Backend-managed
+ * frames carry no hardware report and keep their own `device`.
  */
 export function paletteDeviceOf(frame: Pick<FrameType, 'device' | 'hardware'>): string {
   const reported = frame.hardware?.device ?? ''
   if (reported) {
-    const platform = frame.hardware?.platform
-    const esp32 = typeof platform === 'string' && platform.toLowerCase().startsWith('esp32')
-    return esp32 && !reported.includes('.') ? `waveshare.${reported}` : reported
+    const platform = typeof frame.hardware?.platform === 'string' ? frame.hardware.platform.toLowerCase() : ''
+    const board = platform.startsWith('esp32') || platform.startsWith('pico')
+    return board && !reported.includes('.') ? `waveshare.${reported}` : reported
   }
   return frame.device || ''
 }

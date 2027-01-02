@@ -318,6 +318,8 @@ fun FrameOsService.cpuModeChoice(frame: Frame): CpuModeChoice? {
     }
     val linux = CloudSettingsContract.profile(frame) != "esp32"
     if (linux && frame.hardware["platform"].string == "virtual") return null
+    // A Pico's clock is its firmware's: its profile has no such key.
+    if (!CloudSettingsContract.shared.takes("cpu_mode", frame)) return null
     return CpuModeChoice(
         disabledReason = needsNewer(frame, "cpu_mode", "The processor speed"),
         reportedMhz = frame.hardware["cpuMhz"].int,
@@ -461,6 +463,8 @@ fun FrameOsService.epaperWaveformChoice(frame: Frame): EpaperWaveformChoice? {
         )
     }
     val contract = CloudSettingsContract.shared
+    // A Pico drives its panel with the maker's waveform alone.
+    if (!contract.takes("epaper_waveform", frame)) return null
     val since = contract.since("epaper_waveform", CloudSettingsContract.profile(frame)).orEmpty()
     return EpaperWaveformChoice(
         options = options,
@@ -499,6 +503,68 @@ fun FrameOsService.epaperWaveformOptions(frame: Frame): String {
 }
 
 private fun embeddedPlatform(frame: Frame): String? = frame["embedded"]["platform"].strictString
+
+// region what a frame's page offers
+
+/**
+ * Whether the frame keeps a schedule a plane can set: every frame but a cloud
+ * one whose device serves no `set_schedule` (a Pico).
+ */
+fun FrameOsService.offersSchedule(frame: Frame): Boolean =
+    kind != PlaneKind.CLOUD || CloudSettingsContract.shared.serves("set_schedule", frame)
+
+/**
+ * Whether the frame has files a plane can list: every frame but a cloud one
+ * whose device serves no `assets_list` (a Pico has no storage).
+ */
+fun FrameOsService.offersFiles(frame: Frame): Boolean =
+    kind != PlaneKind.CLOUD || CloudSettingsContract.shared.serves("assets_list", frame)
+
+/**
+ * Whether the screen can be turned on and off from here: a Linux frame
+ * (`set_display_power`; the `turnOn` / `turnOff` events on a backend).
+ */
+fun FrameOsService.offersDisplayPower(frame: Frame): Boolean =
+    !frame.isEmbedded && (kind != PlaneKind.CLOUD || CloudSettingsContract.shared.serves("set_display_power", frame))
+
+/**
+ * Whether the frame can be asked for a metrics sample now (`get_metrics`). A
+ * Pico sends one each time it checks in and answers no such ask.
+ */
+fun FrameOsService.offersFreshMetrics(frame: Frame): Boolean =
+    kind != PlaneKind.CLOUD || CloudSettingsContract.shared.serves("get_metrics", frame)
+
+/**
+ * What the Metrics page says where there is nothing to ask for (the SPA's
+ * words under its disabled Request button); null where there is.
+ */
+fun FrameOsService.freshMetricsNote(frame: Frame): String? = when {
+    offersFreshMetrics(frame) -> null
+    frame.isPico -> "A Pico sends a metrics sample by itself each time it checks in. There is nothing to request."
+    else -> "This frame sends its metrics by itself. There is nothing to request."
+}
+
+/**
+ * Whether Local network access is this frame's to switch: a cloud frame that
+ * runs its own scenes (docs/lan-access.md). The cloud draws a Pico's, and
+ * reaches public addresses only.
+ */
+fun FrameOsService.offersLanAccess(frame: Frame): Boolean =
+    kind == PlaneKind.CLOUD && CloudSettingsContract.shared.serves("lan_access_set", frame)
+
+/**
+ * Why this frame's page is shorter than another's, in words; null when it is
+ * not. A Pico on FrameOS Cloud: the cloud draws its scenes, and it serves a
+ * handful of verbs (the contract's `pico` profile). The words are the SPA's
+ * reasons (workspaceSurfaces.ts picoCapabilityDisabledReasons).
+ */
+fun FrameOsService.thinClientNote(frame: Frame): String? {
+    if (kind != PlaneKind.CLOUD || CloudSettingsContract.profile(frame) != "pico") return null
+    return "FrameOS Cloud draws this frame's scenes. A Pico has no schedule yet and keeps no files. " +
+        "It cannot update itself: copy its new firmware onto the board from the web workspace."
+}
+
+// endregion
 
 // endregion
 // region the schedule and the button map

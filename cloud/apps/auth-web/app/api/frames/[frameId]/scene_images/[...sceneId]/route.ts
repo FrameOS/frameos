@@ -12,6 +12,7 @@ import {
 import {
   frameForAccount,
   frameHardwareIsEsp32,
+  frameServesVerb,
   markFramePreviewWatched,
   maxAssetFileBytes,
   storeFrameAssetFile,
@@ -149,6 +150,8 @@ export async function GET(
   const canFetchSnapshot =
     frame.status === "active" &&
     frame.connected &&
+    // Only a runtime with a card to read: no ESP32, and no Pico.
+    frameServesVerb(frame, "asset_get") &&
     !frameHardwareIsEsp32(frame) &&
     // A read-only token gets the cached snapshot or the cover, never a
     // queued fetch (sessionMayQueueDeviceCommands).

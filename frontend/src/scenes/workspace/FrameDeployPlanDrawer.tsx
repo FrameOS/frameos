@@ -122,12 +122,14 @@ import { frameBootstrapLogic } from './frameBootstrapLogic'
 import { framePendingCommandsLogic, pendingCommandLabel, type FramePendingCommand } from './framePendingCommandsLogic'
 import { workspaceLogic } from './workspaceLogic'
 import {
+  cloudDeployDevice,
+  cloudDeployView,
   frameMenuActionDisabledReason,
   frameMenuActionIsAllowed,
   isAndroidFrame,
-  isEsp32CloudFrame,
   isPicoPlatform,
   workspaceMode,
+  type CloudDeployDevice,
 } from './workspaceSurfaces'
 import { timezoneOptions } from '../../decorators/timezones'
 import { downloadJson } from '../../utils/objectUrl'
@@ -2443,9 +2445,10 @@ function EmbeddedFirmwareSection({
   // provisioned over the USB serial console: no esptool, no browser flashing,
   // no OTA. Hide all of those controls; on the self-hosted backend the two
   // Pico cards take their place (download the .uf2, then the same USB
-  // provisioning an ESP32 gets). The cloud publishes no pico firmware and a
-  // frame's own admin bundle serves neither the listing nor a plan, so those
-  // keep the pointer to the release page.
+  // provisioning an ESP32 gets). A frame's own admin bundle serves neither
+  // the listing nor a plan, so it keeps the pointer to the release page. A
+  // Pico on the cloud never comes through here: its cards are the cloud
+  // branch's "Over USB" view (CloudPicoUsbDeployView).
   const isPicoFrame = isPicoPlatform(platformLabel)
   const picoCardsAvailable = isPicoFrame && workspaceMode() === 'backend'
   // Virtual frames have no hardware at all: the backend renders them, so
@@ -2656,7 +2659,14 @@ function useCloudFirmwareRelease(frame: FrameType, enabled: boolean): CloudFirmw
     }
     let cancelled = false
     setInfo({ loading: true, error: null, release: null, assetSize: null, upgradeStops: [] })
-    Promise.all([fetchReleaseFirmwareListing(), releaseFirmwarePlatformForFrame(frame)])
+    // A Pico's release file is named by its platform itself (pico-w,
+    // pico-2w): there is no flash layout to ask a backend's provisioning
+    // route about, and on the cloud that route does not exist.
+    const picoPlatform = frame.hardware?.platform ?? frame.embedded?.platform
+    const platformAsked = isPicoPlatform(picoPlatform)
+      ? Promise.resolve(String(picoPlatform).toLowerCase())
+      : releaseFirmwarePlatformForFrame(frame)
+    Promise.all([fetchReleaseFirmwareListing(), platformAsked])
       .then(([listing, platform]) => {
         if (cancelled) {
           return
@@ -2841,13 +2851,14 @@ function FirmwareUpdateState({
  */
 function CloudDeployStatus({
   frame,
-  isEsp32,
+  device,
   releaseInfo,
 }: {
   frame: FrameType
-  isEsp32: boolean
+  device: CloudDeployDevice
   releaseInfo: CloudFirmwareReleaseInfo
 }): JSX.Element {
+  const isPico = device === 'pico'
   const { frameForm, unsavedChangeDetails } = useValues(frameLogic({ frameId: frame.id }))
   const scenes = frameForm?.scenes ?? frame.scenes ?? []
   const offline = frame.connected === false
@@ -2882,15 +2893,18 @@ function CloudDeployStatus({
       />
     )
   } else if (offline && checkin?.kind === 'sleeping' && checkin.wakeAt !== null && checkin.reason === 'checkin') {
-    // A board without PSRAM, awake: FrameOS Cloud draws its pictures, and its
-    // one TLS session goes to the cloud's socket after each picture's pull.
+    // A board without PSRAM, or a Pico, awake: FrameOS Cloud draws its
+    // pictures, and its one TLS session goes to the cloud's socket after
+    // each picture's pull.
     const checkinClock = new Date(checkin.wakeAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     connection = (
       <CloudStatusRow
         label="Connection"
         value="Between check-ins"
         detail={
-          'This board has no PSRAM, so it connects to FrameOS Cloud for its commands after each picture it pulls. ' +
+          (isPico
+            ? 'FrameOS Cloud draws this board’s pictures, and it connects for its commands after each one it pulls. '
+            : 'This board has no PSRAM, so it connects to FrameOS Cloud for its commands after each picture it pulls. ') +
           `Next check-in ${formatFrameRelativeFuture(checkin.wakeAt)} (${checkinClock}). ` +
           'Pushes queue on the account and apply then.'
         }
@@ -2966,7 +2980,7 @@ function CloudDeployStatus({
   // Version row for every cloud frame: the esp32 swaps firmware images, the
   // Pi upgrades its FrameOS release, but "device version vs latest published
   // release" reads the same either way.
-  const versionLabel = isEsp32 ? 'Firmware' : 'FrameOS'
+  const versionLabel = device === 'linux' ? 'FrameOS' : 'Firmware'
   // What the device itself said about an update in flight (hub-folded ota /
   // cloud:upgrade lines) outranks the version comparison: "2026.10.4 →
   // 2026.10.5, a newer release is published" was all this row said while the
@@ -3013,12 +3027,16 @@ function CloudDeployStatus({
           label={versionLabel}
           value={`${deviceVersion} → ${releaseInfo.release}`}
           detail={
-            upgradeStopNotice(
-              deviceVersion,
-              releaseInfo.release,
-              isEsp32 ? 'esp32' : 'linux',
-              releaseInfo.upgradeStops
-            ) ?? 'A newer release is published.'
+            // A Pico migrates nothing on the board, so no required stop is
+            // its: the newest .uf2 goes on whatever it runs.
+            isPico
+              ? 'A newer release is published. A Pico cannot update itself: download the firmware under “Over USB” and copy it onto the board.'
+              : (upgradeStopNotice(
+                  deviceVersion,
+                  releaseInfo.release,
+                  device === 'esp32' ? 'esp32' : 'linux',
+                  releaseInfo.upgradeStops
+                ) ?? 'A newer release is published.')
           }
           tone="warn"
         />
@@ -3511,6 +3529,45 @@ function CloudUsbDeployView({ frame, onBack }: { frame: FrameType; onBack?: () =
   )
 }
 
+/**
+ * "Over USB" for a Pico FrameOS Cloud holds: the .uf2 to copy onto the board
+ * (step 1), the console card that reads which frame the board is and repairs
+ * its Wi-Fi (step 2), and the cloud's own panel, which links a new or erased
+ * board to this frame again with a claim bound to it. No scenes go over the
+ * cable (the cloud draws them, the board holds none) and nothing here asks a
+ * backend's provisioning route.
+ */
+function CloudPicoUsbDeployView({ frame, onBack }: { frame: FrameType; onBack?: () => void }): JSX.Element {
+  // Cloud-only, handed down through the registry, as for an ESP32: the panel
+  // tells a Pico from the frame it is given.
+  const UsbRelinkPanel = registeredFramePanel('usbRelink')
+
+  return (
+    <>
+      <section className="space-y-2">
+        <DrawerHeading>
+          <span className="inline-flex items-center gap-2">
+            {onBack ? <BackToDeployButton onClick={onBack} /> : null}
+            <span>Over USB</span>
+          </span>
+        </DrawerHeading>
+        <div className="frame-tool-card space-y-2 rounded-[22px] p-4">
+          <div className="frame-tool-muted text-sm leading-5">
+            This {picoBoardLabel(frame.hardware?.platform)} is a thin client: FrameOS Cloud renders its scenes and the
+            board fetches each picture. Its firmware is a file copied onto the board, and a Pico has no over-the-air
+            update, so new firmware goes the same way as the first install.
+          </div>
+        </div>
+      </section>
+
+      <PicoFirmwareCard frame={frame} />
+      <EmbeddedUsbConnect frame={frame} />
+
+      {UsbRelinkPanel ? <UsbRelinkPanel frame={frame} /> : null}
+    </>
+  )
+}
+
 const cloudFlashSegmentColors: Record<string, string> = {
   nvs: '#0f766e',
   otadata: '#7c3aed',
@@ -3862,6 +3919,12 @@ function CloudPiUpdateCard({
  * esptool command and footprint chart. The cloud has its own enrollment
  * flasher (Esp32CloudFlasher) and its own OTA nudge; both control planes
  * install the same published release binaries.
+ *
+ * A Pico (cloudDeployDevice 'pico') gets neither the choice nor the nudge:
+ * the cloud draws its scenes, so the push stands on the first view, and its
+ * firmware is a .uf2 a person copies onto the board, so "Over USB" is the
+ * download, the console card and the cloud's relink panel
+ * (CloudPicoUsbDeployView).
  */
 function CloudDeploySection({
   frame,
@@ -3874,30 +3937,45 @@ function CloudDeploySection({
   onSelectView: (view: DeployDrawerView) => void
   onClose: () => void
 }): JSX.Element {
-  const mode = workspaceMode()
-  const isEsp32 = isEsp32CloudFrame(frame, mode)
+  const device = cloudDeployDevice(frame, workspaceMode())
+  const isEsp32 = device === 'esp32'
   const releaseInfo = useCloudFirmwareRelease(frame, true)
   const SdImagePanel = registeredFramePanel('sdImage')
   // A frame no board has enrolled as cannot be reached over the air at all
   // (its command queue 409s), so the OTA/USB choice would be a trick
   // question — land on USB directly.
-  const usbOnly = isEsp32 && frame.status === 'pending'
-  const activeView: 'main' | 'cloudOta' | 'cloudUsb' = !isEsp32
-    ? 'main'
-    : usbOnly
-      ? 'cloudUsb'
-      : view === 'cloudOta' || view === 'cloudUsb'
-        ? view
-        : 'main'
+  const usbOnly = device !== 'linux' && frame.status === 'pending'
+  const activeView = cloudDeployView(device, view, frame.status !== 'pending')
 
   return (
     <div className="space-y-5">
-      <CloudDeployStatus frame={frame} isEsp32={isEsp32} releaseInfo={releaseInfo} />
+      <CloudDeployStatus frame={frame} device={device} releaseInfo={releaseInfo} />
       {/* Directly under the status rows: "Offline — pushes queue on the
           account" is the sentence this section answers. */}
       <PendingActionsSection frame={frame} />
       {activeView !== 'cloudUsb' ? <SceneUpdatesSection frame={frame} /> : null}
-      {!isEsp32 ? (
+      {device === 'pico' ? (
+        // A Pico: the scenes and settings push is all the cloud sends it
+        // (the cloud draws them), and its firmware goes on over USB by hand.
+        // Never an over-the-air view, an update nudge, an SD image or a
+        // browser flasher.
+        activeView === 'cloudUsb' ? (
+          <CloudPicoUsbDeployView frame={frame} onBack={usbOnly ? undefined : () => onSelectView('main')} />
+        ) : (
+          <>
+            <CloudScenesPushCard frame={frame} onPushed={onClose} />
+            <section className="space-y-2">
+              <DrawerHeading>Firmware and setup</DrawerHeading>
+              <CloudDeployChoiceButton
+                icon={<CpuChipIcon className="h-6 w-6" />}
+                title="Over USB"
+                description="For a board plugged into this computer: download new firmware to copy onto it, fix its Wi-Fi, or link it to this frame again. A Pico has no over-the-air update."
+                onClick={() => onSelectView('cloudUsb')}
+              />
+            </section>
+          </>
+        )
+      ) : !isEsp32 ? (
         <>
           {/* Same order as the esp32 views: the release upgrade first (the
               status rows above just said whether one is due), the scene push

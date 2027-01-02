@@ -66,11 +66,13 @@ object FrameSound {
     /**
      * Whether the frame makes sounds, so its settings offer the volume: any
      * Linux frame but a virtual one, and an ESP32 board that reports sounds
-     * (else its preset, or a buzzer pin someone set).
+     * (else its preset, or a buzzer pin someone set). Never a board whose
+     * profile takes no volume (a Pico has no speaker and no buzzer).
      */
     fun present(frame: Frame, plane: PlaneKind): Boolean {
         if (frame.hardware["platform"].strictString == "virtual") return false
         if (plane == PlaneKind.CLOUD) {
+            if (!CloudSettingsContract.shared.takes("volume", frame)) return false
             if (CloudSettingsContract.profile(frame) != "esp32") return true
             (frame.hardware["sounds"] as? JsonValue.Bool)?.let { return it.value }
             if (frame.hardware["hardwarePreset"].strictString in hardwarePresets) return true
@@ -138,6 +140,7 @@ object FrameSound {
     fun hears(frame: Frame, plane: PlaneKind): Boolean {
         if (frame.hardware["platform"].strictString == "virtual") return false
         if (plane == PlaneKind.CLOUD) {
+            if (!CloudSettingsContract.shared.takes("microphone_off", frame)) return false
             if (CloudSettingsContract.profile(frame) != "esp32") return inputs(frame).isNotEmpty()
             return Microphone.present(frame, plane) || frame.hardware["microphone"] == JsonValue.Bool(true)
         }

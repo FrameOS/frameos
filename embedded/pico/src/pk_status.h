@@ -7,7 +7,7 @@
 
 #include <stddef.h>
 
-#define PK_STATUS_JSON_MAX 2048
+#define PK_STATUS_JSON_MAX 2560
 
 // Returns the length written, or 0 when `cap` is too small.
 size_t pk_status_json(char *dst, size_t cap);

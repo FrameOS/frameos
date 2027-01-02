@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-# The cloud link's rules are one file for the ESP32's client and the Linux
-# runtime's (frameos/src/frameos/cloud/fos_cloud_link.h, a header, and the
+# The cloud link's rules are one file for the ESP32's client, the Linux
+# runtime's and the Pico's (frameos/src/frameos/cloud/fos_cloud_link.h, a header, and the
 # provider URL rules beside it in fos_url_guard.c): cloud/docs/cloud-frames.md
 # "One set of rules for both clients". This runs their host tests, under the sanitizers
 # where the machine has them (the second one ends in a fuzz of the one reader
@@ -156,6 +156,39 @@ def test_no_client_writes_a_shared_rule_out_again():
     state = _code(CLOUD_DIR / "link_state.nim")
     assert "transportOk(" in state and "hostIsLocal(" in state
     assert "parseInt" not in state.split("proc providerHostIsLocal", 1)[1].split("proc requireProviderTransport", 1)[0]
+
+
+def test_the_pico_asks_the_same_rules():
+    """The Pico's client (embedded/pico) is the third, and a thin one: it
+    compiles the same two files and asks them, never a copy of its own."""
+    pico = REPO_ROOT / "embedded" / "pico"
+    cmake = (pico / "CMakeLists.txt").read_text()
+    assert "frameos/src/frameos/cloud/fos_url_guard.c" in cmake, "the Pico does not list fos_url_guard.c"
+    assert "frameos/src/frameos/cloud" in cmake
+    assert "fos_checkin.c" in cmake, "the Pico's check-in clock is the ESP32's file"
+    assert not (pico / "src" / "fos_url_guard.c").exists()
+    assert not (pico / "src" / "fos_cloud_link.h").exists()
+
+    link = _code(pico / "src" / "pk_cloud.c")
+    session = _code(pico / "src" / "pk_cloud_session.c")
+    assert '#include "fos_cloud_link.h"' in (pico / "src" / "pk_cloud.c").read_text()
+    for name in ("fos_cloud_enroll_answer(", "fos_cloud_dial_rejected(", "fos_cloud_close_rejected(",
+                 "fos_cloud_rejected(", "fos_cloud_redial_delay(", "fos_url_transport_ok(",
+                 "fos_ws_url_matches_provider(", "fos_checkin_due(", "fos_checkin_progress("):
+        assert name in link, f"pk_cloud.c no longer asks {name}"
+    for name in ("fos_cloud_nonce_ok(", "fos_cloud_message_id("):
+        assert name in session, f"pk_cloud_session.c no longer asks {name}"
+    for needle, why in (
+        ("close_code ==", "fos_cloud_close_rejected"),
+        ("code == 44", "fos_cloud_close_rejected"),
+        ("status == 401", "fos_cloud_dial_rejected"),
+        ("status == 400", "fos_cloud_enroll_answer"),
+        ("status == 429", "fos_cloud_enroll_answer"),
+        ("rejections >=", "fos_cloud_rejected"),
+        ("rejections ==", "fos_cloud_rejected"),
+    ):
+        assert needle not in link, f"pk_cloud.c writes out a rule again ({needle}): ask {why}"
+        assert needle not in session, f"pk_cloud_session.c writes out a rule again ({needle}): ask {why}"
 
 
 def test_the_two_hosts_agree_on_the_constants():

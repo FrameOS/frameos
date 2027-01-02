@@ -67,10 +67,11 @@ import {
  * saved — the device does not merely ignore an unknown key, it refuses the
  * whole push.
  *
- * The two cloud surfaces differ in which keys their device actually applies:
- * cloudFrameSettingKeys / esp32CloudFrameSettingKeys in
- * utils/cloudFrameSettings.ts are the lists this mirrors. Which sections reach
- * which surface is declared in frameSettingsSurface.ts, not here.
+ * The cloud surfaces differ in which keys their device actually applies:
+ * cloudFrameSettingKeys / esp32CloudFrameSettingKeys /
+ * picoCloudFrameSettingKeys in utils/cloudFrameSettings.ts are the lists this
+ * mirrors. Which sections reach which surface is declared in
+ * frameSettingsSurface.ts, not here.
  */
 
 /** Name, rotation, scaling — what both cloud surfaces push. A scene has its own refresh interval. */
@@ -352,6 +353,104 @@ export function CloudHardwareSection(): JSX.Element | null {
         )}
       </FrameSettingsSection>
     </fieldset>
+  )
+}
+
+/**
+ * A Pico on the cloud: a thin client FrameOS Cloud draws for. Its firmware
+ * takes the ten keys of the contract's `pico` profile
+ * (picoCloudFrameSettingKeys) and refuses the whole push on any other, so
+ * this draws those and nothing else: the five of the opening block here, then
+ * Power (deep sleep) and Palette; Colors and Button actions are the shared
+ * sections further down the page. No scaling mode, no auto-rotate, no
+ * waveform, no settings on the screen, no GPIO: none is a pico key.
+ */
+export function CloudPicoSections(): JSX.Element | null {
+  const { palette, frameTimezoneOptions, cloudPowerSettings, setCloudPowerSettings } = useFrameSettings()
+  const renders = useFrameSettingsSectionRenders('cloud-pico-base')
+  if (!renders) {
+    return null
+  }
+  return (
+    <>
+      <SectionHeading id="frame-settings-info" action={<FrameActionsMenu />}>
+        Frame settings
+      </SectionHeading>
+      <SectionBody>
+        <Field name="name" label="Name">
+          <TextInput name="name" placeholder="Hallway frame" required />
+        </Field>
+        <RenderScaleField />
+        <Field
+          name="rotate"
+          label="Rotation"
+          tooltip="How the scene is rotated onto the panel. FrameOS Cloud draws the next picture that way."
+        >
+          {({ value, onChange }) => (
+            <Select
+              value={value || '0'}
+              onChange={(v) => onChange(parseInt(v))}
+              name="rotate"
+              options={[
+                { value: 0, label: '0 degrees' },
+                { value: 90, label: '90 degrees' },
+                { value: 180, label: '180 degrees' },
+                { value: 270, label: '270 degrees' },
+              ]}
+            />
+          )}
+        </Field>
+        <Field
+          name="timezone"
+          label="Time zone"
+          tooltip="The time zone scenes render in. Applied on the next render."
+        >
+          <Select name="timezone" options={frameTimezoneOptions} />
+        </Field>
+        <Field
+          name="debug"
+          label="Debug logging"
+          tooltip="Verbose logging on the board. Useful while it misbehaves; noisy otherwise."
+        >
+          <Switch name="debug" fullWidth />
+        </Field>
+        <p className="frameos-muted text-sm">
+          A Pico draws nothing itself: FrameOS Cloud renders its scenes and the board fetches each picture. It takes its
+          name, rotation, scale, time zone, power, palette, colors and button actions from here, each at its next
+          check-in: after a picture, and once a minute while it is awake. Its Wi-Fi and its panel are set on the board,
+          over USB.
+        </p>
+      </SectionBody>
+      <FrameSettingsSection sectionKey="cloud-pico-power">
+        <SectionHeading id="frame-settings-power" row className="mt-4">
+          Power
+        </SectionHeading>
+        <SectionBody className="">
+          <PowerSettingsFields
+            profile="pico"
+            value={cloudPowerSettings}
+            onChange={setCloudPowerSettings}
+            footnote="The board takes this at its next check-in. One that is powered off takes it when it next wakes."
+          />
+        </SectionBody>
+      </FrameSettingsSection>
+      <FrameSettingsSection sectionKey="cloud-pico-palette">
+        <SectionHeading id="frame-settings-palette" row className="mt-4">
+          Palette
+        </SectionHeading>
+        <SectionBody>
+          {palette ? (
+            <p className="frameos-muted text-sm">
+              The colors the panel dithers to. FrameOS Cloud uses them from the next render; the automatic fit in Colors
+              aims for them too.
+            </p>
+          ) : (
+            <p className="frameos-muted text-sm">This panel dithers to a fixed palette.</p>
+          )}
+          {palette ? <PaletteField /> : null}
+        </SectionBody>
+      </FrameSettingsSection>
+    </>
   )
 }
 

@@ -122,6 +122,7 @@ import {
 import {
   embeddedPowerProfileFor,
   frameSettingsSurfaceFor,
+  isCloudFrameSettingsSurface,
   type EmbeddedPowerProfile,
   type FrameSettingsSurface,
 } from './frameSettingsSurface'
@@ -556,8 +557,12 @@ export function FrameSettingsProvider({
   const inFrameAdminMode = isInFrameAdminMode()
   const workspaceSurfaceMode = workspaceMode()
   const surface = frameSettingsSurfaceFor(workspaceSurfaceMode, frame)
-  const cloudProfile = surface === 'cloudLinux' || surface === 'cloudEsp32' || surface === 'cloudVirtual'
+  const cloudProfile = isCloudFrameSettingsSurface(surface)
   const esp32CloudProfile = surface === 'cloudEsp32'
+  // A Pico on the cloud: a thin client the cloud draws for. What it takes is
+  // the contract's `pico` profile, with no firmware floor on any of it (the
+  // cloud is what reads the scale, the colors and the button map).
+  const picoCloudProfile = surface === 'cloudPico'
 
   // The 2026.8.30 batch (flip, error handling, control code, …) needs firmware
   // that knows the keys; see cloudFrameSupportsExtendedSettings for what an
@@ -634,7 +639,7 @@ export function FrameSettingsProvider({
   // 2026.10.22: the render scale, both cloud profiles. A backend frame takes
   // it with its next deploy whatever it runs (an older runtime ignores it).
   const renderScaleDisabledReason =
-    !cloudProfile || cloudFrameSupportsRenderScale(frame.frameos_version)
+    !cloudProfile || picoCloudProfile || cloudFrameSupportsRenderScale(frame.frameos_version)
       ? undefined
       : frame.frameos_version
         ? `The scale needs FrameOS ${renderScaleCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set it here.`
@@ -911,7 +916,8 @@ export function FrameSettingsProvider({
   // frame page"): a frame with a screen of its own, both planes. A backend
   // frame takes it with its next deploy whatever it runs (an older runtime
   // ignores it); a cloud frame from the release that learned the key.
-  const showFrameSettingsOnScreen = surface !== 'cloudVirtual' && !isVirtualPlatform && !isPicoPlatform
+  const showFrameSettingsOnScreen =
+    surface !== 'cloudVirtual' && !picoCloudProfile && !isVirtualPlatform && !isPicoPlatform
   const frameSettingsOnScreenDisabledReason =
     !cloudProfile || cloudFrameSupportsFrameSettingsOnScreen(frame.frameos_version)
       ? undefined
@@ -1135,7 +1141,7 @@ export function FrameSettingsProvider({
     setFrameFormValues({ device_config: next })
   }
   const epaperWaveformChoice: FrameSettingsContextValue['epaperWaveform'] =
-    waveformOptions.length < 2 || surface === 'cloudVirtual' || isVirtualPlatform
+    waveformOptions.length < 2 || surface === 'cloudVirtual' || picoCloudProfile || isVirtualPlatform
       ? null
       : cloudProfile
         ? {

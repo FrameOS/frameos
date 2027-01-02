@@ -14,8 +14,11 @@
 // offers the .uf2 as a download plus `usb_api bootsel`, which reboots a board
 // that already runs FrameOS into that drive.
 //
-// Self-hosted backend only: FrameOS Cloud lists no pico assets and cannot
-// render for a thin client yet (docs/convergence-todo.md §3).
+// Both planes: a self-hosted backend's Pico, and one enrolled into FrameOS
+// Cloud, which draws its scenes and lists the same .uf2 files
+// (`GET /api/frames/firmware`). What differs is who sets the board up: a
+// backend sends this frame's settings over the cable, the cloud links the
+// board again with a claim code (its `usbRelink` panel).
 import { isPicoPlatform } from './workspaceSurfaces'
 
 export { isPicoPlatform }

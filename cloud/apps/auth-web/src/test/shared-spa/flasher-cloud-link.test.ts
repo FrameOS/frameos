@@ -204,12 +204,16 @@ describe("linking a board that already runs FrameOS", () => {
     expect(here.kind === "refused" && here.message).toMatch(/already a frame of an account at cloud\.frameos\.net/);
   });
 
-  it("refuses what is no FrameOS, a Pico, and a board the cloud would have to draw for", () => {
+  it("refuses what is no FrameOS, and a board the cloud would have to draw for", () => {
     expect(boardLinkPlan({}, enroll)).toMatchObject({ kind: "refused", message: expect.stringMatching(/Flash it first/) });
-    expect(boardLinkPlan({ ...s3, board: { target: "pico-2w" } }, enroll)).toMatchObject({
-      kind: "refused",
-      message: expect.stringMatching(/Pico/),
-    });
+    // A Pico links to the cloud too, from Add frame's own path for it, which
+    // asks the plan for the room first: the words send it there.
+    for (const target of ["pico-w", "pico-2w"]) {
+      expect(boardLinkPlan({ ...s3, board: { target } }, enroll)).toMatchObject({
+        kind: "refused",
+        message: expect.stringMatching(/Pico.*Add frame.*Raspberry Pi Pico W/),
+      });
+    }
     const c3 = boardLinkPlan({ ...s3, board: { target: "esp32-c3" } }, enroll);
     expect(c3.kind === "refused" && c3.message).toMatch(/esp32-c3.*Add frame/);
     // An "esp32-s31" starts with "esp32-s3" and an "esp32" with neither.

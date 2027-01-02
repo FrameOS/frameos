@@ -282,6 +282,38 @@ export const cloudFramesContractSettings = {
     "led_type": {
       "since": "2026.10.20"
     }
+  },
+  "pico": {
+    "name": {
+      "since": null
+    },
+    "rotate": {
+      "since": null
+    },
+    "render_scale": {
+      "since": null
+    },
+    "timezone": {
+      "since": null
+    },
+    "debug": {
+      "since": null
+    },
+    "palette": {
+      "since": null
+    },
+    "colors": {
+      "since": null
+    },
+    "event_map": {
+      "since": null
+    },
+    "deep_sleep": {
+      "since": null
+    },
+    "deep_sleep_on_battery": {
+      "since": null
+    }
   }
 } as const
 

@@ -17,6 +17,8 @@ public struct CloudSettingsContract: Decodable, Sendable {
 
     public var profiles: [String: [String: Entry]]
     public var rules: [String: JSONValue]
+    /// The verbs each profile's device serves (the contract's `verbs`).
+    public var verbs: [String: [String]]
 
     public static let shared: CloudSettingsContract = {
         do {
@@ -26,10 +28,28 @@ public struct CloudSettingsContract: Decodable, Sendable {
         }
     }()
 
-    /// `esp32` for an ESP32 (`hardware.platform` starts with esp32), else `linux`
-    /// (the SPA's frameHardwareIsEsp32).
+    /// `pico` for a Pico the cloud holds (`hardware.platform` starts with
+    /// pico: the thin profile, a handful of settings and verbs), `esp32` for
+    /// an ESP32 (`hardware.platform` starts with esp32), else `linux` (the
+    /// cloud's frameContractProfile). A backend's Pico reports no hardware
+    /// and keeps the reading it had: its backend validates what it takes.
     public static func profile(for frame: Frame) -> String {
-        frame.isEmbedded ? "esp32" : "linux"
+        if frame.hardware["platform"]?.stringValue?.lowercased().hasPrefix("pico") == true { return "pico" }
+        return frame.isEmbedded ? "esp32" : "linux"
+    }
+
+    /// Whether the frame's profile takes `key` at all, on any firmware. One
+    /// it does not is never offered: no update would bring it.
+    public func takes(_ key: String, frame: Frame) -> Bool {
+        profiles[Self.profile(for: frame)]?[key] != nil
+    }
+
+    /// Whether the frame's device serves `verb` (the cloud's
+    /// contractProfileServes). A verb the table does not list for anybody is
+    /// nobody's to refuse here.
+    public func serves(_ verb: String, frame: Frame) -> Bool {
+        guard verbs.values.contains(where: { $0.contains(verb) }) else { return true }
+        return verbs[Self.profile(for: frame)]?.contains(verb) == true
     }
 
     /// The keys this frame's firmware takes (the SPA's keysForVersion):

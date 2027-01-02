@@ -7,6 +7,11 @@
 import { cloudFramesContract } from "./cloud-frames-contract.gen";
 
 export type ContractProfile = (typeof cloudFramesContract.profiles)[number];
+// A thin profile is a board its plane renders for (the Pico): it takes the
+// settings and verbs it lists and has no row in the tables a device that
+// holds scenes and files needs (the limits, the asset storages).
+export type ThinContractProfile = (typeof cloudFramesContract.thinProfiles)[number];
+export type FullContractProfile = Exclude<ContractProfile, ThinContractProfile>;
 export type ContractSettingKey = keyof typeof cloudFramesContract.settings;
 
 // The rule language, structurally (the generated table is `as const`; this is
@@ -253,6 +258,16 @@ export function checkContractSettings(value: unknown, profile: ContractProfile):
 
 export const contractVerbs = cloudFramesContract.verbs;
 
-export function contractLimit(name: keyof typeof cloudFramesContract.limits, profile: ContractProfile): number {
+export function contractLimit(name: keyof typeof cloudFramesContract.limits, profile: FullContractProfile): number {
   return cloudFramesContract.limits[name][profile];
+}
+
+/**
+ * Whether a device of `profile` serves `verb` (the contract's verb table). A
+ * verb the table does not know is nobody's to refuse here: the device answers
+ * `unknown_verb`.
+ */
+export function contractProfileServes(profile: ContractProfile, verb: string): boolean {
+  const row = contractVerbs.find((entry) => entry.type === verb);
+  return !row || (row.profiles as readonly string[]).includes(profile);
 }

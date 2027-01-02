@@ -31,16 +31,27 @@ UF2s that the backend lists and serves. Still open:
   battery shows the change on its next wake; what it misses is the "waiting
   for the frame" bookkeeping an ESP32 gets. A queue client
   (`POST /embedded/commands`, `render` and `reboot` are the verbs that mean
-  anything here) is also what a cloud link would carry.
-- **No FrameOS Cloud link.** Not blocked any more: the cloud draws for the
-  ESP32-C3 (`docs/cloud-frames.md` "Hardware the cloud renders for") and
-  counts a `pico` board as cloud-rendered (`cloud-rendered.ts`). Left is the
-  board's half: a WebSocket client over altcp TLS, Ed25519 enrollment
-  (Monocypher is portable), the render pull pointed at the cloud with the
-  device's token, the contract's `pico` profile
-  (`docs/cloud-frames-contract.json` has only `linux`/`esp32`), and a way to
-  set a Pico up from the cloud's add-frame panel (a UF2, then `usb_api` with
-  a claim code; today it flashes only ESP32s).
+  anything here) is what its cloud link carries, over the WebSocket.
+- **The cloud link is owed a board.** A Pico enrolls with FrameOS Cloud,
+  pulls its picture there and checks in over the management WebSocket
+  (`embedded/pico/README.md` "FrameOS Cloud", the contract's `pico`
+  profile, Add frame's *Raspberry Pi Pico W*). All of it ran against a real
+  auth-web and frame hub, but through a host build of the firmware's own
+  network code over plain `http://`, never on a board. Owed on an Inky
+  Frame: the TLS handshake of the pull and then of the socket on an
+  RP2040's heap (one session at a time is the design; the 8 s watchdog
+  through an ECDSA handshake is the risk), a battery board's check-in
+  before its power cut and the `sleep` it sends, the timings of a check-in
+  (the budget is an ESP32's 30 s), and the setup from the cloud's Add
+  frame panel over a real cable.
+- What the link leaves out, none of it blocking: the ETag of the picture on
+  the panel is kept in RAM, so a battery board's every wake downloads the
+  picture whole (the hash in flash still skips the refresh; persisting the
+  ETag beside it makes those pulls 304s). The setup hotspot's page takes a
+  backend only. There is no update over the air on either plane, and the
+  cloud's fleet update says so for a Pico. A Pico linked to a backend still
+  has no command queue (above); its cloud link is the queue client that
+  bullet asks for, on the cloud alone.
 - The ESP32-C3 thin client's buttons do not reach its scene: the firmware
   has no runtime there (`frameos_nim_available()` is false) and drops the
   edges. (Events sent to it do reach the scene: the backend holds them for

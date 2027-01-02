@@ -3,9 +3,11 @@
 // Boot: load config → hold the power latch → note what woke the board →
 // join Wi-Fi, or open the setup hotspot when there is no network to join.
 // Then one loop: pull settings and the rendered panel payload from the
-// backend when the scene wants its next picture (or when a button, the console, or the
-// backend asks), draw it, ship the log, and — in battery mode — cut the power
-// until the RTC or a button brings the board back.
+// control plane (a self-hosted backend, or FrameOS Cloud: pk_cloud.h) when
+// the scene wants its next picture (or when a button, the console, or the
+// plane asks), draw it, ship the log, check in with the cloud, and — in
+// battery mode — cut the power until the RTC or a button brings the board
+// back.
 //
 // Everything a person needs is reachable three ways: the USB console (also
 // the browser's `usb_api`), the setup hotspot's page, and the HTTP API on the
@@ -17,6 +19,8 @@
 #include "pico/stdlib.h"
 
 #include "pk_buttons.h"
+#include "pk_cloud.h"
+#include "pk_cloud_store.h"
 #include "pk_config.h"
 #include "pk_console.h"
 #include "pk_display.h"
@@ -182,21 +186,73 @@ static void run_portal(void)
     }
 }
 
+// Something draws for this board: a backend set on it, or the cloud it is
+// enrolled with.
+static bool plane_ready(void)
+{
+    return pk_config_backend_ready() || pk_cloud_renders();
+}
+
+// The cloud's turn (pk_cloud.h): what it queued for the frame, the log, and
+// when the board is back. True when a pass is owed now: a verb asked for a
+// new picture, or somebody did while the session was open.
+//
+// A board about to cut its power would otherwise go round for as long as
+// every session brought another ask, awake on its cells: after a few such
+// passes in one wake it sleeps, and the next wake hears the rest.
+#define MAX_CLOUD_PASSES_PER_WAKE 3
+// The cloud asked for the pass that comes next: its outcome is told as soon
+// as it is over, not at the next minute's check-in. A push's progress on the
+// owner's page ends at the board's own `render:done` line
+// (docs/deploy-progress.md), and that line is in the log a session carries.
+static bool s_cloud_report_owed = false;
+static bool cloud_turn(uint32_t render_in_seconds, bool power_off)
+{
+    static unsigned asked_in_a_row = 0;
+    s_cloud_report_owed = false;
+    pk_cloud_checkin_t checkin = pk_cloud_checkin(render_in_seconds, power_off, pk_config()->deep_sleep);
+    if (!checkin.ran) return false;
+    if (checkin.reboot) {
+        pk_wait_ms(500); // the answer leaves first
+        pk_reboot();
+    }
+    if (!checkin.render) asked_in_a_row = 0;
+    else if (!power_off || ++asked_in_a_row <= MAX_CLOUD_PASSES_PER_WAKE) s_render_requested = true;
+    s_cloud_report_owed = checkin.render && s_render_requested;
+    // The session took seconds: what a person asked for meanwhile counts too.
+    gather_requests();
+    return s_render_requested;
+}
+
 static void show_render_problem(pk_render_result_t result)
 {
     const pk_config_t *config = pk_config();
+    const pk_cloud_link_t *link = pk_cloud_link();
     char address[64];
     snprintf(address, sizeof(address), "This frame: http://%s/", pk_wifi_ip());
     if (result == PK_RENDER_NOT_CONFIGURED) {
-        if (pk_config_backend_ready()) return; // no panel selected: nothing to draw on
-        pk_render_show_message("On Wi-Fi, not linked to a backend yet",
-                               "Open the frame in FrameOS and connect it over USB,", "or fill in the form at",
-                               address);
+        if (plane_ready()) return; // no panel selected: nothing to draw on
+        if (pk_cloud_link_state(link) == PK_CLOUD_PENDING) {
+            // A claim code waits: said while the provider has not answered,
+            // or why it has not taken it.
+            pk_render_show_message("Joining FrameOS Cloud", link->cloud_url,
+                                   pk_cloud_error()[0] ? pk_cloud_error() : "This takes a few seconds.", address);
+        } else if (link->cloud_url[0] && !config->backend_url[0]) {
+            pk_render_show_message("Not linked to FrameOS Cloud", link->cloud_url, pk_cloud_error(),
+                                   "Add the frame again in FrameOS Cloud to link it.");
+        } else {
+            pk_render_show_message("On Wi-Fi, not linked yet",
+                                   "Add the frame in FrameOS and connect it over USB,", "or fill in the form at",
+                                   address);
+        }
     } else if (!pk_render_panel_shows_scene()) {
-        // Only while the glass holds no picture: once it does, a backend that
+        // Only while the glass holds no picture: once it does, a plane that
         // is briefly unreachable is no reason to replace it.
-        pk_render_show_message("Cannot get a picture from the backend", config->backend_url,
-                               pk_render_stats()->last_error, address);
+        bool cloud = pk_cloud_renders();
+        pk_render_show_message(cloud ? "Cannot get a picture from FrameOS Cloud"
+                                     : "Cannot get a picture from the backend",
+                               cloud ? link->cloud_url : config->backend_url, pk_render_stats()->last_error,
+                               address);
     }
 }
 
@@ -246,7 +302,7 @@ int main(void)
         // would empty them in a day. It keeps its picture, sleeps the interval
         // out and tries again. On USB power (somebody is at the desk) and on
         // a board with no network at all, the hotspot is the way in.
-        bool battery_sleeper = pk_config_wifi_ready() && pk_config_backend_ready() &&
+        bool battery_sleeper = pk_config_wifi_ready() && plane_ready() &&
                                (config->deep_sleep || config->deep_sleep_on_battery) &&
                                !pk_usb_powered() && pk_rtc_present() && config->pins.hold_vsys >= 0;
         if (battery_sleeper) {
@@ -290,10 +346,20 @@ int main(void)
         offline_since = 0;
         pk_leds_connection(PK_LED_ON);
 
+        // A claim code waiting to be spent: the pass after it shows what
+        // came of it (the first picture, or why there is none).
+        if (pk_cloud_enroll_poll()) s_render_requested = true;
+
         bool due = absolute_time_diff_us(get_absolute_time(), next_render) <= 0;
         // A press still being decided is part of this render: wait for it
         // (its double-press window is 350 ms; a panel refresh is 30 s).
         if ((!due && !s_render_requested) || buttons_deciding()) {
+            // Between two passes a board that stays awake still hears the
+            // cloud once a minute: nothing else can reach it there.
+            if (!buttons_deciding() && pk_cloud_enrolled() && pk_cloud_checkin_due()) {
+                int64_t left_us = absolute_time_diff_us(get_absolute_time(), next_render);
+                cloud_turn(left_us > 0 ? (uint32_t)(left_us / 1000000) : 0, false);
+            }
             sleep_ms(1);
             continue;
         }
@@ -340,8 +406,20 @@ int main(void)
         bool can_sleep = pk_rtc_present() && config->pins.hold_vsys >= 0;
         // Presses made during the pass go out before the power does.
         bool buttons_quiet = s_buttons.count == 0 && !buttons_deciding();
-        if (sleep_wanted && can_sleep && pk_config_backend_ready() && result != PK_RENDER_RETRY_LATER &&
-            !somebody_is_here() && buttons_quiet) {
+        bool sleeping = sleep_wanted && can_sleep && plane_ready() && result != PK_RENDER_RETRY_LATER &&
+                        !somebody_is_here() && buttons_quiet;
+
+        // The cloud's turn. Always before the power goes, as that wake is
+        // the only chance; else at most once a minute.
+        if (pk_cloud_enrolled() && (sleeping || s_cloud_report_owed || pk_cloud_checkin_due())) {
+            if (cloud_turn(sleeping ? interval_seconds : wait_seconds, sleeping)) {
+                next_render = get_absolute_time();
+                continue;
+            }
+            sleeping = sleeping && !somebody_is_here() && s_buttons.count == 0 && !buttons_deciding();
+        }
+
+        if (sleeping) {
             char line[PK_LOG_LINE_MAX];
             snprintf(line, sizeof(line),
                      "{\"event\":\"sleep\",\"source\":\"pico\",\"wakeInSeconds\":%lu,\"onBattery\":%s}",

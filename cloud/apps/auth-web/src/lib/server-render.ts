@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull, or, sql, gt } from "drizzle-orm";
 import { frameCommands, frameServerRenders, frames, linkedClients, type createDb } from "@frameos-cloud/db";
+import { BOARD_KEYS } from "../../../../../frontend/src/generated/boardKeys.gen";
 import { revealedServiceSettings } from "./account-settings";
 import { linkedClientScopes } from "./backend-auth";
 import { cloudRenderedMinIntervalSeconds, frameIsCloudRendered } from "./cloud-rendered";
@@ -538,9 +539,17 @@ async function serviceSettings(db: Database, frame: FrameRow, linkedClient: Link
 /**
  * What the device's runtime is told of its frame besides its scenes
  * (scene-render.ts RenderFrameConfig): the frame's event map (the one the
- * plane set, else the one the device reports running: its board's preset),
- * its palette's colour list and its colours block.
+ * plane set, else the one the device reports running: its board's preset;
+ * a Pico runs none and reports its preset alone, so its map is read off the
+ * same generated table the backend's is, docs/buttons.md), its palette's
+ * colour list and its colours block.
  */
+function presetEventMap(preset: unknown): unknown[] | undefined {
+  const keys =
+    typeof preset === "string" && Object.prototype.hasOwnProperty.call(BOARD_KEYS, preset) ? BOARD_KEYS[preset] : undefined;
+  return keys && keys.eventMap.length > 0 ? keys.eventMap : undefined;
+}
+
 export function renderFrameConfig(frame: Pick<FrameRow, "hardware" | "settings">): RenderFrameConfig {
   const settings = readFrameSettings(frame.settings);
   const hardware = isRecord(frame.hardware) ? frame.hardware : {};
@@ -548,7 +557,7 @@ export function renderFrameConfig(frame: Pick<FrameRow, "hardware" | "settings">
     ? settings.event_map
     : Array.isArray(hardware.eventMap)
       ? hardware.eventMap
-      : undefined;
+      : presetEventMap(hardware.hardwarePreset);
   const palette = isRecord(settings.palette) && Array.isArray(settings.palette.colors) ? settings.palette.colors : undefined;
   // The panel the board reported ("EPD_10in3"): its size is what the
   // automatic render scale goes by, as on the board.

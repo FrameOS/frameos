@@ -58,7 +58,18 @@ data class Frame(val raw: Map<String, JsonValue>) {
     val hardware: Map<String, JsonValue> get() = raw["hardware"].obj.orEmpty()
 
     val isEmbedded: Boolean
-        get() = mode == "embedded" || hardware["platform"].string.orEmpty().lowercase().startsWith("esp32")
+        get() = mode == "embedded" || hardware["platform"].string.orEmpty().lowercase().let {
+            it.startsWith("esp32") || it.startsWith("pico")
+        }
+
+    /**
+     * A Raspberry Pi Pico W / Pico 2 W (the Pimoroni Inky Frames): the thin
+     * client its control plane draws every picture for. The cloud's
+     * `hardware.platform` or a backend's `embedded.platform` says "pico-w" /
+     * "pico-2w" (the SPA's isPicoPlatform).
+     */
+    val isPico: Boolean
+        get() = (hardware["platform"].string ?: raw["embedded"]["platform"].string).orEmpty().lowercase().startsWith("pico")
 
     fun deviceConfigValue(camel: String, snake: String): JsonValue? = deviceConfig[camel] ?: deviceConfig[snake]
 

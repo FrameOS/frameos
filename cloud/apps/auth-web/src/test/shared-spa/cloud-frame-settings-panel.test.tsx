@@ -25,8 +25,10 @@ import {
   extendedCloudFrameSettingKeys,
   extendedCloudFrameSettingsMinVersion,
   hardwareCloudFrameSettingsMinVersion,
+  picoCloudFrameSettingKeys,
   renderScaleCloudFrameSettingKeys,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
+import { pushCloudFrameSettings } from "../../../../../../frontend/src/utils/cloudFrameApi";
 import { cloudFramesContract } from "../../lib/cloud-frames-contract.gen";
 import type { FrameType } from "../../../../../../frontend/src/types";
 
@@ -792,8 +794,149 @@ function jumpLinkTargets(): string[] {
   );
 }
 
+// A Pico W / Pico 2 W enrolled into FrameOS Cloud (a Pimoroni Inky Frame).
+// The cloud draws its scenes; the board takes the contract's `pico` profile,
+// ten settings. Everything else an ESP32's panel draws (pins, the wake
+// check, battery sensing, where scenes run, sounds, the page on the screen)
+// is a field the board would refuse, and with it the whole save.
+describe("the Settings panel on a Pico on the cloud", () => {
+  // What the board reports (embedded/pico/src/pk_cloud_session.c): its panel
+  // as the bare Waveshare key, no buttons and no event map.
+  const picoFrame = (platform = "pico-w", panel = "EPD_7in3f", preset = "pimoroni_inky_frame_7_3"): FrameType =>
+    cloudFrame(platform, "2026.12.11", panel, {
+      panel,
+      hardwarePreset: preset,
+      localRenderSupported: false,
+      renderMode: "remote",
+    } as never);
+
+  it("renders a field only for what the pico profile takes", () => {
+    renderPanel(picoFrame());
+
+    // Every control with a form name is a key of the profile.
+    const rendered = renderedFieldNames();
+    expect([...rendered].sort()).toEqual(["debug", "name", "render_scale", "rotate", "timezone"]);
+    for (const name of rendered) {
+      expect((picoCloudFrameSettingKeys as readonly string[]).includes(name), name).toBe(true);
+    }
+    // None is disabled behind a firmware floor: the cloud applies them as it
+    // draws, whatever the board runs.
+    for (const name of rendered) {
+      expect(document.querySelector(`[name="${name}"]`)?.matches(":disabled"), name).toBe(false);
+    }
+  });
+
+  it("draws Power cut down to deep sleep, and none of an ESP32's power fields", () => {
+    renderPanel(picoFrame());
+
+    expect(screen.getByRole("heading", { name: "Power" })).toBeTruthy();
+    expect(screen.getByText("Between renders")).toBeTruthy();
+    expect(screen.getByText("Stay powered (default)")).toBeTruthy();
+    expect(screen.getByText("Always power off between renders")).toBeTruthy();
+    expect(screen.getByText(/takes this at its next check-in/)).toBeTruthy();
+    for (const esp32Only of [
+      "Wake check",
+      "Battery pin",
+      "Battery divider",
+      "Render scenes",
+      "Processor speed",
+      "Sleep mark",
+      "Brightness",
+    ]) {
+      expect(screen.queryByText(esp32Only), `${esp32Only} is not a Pico's`).toBeNull();
+    }
+  });
+
+  it("draws its other sections once each, and nothing a board with a runtime has", () => {
+    renderPanel(picoFrame());
+
+    const headings = Array.from(document.querySelectorAll<HTMLElement>('#panel-settings-div [id^="frame-settings-"]')).map(
+      (element) => element.id,
+    );
+    expect(headings).toEqual([
+      "frame-settings-info",
+      "frame-settings-power",
+      "frame-settings-palette",
+      "frame-settings-service-settings",
+      "frame-settings-layouts",
+      "frame-settings-colors",
+      "frame-settings-button-actions",
+    ]);
+    for (const absent of [
+      "SSH keys",
+      "Local network access",
+      "Local API",
+      "GPIO buttons",
+      "Sound",
+      "QR Control Code",
+      "Global errors",
+      "Network",
+      "Device settings",
+    ]) {
+      expect(screen.queryByText(absent), `${absent} is not something a Pico takes`).toBeNull();
+    }
+    // Why the rest is not here, on the page.
+    expect(screen.getByText(/A Pico draws nothing itself/)).toBeTruthy();
+    expect(screen.getByText(/Its Wi-Fi and its panel are set on the board, over USB/)).toBeTruthy();
+  });
+
+  it("offers the palette on a Spectra 6 Inky Frame, and says so where the inks are fixed", () => {
+    // The seven-color (ACeP) Inky Frames dither to a fixed table.
+    renderPanel(picoFrame("pico-w", "EPD_7in3f", "pimoroni_inky_frame_7_3"));
+    expect(screen.getByText("This panel dithers to a fixed palette.")).toBeTruthy();
+    cleanup();
+
+    // The Spectra 6 one reports EPD_7in3e, the glass a Spectra PhotoPainter
+    // has: the same six colors to tune, used by the cloud as it dithers.
+    renderPanel(picoFrame("pico-2w", "EPD_7in3e", "pimoroni_inky_frame_7_3_spectra"));
+    expect(screen.queryByText("This panel dithers to a fixed palette.")).toBeNull();
+    expect(screen.getByText(/The colors the panel dithers to\. FrameOS Cloud uses them from the next render/)).toBeTruthy();
+  });
+
+  it("saves the profile's keys and no other, whatever else the frame row holds", async () => {
+    // This one request has to reach the wire: with no backend every apiFetch
+    // is a synthetic 404 that never calls fetch.
+    delete testWindow.FRAMEOS_EMBEDDED_NO_BACKEND;
+    fetchMock.mockResolvedValue(Response.json({ ok: true }));
+    // The row of a cloud frame carries fields of every profile (the fixture's
+    // interval, scaling_mode, metrics_interval); a board that reports a newer
+    // firmware than any floor would get them all were it an ESP32.
+    const frame = {
+      ...picoFrame("pico-2w", "EPD_7in3e", "pimoroni_inky_frame_7_3_spectra"),
+      frameos_version: "9999.0.0",
+      name: "Hallway",
+      rotate: 90,
+      debug: true,
+      deep_sleep: false,
+      deep_sleep_on_battery: true,
+      wake_check_seconds: 900,
+      battery_pin: 4,
+      render_mode: "remote",
+      cpu_mode: "performance",
+      frame_settings_on_screen: true,
+    } as unknown as FrameType;
+
+    expect(await pushCloudFrameSettings(frame.id, frame)).toBe(true);
+
+    const call = fetchMock.mock.calls.find((entry) => String(entry[0]).includes("/settings"));
+    expect(call, "no settings request was made").toBeTruthy();
+    const sent = JSON.parse(String((call![1] as RequestInit).body)) as { settings: Record<string, unknown> };
+    expect(sent.settings).toEqual({
+      name: "Hallway",
+      rotate: 90,
+      timezone: "Europe/Brussels",
+      debug: true,
+      deep_sleep: false,
+      deep_sleep_on_battery: true,
+    });
+    for (const key of Object.keys(sent.settings)) {
+      expect(cloudFramesContract.settings[key as keyof typeof cloudFramesContract.settings].profiles).toHaveProperty("pico");
+    }
+  });
+});
+
 describe("the Jump to row on a cloud frame's settings", () => {
-  for (const platform of ["raspberry-pi-64", "esp32-s3"]) {
+  for (const platform of ["raspberry-pi-64", "esp32-s3", "pico-w"]) {
     it(`${platform}: links every listed heading on the page, in page order`, () => {
       renderPanel(cloudFrame(platform, "2026.11.1"));
 

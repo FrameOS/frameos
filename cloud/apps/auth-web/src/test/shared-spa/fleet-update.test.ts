@@ -126,6 +126,26 @@ describe("fleetUpdateVerbForFrame", () => {
     expect(fleetUpdateVerbForFrame(cloudFrame("esp"))).toBe("cloudNotify");
   });
 
+  it("never offers a Pico an update, on either plane", () => {
+    // A Pico's firmware is a .uf2 a person copies onto its BOOTSEL drive: the
+    // cloud's profile for it serves no notify_update_available, and a backend
+    // has no over-the-air path to it either.
+    testWindow.FRAMEOS_APP_CONFIG = { cloudMode: true };
+    for (const platform of ["pico-w", "pico-2w"]) {
+      const pico = cloudFrame(platform, {
+        hardware: { platform, width: 800, height: 480, localRenderSupported: false, renderMode: "remote" },
+      } as Partial<FrameType>);
+      expect(fleetUpdateVerbForFrame(pico), platform).toBeNull();
+      // It is still a release behind, and the frames list may say so: the
+      // deploy dialog is where its .uf2 is.
+      expect(pendingFrameosUpgrade(pico, LATEST)).toMatchObject({ kind: "upgrade" });
+    }
+    delete testWindow.FRAMEOS_APP_CONFIG;
+    for (const platform of ["pico-w", "pico-2w"]) {
+      expect(fleetUpdateVerbForFrame(backendFrame(platform, { mode: "embedded", embedded: { platform } })), platform).toBeNull();
+    }
+  });
+
   it("picks the backend's verb from the frame's mode", () => {
     expect(fleetUpdateVerbForFrame(backendFrame("pi"))).toBe("fullDeploy");
     const adoptedCard = { mode: "buildroot", ssh_pass: "", ssh_keys: [], buildroot: { adopted: true } } as Partial<FrameType>;
@@ -200,6 +220,28 @@ describe("fleetUpdateLogic on the cloud", () => {
       "behind-3",
     ]);
     expect(fleetUpdateLogic.values.updateAllTitle).toBe(`Update 3 active frames to FrameOS ${LATEST}`);
+  });
+
+  it("leaves a Pico out of Update all, though it is a release behind", async () => {
+    framesModel.actions.addFrame(
+      cloudFrame("pico-behind", {
+        hardware: { platform: "pico-2w", width: 800, height: 480, localRenderSupported: false, renderMode: "remote" },
+      } as Partial<FrameType>)
+    );
+    expect(fleetUpdateLogic.values.framesNeedingUpdate.map((frame) => frame.id)).toEqual([
+      "behind-1",
+      "behind-2",
+      "behind-3",
+    ]);
+    expect(fleetUpdateLogic.values.updateAllTitle).toBe(`Update 3 active frames to FrameOS ${LATEST}`);
+
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS * 4);
+    expect(commandPosts()).toEqual([
+      "/api/frames/behind-1/command",
+      "/api/frames/behind-2/command",
+      "/api/frames/behind-3/command",
+    ]);
   });
 
   it("says when the update installs a required upgrade stop first (docs/upgrade-stops.md)", () => {

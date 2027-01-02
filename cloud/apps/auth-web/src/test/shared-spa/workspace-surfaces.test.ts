@@ -10,6 +10,9 @@ import {
   allowedFrameToolPanels,
   allowedSceneToolPanels,
   allowedSceneUtilityPanels,
+  cloudDeployDevice,
+  cloudDeployView,
+  frameAnswersOnDemand,
   frameCapabilities,
   frameChangeDrawerKind,
   frameHasStoreScene,
@@ -28,6 +31,8 @@ import {
   isAdminApiOnlyFrame,
   isEmbeddedHardwareFrame,
   isEsp32CloudFrame,
+  isPicoBackendFrame,
+  isPicoCloudFrame,
   isPicoFrame,
   isVirtualCloudFrame,
   isVirtualFrame,
@@ -504,21 +509,37 @@ describe("the esp32 cloud device profile", () => {
     expect(frameSupportsUsbSerialConsole(undefined, "cloud")).toBe(false);
   });
 
-  it("offers it to a Pico thin client on the self-hosted backend, and nowhere else", () => {
+  it("offers it to a Pico thin client on both control planes, never on a device's own admin", () => {
     // The Pico firmware speaks the same `usb_api` console and is provisioned
     // over that cable, so USB is the log source that exists before the board
-    // has ever been online. The cloud has no pico frames (it cannot render for
-    // a thin client yet), and a Pico has no on-device admin panel.
+    // has ever been online. A backend knows its Pico by the row's
+    // `embedded.platform`, the cloud by what the board said in its hello
+    // (`hardware.platform`). A Pico has no on-device admin panel.
     for (const platform of ["pico-w", "pico-2w"]) {
-      const picoFrame = { embedded: { platform } };
-      expect(isPicoFrame(picoFrame)).toBe(true);
-      expect(frameSupportsUsbSerialConsole(picoFrame, "backend")).toBe(true);
-      expect(frameSupportsUsbSerialConsole(picoFrame, "cloud")).toBe(false);
-      expect(frameSupportsUsbSerialConsole(picoFrame, "frameAdmin")).toBe(false);
+      const backendPico = { embedded: { platform } };
+      const cloudPico = { hardware: { platform } };
+      expect(isPicoFrame(backendPico, "backend")).toBe(true);
+      expect(isPicoBackendFrame(backendPico)).toBe(true);
+      expect(isPicoCloudFrame(backendPico, "cloud")).toBe(false);
+      expect(frameSupportsUsbSerialConsole(backendPico, "backend")).toBe(true);
+      expect(frameSupportsUsbSerialConsole(backendPico, "cloud")).toBe(false);
+      expect(frameSupportsUsbSerialConsole(backendPico, "frameAdmin")).toBe(false);
+
+      expect(isPicoFrame(cloudPico, "cloud")).toBe(true);
+      expect(isPicoCloudFrame(cloudPico, "cloud")).toBe(true);
+      expect(isPicoBackendFrame(cloudPico)).toBe(false);
+      expect(frameSupportsUsbSerialConsole(cloudPico, "cloud")).toBe(true);
+      // `hardware` is the cloud's column: another plane does not read it.
+      expect(isPicoCloudFrame(cloudPico, "backend")).toBe(false);
+      expect(isPicoFrame(cloudPico, "backend")).toBe(false);
+      expect(frameSupportsUsbSerialConsole(cloudPico, "backend")).toBe(false);
+      expect(frameSupportsUsbSerialConsole(cloudPico, "frameAdmin")).toBe(false);
     }
     expect(isPicoFrame({ embedded: { platform: "esp32-s3" } })).toBe(false);
     expect(isPicoFrame({ embedded: { platform: "virtual" } })).toBe(false);
     expect(isPicoFrame({ hardware: { platform: "esp32" } })).toBe(false);
+    expect(isPicoFrame({ hardware: { platform: "esp32" } }, "cloud")).toBe(false);
+    expect(isPicoCloudFrame({ hardware: { platform: "raspberry-pi-64" } }, "cloud")).toBe(false);
     expect(isPicoFrame(undefined)).toBe(false);
   });
 });
@@ -631,7 +652,8 @@ describe("embedded-hardware frames on the backend control plane", () => {
   it("links Power for ESP32 and Pico boards, not for virtual frames", () => {
     // Both store the values in device_config. A Pico renders the section cut
     // down to deep sleep (embeddedPowerProfileFor); the nav link exists either
-    // way. Only on the backend: there is no pico frame on the cloud.
+    // way. A backend's Pico is a backend's: the cloud reads `hardware`, and
+    // its own Pico's Power link is pinned under "a Pico on the cloud" below.
     expect(frameSettingsSectionIsAllowed("backend", "frame-settings-power", esp32Frame)).toBe(true);
     expect(frameSettingsSectionIsAllowed("backend", "frame-settings-power", esp32c3Frame)).toBe(true);
     expect(frameSettingsSectionIsAllowed("backend", "frame-settings-power", picoFrame)).toBe(true);
@@ -646,10 +668,12 @@ describe("embedded-hardware frames on the backend control plane", () => {
   it("skips the USB shortcuts a thin-client Pico cannot answer", () => {
     // upload-scenes, scene-payload and image readback belong to an on-device
     // renderer; the Pico answers ESP_ERR_NOT_SUPPORTED, so callers go straight
-    // to the backend.
+    // to the control plane. The same board under the cloud is the same board.
     expect(frameUsbConsoleHasRendererVerbs(esp32Frame)).toBe(true);
     expect(frameUsbConsoleHasRendererVerbs(esp32c3Frame)).toBe(true);
     expect(frameUsbConsoleHasRendererVerbs(picoFrame)).toBe(false);
+    expect(frameUsbConsoleHasRendererVerbs({ hardware: { platform: "pico-2w" } }, "cloud")).toBe(false);
+    expect(frameUsbConsoleHasRendererVerbs({ hardware: { platform: "esp32-s3" } }, "cloud")).toBe(true);
     expect(frameUsbConsoleHasRendererVerbs(undefined)).toBe(true);
   });
 
@@ -666,6 +690,188 @@ describe("embedded-hardware frames on the backend control plane", () => {
     for (const frame of [undefined, {}, { embedded: null }]) {
       expect(frameToolPanelIsAllowed("backend", "terminal", frame)).toBe(true);
       expect(frameMenuActionIsAllowed("backend", "stop", frame)).toBe(true);
+    }
+  });
+});
+
+// A Pico W / Pico 2 W (a Pimoroni Inky Frame) enrolled into FrameOS Cloud.
+// The cloud draws its scenes; the board pulls each picture and checks in
+// after it, and once a minute while awake. Its contract profile (`pico`,
+// docs/cloud-frames-contract.json `thinProfiles`) serves set_scenes,
+// set_current_scene, set_settings, refresh_service_settings, get_state,
+// render, scene_event, reboot and restart_runtime, and nothing else: no
+// schedule, no assets, no metrics or logs on request (it pushes both at each
+// check-in), no update nudge (its firmware is a .uf2 a person copies onto its
+// BOOTSEL drive), no display power, no Local network access switch.
+describe("a Pico on the cloud", () => {
+  // What the board reports in its hello (embedded/pico/src/pk_cloud_session.c).
+  const cloudPico = {
+    hardware: {
+      platform: "pico-w",
+      hardwarePreset: "pimoroni_inky_frame_7_3",
+      device: "EPD_7in3f",
+      panel: "EPD_7in3f",
+      width: 800,
+      height: 480,
+      localRenderSupported: false,
+      renderMode: "remote",
+    },
+  };
+  const cloudPico2 = {
+    hardware: {
+      ...cloudPico.hardware,
+      platform: "pico-2w",
+      hardwarePreset: "pimoroni_inky_frame_7_3_spectra",
+      device: "EPD_7in3e",
+      panel: "EPD_7in3e",
+    },
+  };
+
+  it("is neither an ESP32 nor a virtual frame", () => {
+    for (const frame of [cloudPico, cloudPico2]) {
+      expect(isPicoCloudFrame(frame, "cloud")).toBe(true);
+      expect(isEsp32CloudFrame(frame, "cloud")).toBe(false);
+      expect(isVirtualCloudFrame(frame, "cloud")).toBe(false);
+      expect(isEsp32Frame(frame)).toBe(false);
+    }
+  });
+
+  it("keeps logs, settings and metrics, and loses the schedule and the update nudge", () => {
+    for (const frame of [cloudPico, cloudPico2]) {
+      expect(frameCapabilities(frame, "cloud")).toEqual(new Set(["logs", "settings", "metrics"]));
+    }
+    // The backend's Pico is not held to the cloud's profile: its backend
+    // serves all of this itself.
+    expect(frameCapabilities({ embedded: { platform: "pico-w" } }, "backend")).toEqual(
+      new Set(["schedule", "settings", "logs", "metrics", "updateNotify"]),
+    );
+  });
+
+  it("shows the Schedule panel disabled, in the Pico's own words", () => {
+    // A capability the profile lacks disables the control and says why; it
+    // does not hide it, so the owner learns the schedule is not there yet.
+    for (const allowed of [frameToolPanelIsAllowed, sceneToolPanelIsAllowed]) {
+      expect(allowed("cloud", "schedule", cloudPico)).toBe(true);
+    }
+    for (const reason of [
+      frameToolPanelDisabledReason("cloud", "schedule", cloudPico),
+      sceneToolPanelDisabledReason("cloud", "schedule", cloudPico),
+    ]) {
+      expect(reason).toBe("A Pico has no schedule yet.");
+    }
+    for (const panel of ["settings", "logs", "metrics"] as const) {
+      expect(frameToolPanelIsAllowed("cloud", panel, cloudPico)).toBe(true);
+      expect(frameToolPanelDisabledReason("cloud", panel, cloudPico)).toBeNull();
+      expect(sceneToolPanelIsAllowed("cloud", panel, cloudPico)).toBe(true);
+      expect(sceneToolPanelDisabledReason("cloud", panel, cloudPico)).toBeNull();
+    }
+  });
+
+  it("hides Assets: the board holds no file anybody could list or send", () => {
+    expect(frameToolPanelIsAllowed("cloud", "assets", cloudPico)).toBe(false);
+    expect(sceneToolPanelIsAllowed("cloud", "assets", cloudPico)).toBe(false);
+    // Every other cloud frame keeps the panel, and so does a backend's Pico
+    // (the backend stores its assets and feeds them to the renderer).
+    expect(frameToolPanelIsAllowed("cloud", "assets", { hardware: { platform: "esp32-s3" } })).toBe(true);
+    expect(frameToolPanelIsAllowed("cloud", "assets", { hardware: { platform: "raspberry-pi-64" } })).toBe(true);
+    expect(frameToolPanelIsAllowed("backend", "assets", { embedded: { platform: "pico-w" } })).toBe(true);
+    // No shell on the cloud for anybody, a Pico included.
+    for (const panel of shellSurfaces) {
+      expect(frameToolPanelIsAllowed("cloud", panel, cloudPico)).toBe(false);
+    }
+  });
+
+  it("never offers an update: the menu entry is disabled and says where the firmware is", () => {
+    expect(frameMenuActionIsAllowed("cloud", "updateFirmware", cloudPico)).toBe(true);
+    const reason = frameMenuActionDisabledReason("cloud", "updateFirmware", cloudPico);
+    expect(reason).toContain("A Pico cannot update itself");
+    expect(reason).toContain("Over USB");
+    // New copy carries no em dash (docs/ui-vocabulary.md).
+    expect(reason).not.toContain("\u2014");
+    expect(frameToolPanelDisabledReason("cloud", "schedule", cloudPico)).not.toContain("\u2014");
+  });
+
+  it("keeps the verbs the board serves and no display power", () => {
+    for (const action of ["render", "reboot", "restart", "rename", "deploy", "delete"] as const) {
+      expect(frameMenuActionIsAllowed("cloud", action, cloudPico)).toBe(true);
+      expect(frameMenuActionDisabledReason("cloud", action, cloudPico)).toBeNull();
+    }
+    // E-paper holds its picture unpowered: nothing to switch.
+    for (const action of ["displayOff", "displayOn"] as const) {
+      expect(frameMenuActionIsAllowed("cloud", action, cloudPico)).toBe(false);
+    }
+    // Backend-only machinery stays off the cloud for a Pico as for any frame.
+    for (const action of ["buildSdCard", "deployRemote", "restartRemote", "stop", "archive"] as const) {
+      expect(frameMenuActionIsAllowed("cloud", action, cloudPico)).toBe(false);
+    }
+  });
+
+  it("has nothing to ask for on demand: metrics and logs come with each check-in", () => {
+    expect(frameAnswersOnDemand(cloudPico, "cloud")).toBe(false);
+    expect(frameAnswersOnDemand({ hardware: { platform: "esp32-s3" } }, "cloud")).toBe(true);
+    expect(frameAnswersOnDemand({ hardware: { platform: "raspberry-pi-64" } }, "cloud")).toBe(true);
+    // A backend asks its own Pico's backend, which answers.
+    expect(frameAnswersOnDemand({ embedded: { platform: "pico-w" } }, "backend")).toBe(true);
+    expect(frameAnswersOnDemand(undefined, "cloud")).toBe(true);
+  });
+
+  it("links only the settings sections the pico profile takes", () => {
+    const linked = allowedFrameSettingsSections.cloud.filter((section) =>
+      frameSettingsSectionIsAllowed("cloud", section, cloudPico),
+    );
+    expect([...linked].sort()).toEqual(
+      [
+        "frame-settings-button-actions",
+        "frame-settings-colors",
+        "frame-settings-layouts",
+        "frame-settings-palette",
+        "frame-settings-power",
+        "frame-settings-telemetry",
+      ].sort(),
+    );
+    // No Local network access switch, no sound, no Linux or ESP32 hardware.
+    for (const section of [
+      "frame-settings-lan-access",
+      "frame-settings-local-api",
+      "frame-settings-sound",
+      "frame-settings-ssh",
+      "frame-settings-gpio",
+      "frame-settings-esp32-extended",
+      "frame-settings-input",
+      "frame-settings-hardware",
+    ]) {
+      expect(frameSettingsSectionIsAllowed("cloud", section, cloudPico)).toBe(false);
+    }
+    // The backend's rule did not move: its Pico's Power link is the backend's.
+    expect(frameSettingsSectionIsAllowed("backend", "frame-settings-power", { embedded: { platform: "pico-w" } })).toBe(
+      true,
+    );
+    expect(frameSettingsSectionIsAllowed("backend", "frame-settings-power", cloudPico)).toBe(false);
+  });
+
+  it("opens the deploy dialog on the scene push, with USB the only other view", () => {
+    expect(cloudDeployDevice(cloudPico, "cloud")).toBe("pico");
+    expect(cloudDeployDevice({ hardware: { platform: "esp32-c3" } }, "cloud")).toBe("esp32");
+    expect(cloudDeployDevice({ hardware: { platform: "raspberry-pi-64" } }, "cloud")).toBe("linux");
+
+    // A Pico: never the over-the-air view, whatever the URL asks for.
+    expect(cloudDeployView("pico", "main", true)).toBe("main");
+    expect(cloudDeployView("pico", undefined, true)).toBe("main");
+    expect(cloudDeployView("pico", "cloudOta", true)).toBe("main");
+    expect(cloudDeployView("pico", "cloudUsb", true)).toBe("cloudUsb");
+    // No board ever enrolled as the frame: only the cable reaches it.
+    expect(cloudDeployView("pico", "main", false)).toBe("cloudUsb");
+    expect(cloudDeployView("pico", "cloudOta", false)).toBe("cloudUsb");
+
+    // The other two devices keep what they had.
+    expect(cloudDeployView("esp32", "main", true)).toBe("main");
+    expect(cloudDeployView("esp32", "cloudOta", true)).toBe("cloudOta");
+    expect(cloudDeployView("esp32", "cloudUsb", true)).toBe("cloudUsb");
+    expect(cloudDeployView("esp32", "sdCard", true)).toBe("main");
+    expect(cloudDeployView("esp32", "cloudOta", false)).toBe("cloudUsb");
+    for (const view of ["main", "cloudOta", "cloudUsb", undefined]) {
+      expect(cloudDeployView("linux", view, true)).toBe("main");
+      expect(cloudDeployView("linux", view, false)).toBe("main");
     }
   });
 });

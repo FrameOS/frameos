@@ -23,6 +23,7 @@ import {
   cloudFrameSupportsEsp32ExtendedSettings,
   displayDriverCloudFrameSettingsMinVersion,
   esp32CloudFrameSettingKeysForVersion,
+  picoCloudFrameSettingKeysForVersion,
   esp32ExtendedCloudFrameSettingsMinVersion,
   esp32TimeZoneCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32TimeZone,
@@ -65,7 +66,12 @@ import {
   hardwareCloudFrameSettingsMinVersion,
   type CloudFrameSettingKey,
 } from './cloudFrameSettings'
-import { isEsp32CloudFrame } from '../scenes/workspace/workspaceSurfaces'
+import {
+  isEsp32CloudFrame,
+  isPicoCloudFrame,
+  workspaceMode,
+  type WorkspaceMode,
+} from '../scenes/workspace/workspaceSurfaces'
 import type { FrameId } from './frameId'
 import { withScenesAppPermissions } from './sceneAccess'
 import { publicSceneId } from './systemScenes'
@@ -177,19 +183,33 @@ export async function sendCloudFrameCommand(
 }
 
 /**
+ * The settings keys a save may send this frame: its contract profile's, at
+ * the firmware it reported. A device refuses the whole push on the first key
+ * it does not know, and the three profiles know different ones: the power
+ * keys exist only in the ESP32 firmware's set_settings profile; the extended
+ * batch is the mirror image, Pi/Linux only, and only on firmware that knows
+ * it (cloudFrameSupportsExtendedSettings); a Pico thin client takes the ten
+ * of the `pico` profile, the settings of a board its plane draws for.
+ */
+export function cloudFrameSettingKeysToSend(
+  frame: Partial<FrameType>,
+  mode: WorkspaceMode = workspaceMode()
+): CloudFrameSettingKey[] {
+  if (isPicoCloudFrame(frame, mode)) {
+    return picoCloudFrameSettingKeysForVersion(frame.frameos_version)
+  }
+  return isEsp32CloudFrame(frame, mode)
+    ? esp32CloudFrameSettingKeysForVersion(frame.frameos_version)
+    : cloudFrameSettingKeysForVersion(frame.frameos_version)
+}
+
+/**
  * Push the declarative settings subset. Returns false when nothing in the
  * form maps onto a cloud setting — the caller should then not report success
  * for a request it never made.
  */
 export async function pushCloudFrameSettings(frameId: FrameId, frame: Partial<FrameType>): Promise<boolean> {
-  // The power keys exist only in the ESP32 firmware's set_settings profile;
-  // the Pi runtime refuses the whole push on a key it does not know. The
-  // extended batch is the mirror image: Pi/Linux only, and only on firmware
-  // that knows it (cloudFrameSupportsExtendedSettings) — older firmware
-  // refuses the whole push on the first unknown key.
-  const keys = isEsp32CloudFrame(frame)
-    ? esp32CloudFrameSettingKeysForVersion(frame.frameos_version)
-    : cloudFrameSettingKeysForVersion(frame.frameos_version)
+  const keys = cloudFrameSettingKeysToSend(frame)
   const settings = cloudFrameSettingsPayload(frame, keys, { dither: cloudFrameSupportsDither(frame.frameos_version) })
   if (Object.keys(settings).length === 0) {
     return false
@@ -200,7 +220,8 @@ export async function pushCloudFrameSettings(frameId: FrameId, frame: Partial<Fr
     body: JSON.stringify({ settings }),
   })
   if (!response.ok) {
-    const detail = (await response.json().catch(() => ({}))) as {
+    // A body of `null` parses: it is no detail either.
+    const detail = ((await response.json().catch(() => null)) ?? {}) as {
       error?: string
       min_frameos_version?: string
       max_cloud_rendered_frames?: number
@@ -222,6 +243,13 @@ export async function pushCloudFrameSettings(frameId: FrameId, frame: Partial<Fr
         `Some of these settings need FrameOS ${
           detail.min_frameos_version ?? extendedCloudFrameSettingsMinVersion
         } or newer on the frame — update it first`
+      )
+    }
+    if (detail.error === 'settings_too_large_for_device') {
+      // A Pico reads one settings push into a few KB (the cloud's
+      // frameSettingsRefusal): in practice a very long button map.
+      throw new Error(
+        'These settings are more than this board can take in one go. Shorten the button actions, or save them in smaller steps.'
       )
     }
     throw new Error(

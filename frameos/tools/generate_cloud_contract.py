@@ -5,6 +5,7 @@ Source of truth: docs/cloud-frames-contract.json. Outputs (all committed):
 
   frameos/src/frameos/cloud/contract_gen.nim           Linux runtime
   embedded/esp32/main/fos_cloud_contract_gen.h          ESP32 firmware (esp32 profile only)
+  embedded/pico/src/pk_cloud_contract_gen.h             Pico firmware (pico profile only)
   cloud/apps/auth-web/src/lib/cloud-frames-contract.gen.ts   cloud (rules + profiles)
   frontend/src/utils/cloudFramesContract.gen.ts         SPA (keys, floors, restart flags)
   ios/FrameOSKit/Sources/FrameOSKit/Generated/CloudFramesContract.gen.swift
@@ -35,6 +36,7 @@ STORE = REPO / "embedded" / "esp32" / "settings-store.json"
 OUTPUTS = {
     "nim": REPO / "frameos" / "src" / "frameos" / "cloud" / "contract_gen.nim",
     "c": REPO / "embedded" / "esp32" / "main" / "fos_cloud_contract_gen.h",
+    "c_pico": REPO / "embedded" / "pico" / "src" / "pk_cloud_contract_gen.h",
     "ts_cloud": REPO / "cloud" / "apps" / "auth-web" / "src" / "lib" / "cloud-frames-contract.gen.ts",
     "ts_frontend": REPO / "frontend" / "src" / "utils" / "cloudFramesContract.gen.ts",
     "python": REPO / "backend" / "app" / "utils" / "cloud_frames_contract_gen.py",
@@ -48,8 +50,19 @@ FORMATS = {"iana_zone": 1, "html_hex_color": 2, "gpio_label": 3, "driver_key": 4
 KINDS = ["bool", "int", "number", "string", "object", "array", "map", "null", "anyOf"]
 
 
+def full_profiles(doc):
+    """The profiles that run scenes themselves: every profile but the thin ones."""
+    thin = set(doc.get("thinProfiles", []))
+    return [profile for profile in doc["profiles"] if profile not in thin]
+
+
 def load():
     doc = json.loads(SOURCE.read_text())
+    thin = doc.get("thinProfiles", [])
+    if not isinstance(thin, list) or any(profile not in doc["profiles"] for profile in thin):
+        raise SystemExit("thinProfiles: a list of names from `profiles`")
+    if not full_profiles(doc):
+        raise SystemExit("profiles: at least one that is not thin")
     for name, spec in doc["settings"].items():
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
             raise SystemExit(f"setting {name!r}: wire keys are snake_case")
@@ -102,8 +115,8 @@ def validate_asset_storages(doc, verbs):
             raise SystemExit(f"assetStorages.ids.{name}: `profiles` must name the device planes that have it")
         validate_parity(doc, f"assetStorages.ids.{name}", entry)
     default = spec.get("default")
-    if default not in ids or set(ids[default]["profiles"]) != set(doc["profiles"]):
-        raise SystemExit("assetStorages.default: must be an id every profile has")
+    if default not in ids or set(ids[default]["profiles"]) != set(full_profiles(doc)):
+        raise SystemExit("assetStorages.default: must be an id every profile that holds assets has")
     listing = spec.get("defaultListing")
     if not isinstance(listing, list) or [item.get("id") for item in listing] != [default]:
         raise SystemExit("assetStorages.defaultListing: the default storage alone, as [{id, name}]")
@@ -123,9 +136,18 @@ def validate_parity(doc, name, spec):
     every verb is actually queued by some provider code path. `parity` is
     documentation for the generated tables' readers; none of the walkers
     consumes it. `name` is the entry's path in the file (settings.x / verbs.x).
+
+    A thin profile (`thinProfiles`: a board its plane renders for, with no
+    runtime of its own) is no plane to be at parity with: it takes a declared
+    subset, and is left out of the count. It takes nothing that no full
+    profile takes, so every entry still belongs to a runtime.
     """
-    present = set(spec["profiles"])
-    every = set(doc["profiles"])
+    thin = set(doc.get("thinProfiles", []))
+    present = set(spec["profiles"]) - thin
+    every = set(full_profiles(doc))
+    if not present:
+        raise SystemExit(f"{name}: accepted by {sorted(spec['profiles'])} only, and a thin profile takes "
+                         "nothing that no full profile takes")
     parity = spec.get("parity")
     if present == every:
         if parity is not None:
@@ -346,37 +368,56 @@ C_RULE_FIELD_RANGES = {
 
 
 def gen_c(doc):
+    return gen_c_profile(doc, "esp32", "FOS", "fos", [
+        " * The ESP32 profile of the cloud verb contract as flat tables: the",
+        " * set_settings keys the firmware accepts with their value rules, the verb",
+        " * table and the wire limits. Walked by fos_cloud_contract.c. */",
+    ])
+
+
+def gen_c_pico(doc):
+    """The Pico's tables: the ESP32's shapes under its own names, and a verb
+    table that says which verbs its profile implements, so the firmware tells
+    a verb it does not serve (`unsupported_verb`) from one nobody defined
+    (`unknown_verb`) off the contract alone."""
+    return gen_c_profile(doc, "pico", "PK", "pk", [
+        " * The Pico profile of the cloud verb contract as flat tables: the",
+        " * set_settings keys the firmware accepts with their value rules, and every",
+        " * verb with whether this profile implements it. Walked by",
+        " * pk_cloud_contract.c, the one file that includes this. */",
+    ], verbs_say_supported=True)
+
+
+def gen_c_profile(doc, profile, P, p, about, verbs_say_supported=False):
     tables = CTables()
     settings = []
     for name, spec in doc["settings"].items():
-        if "esp32" not in spec["profiles"]:
+        if profile not in spec["profiles"]:
             continue  # the firmware carries only its own profile's rules
-        pspec = spec["profiles"]["esp32"]
-        idx = tables.add(profile_rule(spec, "esp32"))
+        pspec = spec["profiles"][profile]
+        idx = tables.add(profile_rule(spec, profile))
         settings.append((name, idx, 1 if pspec.get("restart") else 0, spec.get("companion")))
     for index, r in enumerate(tables.rules):
         for field, (low, high) in C_RULE_FIELD_RANGES.items():
             if not low <= r[field] <= high:
-                raise SystemExit(f"fos_rule_t.{field} holds {low} to {high}: rule {index} has {r[field]} "
+                raise SystemExit(f"{p}_rule_t.{field} holds {low} to {high}: rule {index} has {r[field]} "
                                  "(widen the field in gen_c and C_RULE_FIELD_RANGES)")
     names = [name for name, _, _, _ in settings]
     if len(tables.rules) > 32767 or len(names) > 254:
-        raise SystemExit("the esp32 contract outgrew fos_contract_setting_t's rule or companion")
+        raise SystemExit(f"the {profile} contract outgrew {p}_contract_setting_t's rule or companion")
     for name, _, _, companion in settings:
         if companion and companion not in names:
-            raise SystemExit(f"setting {name!r}: its companion {companion!r} is not an esp32 setting")
+            raise SystemExit(f"setting {name!r}: its companion {companion!r} is not an {profile} setting")
     scopes = [None] + sorted({verb["scope"] for verb in doc["verbs"] if verb["scope"]})
     out = [f"/* {BANNER}",
            " *",
-           " * The ESP32 profile of the cloud verb contract as flat tables: the",
-           " * set_settings keys the firmware accepts with their value rules, the verb",
-           " * table and the wire limits. Walked by fos_cloud_contract.c. */",
+           *about,
            "#pragma once", "", "#include <stdbool.h>", "#include <stdint.h>", "",
            "typedef enum {",
-           "    FOS_RULE_BOOL = 0, FOS_RULE_INT, FOS_RULE_NUMBER, FOS_RULE_STRING, FOS_RULE_OBJECT,",
-           "    FOS_RULE_ARRAY, FOS_RULE_MAP, FOS_RULE_NULL, FOS_RULE_ANY_OF,",
-           "} fos_rule_kind_t;", "",
-           "typedef enum { FOS_FMT_NONE = 0, FOS_FMT_IANA_ZONE, FOS_FMT_HTML_HEX_COLOR, FOS_FMT_GPIO_LABEL, FOS_FMT_DRIVER_KEY } fos_rule_format_t;", "",
+           f"    {P}_RULE_BOOL = 0, {P}_RULE_INT, {P}_RULE_NUMBER, {P}_RULE_STRING, {P}_RULE_OBJECT,",
+           f"    {P}_RULE_ARRAY, {P}_RULE_MAP, {P}_RULE_NULL, {P}_RULE_ANY_OF,",
+           f"}} {p}_rule_kind_t;", "",
+           f"typedef enum {{ {P}_FMT_NONE = 0, {P}_FMT_IANA_ZONE, {P}_FMT_HTML_HEX_COLOR, {P}_FMT_GPIO_LABEL, {P}_FMT_DRIVER_KEY }} {p}_rule_format_t;", "",
            "/* One row for each rule that differs: a rule written many times in the",
            " * contract (a pin, a percentage, a boolean) is the row it was first given.",
            " * 16 bytes; the generator refuses a contract a field cannot hold. */",
@@ -386,61 +427,71 @@ def gen_c(doc):
            "    int8_t min_len, max_items, key_min_len, key_max_len;",
            "    int16_t max_len;",
            "    uint8_t enum_start, enum_count, keys_start, keys_count, children_start, children_count;",
-           "    uint8_t bounds; /* its min and max: a row of k_fos_rule_bounds */",
-           "} fos_rule_t;", "",
-           "typedef struct { const char *name; int16_t rule; uint8_t required; } fos_rule_key_t;", "",
-           "#define FOS_CONTRACT_NO_COMPANION 255",
+           f"    uint8_t bounds; /* its min and max: a row of k_{p}_rule_bounds */",
+           f"}} {p}_rule_t;", "",
+           f"typedef struct {{ const char *name; int16_t rule; uint8_t required; }} {p}_rule_key_t;", "",
+           f"#define {P}_CONTRACT_NO_COMPANION 255",
            "typedef struct {",
            "    const char *key;",
            "    int16_t rule;",
            "    uint8_t restart;   /* applying it reboots the chip */",
-           "    uint8_t companion; /* only valid next to this row's key, or FOS_CONTRACT_NO_COMPANION */",
-           "} fos_contract_setting_t;", "",
-           "static const fos_rule_t k_fos_rules[] = {"]
+           f"    uint8_t companion; /* only valid next to this row's key, or {P}_CONTRACT_NO_COMPANION */",
+           f"}} {p}_contract_setting_t;", "",
+           f"static const {p}_rule_t k_{p}_rules[] = {{"]
     for r in tables.rules:
-        out.append(f"    {{FOS_RULE_{r['kind']}, {r['format']}, {r['has_min']}, {r['has_max']}, {r['open']}, {r['min_keys']}, "
+        out.append(f"    {{{P}_RULE_{r['kind']}, {r['format']}, {r['has_min']}, {r['has_max']}, {r['open']}, {r['min_keys']}, "
                    f"{r['min_len']}, {r['max_items']}, {r['key_min_len']}, {r['key_max_len']}, {r['max_len']}, "
                    f"{r['enum_start']}, {r['enum_count']}, {r['keys_start']}, {r['keys_count']}, {r['children_start']}, {r['children_count']}, "
                    f"{r['bounds']}}},")
     out.append("};")
     out.append("/* {min, max}: every bound in the contract is exact in a float. */")
-    out.append("static const float k_fos_rule_bounds[][2] = {")
+    out.append(f"static const float k_{p}_rule_bounds[][2] = {{")
     for low, high in tables.bounds:
         out.append(f"    {{{low!r}f, {high!r}f}},")
     out.append("};")
-    out.append("static const fos_rule_key_t k_fos_rule_keys[] = {")
+    out.append(f"static const {p}_rule_key_t k_{p}_rule_keys[] = {{")
     for name, idx, req in tables.keys:
         out.append(f"    {{{c_str(name)}, {idx}, {req}}},")
     if not tables.keys:
         out.append("    {NULL, -1, 0},")
     out.append("};")
-    out.append("static const int16_t k_fos_rule_children[] = {" + ", ".join(str(i) for i in tables.children) + (", " if tables.children else "-1") + "};")
-    out.append("static const int32_t k_fos_rule_int_enums[] = {" + ", ".join(str(v) for v in tables.int_enums) + (", " if tables.int_enums else "0") + "};")
-    out.append("static const char *const k_fos_rule_str_enums[] = {" + ", ".join(c_str(v) for v in tables.str_enums) + (", " if tables.str_enums else "NULL") + "};")
+    out.append(f"static const int16_t k_{p}_rule_children[] = {{" + ", ".join(str(i) for i in tables.children) + (", " if tables.children else "-1") + "};")
+    out.append(f"static const int32_t k_{p}_rule_int_enums[] = {{" + ", ".join(str(v) for v in tables.int_enums) + (", " if tables.int_enums else "0") + "};")
+    out.append(f"static const char *const k_{p}_rule_str_enums[] = {{" + ", ".join(c_str(v) for v in tables.str_enums) + (", " if tables.str_enums else "NULL") + "};")
     out.append("")
-    out.append("static const fos_contract_setting_t k_fos_contract_settings[] = {")
+    out.append(f"static const {p}_contract_setting_t k_{p}_contract_settings[] = {{")
     for name, idx, restart, companion in settings:
-        beside = names.index(companion) if companion else "FOS_CONTRACT_NO_COMPANION"
+        beside = names.index(companion) if companion else f"{P}_CONTRACT_NO_COMPANION"
         out.append(f"    {{{c_str(name)}, {idx}, {restart}, {beside}}},")
     out.append("};")
-    out.append(f"#define FOS_CONTRACT_SETTINGS_COUNT {len(settings)}")
+    out.append(f"#define {P}_CONTRACT_SETTINGS_COUNT {len(settings)}")
     out.append("")
     out.append("/* Every verb in the contract, with the scope it requires (a row of")
-    out.append(" * k_fos_contract_scopes, whose first is none) and whether it is a content")
-    out.append(" * verb (refused `backend_managed` when a backend owns the frame). */")
-    out.append("static const char *const k_fos_contract_scopes[] = {" + ", ".join(c_str(s) if s else "NULL" for s in scopes) + "};")
-    out.append("typedef struct { const char *verb; uint8_t scope; uint8_t content; } fos_contract_verb_t;")
-    out.append("static const fos_contract_verb_t k_fos_contract_verbs[] = {")
+    out.append(f" * k_{p}_contract_scopes, whose first is none) and whether it is a content")
+    if verbs_say_supported:
+        out.append(" * verb (refused `backend_managed` when a backend owns the frame), and")
+        out.append(" * whether this profile implements it (else `unsupported_verb`). */")
+    else:
+        out.append(" * verb (refused `backend_managed` when a backend owns the frame). */")
+    out.append(f"static const char *const k_{p}_contract_scopes[] = {{" + ", ".join(c_str(s) if s else "NULL" for s in scopes) + "};")
+    if verbs_say_supported:
+        out.append(f"typedef struct {{ const char *verb; uint8_t scope; uint8_t content; uint8_t supported; }} {p}_contract_verb_t;")
+    else:
+        out.append(f"typedef struct {{ const char *verb; uint8_t scope; uint8_t content; }} {p}_contract_verb_t;")
+    out.append(f"static const {p}_contract_verb_t k_{p}_contract_verbs[] = {{")
     for verb in doc["verbs"]:
-        out.append(f"    {{{c_str(verb['type'])}, {scopes.index(verb['scope'])}, {1 if verb.get('content') else 0}}},")
+        row = f"{c_str(verb['type'])}, {scopes.index(verb['scope'])}, {1 if verb.get('content') else 0}"
+        if verbs_say_supported:
+            row += f", {1 if profile in verb['profiles'] else 0}"
+        out.append(f"    {{{row}}},")
     out.append("};")
-    out.append(f"#define FOS_CONTRACT_VERBS_COUNT {len(doc['verbs'])}")
+    out.append(f"#define {P}_CONTRACT_VERBS_COUNT {len(doc['verbs'])}")
     out.append("")
     for name, per in doc["limits"].items():
-        if name.startswith("$"):
+        if name.startswith("$") or profile not in per:
             continue
-        macro = "FOS_CONTRACT_" + re.sub(r"([A-Z])", r"_\1", name).upper()
-        out.append(f"#define {macro} {int(per['esp32'])}")
+        macro = f"{P}_CONTRACT_" + re.sub(r"([A-Z])", r"_\1", name).upper()
+        out.append(f"#define {macro} {int(per[profile])}")
     out.append("")
     return "\n".join(out)
 
@@ -476,7 +527,8 @@ def provider_table(doc):
     asset_storages = {"field": storages["field"], "default": storages["default"], "verbs": storages["verbs"],
                       "defaultListing": storages["defaultListing"],
                       "ids": {k: {"profiles": list(v["profiles"])} for k, v in storages["ids"].items()}}
-    return {"version": doc["version"], "profiles": doc["profiles"], "settings": settings,
+    return {"version": doc["version"], "profiles": doc["profiles"], "thinProfiles": doc.get("thinProfiles", []),
+            "settings": settings,
             "formats": doc["formats"], "verbs": verbs, "errors": errors, "limits": limits,
             "assetStorages": asset_storages}
 
@@ -532,7 +584,9 @@ def gen_ts_frontend(doc):
 def app_settings_table(doc):
     """What the phone apps' settings form needs: the SPA's per-profile table
     (which keys, from which firmware, which restart) plus each key's rule
-    (type, enum, min, max) to draw the control, as JSON text."""
+    (type, enum, min, max) to draw the control, and the verbs each profile
+    serves (what a frame's page offers: a Pico has no schedule, no files and
+    no update from its plane), as JSON text."""
     per_profile = {}
     for profile in doc["profiles"]:
         keys = {}
@@ -549,7 +603,9 @@ def app_settings_table(doc):
                 keys[name] = entry
         per_profile[profile] = keys
     rules = {name: spec["rule"] for name, spec in doc["settings"].items()}
-    return json.dumps({"profiles": per_profile, "rules": rules}, indent=2, sort_keys=True)
+    verbs = {profile: [verb["type"] for verb in doc["verbs"] if profile in verb["profiles"]]
+             for profile in doc["profiles"]}
+    return json.dumps({"profiles": per_profile, "rules": rules, "verbs": verbs}, indent=2, sort_keys=True)
 
 
 def gen_android(doc):
@@ -734,7 +790,7 @@ def gen_c_store(doc, store):
 def main():
     check = "--check" in sys.argv
     doc = load()
-    outputs = {"nim": gen_nim(doc), "c": gen_c(doc), "ts_cloud": gen_ts_cloud(doc), "ts_frontend": gen_ts_frontend(doc), "python": gen_python(doc), "swift": gen_swift(doc),
+    outputs = {"nim": gen_nim(doc), "c": gen_c(doc), "c_pico": gen_c_pico(doc), "ts_cloud": gen_ts_cloud(doc), "ts_frontend": gen_ts_frontend(doc), "python": gen_python(doc), "swift": gen_swift(doc),
                "android": gen_android(doc),
                "c_store": gen_c_store(doc, json.loads(STORE.read_text()))}
     stale = []

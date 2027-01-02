@@ -41,7 +41,18 @@ interface ContractVerbSpec {
 }
 const contract = JSON.parse(
   readFileSync(new URL("../../../../../docs/cloud-frames-contract.json", import.meta.url), "utf8"),
-) as { profiles: string[]; settings: Record<string, ContractSettingSpec>; verbs: ContractVerbSpec[] };
+) as {
+  profiles: string[];
+  thinProfiles?: string[];
+  settings: Record<string, ContractSettingSpec>;
+  verbs: ContractVerbSpec[];
+};
+// A thin profile (the Pico: a board its plane draws for) takes a declared
+// subset and is no plane to be at parity with: the gap is counted between the
+// profiles that run scenes.
+const thinProfiles = new Set(contract.thinProfiles ?? []);
+const fullProfiles = contract.profiles.filter((profile) => !thinProfiles.has(profile));
+const everyProfile = ["linux", "esp32", "pico"] as const;
 
 // Every non-test, non-generated source the cloud queues commands from. A
 // verb is "issued" when some code path names it as a command type.
@@ -71,9 +82,9 @@ describe("settings parity between the device planes", () => {
   // docs/convergence-todo.md item 6: a key one plane accepts and the other
   // does not is the measured parity gap, and every such key must say why.
   it("every single-plane key carries a parity reason, and no both-planes key does", () => {
-    const every = new Set(contract.profiles);
+    const every = new Set(fullProfiles);
     for (const [name, spec] of Object.entries(contract.settings)) {
-      const present = Object.keys(spec.profiles);
+      const present = Object.keys(spec.profiles).filter((profile) => !thinProfiles.has(profile));
       const isSingle = present.length !== every.size;
       if (isSingle) {
         expect(spec.parity, `${name} is single-plane without a parity entry`).toBeDefined();
@@ -139,9 +150,10 @@ describe("verb parity between the device planes", () => {
     for (const verb of contract.verbs) {
       expect(verb.profiles.length, verb.type).toBeGreaterThan(0);
       for (const profile of verb.profiles) expect(every.has(profile), `${verb.type}: ${profile}`).toBe(true);
-      if (verb.profiles.length !== every.size) {
+      const full = verb.profiles.filter((profile) => !thinProfiles.has(profile));
+      if (full.length !== fullProfiles.length) {
         expect(verb.parity, `${verb.type} is single-plane without a parity entry`).toBeDefined();
-        expect(verb.profiles, verb.type).toEqual([verb.parity!.only]);
+        expect(full, verb.type).toEqual([verb.parity!.only]);
         expect(verb.parity!.why.trim().length, verb.type).toBeGreaterThanOrEqual(20);
       } else {
         expect(verb.parity, `${verb.type} is both-planes and must not carry parity`).toBeUndefined();
@@ -179,7 +191,22 @@ describe("cloud verb contract fixtures", () => {
     expect(fixtures.settings.length).toBeGreaterThan(50);
   });
 
-  for (const profile of ["linux", "esp32"] as const) {
+  it("names every profile the fixtures are held to, and a thin profile takes nothing a full one does not", () => {
+    expect([...everyProfile].sort()).toEqual([...contract.profiles].sort());
+    for (const [name, spec] of Object.entries(contract.settings)) {
+      const present = Object.keys(spec.profiles);
+      if (present.some((profile) => thinProfiles.has(profile))) {
+        expect(present.some((profile) => !thinProfiles.has(profile)), name).toBe(true);
+      }
+    }
+    for (const verb of contract.verbs) {
+      if (verb.profiles.some((profile) => thinProfiles.has(profile))) {
+        expect(verb.profiles.some((profile) => !thinProfiles.has(profile)), verb.type).toBe(true);
+      }
+    }
+  });
+
+  for (const profile of everyProfile) {
     it(`gives the contract's verdict on every settings case (${profile})`, () => {
       for (const fixture of fixtures.settings) {
         const verdict = checkContractSettings(fixture.settings, profile) ?? "ok";
@@ -190,7 +217,7 @@ describe("cloud verb contract fixtures", () => {
 
   it("validateFrameSettings with a profile is the device's verdict", () => {
     for (const fixture of fixtures.settings) {
-      for (const profile of ["linux", "esp32"] as const) {
+      for (const profile of everyProfile) {
         const result = validateFrameSettings(fixture.settings, profile);
         const verdict = result.error ?? "ok";
         expect(verdict, `${fixture.name} [${profile}]`).toBe(fixture.expect[profile]);

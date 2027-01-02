@@ -51,6 +51,7 @@ import {
   contractSettingKeys,
   contractSettingKeysSince,
   contractSettingRule,
+  contractProfileServes,
   contractSettingSince,
   checkContractSettings,
   validateContractSetting,
@@ -377,9 +378,38 @@ export function hardwareReport(value: unknown, maxBytes: number): Record<string,
   return null;
 }
 
+/**
+ * Whether the frame's hardware report says Pico ("pico-w", "pico-2w"): the
+ * thin client, which the cloud always draws for (cloud-rendered.ts) and which
+ * takes the contract's `pico` profile, a handful of settings and verbs.
+ */
+export function frameHardwareIsPico(frame: { hardware: unknown }): boolean {
+  const platform = (frame.hardware as { platform?: unknown } | null)?.platform;
+  return typeof platform === "string" && platform.toLowerCase().startsWith("pico");
+}
+
+/**
+ * The longest message a Pico keeps of what the cloud sends
+ * (PK_CLOUD_MESSAGE_MAX in embedded/pico/src/pk_cloud_session.h: the buffer
+ * is in its RAM beside one TLS session); a longer one it answers
+ * `message_too_large`. The settings of one push have this less the message
+ * around them (its id and type).
+ */
+export const picoMaxMessageBytes = 6144;
+export const picoSettingsMaxBytes = picoMaxMessageBytes - 256;
+
 /** The contract profile a frame validates against. */
 export function frameContractProfile(frame: { hardware: unknown }): ContractProfile {
-  return frameHardwareIsEsp32(frame) ? "esp32" : "linux";
+  return frameHardwareIsEsp32(frame) ? "esp32" : frameHardwareIsPico(frame) ? "pico" : "linux";
+}
+
+/**
+ * Whether this frame's device serves `verb` at all. A frame is still sent a
+ * verb it does not serve when somebody asks for it by name, and answers
+ * `unsupported_verb`; this is for what the cloud would queue by itself.
+ */
+export function frameServesVerb(frame: { hardware: unknown }, verb: string): boolean {
+  return contractProfileServes(frameContractProfile(frame), verb);
 }
 
 // The first FrameOS that gives a JavaScript app exactly its config.json
@@ -441,6 +471,14 @@ export function frameSettingsRefusal(
   }
   if (checkContractSettings(settings, profile) !== null) {
     return { error: "invalid_settings" };
+  }
+  // A Pico reads one message into a buffer of a few KB. Each value may be
+  // within its rule and the push still be longer than that (a long button
+  // map with a palette and the colors): refused here, where the owner hears
+  // it, and never queued for a board that would answer `message_too_large`
+  // after the cloud had already taken the settings as its own.
+  if (profile === "pico" && Buffer.byteLength(JSON.stringify(settings), "utf8") > picoSettingsMaxBytes) {
+    return { error: "settings_too_large_for_device" };
   }
   // A button `role` is a sub-key of a key older than it: Linux firmware
   // between 2026.8.31 and the input batch refuses the whole push on it.
@@ -1424,6 +1462,28 @@ export async function enqueueFrameCommand(
     .from(frames)
     .where(eq(frames.id, input.frameId))
     .limit(1);
+  // Answered here, never queued: the row a device's own refusal leaves.
+  const refuse = async (error: string) => {
+    const [refused] = await db
+      .insert(frameCommands)
+      .values({
+        createdByAccountId: input.createdByAccountId ?? null,
+        error,
+        frameId: input.frameId,
+        payload: input.payload ?? null,
+        status: "failed",
+        type: input.type,
+      })
+      .returning();
+    return refused;
+  };
+  // A verb the frame's profile does not serve (a Pico has no schedule, keeps
+  // no files and takes no update over the air: docs/cloud-frames.md "Device
+  // profiles"). Its firmware would answer `unsupported_verb` at its next
+  // check-in, a minute or a sleep away; the contract says so now.
+  if (row && !frameServesVerb(row, input.type)) {
+    return refuse("unsupported_verb");
+  }
   // A hardware frame the cloud renders for (docs/server-rendering.md "State
   // and events"): the plane is its scenes' memory, so what a verb says to the
   // scene is kept here before the device hears of it, and a scene event waits
@@ -1434,18 +1494,7 @@ export async function enqueueFrameCommand(
     if (held.type === "refused") {
       // A frame that cannot render must not collect events forever: the
       // command is answered as the virtual device answers it, never queued.
-      const [refused] = await db
-        .insert(frameCommands)
-        .values({
-          createdByAccountId: input.createdByAccountId ?? null,
-          error: held.error,
-          frameId: input.frameId,
-          payload: input.payload ?? null,
-          status: "failed",
-          type: input.type,
-        })
-        .returning();
-      return refused;
+      return refuse(held.error);
     }
     if (held.type === "render_instead") {
       input = { ...input, payload: {}, type: "render" };
@@ -3160,9 +3209,10 @@ export async function frameStatesRecord(
 // when one was queued.
 export async function requestDeviceLogRingIfEmpty(
   db: ReturnType<typeof createDb>,
-  frame: { id: string; accountId: string; connected: boolean; linkedClientId: string },
+  frame: { id: string; accountId: string; connected: boolean; linkedClientId: string; hardware?: unknown },
 ) {
-  if (!frame.connected) {
+  // A Pico sends its log with every check-in and answers no `get_logs`.
+  if (!frame.connected || !frameServesVerb({ hardware: frame.hardware }, "get_logs")) {
     return undefined;
   }
   const linkedClient = await linkedClientForFrame(db, frame);

@@ -84,6 +84,22 @@
       "expect": null
     },
     {
+      "name": "cloud Pico: a new image is copied onto it",
+      "plane": "cloud",
+      "frame": {
+        "id": "c6",
+        "name": "c6",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "pico-2w"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": null
+    },
+    {
       "name": "backend Pi with a shell",
       "plane": "backend",
       "frame": {

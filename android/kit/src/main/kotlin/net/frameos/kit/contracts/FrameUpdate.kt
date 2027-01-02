@@ -44,7 +44,10 @@ object FrameUpdate {
         // A new FrameOS on an Android frame is a new APK, installed on the device.
         if (displayDevice(frame) == "android.frame") return null
         if (plane == PlaneKind.CLOUD) {
-            return if (frame.hardware["platform"].strictString == "virtual") null else Verb.CLOUD_NOTIFY
+            // A cloud Pico serves no notify_update_available: its firmware is
+            // a .uf2 copied onto the board.
+            if (frame.hardware["platform"].strictString == "virtual") return null
+            return if (CloudSettingsContract.shared.serves("notify_update_available", frame)) Verb.CLOUD_NOTIFY else null
         }
         if (frame.managedBy == "cloud") return null
         return when (frame.mode ?: "rpios") {
