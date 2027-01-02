@@ -55,7 +55,12 @@ type
     gen: int32
     read: bool     ## read in this reading: put together again
     same: bool     ## the reading gave the nodes it had, the same objects
-    volatile: bool ## a node of it names a picture by its ref: it runs at every whole reading
+    # The pictures its nodes name by a ref, each with the ref's number (-1:
+    # an object that is no picture's ref) and the picture it was then. The
+    # app's table of pictures changes under the same ref, which no prop
+    # says: it runs again at a whole reading where one of them is another
+    # picture now, or none (`another`).
+    pictures: seq[(int, Image)]
 
   JsxMemo* = object
     ## What an app's tree read (jsx_native.nim "The retained tree").
@@ -88,7 +93,7 @@ type
     fns: JSValue
     fnCount: int
     kids: seq[int32]
-    compVolatile: bool
+    pics: seq[(int, Image)] # the pictures the component's nodes name by a ref, so far (CompOut.pictures)
     failed: bool        # an exception is pending: the reading stops
     drawing: bool       # a drawing read once (frameos.draw, frameos.measure): no tree, components run where read, no handlers
     typeAtom, propsAtom, childrenAtom, lengthAtom: JSAtom # the names an element is read by: the tree's, or a drawing's own
@@ -132,17 +137,20 @@ proc jsxTag*(ctx: ptr JSContext, v: JSValueConst): string =
     result = ""
   JS_FreeValue(ctx, props)
 
-proc imageOf(r: JsxReader, v: JSValueConst): Image =
+proc imageOf(r: JsxReader, v: JSValueConst, number: var int): Image =
   ## The picture an image ref names: what `frameos.loadAssetImage` returns,
-  ## or `frameos.fetchImage`'s result holding one as `image`.
+  ## or `frameos.fetchImage`'s result holding one as `image`. `number`: the
+  ## ref's, -1 for what is no picture's ref.
   let
     ctx = r.ctx
     inner = ctx.prop(v, "image")
     target = if jsIsObject(inner): inner else: v
   var kind: string
+  number = -1
   if ctx.stringProp(target, "__frameosType", kind) and kind == "imageRef" and not r.images.isNil:
     let id = ctx.prop(target, "id")
-    result = r.images[].getOrDefault(ctx.int32Of(id), nil)
+    number = ctx.int32Of(id)
+    result = r.images[].getOrDefault(number, nil)
     JS_FreeValue(ctx, id)
   JS_FreeValue(ctx, inner)
 
@@ -238,8 +246,11 @@ proc element(r: var JsxReader, node: var SvgNode, props: JSValueConst): string =
         if jsIsObject(value):
           r.refAttr(value, node.attrs)
       elif name in ["src", "href"] and jsIsObject(value) and not isFunction:
-        node.image = r.imageOf(value)
+        var number: int
+        node.image = r.imageOf(value, number)
         r.volatile = true
+        if not r.drawing:
+          r.pics.add((number, node.image))
       elif name == "src" and node.tag == "img" and jsIsString(value):
         # A URL: fetched by the runtime at the size the layout gives it.
         if not r.memo.isNil:
@@ -379,8 +390,6 @@ proc readFull(r: var JsxReader, kind, props: JSValueConst, depth, start: int, lo
   result = SvgNode(tag: toNimString(r.ctx, kind))
   r.volatile = false
   look = r.element(result, props)
-  if r.volatile:
-    r.compVolatile = true
 
 proc readComp(r: var JsxReader, f: ptr FosFiber, value: JSValueConst, depth: int)
 proc flush(r: var JsxReader, f: ptr FosFiber, depth: int): int
@@ -535,15 +544,16 @@ proc readComp(r: var JsxReader, f: ptr FosFiber, value: JSValueConst, depth: int
     savedComp = r.comp
     savedFns = r.fns
     savedCount = r.fnCount
-    savedVolatile = r.compVolatile
-  var savedKids = move(r.kids)
+  var
+    savedKids = move(r.kids)
+    savedPics = move(r.pics)
   r.comp = f
   # Its handlers go into the list it had, written over where they stand
   # (treeSetHandlers cuts what is past them): no new list a run.
   r.fns = JS_DupValue(r.ctx, f.fns)
   r.fnCount = 0
   r.kids = @[]
-  r.compVolatile = false
+  r.pics = @[]
   treeChildrenBegin(f)
   # (Moved out: a component read under this one can grow the slots.)
   var old = move(r.memo.outs[slot].tmpl)
@@ -559,12 +569,12 @@ proc readComp(r: var JsxReader, f: ptr FosFiber, value: JSValueConst, depth: int
     o.same = old.sameAs(nodes)
     o.tmpl = move(nodes)
     o.kids = move(r.kids)
-    o.volatile = r.compVolatile
+    o.pictures = move(r.pics)
     o.read = true
   r.comp = savedComp
   r.fns = savedFns
   r.fnCount = savedCount
-  r.compVolatile = savedVolatile
+  r.pics = move(savedPics)
   r.kids = move(savedKids)
 
 proc flush(r: var JsxReader, f: ptr FosFiber, depth: int): int =
@@ -741,14 +751,26 @@ proc treeThemeMoved*(memo: ptr JsxMemo, commit: bool): bool =
     if result:
       inc memo.themeGen
 
-proc markAgain(memo: ptr JsxMemo, f: ptr FosFiber, all: bool) =
+proc another(o: CompOut, images: ptr Table[int, Image]): bool =
+  ## Whether a picture the component's nodes name by a ref is another one
+  ## now, or gone (one fetched without `keep` is, after its render), or what
+  ## they name is no picture's ref (a video's: as before, every time).
+  for i in 0 ..< o.pictures.len:
+    let number = o.pictures[i][0]
+    if number < 0 or (if images.isNil: nil else: images[].getOrDefault(number, nil)) != o.pictures[i][1]:
+      return true
+
+proc markAgain(memo: ptr JsxMemo, f: ptr FosFiber, all: bool, images: ptr Table[int, Image]) =
   ## The components to run at a whole reading: those whose output names a
-  ## picture by its ref (which can be another since), every one with `all`.
+  ## picture by its ref that is another picture since, every one with `all`.
+  ## (Each ran at every whole reading before, the picture the same or not:
+  ## twenty cards with a photo were 20 ms of every frame on an ESP32-S3, a
+  ## wall of tiles 12, 2027-01-02.)
   var c = f.child
   while not c.isNil:
-    if all or (c.slot >= 0 and c.slot < memo.outs.len.int32 and memo.outs[c.slot].volatile):
+    if all or (c.slot >= 0 and c.slot < memo.outs.len.int32 and memo.outs[c.slot].another(images)):
       treeMark(c)
-    markAgain(memo, c, all)
+    markAgain(memo, c, all, images)
     c = c.sibling
 
 proc runEffects(r: var JsxReader, t: ptr FosTree, state: int, byEffect: var bool): int =
@@ -810,7 +832,7 @@ proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, im
     typeAtom: t.typeAtom, propsAtom: t.propsAtom, childrenAtom: t.childrenAtom, lengthAtom: t.lengthAtom)
   var state = 0
   if whole:
-    markAgain(memo, t.root, rethemed or other)
+    markAgain(memo, t.root, rethemed or other, images)
     discard treeBroken(tree, 0)
     r.readComp(t.root, element, 0)
     if r.failed:

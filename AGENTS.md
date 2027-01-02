@@ -1877,9 +1877,9 @@
   no second walker: a new attribute goes in `jsx.nim` `element` once, a new
   way into the reader is a drawing or the tree. A kept node says what its
   element said and nothing else, so what a node takes from anywhere else (a
-  picture by its ref, a theme's look) runs its component again
-  (`CompOut.volatile`, `JsxMemo.themed`): a new one of those gets a mark,
-  or a kept node shows the old one. A handler is found through its
+  picture by its ref, a theme's look) runs its component again when that
+  is another (`CompOut.pictures`, `JsxMemo.themed`): a new one of those
+  gets a mark, or a kept node shows the old one. A handler is found through its
   component at the call (`treeHandler`), and so is a `ref={...}`, numbered
   with the handlers in C and in Nim alike (`frameos_tree_props`, `refAttr`):
   a tree with a ref runs its effects after the layout, its refs given the
