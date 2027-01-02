@@ -388,6 +388,60 @@ block a_buffer_catching_up:
     discard into(i)
   panelBufferGeneration = nil
 
+block a_catch_up_copies_what_is_not_drawn_again:
+  # An animation through three buffers: nine squares that change colour at
+  # every frame, and a bar at the foot that grows by a step at every third.
+  # Each buffer is three frames behind, so the newest frame of another buffer
+  # is copied from: but only where this frame does not draw anyway. Of the
+  # squares that is nothing (each is drawn again, whatever the other buffer
+  # holds there), of the bar only its steps since this buffer's own frame
+  # that the newest frame has too.
+  proc animated(i: int): string =
+    result = &"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}">""" &
+      &"""<rect x="0" y="0" width="{W}" height="{H}" fill="#0f172a"/>"""
+    for k in 0 ..< 9:
+      let
+        x = 12 + (k mod 3) * 76
+        y = 8 + (k div 3) * 44
+        fill = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6"][(i + k) mod 5]
+      result.add &"""<rect x="{x}" y="{y}" width="64" height="36" fill="{fill}"/>"""
+    result.add &"""<rect x="0" y="{H - 12}" width="{8 * (i div 3 + 1)}" height="12" fill="#ffffff"/>"""
+    result.add "</svg>"
+  var
+    store: array[3, seq[uint16]]
+    bufs: array[3, Image]
+    gens: array[3, uint32]
+  forgetPanelFrames()
+  for b in 0 .. 2:
+    store[b] = newSeq[uint16](W * H)
+    bufs[b] = newImage565Over(W, H, addr store[b][0])
+    bufs[b].ditherStores = true
+  proc generationOf(buffer: pointer): int64 {.nimcall, raises: [].} =
+    for b in 0 .. 2:
+      if bufs[b].bufferPointer == buffer:
+        return gens[b].int64
+    -1
+  panelBufferGeneration = generationOf
+  const Squares = 9 * 64 * 36
+  for i in 0 ..< 12:
+    let b = i mod 3
+    beginPanelFrame(bufs[b].bufferPointer, gens[b])
+    var owed = some(color(0, 0, 0, 1))
+    svgFrameCopiedForTest = 0
+    svgFramePixelsForTest = -1
+    doAssert renderSvgFrame(animated(i), bufs[b], owed, true)
+    endPanelFrame()
+    doAssert closeTo(bufs[b], wholeRender(animated(i))), &"frame {i} differs from a whole render"
+    if i >= 3:
+      doAssert svgFramePixelsForTest >= Squares, &"frame {i}: the squares are drawn, {svgFramePixelsForTest} pixels"
+      # The bar's step, when the newest frame has one this buffer has not,
+      # and a gap between two squares where this buffer's boxes were joined
+      # another way than the newest frame's; never a square.
+      doAssert svgFrameCopiedForTest < 64 * 36, &"frame {i} copied {svgFrameCopiedForTest} pixels it then drew over"
+      if i mod 3 == 1:
+        doAssert svgFrameCopiedForTest > 0, &"frame {i}: the bar's step is the newest frame's, copied"
+  panelBufferGeneration = nil
+
 echo "svg frames ok"
 
 block a_ui_laid_out_larger_than_the_panel:

@@ -148,6 +148,8 @@ when defined(testing):
     ## Whether it moved a box's pixels (a scroll) before.
   var svgFrameRectsForTest*: seq[tuple[x, y, w, h: int]]
     ## The boxes it repainted, and after them the box whose pixels it moved.
+  var svgFrameCopiedForTest* = 0
+    ## Pixels copied in from another of the panel's buffers, since a test set it.
 
   proc heldPixelFrameBytesForTest*(): int =
     ## The memory the kept pixel frames hold (test_hellfire_scene.nim).
@@ -308,6 +310,8 @@ proc copyRectInRaw(target: Image, source: pointer, r: PixelBox) =
 proc copyRectIn(target: Image, source: pointer, r: PixelBox) =
   ## What `source` (another of the panel's buffers) holds in the rectangle
   ## `r` of `target`.
+  when defined(testing):
+    svgFrameCopiedForTest += r.w * r.h
   probe(phCopy):
     copyRectInRaw(target, source, r)
 
@@ -1356,7 +1360,9 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       if not other.isNil:
         let found = other.damageOf(source, target.width, target.height)
         if not found.full and found.rects.area < whole:
-          copyFrameIn(target, other.buffer)
+          # But for what is drawn again anyway (below).
+          for piece in (0, 0, target.width, target.height).minus(found.rects):
+            target.copyRectIn(other.buffer, piece)
           copied = true
           # Written while it was copied (the source is usually the buffer on
           # the glass, where the loading mark and a press lit at once are
@@ -1375,8 +1381,16 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       if not other.isNil:
         let found = other.damageOf(source, target.width, target.height)
         if not found.full and found.rects.area < rects.area:
+          # Only what the newest frame's own damage leaves of them: that
+          # is rastered below whatever it holds (the list covers the target
+          # opaquely), and a copy of it was a copy for nothing. Where the same
+          # things change at every frame (an animation) that was most of it:
+          # nine squares that change colour, one of them the same as a frame
+          # ago, copied all nine and drew eight again (4 ms a frame on a
+          # SenseCAP Indicator, 7 ms for two cards that fall, 2027-01-02).
           for r in rects:
-            target.copyRectIn(other.buffer, r)
+            for piece in r.minus(found.rects):
+              target.copyRectIn(other.buffer, piece)
           copied = true
           # The source is usually the buffer on the glass, the only one the
           # firmware's loading mark is drawn into, and drawing it counts a
