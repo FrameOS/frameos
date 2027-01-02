@@ -781,6 +781,54 @@ suite "fields, clipping and scrolling":
     check image.color(10, 40) == rgbx(255, 255, 255, 255) # below it
     check svg.viewports.len == 1
 
+  test "a text drawn into a window fills the glyphs that can touch it":
+    # A window of the picture (a repaint's box, a strip that scrolled in) is a
+    # line or two of a long text. Those glyphs are filled and the others are
+    # asked nothing but their box, and the window holds what a whole render
+    # has there: across lines, down a column of them, at the picture's edges,
+    # through a bold text (each glyph filled a second time, a little to the
+    # right) and a turned one (which is drawn whole).
+    var words = ""
+    for i in 0 ..< 160:
+      words.add ["Lorem", "ipsum", "dolor", "sit", "amet,", "consectetur", "adipiscing"][i mod 7] & " "
+    let list = layoutUi(el("div", "w-full h-full bg-white p-2",
+      el("p", "text-[14px] leading-[18px] text-black", txt(words)),
+      el("p", "text-[14px] leading-[18px] font-bold text-sky-700", txt("Bold: " & words[0 ..< 200])),
+      el("div", "rotate-6 text-[14px] text-red-600", txt("Turned a little, so nothing of it is left out"))),
+      300, 700)
+    var placed: Placed
+    list.place(300, 700, placed)
+    # With a device's glyph cache, and every glyph drawn once before: a glyph
+    # is blitted from its mask then, the same pixels wherever it lands (its
+    # very first draw, before its mask, can be a coverage level off).
+    glyphCacheBudget = 256 * 1024
+    discard list.picture(300, 700)
+    dlGlyphsDrawnForTest = 0
+    let whole = list.picture(300, 700)
+    let all = dlGlyphsDrawnForTest
+    check all > 1000
+    for (x, y, w, h, most) in [(0, 100, 300, 12, all div 8), (0, 0, 300, 5, 0), (0, 8, 300, 6, all div 10),
+        (130, 40, 9, 400, all div 6), (0, 520, 300, 12, all div 8), (291, 0, 9, 700, all div 10),
+        (0, 300, 2, 2, 0), (0, 0, 300, 700, all)]:
+      let kept = whole.copy()
+      for py in y ..< y + h:
+        for px in x ..< x + w:
+          kept[px, py] = rgbx(255, 0, 255, 255)
+      dlGlyphsDrawnForTest = 0
+      list.renderInto(kept.view(x, y, w, h), x, y, placed, 300, 700)
+      checkpoint "window " & $x & "," & $y & " " & $w & "x" & $h & ": " & $dlGlyphsDrawnForTest & " of " & $all &
+        " glyphs filled"
+      check dlGlyphsDrawnForTest <= most
+      check (most == 0) == (dlGlyphsDrawnForTest == 0)
+      var same = true
+      for py in 0 ..< 700:
+        for px in 0 ..< 300:
+          if kept[px, py] != whole[px, py]:
+            same = false
+      check same
+    glyphCacheBudget = 0
+    clearGlyphCache()
+
   test "a list that scrolls: its height, its regions and what shows":
     proc list(): SvgNode =
       result = el("div", "flex flex-col h-full bg-white")

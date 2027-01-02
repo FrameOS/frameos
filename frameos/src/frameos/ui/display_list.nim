@@ -141,6 +141,7 @@ var
 
 when defined(testing):
   var dlItemsDrawnForTest* = 0 ## leaves the last renders drew (the tests)
+  var dlGlyphsDrawnForTest* = 0 ## and the glyphs of their texts that were filled
 
 proc q4*(v: float32): float32 =
   ## `v` as the layout's SVG wrote it (a ten-thousandth, ui/layout.nim's old
@@ -424,18 +425,27 @@ proc boundsIn*(list: DisplayList, placed: Placed, i: int): Rect =
 
 # -------- Drawing
 
-var solidScratch {.threadvar.}: Paint
+var
+  solidScratch {.threadvar.}: Paint
+  solidColor {.threadvar.}: ColorRGBA # the colour its `color` was made of (its alpha left out)
 
 proc solidPaint(c: ColorRGBA, opacity: float32): Paint =
   ## The paint pixie made of a node filled with `c` at `opacity` (svg.nim's
   ## `filled`): the colour opaque, its alpha and the opacity the paint's. One
   ## paint for every solid fill, set for each (a fill reads it and keeps
-  ## nothing of it): not an allocation an item drawn.
+  ## nothing of it): not an allocation an item drawn. Its colour is made
+  ## again only for another one: a text asks for every glyph, and the three
+  ## divisions and the way there and back through chroma were 5 us a glyph on
+  ## an ESP32-S3 (2027-01-02).
   if solidScratch.isNil:
     solidScratch = newPaint(SolidPaint)
+    solidColor = rgba(c.r, c.g, c.b, 255)
+    solidScratch.color = color(c.r.float32 / 255, c.g.float32 / 255, c.b.float32 / 255, 1).rgbx.color
   result = solidScratch
   result.blendMode = NormalBlend
-  result.color = color(c.r.float32 / 255, c.g.float32 / 255, c.b.float32 / 255, 1).rgbx.color
+  if solidColor.r != c.r or solidColor.g != c.g or solidColor.b != c.b:
+    solidColor = rgba(c.r, c.g, c.b, 255)
+    result.color = color(c.r.float32 / 255, c.g.float32 / 255, c.b.float32 / 255, 1).rgbx.color
   result.opacity = (if c.a < 255: c.a.float32 / 255 else: 1'f32) * (if opacity < 1: max(opacity, 0) else: 1'f32)
 
 proc fillStamped(target: Image, path: Path, paint: Paint, transform: Mat3, stamp: float32,
@@ -496,10 +506,32 @@ proc drawLeaf(target: Image, item: DlItem, m, shift: Mat3) {.raises: [PixieError
     target.strokePath(item.line, paint, shift * m, item.lineWidth, ButtCap, MiterJoin,
       miterLimit = defaultMiterLimit)
   of dlText:
+    # A glyph that touches no pixel of the target is not drawn: a window of
+    # the picture (a repaint's box, a strip that scrolled in) is a line or
+    # two of a text, and every glyph of it was its transform, its paint and
+    # its place in the glyph cache found before the blit saw it lies outside
+    # (24 us each on an ESP32-S3: 1,200 glyphs for a strip of a screen of
+    # text, 2027-01-02). Its box is the one its damage is measured by
+    # (glyphBounds: pixie's fillBounds), on a text that is not turned.
+    let
+      onto = shift * m
+      upright = onto[0, 1] == 0 and onto[1, 0] == 0
+      reach = 1'f32 + (0.5'f32 + item.outlineWidth) * max(abs(onto[0, 0]), abs(onto[1, 1]))
+      (right, bottom) = (target.width.float32, target.height.float32)
+    template outside(g: DlGlyph): bool =
+      upright and (block:
+        let
+          b = g.path.localBounds
+          xa = (g.x + b.x + min(g.strike, 0'f32)) * onto[0, 0] + onto[2, 0]
+          xb = (g.x + b.x + b.w + max(g.strike, 0'f32)) * onto[0, 0] + onto[2, 0]
+          ya = (g.y + b.y) * onto[1, 1] + onto[2, 1]
+          yb = (g.y + b.y + b.h) * onto[1, 1] + onto[2, 1]
+        max(ya, yb) + reach <= 0 or min(ya, yb) - reach >= bottom or
+          max(xa, xb) + reach <= 0 or min(xa, xb) - reach >= right)
     if item.outlineWidth > 0:
       let paint = solidPaint(item.outline, item.opacity)
       for g in item.glyphs.lying:
-        if not g.path.isNil:
+        if not g.path.isNil and not outside(g):
           target.fillStamped(g.path, paint, shift * (m * translate(vec2(g.x, g.y))), item.outlineWidth, NonZero)
     for g in item.glyphs.lying:
       if not g.image.isNil:
@@ -507,6 +539,10 @@ proc drawLeaf(target: Image, item: DlItem, m, shift: Mat3) {.raises: [PixieError
           rect(0, 0, -1, -1), m, (if item.opacity < 1: q4(max(item.opacity, 0)) else: 1'f32), false, false,
           -shift[2, 0].int, -shift[2, 1].int)
       elif not g.path.isNil:
+        if outside(g):
+          continue
+        when defined(testing):
+          inc dlGlyphsDrawnForTest
         let paint = solidPaint(g.color, item.opacity)
         target.fillPath(g.path, paint, shift * (m * translate(vec2(g.x, g.y))), NonZero)
         if g.strike != 0:
