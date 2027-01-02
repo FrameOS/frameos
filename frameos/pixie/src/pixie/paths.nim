@@ -3489,8 +3489,30 @@ proc spanFill(image: Image, rgbx: ColorRGBX, x0, x1, y: int) =
   of pfGray8, pfGray4: image.fillGrey(rgbxToGray8(rgbx), start, x1 - x0)
   of pfRgbx: fillUnsafe(image.data, rgbx, start, x1 - x0)
 
+proc spanBlend565(image: Image, rgbx: ColorRGBX, x0, x1, y: int) {.inline.} =
+  ## A translucent colour blended normally over [x0, x1) of a 565 row, every
+  ## pixel covered whole: what fillCoverage gives a coverage of 255, without
+  ## the coverage read and the branches a pixel.
+  let data16 = image.data16
+  var idx = image.dataIndex(x0, y)
+  let tables {.cursor.} = blendTables565(rgbx, x1 - x0)
+  if not tables.isNil:
+    for _ in x0 ..< x1:
+      data16[idx] = tables.blended565(data16[idx])
+      inc idx
+  else:
+    for _ in x0 ..< x1:
+      data16[idx] = rgbxToRgb565(blendNormal(rgb565ToRgbx(data16[idx]), rgbx))
+      inc idx
+
 proc blitMask(image: Image, mask: CoverageMask, ix, iy: int, rgbx: ColorRGBX, blendMode: BlendMode) =
-  let solid = rgbx.a == 255 and blendMode in {NormalBlend, OverwriteBlend}
+  let
+    solid = rgbx.a == 255 and blendMode in {NormalBlend, OverwriteBlend}
+    # A translucent colour over 565: its inside blended a pixel through the
+    # colour's tables. Through fillCoverage each pixel of it was its coverage
+    # read, two compares and the same blend: a card at half opacity, 31,000
+    # pixels, was 12 ms of an ESP32-S3's frame (2027-01-02).
+    sheer = image.format == pfRgb565 and blendMode == NormalBlend and rgbx.a != 255 and rgbx.a != 0
   for r in 0 ..< mask.height:
     let y = iy + mask.y0 + r
     if y < 0 or y >= image.height:
@@ -3504,15 +3526,17 @@ proc blitMask(image: Image, mask: CoverageMask, ix, iy: int, rgbx: ColorRGBX, bl
     let
       row = r * mask.width
       (fa, fb) = mask.full[r]
-    if solid and fb - fa >= 8:
-      # The edges blended by coverage, the inside stored as a span.
+    if (solid or sheer) and fb - fa >= 8:
+      # The edges blended by coverage, the inside stored as a span (blended
+      # as one where the colour is translucent).
       let
         a = clamp(x + fa.int, xs, xe)
         b = clamp(x + fb.int, xs, xe)
       if a > xs:
         image.fillCoverage(rgbx, xs, y, mask.data.toOpenArray(row + xs - x, row + a - x - 1), blendMode)
       if b > a:
-        image.spanFill(rgbx, a, b, y)
+        if solid: image.spanFill(rgbx, a, b, y)
+        else: image.spanBlend565(rgbx, a, b, y)
       if xe > b:
         image.fillCoverage(rgbx, b, y, mask.data.toOpenArray(row + b - x, row + xe - x - 1), blendMode)
     else:
