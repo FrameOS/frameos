@@ -505,6 +505,10 @@ proc listDamage(held: HeldFrame, list: DisplayList, placed: Placed,
   held.list.place(width, height, placedHeld)
   diffLists(held.list, placedHeld, held.versions, list, placed).asPixels(width, height)
 
+const LongContent = 64
+  ## The items of a box that scrolls from which a compare leaves them out
+  ## (scrollOf): as many as the boxes it keeps.
+
 proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScroll,
     rects, still: seq[PixelBox]] =
   ## A box of `list` that scrolled since `held` (ui/display_list.nim
@@ -516,17 +520,30 @@ proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScr
   result.s = scrollMove(held.list, placedHeld, held.versions, list, placedNow, width, height, LeapShare)
   if not result.s.found:
     return
-  var found = diffLists(held.list, placedHeld, held.versions, list, placedNow)
+  # What else changed: the compare of the two lists. A long content that
+  # scrolled is left out of it: every item of it is a box where it was and
+  # another where it is, inside the window, where the move says what to
+  # draw, and without the move all of the window is drawn. Compared, a list
+  # of 40 rows was 7 ms of every step on an ESP32-S3 (2027-01-02), and one
+  # whose rows do not touch was more boxes than the compare keeps (the scene
+  # list's tiles), so that everything outside the window was drawn again at
+  # every step. A short content is compared as before: drawn where it
+  # changed, it can be less than its window moved.
+  let
+    window = rect(result.s.x.float32, result.s.y.float32, result.s.w.float32, result.s.h.float32)
+    long = list.items[result.s.now].span >= LongContent
+  var found =
+    if long: diffLists(held.list, placedHeld, held.versions, list, placedNow, leaveA = result.s.was,
+      leaveB = result.s.now)
+    else: diffLists(held.list, placedHeld, held.versions, list, placedNow)
   if found.full:
-    # Too much to say, most often the content that scrolled: every item of a
-    # list whose rows do not touch is a box of its own where it was and
-    # another where it is (the scene list's tiles: more than diffLists keeps
-    # in sight of 120 scenes). All of it changed, then: inside the window
-    # the move says what to draw, outside it everything is drawn.
+    # Too much to say: all of it changed, then. Inside the window the move
+    # says what to draw, outside it everything is drawn.
     found.boxes = @[rect(0, 0, width.float32, height.float32)]
   var still = found.boxes
+  if long:
+    still.add window
   result.still = still.pixelBoxes(MaxRepaints, width, height)
-  let window = rect(result.s.x.float32, result.s.y.float32, result.s.w.float32, result.s.h.float32)
   var after: seq[Rect]
   for b in found.boxes:
     after.add b.minusRect(window)

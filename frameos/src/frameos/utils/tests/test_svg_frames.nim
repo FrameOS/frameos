@@ -872,12 +872,17 @@ block a_list_that_scrolls:
   # Advance 7.0", 2026-12-21: none of these moved).
   let short = scrolls(pfRgb565, [0.0, 3.0, 6.0, 10.0, 14.0, 18.0, 13.0, 7.0, 2.0], count = 7)
   doAssert short == 3, &"a short list: {short} frames moved"
-  # Dots apart in a grid, more boxes than the compare of the whole list keeps:
-  # the move still says what to draw inside the box, and outside it all is
-  # drawn (the scene list's tiles, a hundred scenes: none of these moved).
+  # Dots apart in a grid, more boxes than a compare of the whole list keeps:
+  # the move says what to draw inside the box (the scene list's tiles, a
+  # hundred scenes: none of these moved), and the compare leaves a content
+  # this long out, so outside the box nothing is drawn: the strip that
+  # scrolled in, and not the bar above the list with it at every step (6,406
+  # pixels in the last frame here, where it compared the dots too).
   let many = scrolls(pfRgb565, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 9.0, 6.0],
     "flex-1 overflow-y-auto grid grid-cols-8 gap-x-4 gap-y-3 px-2", row = "w-2 h-2 rounded-full bg-sky-400",
     count = 400, dots = true)
+  doAssert svgFrameMovedForTest and svgFramePixelsForTest < 2000,
+    &"many dots: the last frame drew {svgFramePixelsForTest} pixels after its move"
   doAssert many == 7, &"many dots: {many} frames moved"
   # An LCD's three buffers: each is three steps of the scroll behind, and the
   # newest frame another holds is one. Where the panel says that buffer

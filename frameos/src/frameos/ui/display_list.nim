@@ -824,7 +824,10 @@ iterator pictures*(list: DisplayList, placed: Placed): tuple[item: DlItem, m: Ma
   if not list.isNil:
     var i = 0
     while i < list.items.len:
-      let item = list.items[i]
+      # (Read where it lies: a `let` of it counts every item of the list, a
+      # write into each one's memory, at every frame that asks which pictures
+      # it shows: 3 ms a frame of a 40-row list on an ESP32-S3, 2027-01-02.)
+      let item {.cursor.} = list.items[i]
       if item.kind == dlPicture:
         let g = placed.groupAt(i)
         yield (item, g.m, g.clip)
@@ -1072,7 +1075,7 @@ proc keyed(items: openArray[DlItem], mask: int, key: int32): int =
 
 proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlItem, int32)],
     next: DisplayList, placedB: Placed, versionsB: openArray[(DlItem, int32)] = [], kept = false,
-    maxBoxes = 64): DlDamage =
+    maxBoxes = 64, leaveA = -1, leaveB = -1): DlDamage =
   ## Where drawing `next` changes a target that holds exactly what `previous`
   ## drew there (both placed on that target): the items of one that are not
   ## the same item, in the same place and in the same order, in the other,
@@ -1082,7 +1085,9 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   ## `next`'s are what they are now, or with `kept`, `versionsB` (a kept
   ## frame against another). A group drawn as a layer is its box, what it
   ## holds not looked at. `full` when there is too much to say (`maxBoxes`
-  ## boxes, each joined with those it meets).
+  ## boxes, each joined with those it meets). `leaveA`, `leaveB`: a group of
+  ## each (where it opens) that is left out, what it holds with it: the
+  ## caller knows what became of it (a box that scrolled, scrollMove).
   if previous.isNil or next.isNil:
     return DlDamage(full: true)
   if previous.items.len == 1 and next.items.len == 1 and previous.items[0].kind == dlSvg and
@@ -1122,6 +1127,9 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   while i < a.len:
     let item {.cursor.} = a[i]
     if item.kind == dlOpen:
+      if i == leaveA:
+        i += item.span.int + 2
+        continue
       let state = item.stateIn(versions)
       if state >= 0 and (state and 1) == 1:
         item.mark = epoch
@@ -1161,6 +1169,9 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   i = 0
   while i < b.len:
     let item {.cursor.} = b[i]
+    if i == leaveB and item.kind == dlOpen:
+      i += item.span.int + 2
+      continue
     if item.kind == dlOpen and item.layeredB:
       let parent = placedB.groupAt(i)
       var same = false
@@ -1270,6 +1281,9 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   i = 0
   while i < a.len:
     let item {.cursor.} = a[i]
+    if i == leaveA and item.kind == dlOpen:
+      i += item.span.int + 2
+      continue
     if item.kind == dlOpen and item.mark == epoch and item.markAt.int == i:
       if not scratchMatched[i]:
         boxes.addBox(snappedBox(placedA.groupAt(i)[], item))
@@ -1292,6 +1306,7 @@ type
     dx*, dy*: int       ## by this much
     rects*: seq[Rect]   ## then repainted: what scrolled in, and everything else that changed
     leap*: bool         ## it moved by `most` of its size or more: nothing looked at
+    was*, now*: int     ## the group: where it opens in the list before, and in this one
 
 proc exactBounds(item: DlItem, m: Mat3): Rect {.raises: [].} =
   ## The pixels a square box or a shape along the axes covers under `m`, all
@@ -1520,6 +1535,7 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
       inc i
   if ia < 0:
     return
+  (result.was, result.now) = (ia, ib)
   let
     box = groupBox(placedB.groupAt(ib)[], b[ib])
     x0 = clamp(round(box.x).int, 0, width)
