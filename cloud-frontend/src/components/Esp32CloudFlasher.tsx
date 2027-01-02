@@ -39,6 +39,7 @@ import { TOUCH_PRESETS } from '../flasher/touchPresets'
 import { consolePanelKey, esp32PanelChoicesFor } from '../../../frontend/src/utils/esp32PanelChoices'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
 import { StarterScenePicker } from './StarterScenePicker'
+import { WifiPasswordInput } from './WifiPasswordInput'
 import { browserTimeZone, claimTokenTimeZoneFields } from '../lib/browser-time-zone'
 
 // Browser flasher for cloud-managed ESP32 frames (docs/cloud-frames.md,
@@ -942,6 +943,8 @@ export function Esp32CloudFlasher({
   const remembered = useRef(loadRememberedWifi()).current
   const [wifiSsid, setWifiSsid] = useState(remembered?.ssid ?? '')
   const [wifiPassword, setWifiPassword] = useState(remembered?.password ?? '')
+  // Readable as it is typed, until it is masked again (the eye in the field).
+  const [wifiPasswordShown, setWifiPasswordShown] = useState(false)
   // A Samsung EMDX's address and MDC PIN (docs/usb-disk.md "The display on the
   // network"): told to the board's console, the address also the new frame's.
   const [emdxHost, setEmdxHost] = useState('')
@@ -1749,16 +1752,17 @@ export function Esp32CloudFlasher({
           value={wifiSsid}
           {...NOT_A_LOGIN}
         />
-        <input
-          aria-label="WiFi password"
-          className={controlClassName}
+        <WifiPasswordInput
+          buttonClassName="frameos-muted hover:text-blue-500"
           disabled={busy}
+          inputClassName={controlClassName}
+          label="WiFi password"
           maxLength={maxPasswordLength}
-          onChange={(event) => setWifiPassword(event.target.value)}
+          onChange={setWifiPassword}
+          onToggle={() => setWifiPasswordShown((shown) => !shown)}
           placeholder="WiFi password"
-          type="password"
+          shown={wifiPasswordShown}
           value={wifiPassword}
-          {...NOT_A_LOGIN}
         />
         <label className="frameos-muted flex items-center gap-2 text-xs">
           <input
@@ -1776,6 +1780,7 @@ export function Esp32CloudFlasher({
         </label>
         {reenrollFrame || sceneSourceFrameId ? null : (
           <StarterScenePicker
+            board={provisionCommand === 'hardware' ? provisionKey : ''}
             disabled={busy || phase === 'done'}
             onChange={setStarterSceneIds}
             release={release}

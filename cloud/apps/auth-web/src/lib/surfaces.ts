@@ -280,6 +280,13 @@ export function resolveSurfaceRoute(
     return redirectTo(requestUrl, cloud, pathname);
   }
   if (flasherIsOwnHost && pathMatchesPrefix(pathname, flasherPath)) {
+    // The cloud's own copy of the flasher, for someone signed in, is this
+    // path on the host that serves the workspace: the page decides who gets
+    // it (app/flash), which the proxy cannot, and sends anybody else to the
+    // flasher's host.
+    if (pathname === flasherPath && host === account.host.toLowerCase()) {
+      return undefined;
+    }
     return redirectTo(requestUrl, flasher, "/");
   }
 

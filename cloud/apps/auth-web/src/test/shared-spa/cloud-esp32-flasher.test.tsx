@@ -259,9 +259,16 @@ function mockCloudApi(
     if (url === "/api/store/1.2.3/repository.json") {
       return Promise.resolve(store ? Response.json(store) : new Response(null, { status: 503 }));
     }
+    // flash.frameos.net's samples, which its sets of scenes are lists of. Not
+    // there unless a test says so: the picker then offers its few alone.
+    if (url === "/frames-app/flasher-scenes/index.json") {
+      return Promise.resolve(sampleIndex ? Response.json(sampleIndex) : new Response(null, { status: 404 }));
+    }
     return Promise.reject(new Error(`unexpected fetch: ${url}`));
   });
 }
+
+let sampleIndex: { samples: unknown[] } | null = null;
 
 function fetchedUrls() {
   return fetchMock.mock.calls.map(([input]) => String(input));
@@ -306,6 +313,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  sampleIndex = null;
   overrideReleaseSigningKeyForTests(undefined);
   fetchMock.mockReset();
   esptool.calls.main.mockReset();
@@ -317,6 +325,24 @@ afterEach(() => {
   esptool.calls.disconnects = 0;
   vi.unstubAllGlobals();
   delete (navigator as { serial?: unknown }).serial;
+});
+
+describe("the WiFi password field", () => {
+  // flash.frameos.net's field (components/WifiPasswordInput.tsx): masked, with
+  // an eye to read back what was typed.
+  it("is masked until its eye is pressed", async () => {
+    mockCloudApi();
+    stubSerial(createHealthyPort());
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+    const password = await screen.findByLabelText<HTMLInputElement>("WiFi password");
+    fireEvent.change(password, { target: { value: "correct horse" } });
+    expect(password.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: "Show the password" }));
+    expect(password.type).toBe("text");
+    expect(password.value).toBe("correct horse");
+    fireEvent.click(screen.getByRole("button", { name: "Hide the password" }));
+    expect(password.type).toBe("password");
+  });
 });
 
 describe("cloudRenderedRoomError", () => {
@@ -766,6 +792,105 @@ describe("Esp32CloudFlasher", () => {
       fireEvent.click(screen.getByRole("checkbox", { name: /Nixie clock/ }));
       await flashed();
       expect(mintBody().scene_ids).toEqual(ids(1, 2, 5));
+    });
+
+    // The sets flash.frameos.net offers (cloud/docs/flasher.md "The same choice
+    // in the cloud"): lists of samples by folder, each looked up in the store
+    // by its title.
+    const sample = (name: string, title = name, needs: string[] = []) => ({
+      name,
+      title,
+      description: "",
+      category: "Clocks & time",
+      needs,
+      bytes: 1024,
+      scenes: 1,
+      file: `${name}.json`,
+      thumb: null,
+      store: false,
+    });
+    const samples = [
+      sample("Clock", "Ticking clock"),
+      sample("Weather"),
+      sample("Files", "Files", ["touch"]),
+      sample("Word clock"),
+      sample("Room climate"),
+      // A sample the store does not carry is no part of a set here.
+      sample("Sun and moon"),
+    ];
+    const withClimate = { templates: [...store.templates, scene("Room climate", 10)] };
+    const pills = () =>
+      Array.from(screen.getByRole("group", { name: "Scenes to start with" }).querySelectorAll("button")).map(
+        (button) => `${button.textContent}${button.getAttribute("aria-pressed") === "true" ? " *" : ""}`,
+      );
+
+    it("offers the flasher's sets, a board's own first and picked", async () => {
+      stubSerial(createHealthyPort());
+      sampleIndex = { samples };
+      mockCloudApi(undefined, undefined, undefined, undefined, withClimate);
+      render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" />);
+      await fillRequiredFields("hw:seeed_reterminal_sticky");
+      await waitFor(() => expect(pills()[0]).toBe("Best for Sticky 5 *"));
+      expect(pills()).toEqual([
+        "Best for Sticky 5 *",
+        "Real Applications 2",
+        "A few to start",
+        "Interactive LCD scenes 1",
+        "E-paper dashboards 2",
+        "Everything 5",
+        "Let me pick",
+        "None",
+      ]);
+      expect(screen.getByTestId("starter-scenes").textContent).toMatch(
+        /work well on the Sticky.*5 scenes from the Scene store/,
+      );
+
+      // A board with no set of its own starts on the few, as it did.
+      fireEvent.change(screen.getByLabelText("Frame hardware"), { target: { value: "hw:seeed_reterminal_e1002" } });
+      expect(pills().slice(0, 2)).toEqual(["Real Applications 1", "A few to start *"]);
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("Ticking clock, Weather, Word clock.");
+      // A set pressed there is kept; the Sticky's own is not another board's.
+      fireEvent.click(screen.getByRole("button", { name: /^Everything/ }));
+      expect(pills()).toContain("Everything 5 *");
+
+      fireEvent.change(screen.getByLabelText("Frame hardware"), { target: { value: "hw:seeed_reterminal_sticky" } });
+      fireEvent.click(screen.getByRole("button", { name: /^Best for Sticky/ }));
+      await flashed();
+      // The apps used by hand, then what suits the board, in the set's order.
+      expect(mintBody().scene_ids).toEqual(ids(3, 2, 10, 1, 4));
+    });
+
+    it("offers only the few while the flasher's samples are not there", async () => {
+      stubSerial(createHealthyPort());
+      mockCloudApi(undefined, undefined, undefined, undefined, withClimate);
+      render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" />);
+      await fillRequiredFields("hw:seeed_reterminal_sticky");
+      await screen.findByTestId("starter-scenes");
+      expect(pills()).toEqual(["A few to start *", "Let me pick", "None"]);
+    });
+
+    it("ticks a whole shelf with the box before its name", async () => {
+      stubSerial(createHealthyPort());
+      mockCloudApi(undefined, undefined, undefined, undefined, store);
+      render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" />);
+      await fillRequiredFields("hw:seeed_reterminal_e1002");
+      fireEvent.click(await screen.findByRole("button", { name: "Let me pick" }));
+      // Ticking clock and Word clock of its three are ticked: some.
+      const clocks = screen.getByRole<HTMLInputElement>("checkbox", { name: "Clocks & time" });
+      expect(clocks.checked).toBe(false);
+      expect(clocks.indeterminate).toBe(true);
+      fireEvent.click(clocks);
+      expect(clocks.checked).toBe(true);
+      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Nixie clock/ }).checked).toBe(true);
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("4 of 250 picked");
+      fireEvent.click(clocks);
+      expect(clocks.indeterminate).toBe(false);
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("1 of 250 picked");
+      // A search narrows what the box ticks.
+      fireEvent.change(screen.getByLabelText("Search the scenes"), { target: { value: "nixie" } });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Clocks & time" }));
+      await flashed();
+      expect(mintBody().scene_ids).toEqual(ids(2, 5));
     });
 
     it("starts empty when asked to, and leaves it to another frame's scenes when one was chosen", async () => {

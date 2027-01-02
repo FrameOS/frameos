@@ -183,6 +183,7 @@ export default tseslint.config(
       "**/src/test/shared-spa/flasher-bridge-opener.test.ts",
       "**/src/test/shared-spa/flasher-standalone.test.ts",
       "**/src/test/shared-spa/flasher-form.test.tsx",
+      "**/src/test/shared-spa/flasher-cloud-form.test.tsx",
     ],
   },
   js.configs.recommended,

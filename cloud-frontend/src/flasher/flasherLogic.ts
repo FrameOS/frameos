@@ -17,8 +17,11 @@ import {
   embeddedUsbLogsModel,
   startEmbeddedUsbLogStream,
   stopEmbeddedUsbLogStream,
+  usbClear,
   usbProvisionWifi,
   usbRestart,
+  usbSet,
+  usbStatus,
   type EmbeddedUsbLogStreamState,
 } from '../../../frontend/src/models/embeddedUsbLogsModel'
 import type { FlashPhase } from '../../../frontend/src/scenes/workspace/embeddedFlashShared'
@@ -28,6 +31,7 @@ import {
   skippedSettingsNotice,
   takeFlashPort,
   updateBoardKeepingSettings,
+  type BoardSetup,
   type FlashReporter,
   type ProvisioningCommands,
 } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
@@ -51,6 +55,25 @@ import {
   type FlashOutcome,
   type FlasherEventProperties,
 } from '../../../frontend/src/utils/flasherEvents'
+import { cloudStoreRepository } from '../../../frontend/src/utils/cloudStoreRepository'
+import { storeScenesOfSamples } from '../components/starterPresets'
+import { starterScenesOf, type StarterScene } from '../components/starterScenes'
+import { boardLinkPlan } from './boardLink'
+import {
+  accountFullMessage,
+  flasherAccountRoom,
+  flasherCloud,
+  flasherCloudPageUrl,
+  flasherCloudSignedIn,
+  flasherCloudSignInUrl,
+  flasherNavigation,
+  flasherWasJustSentToCloud,
+  mintFlasherClaimToken,
+  noteFlasherSentToCloud,
+  type FlasherAccountRoom,
+  type FlasherClaim,
+  type FlasherCloud,
+} from './cloudLink'
 import { flasherLinkHash, parseFlasherLink, type FlasherLink } from './flasherLink'
 import { type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import {
@@ -63,6 +86,7 @@ import {
 } from './sampleList'
 import {
   CUSTOM_BOARD,
+  accountLinkSettings,
   boardFromQuery,
   boardLayouts,
   boardScenePresets,
@@ -105,6 +129,9 @@ import {
 /** What this page's USB session and log lines are filed under. */
 export const FLASHER_FRAME_ID = 'flasher'
 
+/** The tool that adds a running board to an account: `?tool=link` opens on it. */
+export const LINK_TOOL_ID = 'flasher-link-board'
+
 /** The page's own release pipe (the cloud's, same origin), signed or nothing. */
 export function publicFirmwareSource(): FirmwareSource {
   return httpFirmwareSource((url, init) => fetch(url, init), { requireSignature: true })
@@ -122,7 +149,8 @@ const LINK_WRITE_DELAY_MS = 200
 
 /** Opened by a backend to be handed a frame: nothing is chosen here. */
 function openedAsBridge(): boolean {
-  return new URLSearchParams(window.location.search).get('bridge') === '1'
+  // The cloud's own copy takes no job from another page: a session is on it.
+  return new URLSearchParams(window.location.search).get('bridge') === '1' && !flasherCloud()?.inside
 }
 
 /** The panels a board can be told to have, as console keys. */
@@ -161,9 +189,36 @@ function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** This page's address with its choices as they are now (linkHash). */
+function addressWith(link: string): { search: string; hash: string } {
+  return { search: window.location.search, hash: link ? `#${link}` : '' }
+}
+
+const BOARD_ANSWER_TRIES = 20
+
+/** How long the page waits between its tries: one place, which a test shortens. */
+export const flasherWaits = { boardAnswerMs: 1500 }
+
+/** After a restart the tools asked for: until the board's console answers. */
+async function boardAnswersAgain(): Promise<void> {
+  for (let tried = 1; ; tried++) {
+    await new Promise((resolve) => window.setTimeout(resolve, flasherWaits.boardAnswerMs))
+    try {
+      await usbStatus(FLASHER_FRAME_ID)
+      return
+    } catch (error) {
+      if (tried >= BOARD_ANSWER_TRIES) {
+        throw error
+      }
+    }
+  }
+}
+
 interface FlasherCache {
   stopListening?: () => void
   onHashChange?: () => void
+  /** Asks again whether the browser is signed in, when the page is looked at again. */
+  onFocus?: () => void
   connection?: BridgeConnection | null
   /** Each picked sample's scenes (and each layout's), fetched once. */
   sampleScenes?: Map<string, Promise<Record<string, unknown>[]>>
@@ -247,6 +302,42 @@ export interface flasherLogicValues {
   sampleGroups: FlasherSampleGroup[]
   usbLogs: LogType[]
   boardConnected: boolean
+  /** The FrameOS Cloud this copy of the flasher belongs to; null for none. */
+  cloud: FlasherCloud | null
+  /** What the cloud answered on the flasher's own host; null until it did. */
+  cloudAsked: boolean | null
+  /** Whether this browser is signed in there; null until it is known. */
+  cloudSignedIn: boolean | null
+  /** The person's own word on adding the frame to their account; null for none yet. */
+  addToCloud: boolean | null
+  /** The frame is added to the account: the cloud's own page, and not told otherwise. */
+  cloudWanted: boolean
+  /** The store's scenes a new frame can start with (starterScenesOf). */
+  storeScenes: StarterScene[]
+  /** The picked samples as the Scene store has them: what a cloud frame gets. */
+  cloudScenes: StarterScene[]
+  /** The new frame as the claim code says it. */
+  cloudClaim: FlasherClaim
+  /** The cloud's copy of this page, with this page's choices. */
+  cloudPageUrl: string | null
+  /** The cloud's sign-in, which goes on to that copy. */
+  cloudSignInUrl: string | null
+  /** A board was sent the link to the account in this visit. */
+  cloudSent: boolean
+  /** The account's frames of how many it may have; null while not known. */
+  cloudRoom: FlasherAccountRoom | null
+  /** Why no frame can be added to the account now, or null. */
+  cloudFull: string | null
+  /** The name a board linked without a flash gets in the account. */
+  linkName: string
+  /** What linking the board read stops at, asked before it goes on (boardLink.ts). */
+  linkConfirm: string | null
+  /** How linking a board went, or where it is. */
+  linkMessage: string | null
+  /** The board read last was linked to the account. */
+  linkDone: boolean
+  /** The tool a link into the page asked for. */
+  toolAsked: string | null
 }
 
 export interface flasherLogicActions {
@@ -311,6 +402,17 @@ export interface flasherLogicActions {
   restartBoard: () => { value: true }
   setToolBusy: (busy: boolean) => { busy: boolean }
   setToolMessage: (message: string | null) => { message: string | null }
+  checkCloudAccount: (move: boolean) => { move: boolean }
+  setCloudAsked: (signedIn: boolean) => { signedIn: boolean }
+  setAddToCloud: (add: boolean | null) => { add: boolean | null }
+  setCloudSent: (sent: boolean) => { sent: boolean }
+  loadCloudRoom: () => { value: true }
+  setCloudRoom: (room: FlasherAccountRoom | null) => { room: FlasherAccountRoom | null }
+  setLinkName: (name: string) => { name: string }
+  setLinkConfirm: (confirm: string | null) => { confirm: string | null }
+  setLinkMessage: (message: string | null, done?: boolean) => { message: string | null; done: boolean }
+  linkBoard: (confirmed: boolean) => { confirmed: boolean }
+  setStoreScenes: (scenes: StarterScene[]) => { scenes: StarterScene[] }
 }
 
 export type flasherLogicType = MakeLogicType<flasherLogicValues, flasherLogicActions>
@@ -369,6 +471,17 @@ export const flasherLogic = kea<flasherLogicType>([
     restartBoard: true,
     setToolBusy: (busy: boolean) => ({ busy }),
     setToolMessage: (message: string | null) => ({ message }),
+    checkCloudAccount: (move: boolean) => ({ move }),
+    setCloudAsked: (signedIn: boolean) => ({ signedIn }),
+    setAddToCloud: (add: boolean | null) => ({ add }),
+    setCloudSent: (sent: boolean) => ({ sent }),
+    loadCloudRoom: true,
+    setCloudRoom: (room: FlasherAccountRoom | null) => ({ room }),
+    setLinkName: (name: string) => ({ name }),
+    setLinkConfirm: (confirm: string | null) => ({ confirm }),
+    setLinkMessage: (message: string | null, done = false) => ({ message, done }),
+    linkBoard: (confirmed: boolean) => ({ confirmed }),
+    setStoreScenes: (scenes: StarterScene[]) => ({ scenes }),
   }),
   reducers({
     mode: ['standalone' as FlasherMode, { setMode: (_, { mode }) => mode }],
@@ -421,6 +534,18 @@ export const flasherLogic = kea<flasherLogicType>([
     toolPasswordShown: [false, { toggleToolPasswordShown: (shown) => !shown, applyToolWifi: () => false }],
     toolBusy: [false, { setToolBusy: (_, { busy }) => busy }],
     toolMessage: [null as string | null, { setToolMessage: (_, { message }) => message }],
+    cloudAsked: [null as boolean | null, { setCloudAsked: (_, { signedIn }) => signedIn }],
+    addToCloud: [null as boolean | null, { setAddToCloud: (_, { add }) => add }],
+    storeScenes: [[] as StarterScene[], { setStoreScenes: (_, { scenes }) => scenes }],
+    cloudSent: [false, { setCloudSent: (_, { sent }) => sent, runSetup: () => false }],
+    cloudRoom: [null as FlasherAccountRoom | null, { setCloudRoom: (_, { room }) => room }],
+    linkName: ['', { setLinkName: (_, { name }) => name }],
+    linkConfirm: [
+      null as string | null,
+      { setLinkConfirm: (_, { confirm }) => confirm, setLinkName: () => null, disconnectBoard: () => null },
+    ],
+    linkMessage: [null as string | null, { setLinkMessage: (_, { message }) => message }],
+    linkDone: [false, { setLinkMessage: (_, { done }) => done }],
   }),
   selectors({
     busy: [
@@ -554,6 +679,7 @@ export const flasherLogic = kea<flasherLogicType>([
         s.chosenLayouts,
         s.defaultLayout,
         s.linkLayouts,
+        s.addToCloud,
       ],
       (
         startBoard: string,
@@ -566,9 +692,13 @@ export const flasherLogic = kea<flasherLogicType>([
         release: string | null,
         chosenLayouts: FlasherLayout[],
         defaultLayout: FlasherLayout | null,
-        linkLayouts: Pick<FlasherLink, 'layouts' | 'layout'> | null
+        linkLayouts: Pick<FlasherLink, 'layouts' | 'layout'> | null,
+        addToCloud: boolean | null
       ): string => {
         const link: FlasherLink = {}
+        if (addToCloud !== null) {
+          link.cloud = addToCloud ? '1' : '0'
+        }
         if (board !== startBoard) {
           link.board = board
         }
@@ -608,6 +738,48 @@ export const flasherLogic = kea<flasherLogicType>([
         return flasherLinkHash(link)
       },
     ],
+    // The cloud's own page, or the flasher's host, whose shell names the cloud.
+    cloud: [() => [], (): FlasherCloud | null => flasherCloud()],
+    // The cloud's own page is served to someone signed in; the flasher's host
+    // knows what the cloud answered.
+    cloudSignedIn: [
+      (s) => [s.cloud, s.cloudAsked],
+      (cloud: FlasherCloud | null, asked: boolean | null): boolean | null => (cloud?.inside ? true : asked),
+    ],
+    // Added to the account unless told otherwise: whoever is signed in and
+    // flashes a board in the cloud expects to find it there. Only the cloud's
+    // own page can: the flasher's host has no session to add one with.
+    cloudWanted: [
+      (s) => [s.cloud, s.addToCloud, s.mode],
+      (cloud: FlasherCloud | null, add: boolean | null, mode: FlasherMode): boolean =>
+        mode === 'standalone' && cloud !== null && cloud.inside && add !== false,
+    ],
+    cloudScenes: [
+      (s) => [s.chosenScenes, s.storeScenes],
+      (chosen: PickedScenes, storeScenes: StarterScene[]): StarterScene[] =>
+        storeScenesOfSamples(chosen.samples, storeScenes),
+    ],
+    cloudClaim: [
+      (s) => [s.choices, s.cloudScenes],
+      ({ name, timeZone }: StandaloneChoices, scenes: StarterScene[]): FlasherClaim => ({
+        name: name.trim() || DEFAULT_NAME,
+        timeZone,
+        sceneIds: scenes.map((scene) => scene.id),
+      }),
+    ],
+    // With the choices as they stand now: the address is written a moment late.
+    cloudPageUrl: [
+      (s) => [s.cloud, s.linkHash],
+      (cloud: FlasherCloud | null, link: string): string | null =>
+        cloud && !cloud.inside ? flasherCloudPageUrl(cloud.url, addressWith(link)) : null,
+    ],
+    cloudSignInUrl: [
+      (s) => [s.cloud, s.linkHash],
+      (cloud: FlasherCloud | null, link: string): string | null =>
+        cloud && !cloud.inside ? flasherCloudSignInUrl(cloud.url, addressWith(link)) : null,
+    ],
+    cloudFull: [(s) => [s.cloudRoom], (room: FlasherAccountRoom | null): string | null => accountFullMessage(room)],
+    toolAsked: [() => [], (): string | null => new URLSearchParams(window.location.search).get('tool')],
     usbLogs: [
       (s) => [s.usbLogsByFrameId],
       (logs: Record<string, LogType[]>): LogType[] => logs[FLASHER_FRAME_ID] ?? [],
@@ -697,8 +869,11 @@ export const flasherLogic = kea<flasherLogicType>([
         board: values.board || undefined,
         panel: panelPicked ? values.choices.panel || undefined : undefined,
         preset: values.preset ?? 'hand',
-        scenes: values.chosenScenes.scenes,
-        scene_bytes: values.chosenScenes.bytes,
+        scenes: values.cloudWanted ? values.cloudScenes.length : values.chosenScenes.scenes,
+        // Nothing of a cloud frame's scenes goes over the cable.
+        scene_bytes: values.cloudWanted ? 0 : values.chosenScenes.bytes,
+        // Added to an account or not: never which.
+        cloud: values.cloudWanted,
       }
     }
 
@@ -739,7 +914,8 @@ export const flasherLogic = kea<flasherLogicType>([
 
     return {
       applyLink: ({ link }) => {
-        const { board, panel, pins, name, timeZone, preset, scenes, layouts, layout } = link
+        const { board, panel, pins, name, timeZone, preset, scenes, layouts, layout, cloud } = link
+        actions.setAddToCloud(cloud === '1' ? true : cloud === '0' ? false : null)
         actions.setLinkLayouts(null)
         actions.setLayoutPicks({ picked: [], worn: '' }, false)
         const known = board !== undefined && (!board || board === CUSTOM_BOARD || standaloneBoard(board) !== null)
@@ -835,8 +1011,20 @@ export const flasherLogic = kea<flasherLogicType>([
         try {
           const response = await fetch(STORE_LISTING_PATH)
           if (response.ok) {
+            const listing: unknown = await response.json()
             actions.setStoreCovers(
-              storeCoversFromListing(await response.json(), new URL(STORE_LISTING_PATH, window.location.origin).href)
+              storeCoversFromListing(listing, new URL(STORE_LISTING_PATH, window.location.origin).href)
+            )
+            // And the scenes themselves, for a frame added to an account:
+            // it gets the store's, by id (starterPresets.ts).
+            actions.setStoreScenes(
+              starterScenesOf(
+                cloudStoreRepository(
+                  'flasher',
+                  STORE_LISTING_PATH,
+                  listing as Parameters<typeof cloudStoreRepository>[2]
+                ).templates ?? []
+              )
             )
           }
         } catch {
@@ -905,6 +1093,8 @@ export const flasherLogic = kea<flasherLogicType>([
         let chipPlatform = 'esp32-s3-generic'
         let configuredPlatform = 'esp32-s3-generic'
         let configuredFlashSize: string | null = null
+        let sentToCloud = false
+        let lateSettings: BoardSetup['lateSettings']
         if (job) {
           plan = job.setup.provisioning
           scenes = async () => job.setup.scenes
@@ -922,8 +1112,20 @@ export const flasherLogic = kea<flasherLogicType>([
             actions.setPhase('error')
             return
           }
-          const layouts = values.chosenLayouts
-          const worn = values.defaultLayout
+          // For an account: the link to it, and neither scenes nor a layout
+          // over the cable. The cloud installs the store's scenes as the
+          // frame enrolls, and what they wear is the account's.
+          const enrollUrl = values.cloudWanted ? values.cloud?.enrollUrl ?? null : null
+          const account = enrollUrl !== null
+          sentToCloud = account
+          if (enrollUrl) {
+            // The claim code is single use: made once the firmware is on the
+            // board and it answers, so a flash that failed spends none.
+            const claim = values.cloudClaim
+            lateSettings = async () => accountLinkSettings(enrollUrl, await mintFlasherClaimToken(claim))
+          }
+          const layouts = account ? [] : values.chosenLayouts
+          const worn = account ? null : values.defaultLayout
           plan = standaloneProvisioning(values.choices, worn)
           // The board's chip picks the image: the S3's, or an ESP32-S31's own.
           chipPlatform = genericReleasePlatform(standaloneBoard(values.choices.board)?.platform ?? 'esp32-s3')
@@ -931,15 +1133,17 @@ export const flasherLogic = kea<flasherLogicType>([
           const kind = values.boardKind
           // Fetched now, without waiting: the port prompt must stay the
           // click's first await. The engine asks for them after the flash.
-          const fetched = Promise.all(values.chosenScenes.samples.map((sample) => sampleScenes(sample)))
+          const fetched = Promise.all((account ? [] : values.chosenScenes.samples).map((sample) => sampleScenes(sample)))
           fetched.catch(() => undefined)
           const layoutsFetched = Promise.all(layouts.map((layout) => sampleScenes(layout)))
           layoutsFetched.catch(() => undefined)
           // As the release being written reads them (a scene that is one app
           // is its graph to a firmware from before `app`).
           const release = values.release
-          scenes = async () =>
-            scenesForRelease(starterSceneSet(await fetched, kind, (await layoutsFetched).flat(), worn?.id), release)
+          scenes = account
+            ? async () => []
+            : async () =>
+                scenesForRelease(starterSceneSet(await fetched, kind, (await layoutsFetched).flat(), worn?.id), release)
         }
         started('setup')
         const connection = state.connection
@@ -949,6 +1153,7 @@ export const flasherLogic = kea<flasherLogicType>([
           configuredPlatform,
           configuredFlashSize,
           plan,
+          lateSettings,
           scenes,
           onFlashSizeDetected:
             connection && values.mode === 'bridge'
@@ -965,6 +1170,9 @@ export const flasherLogic = kea<flasherLogicType>([
             actions.setToolMessage(notice)
           }
         }
+        if (sentToCloud && outcome.status === 'done') {
+          actions.setCloudSent(true)
+        }
         finish(
           'setup',
           outcome.status,
@@ -972,6 +1180,104 @@ export const flasherLogic = kea<flasherLogicType>([
         )
         if (outcome.status === 'done' || outcome.status === 'written') {
           await keepListening(outcome.port)
+        }
+      },
+      checkCloudAccount: async ({ move }) => {
+        const cloud = values.cloud
+        if (!cloud || cloud.inside || values.mode !== 'standalone') {
+          return
+        }
+        const signedIn = await flasherCloudSignedIn(cloud.url)
+        // No answer says nothing new: only the first time is it a no.
+        if (signedIn !== null || values.cloudAsked === null) {
+          actions.setCloudAsked(signedIn ?? false)
+        }
+        // Signed in: the cloud's own copy of this page is where a frame is
+        // added to the account, with the workspace around it. Only as the
+        // page opens: later the person has typed things an address cannot
+        // carry (the Wi-Fi), and the page offers the way there instead.
+        if (signedIn && move && !values.busy && values.mode === 'standalone' && !flasherWasJustSentToCloud()) {
+          noteFlasherSentToCloud()
+          flasherNavigation.replace(
+            flasherCloudPageUrl(cloud.url, { search: window.location.search, hash: window.location.hash })
+          )
+        }
+      },
+      loadCloudRoom: async () => {
+        if (values.cloud?.inside) {
+          actions.setCloudRoom(await flasherAccountRoom())
+        }
+      },
+      // One more frame in the account, once it enrolls: asked again then.
+      setCloudSent: ({ sent }) => {
+        if (sent) {
+          actions.loadCloudRoom()
+        }
+      },
+      linkBoard: async ({ confirmed }) => {
+        const cloud = values.cloud
+        if (!cloud?.inside || !cloud.enrollUrl) {
+          return
+        }
+        if (values.cloudFull) {
+          actions.setLinkMessage(values.cloudFull)
+          return
+        }
+        const enrollUrl = cloud.enrollUrl
+        actions.setToolBusy(true)
+        actions.setLinkMessage(null)
+        let outcome: FlashOutcome = 'failed'
+        try {
+          // What the board says it is: nothing is sent to one that should not be.
+          const status = await usbStatus(FLASHER_FRAME_ID, { promptIfNeeded: true })
+          const plan = boardLinkPlan(status, enrollUrl)
+          if (plan.kind === 'refused') {
+            actions.setLinkConfirm(null)
+            actions.setLinkMessage(plan.message)
+            return
+          }
+          if (plan.confirm && !confirmed) {
+            outcome = 'cancelled'
+            actions.setLinkConfirm(plan.confirm)
+            return
+          }
+          actions.setLinkConfirm(null)
+          const name = values.linkName.trim() || values.choices.name.trim() || DEFAULT_NAME
+          const usb = { promptIfNeeded: true }
+          if (plan.restart) {
+            // The board reads who holds it as it boots, and a claim code is
+            // spent by the first try to use it: so it leaves its backend and
+            // restarts first, and is given the code once it answers again.
+            for (const key of plan.clear) {
+              await usbClear(FLASHER_FRAME_ID, key, usb)
+            }
+            for (const setting of plan.set) {
+              await usbSet(FLASHER_FRAME_ID, setting.key, setting.value, usb)
+            }
+            actions.setLinkMessage('The board is restarting without its backend…')
+            await usbRestart(FLASHER_FRAME_ID, usb)
+            await boardAnswersAgain()
+          }
+          // No scenes on the code: the board keeps its own, and the account
+          // offers to take them in.
+          const token = await mintFlasherClaimToken({ name, timeZone: browserTimeZone() ?? null, sceneIds: [] })
+          for (const setting of accountLinkSettings(enrollUrl, token)) {
+            await usbSet(FLASHER_FRAME_ID, setting.key, setting.value, usb)
+          }
+          outcome = 'done'
+          // One more frame in the account, once it enrolls. Not the flash
+          // form's "sent" note: nothing was flashed.
+          actions.loadCloudRoom()
+          actions.setLinkMessage(
+            `The board is “${name}” in your FrameOS Cloud account from its next connection: it shows up under Frames in a moment.` +
+              (plan.noWifi ? ' It has no Wi-Fi network yet: give it one below.' : ''),
+            true
+          )
+        } catch (error) {
+          actions.setLinkMessage(`Could not link the board: ${errorDetail(error)}`)
+        } finally {
+          actions.setToolBusy(false)
+          sendFlasherEvent('flasher tool used', { tool: 'link', outcome })
         }
       },
       runUpdate: async () => {
@@ -1098,7 +1404,7 @@ export const flasherLogic = kea<flasherLogicType>([
     }
     const board = values.board
     sendFlasherEvent('flasher opened', {
-      entry: bridge ? 'bridge' : 'page',
+      entry: bridge ? 'bridge' : values.cloud?.inside ? 'cloud' : 'page',
       usb: values.usbSupported ? 'yes' : values.usbBlockedHere ? 'blocked' : 'no',
       board: board || undefined,
       board_from_link: Boolean(board),
@@ -1106,6 +1412,22 @@ export const flasherLogic = kea<flasherLogicType>([
     actions.loadSamples()
     actions.loadRelease()
     actions.loadStoreCovers()
+    actions.loadCloudRoom()
+    if (values.toolAsked === 'link') {
+      // Once the page is drawn: the tool is at its end.
+      window.setTimeout(() => document.getElementById(LINK_TOOL_ID)?.scrollIntoView?.({ block: 'center' }), 300)
+    }
+    if (!bridge && values.cloud && !values.cloud.inside) {
+      // Signed in to the cloud or not: asked now, and again whenever the
+      // page is come back to (from the tab they signed in on, say).
+      actions.checkCloudAccount(true)
+      state.onFocus = () => {
+        if (!values.busy) {
+          actions.checkCloudAccount(false)
+        }
+      }
+      window.addEventListener('focus', state.onFocus)
+    }
     if (bridge) {
       actions.setMode('bridge')
       actions.setWaitingForBridge(true)
@@ -1126,6 +1448,9 @@ export const flasherLogic = kea<flasherLogicType>([
     state.stopListening?.()
     if (state.onHashChange) {
       window.removeEventListener('hashchange', state.onHashChange)
+    }
+    if (state.onFocus) {
+      window.removeEventListener('focus', state.onFocus)
     }
   }),
 ])

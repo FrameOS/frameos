@@ -3,6 +3,7 @@ import { lazy } from 'react'
 import { urls } from '../../../frontend/src/urls'
 import { cloudSignedIn } from '../../../frontend/src/utils/cloudMode'
 import { NotFound } from '../../../frontend/src/scenes/NotFound'
+import { cloudFlashPath } from '../routes'
 
 export const scenes = {
   error404: NotFound,
@@ -14,6 +15,7 @@ export const scenes = {
   appsWorkspace: lazy(() => import('./cloud/Cloud').then((module) => ({ default: module.CloudAppsWorkspace }))),
   photosWorkspace: lazy(() => import('./cloud/Cloud').then((module) => ({ default: module.CloudPhotosWorkspace }))),
   settings: lazy(() => import('./cloud/Cloud').then((module) => ({ default: module.CloudSettings }))),
+  flash: lazy(() => import('./cloud/CloudFlash').then((module) => ({ default: module.CloudFlash }))),
 }
 
 // Routes come from the shared urls module so they always match the links
@@ -51,6 +53,8 @@ export const getRoutes = () =>
     [urls.apps(':frameId', ':sceneId')]: 'appsWorkspace',
     [urls.apps(':frameId', ':sceneId', ':nodeId')]: 'appsWorkspace',
     [urls.photos()]: 'photosWorkspace',
+    // The flasher, beside the mount like the apps and photos pages.
+    [cloudFlashPath]: 'flash',
     [urls.scenes(':frameId')]: 'sceneWorkspace',
     [urls.scenes(':frameId', ':sceneId')]: 'sceneWorkspace',
     [urls.frame(':id')]: 'frame',

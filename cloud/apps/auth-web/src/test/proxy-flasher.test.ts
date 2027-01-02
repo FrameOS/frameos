@@ -70,6 +70,46 @@ describe("the flasher host", () => {
     }
   });
 
+  // Who is signed in is asked of the cloud's own host
+  // (app/api/flasher/account, which names the flasher's origin in its
+  // answer), and a frame is added to an account on the cloud's host alone:
+  // this host serves neither, so nothing here ever runs with a session.
+  it("does not answer who is signed in, and makes no claim code", async () => {
+    const account = await proxy(request("flash.frameos.net", "/api/flasher/account"));
+    expect(account.status).toBe(404);
+    const mint = await proxy(request("flash.frameos.net", "/api/frames/claim-tokens", "POST"));
+    expect(mint.status).toBe(404);
+
+    const asked = await proxy(request("cloud.frameos.net", "/api/flasher/account"));
+    expect(asked.status).toBe(200);
+    expect(forwardedHeaders(asked) ?? ["cookie"]).toContain("cookie");
+  });
+
+  // The cloud's own copy of the flasher (app/flash) is the one path of the
+  // flasher that a session reaches: on the cloud's host, where the page
+  // decides who is signed in. Everywhere else it is the flasher's host.
+  it("leaves /flash on the cloud's host to the page, session and all", async () => {
+    for (const path of ["/flash", "/flash?board=seeed_reterminal_e1002", "/flash?tool=link"]) {
+      const response = await proxy(request("cloud.frameos.net", path));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      expect(forwardedHeaders(response) ?? ["cookie"]).toContain("cookie");
+      // Not the flasher host's page: the mark is the proxy's, on that host's root.
+      expect(response.headers.get(`x-middleware-request-${flasherRootHeader}`)).toBeNull();
+    }
+    const forged = await proxy(request("cloud.frameos.net", "/flash", "GET", { [flasherRootHeader]: "1" }));
+    expect(forged.headers.get(`x-middleware-request-${flasherRootHeader}`)).toBeNull();
+  });
+
+  it("sends /flash on any other host, and anything under it, to the flasher's root", async () => {
+    const scenes = await proxy(request("scenes.frameos.net", "/flash?board=custom"));
+    expect(scenes.headers.get("location")).toBe("https://flash.frameos.net/?board=custom");
+    const under = await proxy(request("cloud.frameos.net", "/flash/anything"));
+    expect(under.headers.get("location")).toBe("https://flash.frameos.net/");
+    const own = await proxy(request("flash.frameos.net", "/flash"));
+    expect(own.headers.get("location")).toBe("https://flash.frameos.net/");
+  });
+
   it("serves the firmware and its page without the cookie or a bearer", async () => {
     for (const path of ["/api/frames/firmware", "/api/frames/firmware?platform=esp32-s3-generic&signature=1", "/"]) {
       const response = await proxy(request("flash.frameos.net", path));

@@ -7,6 +7,7 @@ import {
 import {
   assertDatabaseUrlConfigured,
   assertSharedSessionConfigured,
+  getAccountBaseUrl,
   getCloudBaseUrl,
 } from "./src/lib/env";
 import { storeEmbedAncestors } from "./src/lib/store-embed";
@@ -64,6 +65,17 @@ function createNextConfig(phase: string): NextConfig {
     ? ` ${hubOrigin} ${hubOrigin.replace(/^http/, "ws")}`
     : "";
 
+  // The flasher's own host asks the workspace's origin whether this browser
+  // is signed in (app/api/flasher/account, cloud/docs/flasher.md "Inside
+  // FrameOS Cloud"). In production that origin is https, which the policy
+  // allows already; a dev server's is plain http on another host name when
+  // the two hosts are tried locally, so it is named. Dev server only, for
+  // the reason the hub's origin is.
+  const flasherAsksOrigin =
+    phase === PHASE_DEVELOPMENT_SERVER
+      ? ` ${new URL(getAccountBaseUrl()).origin}`
+      : "";
+
   // Forms are same-origin except the logout button, which posts to the cloud
   // origin from the scenes host too. That origin is a runtime fact
   // (FRAMEOS_CLOUD_APP_URL on the server) the build machine cannot know —
@@ -100,7 +112,7 @@ function createNextConfig(phase: string): NextConfig {
     [
       "default-src 'self'",
       "base-uri 'self'",
-      `connect-src 'self' https:${hubConnectSrc}`,
+      `connect-src 'self' https:${hubConnectSrc}${flasherAsksOrigin}`,
       "font-src 'self' data:",
       formAction,
       `frame-ancestors ${frameAncestors}`,
