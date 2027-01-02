@@ -19,7 +19,7 @@ import { ReleaseSignatureError } from '../../../frontend/src/utils/releaseSignin
 import { claimTokenTimeZoneFields } from '../lib/browser-time-zone'
 import { picoBoards } from '../lib/picoBoards'
 import { fetchReleaseListing, releaseLookupErrorFromResponse } from '../lib/release-lookup'
-import { clearRememberedWifi, loadRememberedWifi } from '../lib/remembered-wifi'
+import { clearRememberedWifi, loadRememberedWifi, storeRememberedWifi } from '../lib/remembered-wifi'
 import { cloudFrameUrl } from '../routes'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
 import {
@@ -36,6 +36,7 @@ import {
   type WebSerialLike,
 } from './Esp32CloudFlasher'
 import { StarterScenePicker } from './StarterScenePicker'
+import { WifiPasswordInput } from './WifiPasswordInput'
 
 // A Raspberry Pi Pico W / Pico 2 W (the Pimoroni Inky Frame family) added to
 // FrameOS Cloud. Two steps, because no browser can write a Pico's flash: its
@@ -472,14 +473,14 @@ export function PicoCloudSetup({
   const [frameName, setFrameName] = useState('')
   // A new frame names its board; a frame linked again may keep the board's own.
   const [board, setBoard] = useState('')
-  // The network the SD image builder or the ESP32 flasher was told to
-  // remember in this browser fills the fields in. This panel keeps none
-  // itself: a password is written to the browser's storage in those two
-  // places and no third.
+  // One network this browser remembers when asked to, shared with the SD
+  // image builder and the ESP32 flasher (lib/remembered-wifi.ts).
   const remembered = useRef(loadRememberedWifi()).current
   const [wifiSsid, setWifiSsid] = useState(remembered?.ssid ?? '')
   const [wifiPassword, setWifiPassword] = useState(remembered?.password ?? '')
-  const [wifiRemembered, setWifiRemembered] = useState(remembered !== undefined)
+  // Readable as it is typed, until it is masked again (the eye in the field).
+  const [wifiPasswordShown, setWifiPasswordShown] = useState(false)
+  const [rememberWifi, setRememberWifi] = useState(remembered !== undefined)
   const [lines, setLines] = useState<string[]>([])
   const [error, setError] = useState<string | undefined>()
   // The error is the plan's (picoRoomError): it links to the plans.
@@ -678,6 +679,11 @@ export function PicoCloudSetup({
           fail(roomError)
           return
         }
+      }
+      if (rememberWifi && wifiSsid) {
+        storeRememberedWifi(wifiSsid, wifiPassword)
+      } else {
+        clearRememberedWifi()
       }
       setLines([])
       setError(undefined)
@@ -897,35 +903,32 @@ export function PicoCloudSetup({
                 value={wifiSsid}
                 {...NOT_A_LOGIN}
               />
-              <input
-                aria-label="WiFi password"
-                className={controlClassName}
+              <WifiPasswordInput
+                buttonClassName="frameos-muted hover:text-blue-500"
                 disabled={busy}
+                inputClassName={controlClassName}
+                label="WiFi password"
                 maxLength={64}
-                onChange={(event) => setWifiPassword(event.target.value)}
+                onChange={setWifiPassword}
+                onToggle={() => setWifiPasswordShown((shown) => !shown)}
                 placeholder="WiFi password"
-                type="password"
+                shown={wifiPasswordShown}
                 value={wifiPassword}
-                {...NOT_A_LOGIN}
               />
-              {wifiRemembered ? (
-                <p className="frameos-muted text-xs">
-                  Filled in with the WiFi network this browser remembers.{' '}
-                  <button
-                    className="underline"
-                    disabled={busy}
-                    onClick={() => {
+              <label className="frameos-muted flex items-center gap-2 text-xs">
+                <input
+                  checked={rememberWifi}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setRememberWifi(event.target.checked)
+                    if (!event.target.checked) {
                       clearRememberedWifi()
-                      setWifiRemembered(false)
-                      setWifiSsid('')
-                      setWifiPassword('')
-                    }}
-                    type="button"
-                  >
-                    Forget it
-                  </button>
-                </p>
-              ) : null}
+                    }
+                  }}
+                  type="checkbox"
+                />
+                Remember WiFi credentials in this browser (never sent to the cloud)
+              </label>
               {reenrollFrame || sceneSourceFrameId ? null : (
                 <StarterScenePicker
                   disabled={busy || phase === 'done'}

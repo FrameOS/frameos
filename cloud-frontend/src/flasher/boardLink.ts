@@ -26,8 +26,10 @@ export type BoardLinkPlan =
     }
 
 // The chips the cloud takes with no question of who draws for them. A board
-// FrameOS Cloud has to draw for (an ESP32-C3, a classic ESP32) is one of the
-// plan's frames drawn by FrameOS Cloud: Add frame asks for the room first.
+// FrameOS Cloud has to draw for (an ESP32-C3, a classic ESP32, a Pico) is one
+// of the plan's frames drawn by FrameOS Cloud: Add frame asks for the room
+// first, and a Pico's path there is this link with that question asked
+// (components/PicoCloudSetup.tsx).
 const OWN_RUNTIME_TARGETS = ['esp32-s3', 'esp32-s31']
 
 function host(url: string): string {
@@ -48,7 +50,7 @@ export function boardLinkPlan(status: EmbeddedUsbStatus, enrollUrl: string): Boa
     return {
       kind: 'refused',
       message: target.startsWith('pico')
-        ? 'A Pico has no link to FrameOS Cloud yet: a FrameOS backend draws for it.'
+        ? 'A Pico is a board FrameOS Cloud draws for. Link it with Add frame, under Raspberry Pi Pico W, which checks your plan has room for it.'
         : `This links an ESP32-S3 or ESP32-S31. A board FrameOS Cloud draws for${
             target ? ` (${target})` : ''
           } is added with Add frame, which checks your plan has room for it.`,

@@ -5,9 +5,6 @@
 // its USB console. The component lives in cloud-frontend/, which has no test
 // runner, so it is tested from auth-web's vitest across the package boundary
 // (see the other shared-spa tests).
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -433,36 +430,49 @@ describe("PicoCloudSetup", () => {
       expect(await screen.findByRole("button", { name: /Download for a Pico W/ })).toBeDefined();
     });
 
-    it("fills in the network this browser remembers, and keeps no password itself", async () => {
-      // The SD image builder and the ESP32 flasher remember one network when
-      // asked to (lib/remembered-wifi.ts). This panel reads it and writes none.
+    it("remembers WiFi credentials in this browser only when asked to", async () => {
+      // One stored network for the panel, shared with the SD image builder
+      // and the ESP32 flasher (lib/remembered-wifi.ts).
       const key = "frameos-sd-image-wifi";
-      localStorage.setItem(key, JSON.stringify({ password: "kept before", ssid: "Home" }));
       try {
         mockCloud();
         stubSerial(createPico());
-        const view = render(<PicoCloudSetup cloudOrigin={CLOUD} />);
-        expect((screen.getByLabelText("WiFi network") as HTMLInputElement).value).toBe("Home");
-        expect((screen.getByLabelText("WiFi password") as HTMLInputElement).value).toBe("kept before");
-        expect(screen.queryByRole("checkbox", { name: /remember/i })).toBeNull();
-        // What is typed here stays here.
-        fireEvent.change(screen.getByLabelText("WiFi password"), { target: { value: "typed now" } });
-        expect(JSON.parse(localStorage.getItem(key) ?? "{}")).toEqual({ password: "kept before", ssid: "Home" });
-        // And the browser can be told to forget it.
-        fireEvent.click(screen.getByRole("button", { name: "Forget it" }));
+        const first = render(<PicoCloudSetup cloudOrigin={CLOUD} />);
+        fill();
+        fireEvent.change(screen.getByLabelText("WiFi network"), { target: { value: "MyNet" } });
+        fireEvent.change(screen.getByLabelText("WiFi password"), { target: { value: "hunter2" } });
+        fireEvent.click(screen.getByLabelText(/Remember WiFi credentials/));
+        // Kept when the board is linked, not as it is typed.
         expect(localStorage.getItem(key)).toBeNull();
-        expect((screen.getByLabelText("WiFi network") as HTMLInputElement).value).toBe("");
-        expect((screen.getByLabelText("WiFi password") as HTMLInputElement).value).toBe("");
-        expect(screen.queryByRole("button", { name: "Forget it" })).toBeNull();
-        view.unmount();
+        clickLink();
+        await screen.findByTestId("pico-setup-done", undefined, { timeout: 4000 });
+        expect(localStorage.getItem(key)).toBe(JSON.stringify({ password: "hunter2", ssid: "MyNet" }));
+        first.unmount();
+
+        // The next visit is filled in and ticked, and unticking forgets it at once.
+        stubSerial(createPico());
+        render(<PicoCloudSetup cloudOrigin={CLOUD} />);
+        expect((screen.getByLabelText("WiFi network") as HTMLInputElement).value).toBe("MyNet");
+        expect((screen.getByLabelText("WiFi password") as HTMLInputElement).value).toBe("hunter2");
+        const box = screen.getByLabelText(/Remember WiFi credentials/) as HTMLInputElement;
+        expect(box.checked).toBe(true);
+        fireEvent.click(box);
+        expect(localStorage.getItem(key)).toBeNull();
       } finally {
         localStorage.removeItem(key);
       }
-      const source = readFileSync(
-        join(__dirname, "../../../../../../cloud-frontend/src/components/PicoCloudSetup.tsx"),
-        "utf8",
-      );
-      expect(source).not.toMatch(/storeRememberedWifi|localStorage\.setItem|sessionStorage/);
+    });
+
+    it("masks the WiFi password until its eye is pressed", () => {
+      mockCloud();
+      stubSerial(createPico());
+      render(<PicoCloudSetup cloudOrigin={CLOUD} />);
+      const password = screen.getByLabelText("WiFi password") as HTMLInputElement;
+      expect(password.type).toBe("password");
+      fireEvent.click(screen.getByRole("button", { name: "Show the password" }));
+      expect(password.type).toBe("text");
+      fireEvent.click(screen.getByRole("button", { name: "Hide the password" }));
+      expect(password.type).toBe("password");
     });
 
     it("tells the board its Inky Frame, this cloud, a claim code and the network, in that order", async () => {
@@ -501,6 +511,8 @@ describe("PicoCloudSetup", () => {
       expect(log).not.toContain("FRCT_minted");
       expect(log).not.toContain("ss word");
       expect(log).toContain("appears in this workspace as pending: confirm it there");
+      // The box to remember the network was left alone: nothing is kept.
+      expect(localStorage.getItem("frameos-sd-image-wifi")).toBeNull();
     });
 
     it("restarts the board when no network is typed, and says where it gets one", async () => {
