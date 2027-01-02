@@ -1087,6 +1087,93 @@ proc blendRect(a, b: Image, pos: Ivec2, blendMode: BlendMode) =
         blender
       )
 
+proc smoothSamples*(
+  image: Image, samples: ptr UncheckedArray[ColorRGBX], count: int, start, step: Vec2
+) {.raises: [].} =
+  ## `count` samples of an RGBX or RGB565 picture from `start` on, `step`
+  ## apart: each the colour `getRgbaSmooth` gives there, to the bit (the
+  ## tests hold the two together), read where the picture's pixels lie.
+  ## Asked of `getRgbaSmooth`, a sample was four reads through the accessor
+  ## of every format, each with the picture's reference counted up and down
+  ## again, and five calls into libm to round: 5 us on an ESP32-S3, 39 ms of
+  ## a frame with two turned pictures of 100x100 in it (2027-01-02).
+  let
+    width = image.width
+    height = image.height
+    stride = image.stride
+    origin = image.origin
+    wide = image.format == pfRgbx
+    data = image.data
+    data16 = image.data16
+  # One loop for both formats (the branch a pixel is nothing beside its
+  # read; the loop twice was 1.7 KB of an ESP32's image).
+  template pixelAt(index: int): ColorRGBX =
+    (if wide: data[index] else: rgb565ToRgbx(data16[index]))
+  template weight(t: float32): uint32 =
+    # round(t * 255) for a t from 0 up to 1, where a half goes up: without
+    # the call, and with nothing a compiler may fuse (a product subtracted
+    # from is one operation on an FPU that has it, with another answer).
+    (block:
+      let v = t * 255
+      var w = v.uint32
+      if v >= w.float32 + 0.5'f32:
+        inc w
+      w)
+  template mixed(p, q: ColorRGBX, w: uint32): ColorRGBX =
+    # common.nim's mix, its weight made once for the two it is used in.
+    rgbx(
+      ((p.r.uint32 * (255 - w) + q.r.uint32 * w + 127) div 255).uint8,
+      ((p.g.uint32 * (255 - w) + q.g.uint32 * w + 127) div 255).uint8,
+      ((p.b.uint32 * (255 - w) + q.b.uint32 * w + 127) div 255).uint8,
+      ((p.a.uint32 * (255 - w) + q.a.uint32 * w + 127) div 255).uint8
+    )
+  template same(p, q: ColorRGBX): bool =
+    cast[uint32](p) == cast[uint32](q)
+  var at = start
+  for i in 0 ..< count:
+    var
+      x0 = at.x.int
+      y0 = at.y.int
+    # The floor: a conversion cuts towards zero.
+    if x0.float32 > at.x:
+      dec x0
+    if y0.float32 > at.y:
+      dec y0
+    let
+      xFractional = at.x - x0.float32
+      yFractional = at.y - y0.float32
+    var x0y0, x1y0, x0y1, x1y1: ColorRGBX
+    if x0 >= 0 and y0 >= 0 and x0 + 1 < width and y0 + 1 < height:
+      let top = origin + stride * y0 + x0
+      x0y0 = pixelAt(top)
+      x1y0 = pixelAt(top + 1)
+      x0y1 = pixelAt(top + stride)
+      x1y1 = pixelAt(top + stride + 1)
+    else:
+      # At the picture's edge: what lies outside is transparent.
+      template edge(x, y: int): ColorRGBX =
+        (if x >= 0 and x < width and y >= 0 and y < height: pixelAt(origin + stride * y + x)
+         else: rgbx(0, 0, 0, 0))
+      x0y0 = edge(x0, y0)
+      x1y0 = edge(x0 + 1, y0)
+      x0y1 = edge(x0, y0 + 1)
+      x1y1 = edge(x0 + 1, y0 + 1)
+    var
+      topMix = x0y0
+      bottomMix = x0y1
+    if xFractional > 0:
+      let w = weight(xFractional)
+      if not same(x0y0, x1y0):
+        topMix = mixed(x0y0, x1y0, w)
+      if not same(x0y1, x1y1):
+        bottomMix = mixed(x0y1, x1y1, w)
+    samples[i] =
+      if yFractional != 0 and not same(topMix, bottomMix):
+        mixed(topMix, bottomMix, weight(yFractional))
+      else:
+        topMix
+    at += step
+
 proc drawSmooth(a, b: Image, transform: Mat3, blendMode: BlendMode) =
   let
     corners = [
@@ -1147,9 +1234,12 @@ proc drawSmooth(a, b: Image, transform: Mat3, blendMode: BlendMode) =
 
     var srcPos = p + dx * xStart.float32 + dy * y.float32
     srcPos = vec2(srcPos.x - h, srcPos.y - h)
-    for x in xStart ..< xEnd:
-      sampleLine[x] = b.getRgbaSmooth(srcPos.x, srcPos.y)
-      srcPos += dx
+    if b.format <= pfRgb565:
+      smoothSamples(b, cast[ptr UncheckedArray[ColorRGBX]](sampleLine[xStart].addr), xEnd - xStart, srcPos, dx)
+    else:
+      for x in xStart ..< xEnd:
+        sampleLine[x] = b.getRgbaSmooth(srcPos.x, srcPos.y)
+        srcPos += dx
 
     if a.format != pfRgbx:
       # The sample line is RGBX whatever `b` is (getRgbaSmooth reads through
