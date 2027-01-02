@@ -688,9 +688,11 @@ block a_list_that_scrolls:
   proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
     result = SvgNode(tag: tag, attrs: @[("class", classes)])
     for c in children: result.children.add c
-  proc page(i: int, list, row: string, count: int, dots: bool): SvgNode =
+  proc page(i: int, list, row: string, count: int, dots: bool, stripe = false, tall = false): SvgNode =
     result = el("div", "flex flex-col h-full bg-zinc-950 text-white")
-    result.children.add el("div", "h-6 px-2 text-xs", SvgNode(text: "Scenes"))
+    # (A tall bar: more around the list than a buffer catching up copies
+    # whole, so only what changed around it comes in.)
+    result.children.add el("div", (if tall: "h-24" else: "h-6") & " shrink-0 px-2 text-xs", SvgNode(text: "Scenes"))
     let rows = el("div", list)
     for k in 0 ..< count:
       if dots:
@@ -701,21 +703,38 @@ block a_list_that_scrolls:
         if on: "flex items-center gap-2 p-1 rounded-lg bg-amber-300 text-black" else: row,
         el("div", "w-3 h-3 rounded-full bg-sky-400"),
         el("span", "text-sm", SvgNode(text: "Scene number " & $k)))
-    result.children.add rows
+    if stripe:
+      # Beside the list a stripe of boxes, no two rows of the panel alike in it.
+      let boxes = el("div", "w-4 shrink-0 flex flex-col overflow-hidden")
+      for k in 0 ..< 40:
+        boxes.children.add el("div", ["h-3 shrink-0 bg-rose-500", "h-5 shrink-0 bg-emerald-400",
+          "h-2 shrink-0 bg-sky-400", "h-7 shrink-0 bg-amber-300"][k mod 4])
+      result.children.add el("div", "flex-1 min-h-0 flex", boxes, rows)
+    else:
+      result.children.add rows
+  var
+    scrollBuffers: array[3, pointer] # the buffers of a panel that says what it wrote into each (`known`)
+    scrollDrawn = 0 # the pixels the last `scrolls` drew, its first whole frames aside
+  proc scrollGeneration(buffer: pointer): int64 {.nimcall, raises: [].} =
+    if buffer in scrollBuffers: 0 else: -1
   proc scrolls(format: PixelFormat, steps: openArray[float], list = "flex-1 overflow-y-auto flex flex-col gap-1 px-2",
-      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800", count = 40, dots = false): int =
+      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800", count = 40, dots = false,
+      buffers = 2, known = false, stripe = false, tall = false): int =
     ## The frames whose pixels moved, of the list scrolled to each of `steps`
-    ## in turn through an LCD's two buffers; every frame checked.
+    ## in turn through an LCD's buffers (two, or a panel's three, which with
+    ## `known` can tell that another buffer still holds its frame); every
+    ## frame checked.
     forgetPanelFrames()
     coverageCacheBudget = 256 * 1024
     glyphCacheBudget = 128 * 1024
     clearCoverageCache()
+    scrollDrawn = 0
     var
-      store: array[2, seq[uint32]]
-      bufs: array[2, Image]
+      store: array[3, seq[uint32]]
+      bufs: array[3, Image]
       memo = UiMemo()
       key = -1
-    for b in 0 .. 1:
+    for b in 0 ..< buffers:
       store[b] = newSeq[uint32](SW * SH)
       let at = addr store[b][0]
       bufs[b] =
@@ -725,13 +744,15 @@ block a_list_that_scrolls:
         of pfGray8: newImageGray8Over(SW, SH, at)
         of pfGray4: newImageGray4Over(SW, SH, at)
       bufs[b].ditherStores = format == pfRgb565
+      scrollBuffers[b] = bufs[b].bufferPointer
+    panelBufferGeneration = if known: scrollGeneration else: nil
     proc laidOut(memo: UiMemo, y: float, i: int): DisplayList =
       var
         regions: seq[UiRegion]
         input: UiInput
       if key >= 0:
         input.scrollTo(key, 0, y.float32)
-      result = layoutUi(page(i, list, row, count, dots), SW div scale, SH div scale, input, regions, memo)
+      result = layoutUi(page(i, list, row, count, dots, stripe, tall), SW div scale, SH div scale, input, regions, memo)
       if key < 0:
         for r in regions:
           if r.scrollY > 0: key = r.key
@@ -744,13 +765,15 @@ block a_list_that_scrolls:
       let expected = newImageLike(bufs[0], SW, SH)
       expected.ditherStores = format == pfRgb565
       laidOut(UiMemo(), y, i).renderInto(expected)
-      let target = bufs[i mod 2]
+      let target = bufs[i mod buffers]
       beginPanelFrame(target.bufferPointer, 0)
       var owed = some(color(0, 0, 0, 1))
       doAssert renderListFrame(laidOut(memo, y, i), target, owed, true)
       endPanelFrame()
       if svgFrameMovedForTest:
         inc result
+      if i >= buffers:
+        scrollDrawn += svgFramePixelsForTest
       for py in 0 ..< SH:
         for px in 0 ..< SW:
           let (p, q) = (target[px, py], expected[px, py])
@@ -759,6 +782,8 @@ block a_list_that_scrolls:
     glyphCacheBudget = 0
     clearCoverageCache()
     forgetPanelFrames()
+    panelBufferGeneration = nil
+    scrollBuffers = [nil.pointer, nil, nil]
   # Drags both ways, a glide's shrinking steps, a jump of most of a screenful,
   # a half pixel (drawn as before), the end and back.
   const Steps = [0.0, 6.0, 13.0, 25.0, 40.0, 61.0, 77.0, 89.0, 96.0, 100.0, 102.0, 103.0,
@@ -800,6 +825,49 @@ block a_list_that_scrolls:
     "flex-1 overflow-y-auto grid grid-cols-8 gap-x-4 gap-y-3 px-2", row = "w-2 h-2 rounded-full bg-sky-400",
     count = 400, dots = true)
   doAssert many == 7, &"many dots: {many} frames moved"
+  # An LCD's three buffers: each is three steps of the scroll behind, and the
+  # newest frame another holds is one. Where the panel says that buffer
+  # still holds its frame, the list's pixels come from it moved by that one
+  # step, and one step's strip is drawn, not three (a third of the pixels, a
+  # little over for the bar and the row lit). Every frame still a whole
+  # render's, in every format, both ways and through the jumps.
+  var steady: seq[float]
+  for i in 0 .. 30:
+    steady.add float(i * 5)
+  for format in [pfRgbx, pfRgb565, pfGray8]:
+    let
+      own = scrolls(format, steady, buffers = 3)
+      ownDrawn = scrollDrawn
+      caught = scrolls(format, steady, buffers = 3, known = true)
+      caughtDrawn = scrollDrawn
+    doAssert own == 28 and caught == 28, &"{format}: {own} and {caught} frames moved on three buffers"
+    doAssert caughtDrawn * 2 < ownDrawn, &"{format}: {caughtDrawn} pixels drawn from the newest buffer, " &
+      &"{ownDrawn} moved in its own"
+    doAssert scrolls(format, Steps, buffers = 3, known = true) >= 12
+  # Sixteen greys move by whole cells of their dither alone, from another
+  # buffer as in their own.
+  doAssert scrolls(pfGray4, [0.0, 4.0, 8.0, 12.0, 14.0, 18.0, 22.0, 26.0, 30.0], buffers = 3, known = true) >= 4
+  # A box that is nearly the panel's width, a stripe of boxes beside it: its
+  # rows come whole from the other buffer, as one block, and the stripe is
+  # put back as it is there, with all that is around the list (little of
+  # it) or for the rows' sake (under a tall bar, where only what changed
+  # around the list comes in). Then one with more beside it than that (a
+  # row at a time).
+  for format in [pfRgbx, pfRgb565, pfGray8]:
+    for tall in [false, true]:
+      svgFrameBandsForTest = 0
+      doAssert scrolls(format, steady, buffers = 3, known = true, stripe = true, tall = tall) == 28
+      doAssert svgFrameBandsForTest == 28, &"{format}: {svgFrameBandsForTest} scrolls took their rows whole"
+      doAssert scrolls(format, Steps, buffers = 3, known = true, stripe = true, tall = tall) >= 12
+  svgFrameBandsForTest = 0
+  doAssert scrolls(pfRgb565, steady, "flex-1 overflow-y-auto flex flex-col gap-1 px-2 mx-6", buffers = 3, known = true) == 28
+  doAssert svgFrameBandsForTest == 0
+  # One with rounded corners and one over a gradient, which do not move at all.
+  doAssert scrolls(pfRgb565, Steps[0 .. 8],
+    "flex-1 overflow-y-auto flex flex-col gap-1 px-2 m-2 rounded-xl bg-zinc-800", buffers = 3, known = true) == 0
+  doAssert scrolls(pfRgbx, Steps[0 .. 8],
+    "flex-1 overflow-y-auto flex flex-col gap-1 px-2 bg-gradient-to-b from-zinc-900 to-zinc-700",
+    buffers = 3, known = true) == 0
   echo "a list that scrolls ok"
 
 block a_box_that_moves:
