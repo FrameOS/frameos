@@ -541,10 +541,11 @@ signals' records; `js_runtime/jsx.nim` `treeRead`):
   take the same object for unchanged without comparing. The layout, the
   display list it makes and the rasterizer are the ones every UI has.
 - What a node shows beyond what its element says is marked: a component
-  whose output names a picture by its ref runs at every whole render (the
-  app's table of pictures can change under the same ref), and a theme's
-  `look` runs every component again when the layout's theme is another
-  (`JsxMemo.themed`).
+  whose output names a picture by its ref runs again at a whole render
+  where that ref names another picture, or none (the app's table of
+  pictures can change under the same ref; `CompOut.pictures`), and a
+  theme's `look` runs every component again when the layout's theme is
+  another (`JsxMemo.themed`).
 - An element with a component in it is no data: a scene of nodes that
   keeps an app's JSX behind a node's cache lets it go when its interpreter
   goes, and the node makes it again (`graph/core.js` `save`): the text

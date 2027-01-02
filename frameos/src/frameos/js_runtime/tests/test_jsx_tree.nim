@@ -705,21 +705,26 @@ suite "the retained tree":
     check transient.render()[20, 10] == rgbx(255, 0, 0, 255)
     check transient.render()[20, 10] == rgbx(255, 255, 255, 255)
 
-  test "a plain component that names a picture by its ref runs again from what kept its props":
-    # A component with no hook lets its props go once it ran (nothing runs it
-    # alone); one whose output names a picture by its ref is to run at every
-    # whole render, and it does from the component above it that kept its
-    # props, never alone with none (the Kitchen sink's Paint, 2026-12-19).
+  test "a component that names a picture by its ref runs again when the picture is another":
+    # What a ref names is the app's table of pictures, which no prop says. A
+    # component whose output names a picture runs again at a whole render
+    # where the ref names another picture, or none, and is left where it is
+    # the picture it was (it ran at every render: twenty cards with a photo
+    # were 20 ms of every frame on an ESP32-S3). A component with no hook
+    # lets its props go once it ran (nothing runs it alone), so it runs then
+    # from the component above it that kept its props, never alone with none
+    # (the Kitchen sink's Paint, 2026-12-19).
     let picture = newImage(8, 8)
     picture.fill(rgbx(255, 0, 0, 255))
     let url = "data:image/png;base64," & base64.encode(encodeImage(picture, PngFormat))
-    let ui = newUi("""
+    proc wall(keep: bool): string =
+      """
       let photo = null, runs = 0
       globalThis.report = () => JSON.stringify(runs)
       const Frame = ({ src, label }) => { runs++; return <div className="w-full h-full"><img className="w-full h-full" src={src} /></div> }
       const Card = memo(({ src }) => <div className="w-full h-full"><Frame src={src} label="a" /></div>)
       export function get(app) {
-        if (!photo) photo = frameos.fetchImage('URL', { keep: true }).image
+        if (!photo) photo = frameos.fetchImage('URL', { keep: KEEP }).image
         return (
           <div className="flex w-full h-full bg-white">
             <div className="w-1/2 h-full"><Frame src={photo} label="b" /></div>
@@ -727,12 +732,24 @@ suite "the retained tree":
           </div>
         )
       }
-    """.replace("URL", url), "tests/tree-photo-plain", width = 40, height = 20)
+      """.replace("URL", url).replace("KEEP", $keep)
+    # Kept: the same picture at every render. The Frame under get() runs
+    # with it, as any component under one that ran; Card's is left.
+    let kept = newUi(wall(true), "tests/tree-photo-plain", width = 40, height = 20)
     for round in 1 .. 3:
-      let image = ui.render()
+      let image = kept.render()
       check image[10, 10] == rgbx(255, 0, 0, 255)
       check image[30, 10] == rgbx(255, 0, 0, 255)
-      check ui.report() == %(2 * round)
+      check kept.report() == %(round + 1)
+    # Not kept: gone after its render. Card's Frame runs again, from Card,
+    # and shows nothing; then its ref names what it did (nothing), and it is left.
+    let gone = newUi(wall(false), "tests/tree-photo-plain-gone", width = 40, height = 20)
+    for round, (color, runs) in [(rgbx(255, 0, 0, 255), 2), (rgbx(255, 255, 255, 255), 4),
+        (rgbx(255, 255, 255, 255), 5)]:
+      let image = gone.render()
+      check image[10, 10] == color
+      check image[30, 10] == color
+      check gone.report() == %runs
 
   test "a hook where no tree keeps it is its first state":
     # A drawing's component (an <svg> is read and let go): useState is what
