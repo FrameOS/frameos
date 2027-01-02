@@ -552,6 +552,44 @@ suite "ui layout":
         # One cell lit, another put out (and once a label back to its
         # size): those and their labels, not the 16 cells, rows and page.
         check made <= 12
+  test "a text that changed is its changed glyphs, or the text where most of them did":
+    # A clock's last digit is that digit's box: a letter set again is the
+    # same letter, though its glyph path is another object. A text in another
+    # colour, or of other words, is the text's own bounds, measured once for
+    # the draw anyway: a box a glyph was as many boxes as it has words, each
+    # joined glyph by glyph (14 labels in another colour, 20 ms of an
+    # ESP32-S3's frame). (That every frame drawn so is the whole render is
+    # the damage fuzzer's to hold: utils/tests/damage_fuzz.nim.)
+    proc page(clock, label, color: string): SvgNode =
+      el("div", "flex flex-col gap-4 p-4 w-full h-full bg-slate-900 text-white",
+        el("span", "text-2xl", txt(clock)),
+        el("span", "text-base " & color, txt(label)))
+    proc damageOf(a, b: SvgNode): DlDamage =
+      let memo = UiMemo()
+      var regions: seq[UiRegion]
+      let
+        before = layoutUi(a, 300, 200, UiInput(), regions, memo)
+        changed = layoutUi(b, 300, 200, UiInput(), regions, memo)
+      var placedA, placedB: Placed
+      before.place(300, 200, placedA)
+      changed.place(300, 200, placedB)
+      result = diffLists(before, placedA, before.versionsOf, changed, placedB)
+    let words = "The quick brown fox jumps over it"
+    # One digit: its own box, a few pixels wide.
+    let digit = damageOf(page("12:34:56", words, "text-sky-300"), page("12:34:57", words, "text-sky-300"))
+    check not digit.full and digit.boxes.len == 1
+    check digit.boxes[0].w < 30
+    # Another colour: every glyph differs, and the damage is one box, the
+    # label's (its words were a box each: the space between two is wider
+    # than the pixel around a glyph).
+    let colored = damageOf(page("12:34:56", words, "text-sky-300"), page("12:34:56", words, "text-amber-300"))
+    check not colored.full and colored.boxes.len == 1
+    check colored.boxes[0].w > 200 and colored.boxes[0].h < 40
+    # Other words: the two texts, joined where they meet.
+    let reworded = damageOf(page("12:34:56", words, "text-sky-300"), page("12:34:56", "Nothing of that is left here", "text-sky-300"))
+    check not reworded.full and reworded.boxes.len == 1
+    check reworded.boxes[0].w > 200 and reworded.boxes[0].h < 40
+
   test "a change in a list that scrolls is that row alone":
     # A box that clips is a group of the display list, and a row that changed
     # in one (a to-do list, the switcher's tiles) is that row's items, the
