@@ -1575,6 +1575,45 @@ proc clearUnsafe(image: Image, startX, startY, toX, toY: int) =
     x = 0
     inc y
 
+type Blend565 = ref object
+  ## What a 565 pixel becomes under one translucent colour blended normally,
+  ## `rgbxToRgb565(blendNormal(rgb565ToRgbx(pixel), rgbx))`, a channel at a
+  ## time: the blend and the pack each take a channel by itself, so that is
+  ## three lookups by the pixel's own bits, ored. A pixel was the expansion,
+  ## three multiplies and divides and the pack, 0.35 us of an ESP32-S3: a
+  ## translucent sheet over a 480 px panel was 80 ms (2027-01-02).
+  color: uint32 # the colour they are for, its four bytes; 0 for none (an alpha of 0 never asks)
+  r, b: array[32, uint16]
+  g: array[64, uint16]
+
+var blend565 {.threadvar.}: Blend565 # one colour's: a fill asks a row at a time
+
+proc blend565Tables(rgbx: ColorRGBX) {.rarely.} =
+  ## `blend565`, for `rgbx`.
+  if blend565.isNil:
+    new blend565
+  let t {.cursor.} = blend565
+  for v in 0'u16 .. 31:
+    t.r[v] = rgbxToRgb565(blendNormal(rgb565ToRgbx(v shl 11), rgbx)) and 0xF800
+    t.b[v] = rgbxToRgb565(blendNormal(rgb565ToRgbx(v), rgbx)) and 0x001F
+  for v in 0'u16 .. 63:
+    t.g[v] = rgbxToRgb565(blendNormal(rgb565ToRgbx(v shl 5), rgbx)) and 0x07E0
+  t.color = cast[uint32](rgbx)
+
+template blended565(t: Blend565, pixel: uint16): uint16 =
+  t.r[pixel shr 11] or t.g[(pixel shr 5) and 63] or t.b[pixel and 31]
+
+proc blendTables565(rgbx: ColorRGBX, pixels: int): Blend565 {.inline.} =
+  ## The tables for a translucent `rgbx` (an alpha from 1 to 254) about to
+  ## blend `pixels` pixels; nil where making them is more than the pixels
+  ## are (128 blends: a short run in a colour not the last one's).
+  result = blend565
+  if result.isNil or result.color != cast[uint32](rgbx):
+    if pixels < 64:
+      return nil
+    blend565Tables(rgbx)
+    result = blend565
+
 template fillCoverageNarrowBody(
   image: Image,
   rgbx: ColorRGBX,
@@ -1604,11 +1643,17 @@ template fillCoverageNarrowBody(
         data16[idx] = rgbxToRgb565(rgbx * coverage)
       inc idx
   of NormalBlend:
-    let opaque = rgbx.a == 255
+    let
+      opaque = rgbx.a == 255
+      # A translucent shape's inside, from its mask: whole coverage, so the
+      # colour itself over the pixel.
+      tables {.cursor.} = (if opaque or rgbx.a == 0: Blend565(nil) else: blendTables565(rgbx, coverages.len))
     for i in 0 ..< coverages.len:
       let coverage = coverages[i]
       if coverage == 255 and opaque:
         data16[idx] = packed
+      elif coverage == 255 and not tables.isNil:
+        data16[idx] = tables.blended565(data16[idx])
       elif coverage != 0:
         data16[idx] = rgbxToRgb565(
           blendNormal(rgb565ToRgbx(data16[idx]), rgbx * coverage))
@@ -1799,9 +1844,15 @@ template fillHitsNarrowBody(
         fillUnsafe16(data16, packed, image.dataIndex(start, y), len)
       else:
         var idx = image.dataIndex(start, y)
-        for _ in 0 ..< len:
-          data16[idx] = rgbxToRgb565(blendNormal(rgb565ToRgbx(data16[idx]), rgbx))
-          inc idx
+        let tables {.cursor.} = (if rgbx.a == 0: Blend565(nil) else: blendTables565(rgbx, len))
+        if not tables.isNil:
+          for _ in 0 ..< len:
+            data16[idx] = tables.blended565(data16[idx])
+            inc idx
+        else:
+          for _ in 0 ..< len:
+            data16[idx] = rgbxToRgb565(blendNormal(rgb565ToRgbx(data16[idx]), rgbx))
+            inc idx
 
   of MaskBlend:
     var filledTo = startX
